@@ -30,7 +30,7 @@ Aide「插件」侧栏增加「已安装 / 市场」。保留上传、设置、�
 
 2026-11-12 发行准备将宿主离线目录与冻结清单同步到市场 `7a7aa3d8912471ee53391d307b8c88ac74146726`：32 个公开包条目（含已迁移的 computer-control 历史包）及 3 个私有展示条目。SQLite 1.0.3、StarLink 0.1.6 的市场最低宿主为 0.1.19.0 RC1；Terminal 为 1.8.1、Professional Resume 为 0.1.1。旧包保留，私有展示不含公开安装包。完整 Delivery 必须按确切版本重新安装和验收，旧 31 包收据不能替代本轮结果。下文“首批”是原始目录设计记录。
 
-当前更新候选将离线目录和冻结清单同步至市场 `2a6c609179b0b76abb49b47cee514d365fb78016`。38 个公开下载包的实际发布 ZIP 已通过字节数、SHA-256、manifest 及入口检查；PjPlan 仍是私有展示而非公开包。Compare、PPCustomer、PPLeaderShip、ProfessionalProject 的下载公开不等于授权公开，需按各自离线授权组件和许可证完成正向功能验收。现有授权边界、双架构功能门禁和旧标签均不变。
+当前更新候选将离线目录和冻结清单同步至市场 `2a6c609179b0b76abb49b47cee514d365fb78016`。38 个公开下载包的实际发布 ZIP 已通过字节数、SHA-256、manifest 及入口检查；PjPlan 仍是私有展示而非公开包。Compare、PPCustomer、PPLeaderShip、ProfessionalProject 的下载公开不等于授权公开。维护者确认已有专项测试，本轮不重复执行；本仓库尚未取得可绑定这四个冻结包摘要的专项功能报告，所以不把本轮安装记录标记为功能通过。发布门禁、商业授权边界和旧标签均不变。
 
 官方受控仓库保存目录与不可变命名的 ZIP：`packages/<id>/<version>-<digest-prefix>.zip`。首批23个插件共120983字节，来自审阅过的 Aide 源码 `4dc9a7b0b01fef6ac3550b0b0fcf97db42d45f94`。此版用仓库和 Pages 直接分发小包，未创建或声称存在 Releases 附件。
 
