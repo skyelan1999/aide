@@ -30,7 +30,15 @@ Aide「插件」侧栏增加「已安装 / 市场」。保留上传、设置、�
 
 2026-11-12 发行准备将宿主离线目录与冻结清单同步到市场 `7a7aa3d8912471ee53391d307b8c88ac74146726`：32 个公开包条目（含已迁移的 computer-control 历史包）及 3 个私有展示条目。SQLite 1.0.3、StarLink 0.1.6 的市场最低宿主为 0.1.19.0 RC1；Terminal 为 1.8.1、Professional Resume 为 0.1.1。旧包保留，私有展示不含公开安装包。完整 Delivery 必须按确切版本重新安装和验收，旧 31 包收据不能替代本轮结果。下文“首批”是原始目录设计记录。
 
-当前更新候选将离线目录和冻结清单同步至市场 `2a6c609179b0b76abb49b47cee514d365fb78016`。38 个公开下载包的实际发布 ZIP 已通过字节数、SHA-256、manifest 及入口检查；PjPlan 仍是私有展示而非公开包。Compare、PPCustomer、PPLeaderShip、ProfessionalProject 的下载公开不等于授权公开。维护者确认已有专项测试，本轮不重复执行；本仓库尚未取得可绑定这四个冻结包摘要的专项功能报告，所以不把本轮安装记录标记为功能通过。发布门禁、商业授权边界和旧标签均不变。
+当前更新候选将离线目录和冻结清单同步至市场 `2a6c609179b0b76abb49b47cee514d365fb78016`。38 个公开下载包的实际发布 ZIP 已通过字节数、SHA-256、manifest 及入口检查；PjPlan 仍是私有展示而非公开包。Compare、PPCustomer、PPLeaderShip、ProfessionalProject 的下载公开不等于授权公开。维护者确认已有专项测试，本轮不重复执行；已核对历史市场合并快照与当前冻结清单的插件 ID、版本、包路径、字节数和 SHA-256 全部一致：
+
+| 插件 | 可复用的专项证据 | 证据边界 |
+| --- | --- | --- |
+| Compare 0.5.0 | [市场发布 PR](https://github.com/skyelan1999/aide-pkg-shop/pull/76)、[目录 CI](https://github.com/skyelan1999/aide-pkg-shop/actions/runs/45859685995) | 证明新版薄包和发行资产已核对；不以 0.4.x 的激活记录替代 0.5.0。 |
+| PPCustomer 0.3.7 | [发行与验收记录](https://github.com/skyelan1999/aide-pkg-shop/pull/51) | 覆盖浏览器下载、新旧申请格式和授权校验；不等同于全部受保护的项目操作回归。 |
+| ProfessionalProject 0.4.20、PPLeaderShip 0.1.3 | [发行与验收记录](https://github.com/skyelan1999/aide-pkg-shop/pull/53) | 覆盖正式客户端包、原生 Aide、设备申请命名与授权组件；不等同于两套架构的全部激活业务操作。 |
+
+本轮安装记录不标记为激活功能通过。发布门禁、商业授权边界和旧标签均不变。
 
 官方受控仓库保存目录与不可变命名的 ZIP：`packages/<id>/<version>-<digest-prefix>.zip`。首批23个插件共120983字节，来自审阅过的 Aide 源码 `4dc9a7b0b01fef6ac3550b0b0fcf97db42d45f94`。此版用仓库和 Pages 直接分发小包，未创建或声称存在 Releases 附件。
 
