@@ -38,7 +38,7 @@ Aide「插件」侧栏增加「已安装 / 市场」。保留上传、设置、�
 | PPCustomer 0.3.7 | [发行与验收记录](https://github.com/skyelan1999/aide-pkg-shop/pull/51) | 覆盖浏览器下载、新旧申请格式和授权校验；不等同于全部受保护的项目操作回归。 |
 | ProfessionalProject 0.4.20、PPLeaderShip 0.1.3 | [发行与验收记录](https://github.com/skyelan1999/aide-pkg-shop/pull/53) | 覆盖正式客户端包、原生 Aide、设备申请命名与授权组件；不等同于两套架构的全部激活业务操作。 |
 
-本轮安装记录不标记为激活功能通过。发布门禁、商业授权边界和旧标签均不变。
+本轮安装记录不标记为激活功能通过。发布门禁、商业授权边界和旧标签均不变。 带发行标签的任务在开始构建前、创建发行草稿前以及公开发行前分别核对线上市场 main 与冻结清单；无标签验证不会发布。
 
 官方受控仓库保存目录与不可变命名的 ZIP：`packages/<id>/<version>-<digest-prefix>.zip`。首批23个插件共120983字节，来自审阅过的 Aide 源码 `4dc9a7b0b01fef6ac3550b0b0fcf97db42d45f94`。此版用仓库和 Pages 直接分发小包，未创建或声称存在 Releases 附件。
 
