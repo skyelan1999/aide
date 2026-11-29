@@ -126,6 +126,23 @@ func (a *App) bailianBalanceReasonLocked(base string) string {
 	return ""
 }
 
+// AI Studio Prepay is separate from Google Cloud credits and is not exposed
+// through a documented Gemini API balance endpoint.
+const geminiBillingURL = "https://aistudio.google.com/billing"
+
+func officialGeminiBilling(baseURL, protocol string) bool {
+	if !strings.EqualFold(strings.TrimSpace(protocol), providerProtocolGemini) {
+		return false
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "generativelanguage.googleapis.com") ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
+		return false
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	return path == "/v1beta" || path == "/v1"
+}
+
 func (a *App) listBalance(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	p, kid, e := a.billingTargetLocked(r.URL.Query().Get("providerId"), r.URL.Query().Get("keyId"), "")
@@ -137,6 +154,10 @@ func (a *App) listBalance(w http.ResponseWriter, r *http.Request) {
 	c, owner := a.providerSupportLocked(p.BaseURL)
 	if c == nil || c.Balance == nil {
 		out := map[string]any{"supported": false, "balance_infos": []any{}}
+		if officialGeminiBilling(p.BaseURL, p.Protocol) {
+			out["unsupportedReason"] = "gemini-console"
+			out["billingURL"] = geminiBillingURL
+		}
 		if reason := a.bailianBalanceReasonLocked(p.BaseURL); c == nil && reason != "" {
 			out["unsupportedReason"] = reason
 		}

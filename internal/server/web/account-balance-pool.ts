@@ -239,6 +239,14 @@ interface Window {
           account.last=null;account.gauges=[];account.card.dataset.state='pending';account.badge.textContent=result.supported===false?t(result.pricingSupported?'仅支持计价':'无支持插件'):result.upgradeRequired?t('待更新宿主'):result.billingCredentialsRequired?t('待配置 RAM'):t(result.kind==='quota'?'额度不可查':'余额不可查');
           account.body.replaceChildren(node('p','balance-pool-caption',result.pageBalance?t(pageMessage(result.pageBalance.state)):result.upgradeRequired?t('额度接口不可用，请更新对应插件的宿主组件。'):result.pricingSupported?t('插件已提供计价，此账户没有余额查询能力。'):result.billingCredentialsRequired?t('展开下方配置，绑定此 Key 的 RAM 费用凭证。'):t('此账户暂时无法返回余额或额度，不计作零值。')));
           if(result.pageBalance)account.badge.textContent=t(result.pageBalance.state==='confirm'?'待确认账户':result.pageBalance.state==='setup'?'待关联官网':'待恢复同步');
+          if(result.unsupportedReason==='gemini-console'){
+            account.badge.textContent=t('官网查看余额');
+            account.body.replaceChildren(node('p','balance-pool-caption',t('Gemini API 预付余额请在 AI Studio 中查看。Aide 的本地费用估算不是账户余额。')));
+            if(result.billingURL==='https://aistudio.google.com/billing'){
+              const link=node('a','balance-pool-caption',t('打开 Google AI Studio 账单 ↗')) as HTMLAnchorElement;
+              link.href=result.billingURL;link.target='_blank';link.rel='noopener noreferrer';account.body.append(link);
+            }
+          }
           if(result.unsupportedReason==='bailian-plan'||result.unsupportedReason==='bailian-endpoint'){
             const plan=result.unsupportedReason==='bailian-plan';
             account.badge.textContent=t(plan?'套餐余额不可查':'百炼地址未匹配');
@@ -246,7 +254,7 @@ interface Window {
           }
         } else {account.last=result;render(account);}
         const pageChecked=Number(result.pageBalance?.checkedAt);
-        account.footer.textContent=result.pageBalance&&!(pageChecked>0)?t('尚未同步'):t('更新于 {0}',new Date(result.pageBalance?pageChecked*1000:account.updated).toLocaleTimeString());
+        account.footer.textContent=result.unsupportedReason==='gemini-console'?t('未同步官网余额'):result.pageBalance&&!(pageChecked>0)?t('尚未同步'):t('更新于 {0}',new Date(result.pageBalance?pageChecked*1000:account.updated).toLocaleTimeString());
       }catch(e){if(!live()||controller.signal.aborted)return;account.stale=true;if(account.last)render(account);else{account.card.dataset.state='stale';account.badge.textContent=t('更新失败');account.body.replaceChildren(node('p','balance-pool-caption',t('查询失败，稍后重试；未将未知余额记为零。')));}account.footer.textContent=account.updated?t('上次更新 {0}',new Date(account.updated).toLocaleTimeString()):t('尚未更新');}
       report();
     }
