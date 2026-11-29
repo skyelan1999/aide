@@ -122,6 +122,10 @@ def fetch_market(destination, lock):
     inspect_packages(destination, lock)
 
 
+def plugin_evidence_env(prior):
+    return 'AIDE_PUBLIC_PLUGIN_PRIOR_EVIDENCE=' + json.dumps(prior)
+
+
 def run(image, out, market=None):
     lock = load_lock()
     prior = rc5_scope.plugin_evidence(lock)
@@ -171,7 +175,7 @@ subprocess.run([sys.executable,'-m','pip','install','--user','--no-cache-dir','-
                                 '--mount', 'type=bind,src=' + str(market) + ',dst=/public-market,readonly',
                                 '-e', 'AIDE_BUILTIN_PLUGINS=', '-e', 'AIDE_RELEASE_PUBLIC_MARKET=/public-market',
                                 '-e', 'AIDE_PUBLIC_PLUGIN_EVIDENCE_DIR=/tmp/aide-public-evidence',
-                                '-e', 'AIDE_RC5_PLUGIN_PRIOR_EVIDENCE=' + json.dumps(prior), image, '-c', command],
+                                '-e', plugin_evidence_env(prior), image, '-c', command],
                                stdin=payload, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=1500)
         subprocess.run(['docker', 'cp', container + ':/tmp/aide-public-evidence/.', str(out)], check=True, timeout=60)
         functions = json.loads((out / 'functions.json').read_text())
