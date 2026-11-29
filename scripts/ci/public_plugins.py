@@ -18,7 +18,7 @@ import tempfile
 import uuid
 import zipfile
 
-import rc5_scope
+import rc6_scope
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / 'scripts/ci/public-plugins.lock.json'
@@ -51,7 +51,7 @@ def verify_report(report, lock, commit=None, arch=None):
         require(report.get('commit') == commit, 'Public plugin host commit differs')
     if arch is not None:
         require(report.get('architecture') == arch, 'Public plugin architecture differs')
-    prior = rc5_scope.plugin_evidence(lock, commit)
+    prior = rc6_scope.plugin_evidence(lock, commit)
     expected = {p['id']: p for p in lock['plugins']}
     rows = report.get('plugins', [])
     require(len(rows) == len(expected) and len({r.get('id') for r in rows}) == len(rows), 'Incomplete/duplicate plugin results')
@@ -128,7 +128,7 @@ def plugin_evidence_env(prior):
 
 def run(image, out, market=None):
     lock = load_lock()
-    prior = rc5_scope.plugin_evidence(lock)
+    prior = rc6_scope.plugin_evidence(lock)
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()

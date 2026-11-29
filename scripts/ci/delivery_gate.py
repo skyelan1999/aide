@@ -15,7 +15,7 @@ import subprocess
 from build_candidate import verification_plan
 from public_plugins import load_lock, verify_report
 import release_evidence
-import rc5_scope
+import rc6_scope
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -96,7 +96,7 @@ def rc3_official_scope(now=None):
 def backlog():
     repo = os.environ['GH_REPO']
     require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo), 'Invalid repository')
-    official_rc = rc3_official_scope() or rc5_scope.active()
+    official_rc = rc3_official_scope() or rc6_scope.active()
     opened = []
     for endpoint, label in (('pulls', 'PR'), ('issues', 'Issue')):
         pages = json.loads(capture(['gh', 'api', '--paginate', '--slurp',
@@ -153,17 +153,25 @@ def source():
         subprocess.run(['git', 'merge-base', '--is-ancestor', 'origin/main', sha], cwd=ROOT, check=True)
     exception = os.environ.get('RELEASE_CADENCE_EXCEPTION_REASON', '').strip()
     require(not exception or bool(tag), 'Cadence exception reason requires a release tag')
-    require(not (os.environ.get('RC3_OFFICIAL_COMMIT') and os.environ.get('RC5_OFFICIAL_COMMIT')), 'Conflicting release authorizations')
+    require(not (os.environ.get('RC3_OFFICIAL_COMMIT') and os.environ.get('RC6_SCOPED_COMMIT')), 'Conflicting release authorizations')
+    scoped_rc6 = rc6_scope.active(sha)
+    if scoped_rc6:
+        require(expected_tag() == rc6_scope.TAG, 'RC6 disposition requires the reviewed RC6 version')
+        rc6_scope.plugin_evidence(load_lock(), sha)
+    if scoped_rc6 and not tag:
+        release_notes(rc6_scope.TAG)
+        cadence()
+        market()
     if tag:
         require(tag == expected_tag(), 'Release tag must match scripts/version.sh')
         require(capture(['git', 'rev-parse', 'refs/tags/' + tag + '^{}']) == sha, 'Release tag must identify this main commit')
         release_notes(tag)
         cadence()
         market()
-        rc5_scope.plugin_evidence(load_lock(), sha)
-    official = rc3_official_scope() or rc5_scope.active(sha)
+    official = rc3_official_scope() or (bool(tag) and scoped_rc6)
     output = (f'sha={sha}\ntag={tag}\npublish={str(bool(tag)).lower()}\n'
-              f'official={str(official).lower()}\n')
+              f'official={str(official).lower()}\n'
+              f'rc6_rehearsal={str(scoped_rc6 and not tag).lower()}\n')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
         stream.write(output)
     print('PASS: source ancestry and publication boundary; ' + ('main release requested' if tag else 'read-only candidate only'))
@@ -224,6 +232,9 @@ def validate_candidates(root, tag, sha):
 
 def artifacts(root):
     tag, sha = os.environ['RELEASE_TAG'], os.environ['RELEASE_SHA']
+    if not tag and rc6_scope.active(sha):
+        # Package filenames use the reviewed version, without requiring a Git tag.
+        tag = rc6_scope.TAG
     require(tag == expected_tag() and capture(['git', 'rev-parse', 'HEAD']) == sha, 'Publisher checkout identity mismatch')
     expected, source_hash = validate_candidates(root, tag, sha)
     require(source_hash == capture(['bash', 'scripts/aide.sh', 'source-sha']), 'Candidate source differs from publisher checkout')
