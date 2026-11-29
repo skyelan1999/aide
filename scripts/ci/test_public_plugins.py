@@ -4,6 +4,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -14,6 +18,31 @@ import rc6_scope
 
 
 class PublicPluginGateTests(unittest.TestCase):
+    def test_docker_build_stage_can_import_release_evidence_runner(self):
+        dockerfile = (qa.ROOT / 'Dockerfile').read_text()
+        stage = dockerfile.split('FROM go-dependencies AS build\n', 1)[1].split('\nFROM ', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            staged = Path(directory) / 'scripts/ci'
+            staged.mkdir(parents=True)
+            # Exercise only what Docker's build stage actually copies, not
+            # the repository from which the regular host tests are run.
+            for line in stage.splitlines():
+                if not line.startswith('COPY '):
+                    continue
+                paths = shlex.split(line)[1:]
+                if Path(paths[-1]) == Path('scripts/ci'):
+                    for source in paths[:-1]:
+                        shutil.copyfile(qa.ROOT / source, staged / Path(source).name)
+            result = subprocess.run([sys.executable, '-IB', '-c',
+                "import sys; sys.path.insert(0, '.'); "
+                "from public_plugins import plugin_evidence_env; "
+                "print(plugin_evidence_env({'compare': 'fixture'}))"],
+                cwd=staged, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            key, value = result.stdout.strip().split('=', 1)
+            self.assertEqual(key, 'AIDE_PUBLIC_PLUGIN_PRIOR_EVIDENCE')
+            self.assertEqual(json.loads(value), {'compare': 'fixture'})
+
     def test_shipped_offline_catalog_matches_the_public_lock(self):
         lock = qa.load_lock()
         shipped = json.loads((qa.ROOT / 'internal/server/plugin-market/catalog.json').read_text())

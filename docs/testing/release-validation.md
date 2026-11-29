@@ -34,6 +34,8 @@
 | 包与镜像 | 已有 packager，两个架构 | 全层隐私扫描；正式候选镜像必须标为 `slim`，不带插件和开发工具；仅源码启动入口接受标为 `source` 的源码镜像，保留 Go CLI，发行开发 SDK 单独交付；ZIP CRC/身份/摘要；导出后移除自建 tag、导入并再次运行健康和鉴权检查 | package/import/privacy/smoke/SDK 证明 |
 | 发布 | main 上现有 version.sh tag | 所有 job 成功且具体报告完备；市场冻结未漂移；先草稿上传，远端 API 独立摘要与精确附件集合验证 | RELEASE-VALIDATION.json、RELEASE-ASSETS.txt、SHA256SUMS |
 
+双架构原生镜像构建在 Go 全量测试前检查构建阶段内的插件凭据交接模块可导入。日常 CI 使用仅含该 Docker 阶段所复制文件的临时目录执行同一 Python 交接入口，避免仓库根目录的完整检出掩盖漏拷贝；随后 Go 测试检查实际环境变量交接，并在失败时保留 Python 错误。该自检不替代市场插件实装或功能验收。
+
 运行器标签见 [GitHub 官方说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)；引擎安装见 [Playwright 官方文档](https://playwright.dev/docs/browsers)。Linux WebKit 覆盖 WebKit 引擎，不能代称原生 Safari/macOS 隐私授权验收。
 
 Go 工具调用预算回归使用独立的有限等待窗口，以适应原生 CI 上 26 次调用逐条记录的开销；仍要求会话正常结束且记录恰好 26 次调用。超时报告末次状态和调用数，不重试、不跳过，也不改变产品运行超时。

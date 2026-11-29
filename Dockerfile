@@ -89,7 +89,10 @@ COPY scripts/stage-third-party-licenses.py ./scripts/stage-third-party-licenses.
 RUN python3 scripts/stage-third-party-licenses.py /opt/aide/licenses
 COPY plugins/testdata ./plugins/testdata
 COPY scripts/office ./scripts/office
-COPY scripts/ci/public-plugins.lock.json ./scripts/ci/public-plugins.lock.json
+COPY scripts/ci/public-plugins.lock.json scripts/ci/public_plugins.py scripts/ci/rc6_scope.py ./scripts/ci/
+# The release-only Go handoff test invokes the real host-side Python runner.
+# Check the staged module graph before the expensive native test/build steps.
+RUN cd scripts/ci && python3 -B -c 'from public_plugins import plugin_evidence_env; assert callable(plugin_evidence_env)'
 COPY scripts/benchmarks/luna-large-workload.cjs ./scripts/benchmarks/luna-large-workload.cjs
 # Fail the build before shipping a page whose application script cannot parse.
 RUN node --check internal/server/web/app.js \
