@@ -49,6 +49,12 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 	if json.Unmarshal(lock, &inventory) != nil || len(inventory.Plugins) == 0 {
 		t.Fatal("invalid public inventory")
 	}
+	prior := map[string]string{}
+	if raw := os.Getenv("AIDE_RC4_PLUGIN_PRIOR_EVIDENCE"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &prior); err != nil {
+			t.Fatal("invalid specialist evidence mapping", err)
+		}
+	}
 	report := map[string]any{"status": "fail", "marketRevision": inventory.Revision, "plugins": []map[string]any{}}
 	var rows []map[string]any
 	defer func() {
@@ -124,6 +130,11 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 				t.Fatal("installed package not enabled")
 			}
 			row["installation"] = "pass"
+			if source := prior[p.ID]; source != "" {
+				// The Python gate checks the dispatch scope and exact package digest independently.
+				row["function"], row["priorEvidence"], row["cases"] = "prior-specialist", source, []string{}
+				return
+			}
 			cases := releasePublicFunction(t, a, p.ID)
 			if p.ID == "terminal" && !marketVersionOlder(p.Version, "1.6.0") {
 				t.Setenv("AIDE_TERMINAL_FEATURE_BUNDLE_PATH", filepath.Join(root, filepath.FromSlash(p.Package)))
@@ -254,13 +265,19 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal(got)
 		}
 		return []string{"installed offline almanac returns the requested exact date"}
-	case "deepseek-supporter", "ali-bailian-supporter", "openai-supporter":
+	case "deepseek-supporter", "ali-bailian-supporter", "openai-supporter", "kimi-supporter", "mimo-supporter":
 		endpoint, model := "https://api.deepseek.com/v1", "deepseek-flash"
 		if id == "ali-bailian-supporter" {
 			endpoint, model = "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"
 		}
 		if id == "openai-supporter" {
 			endpoint, model = "https://api.openai.com/v1", "gpt-6-luna"
+		}
+		if id == "kimi-supporter" {
+			endpoint, model = "https://api.moonshot.cn/v1", "kimi-k3.1-pro"
+		}
+		if id == "mimo-supporter" {
+			endpoint, model = "https://api.xiaomimimo.com/v1", "mimo-v2.6-pro"
 		}
 		quote := a.providerQuote(endpoint, model, 100, supporterAt(t, "2026-10-31T09:00:00+08:00"))
 		if quote == nil || quote.Source != id {
@@ -270,6 +287,19 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal("foreign endpoint matched")
 		}
 		return []string{"real installed pricing catalog quotes a supported model", "foreign provider endpoint rejected; no live account balance claim"}
+	case "strategy-generator":
+		const sample = "ABCDEFGHI中文"
+		got := releasePublicCall(t, a, id, "strategy_estimate_tokens", map[string]any{"text": sample})
+		var result struct {
+			Tokens     int
+			Characters int
+			Method     string
+		}
+		if err := json.Unmarshal([]byte(got), &result); err != nil || result.Tokens != 6 ||
+			result.Characters != 11 || result.Method == "" || strings.Contains(got, sample) {
+			t.Fatalf("unexpected installed strategy estimate: %s (%v)", got, err)
+		}
+		return []string{"installed estimator returns exact mixed-script counts without echoing input"}
 	case "auto-ai-model-router":
 		got := releasePublicCall(t, a, id, "auto_model_router_catalog", map[string]any{})
 		if !strings.Contains(got, "models") {

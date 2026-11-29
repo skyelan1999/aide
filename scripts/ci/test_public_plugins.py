@@ -2,12 +2,15 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
 import public_plugins as qa
+import rc4_scope
 
 
 class PublicPluginGateTests(unittest.TestCase):
@@ -96,6 +99,47 @@ class PublicPluginGateTests(unittest.TestCase):
         report['plugins'].append(report['plugins'][0])
         with self.assertRaises(ValueError):
             qa.verify_report(report, lock)
+
+
+    def test_rc4_requires_exact_scoped_evidence_and_unaffected_fresh_checks(self):
+        lock, report = self.fixture()
+        lock['marketRevision'] = report['marketRevision'] = rc4_scope.MARKET
+        for id, (digest, issue) in rc4_scope.PLUGIN_EVIDENCE.items():
+            lock['plugins'].append(dict(id=id, marketVersion='1.0.0', sha256=digest))
+            report['plugins'].append(dict(
+                id=id, version='1.0.0', sha256=digest, inspection='pass',
+                installation='pass', function='prior-specialist', cases=[],
+                priorEvidence=f'https://github.com/skyelan1999/aide-pkg-shop/pull/{issue}'))
+        sha = report['commit']
+        scope = dict(RC4_OFFICIAL_COMMIT=sha, GH_REPO='skyelan1999/aide',
+                     GITHUB_REF='refs/heads/main', GH_EVENT_NAME='workflow_dispatch',
+                     RELEASE_TAG=rc4_scope.TAG)
+        from datetime import datetime, timezone
+        active = rc4_scope.active
+        fixed = datetime(2026, 11, 29, tzinfo=timezone.utc)
+        with patch.object(rc4_scope, 'active', side_effect=lambda sha: active(sha, fixed)):
+            with patch.dict(os.environ, dict(RC4_OFFICIAL_COMMIT='')):
+                with self.assertRaises(ValueError):
+                    qa.verify_report(report, lock, sha, 'arm64')
+            with patch.dict(os.environ, scope):
+                qa.verify_report(report, lock, sha, 'arm64')
+                for broken_env in (dict(RELEASE_TAG='v0.1.19.0-RC5'),
+                                   dict(RC4_OFFICIAL_COMMIT='d' * 40), dict(GITHUB_REF='refs/heads/topic')):
+                    with patch.dict(os.environ, broken_env), self.assertRaises(ValueError):
+                        qa.verify_report(report, lock, sha, 'arm64')
+                for idx, change in ((0, {'function': 'prior-specialist'}), (1, {'function': 'pass'}),
+                                    (1, {'installation': 'fail'}), (1, {'cases': ['fabricated fresh coverage']}),
+                                    (1, {'priorEvidence': 'https://example.invalid/'})):
+                    broken = copy.deepcopy(report)
+                    broken['plugins'][idx].update(change)
+                    with self.subTest(row=idx, change=change), self.assertRaises(ValueError):
+                        qa.verify_report(broken, lock, sha, 'arm64')
+                broken_lock = copy.deepcopy(lock)
+                broken_lock['plugins'][1]['sha256'] = 'd' * 64
+                with self.assertRaisesRegex(ValueError, 'does not match the exact frozen packages'):
+                    qa.verify_report(report, broken_lock, sha, 'arm64')
+                with self.assertRaisesRegex(ValueError, 'expired'):
+                    active(sha, datetime(2026, 12, 3, tzinfo=timezone.utc))
 
 
 if __name__ == '__main__':
