@@ -78,6 +78,14 @@ jobs:
       - name: Validate documentation before full Delivery
         if: inputs.validation_scope == 'full'
         run: python3 scripts/check_docs.py
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: inputs.validation_scope == 'full'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify shipped marketplace inventory before native builds
+        if: inputs.validation_scope == 'full'
+        run: go test -mod=vendor -count=1 -timeout=3m ./internal/server -run '^TestPluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl$'
       - name: Recheck current source contracts
         run: |
           python3 scripts/agent-route.py verify quick

@@ -185,9 +185,6 @@ func TestPluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl(t *
 		}
 		retired[id] = true
 	}
-	if len(shipped.Catalog.PrivateListings) != 3 {
-		t.Fatal("public/private catalog differs from the reviewed release inventory")
-	}
 	for _, p := range shipped.Catalog.Plugins {
 		if !expected[p.ID] && !retired[p.ID] {
 			t.Fatal("unexpected public package", p.ID)
@@ -203,7 +200,9 @@ func TestPluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl(t *
 	if len(expected) != 0 {
 		t.Fatal("frozen public packages omitted", expected)
 	}
-	privateIDs := map[string]bool{"compare": true, "pjplan": true, "professional-project": true}
+	// Compare and ProfessionalProject ship downloadable clients; activation is
+	// enforced inside the packages. PjPlan remains a listing without a download.
+	privateIDs := map[string]bool{"pjplan": true}
 	for _, p := range shipped.Catalog.PrivateListings {
 		if !privateIDs[p.ID] || p.Distribution != "private" || p.Package != "" || p.Bytes != 0 || p.SHA256 != "" {
 			t.Fatal("private listing leaked a public package or changed identity", p.ID)
@@ -228,14 +227,23 @@ func TestPluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl(t *
 	if err = json.Unmarshal(response.Body.Bytes(), &visible); err != nil {
 		t.Fatal(err)
 	}
-	if len(visible.Plugins) != len(frozen.Plugins)+len(shipped.Catalog.PrivateListings)-1 {
-		t.Fatal("visible catalog lost entries")
-	}
-	for _, p := range visible.Plugins {
-		if p.ID == "computer-control" || retired[p.ID] {
-			t.Fatal("retired package exposed for installation", p.ID)
+	wantVisible := map[string]bool{"pjplan": true}
+	for _, p := range frozen.Plugins {
+		if p.ID != "computer-control" {
+			wantVisible[p.ID] = true
 		}
 	}
+	for _, p := range visible.Plugins {
+		if !wantVisible[p.ID] {
+			t.Fatal("unexpected or duplicate visible package", p.ID)
+		}
+		delete(wantVisible, p.ID)
+	}
+	if len(wantVisible) != 0 {
+		t.Fatal("visible catalog lost entries", wantVisible)
+	}
+	// The shipped private listing is visible but has no downloadable package.
+	requireStatus(t, request(uiApp, "GET", "/api/plugin-market/pjplan/download?revision="+shipped.Revision, nil), http.StatusForbidden)
 	retired["computer-control"] = true
 	for id := range retired {
 		requireStatus(t, request(uiApp, "GET", "/api/plugin-market/"+id+"/download?revision="+shipped.Revision, nil), http.StatusGone)
