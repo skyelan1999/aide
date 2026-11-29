@@ -1,0 +1,70 @@
+{
+  "id": "gemini-model-picker-20261129",
+  "request": "全量发布后在模型选择中适配 Gemini Developer API，支持 gemini-flash-latest；试用凭据权限不假定。",
+  "baseline": "540cabd6d0a0e689e2fd1bd71ed39edffc7a0681",
+  "initial_status": "",
+  "acceptance": [
+    "Google Gemini 提供商与 gemini-flash-latest 在模型选择可用；添加不切换现有当前模型。",
+    "验证真实设置 UI 的选择、保存和刷新恢复，使用模拟网络验证自动发现和流式文本。",
+    "不使用旧密钥、不承诺 Starlink 试用凭据权限。"
+  ],
+  "scope": [
+    "模型设置预设、默认选项、测试、双语说明。",
+    "复用 Google 官方 OpenAI 兼容端点；不接入 Gemini 原生多媒体、试用开通或计费。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确新增模型选择，不变更原模型。",
+      "evidence": [
+        "用户要求发布后适配 Gemini，并在模型选择提供入口。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有提供商与凭据保险库。",
+      "evidence": [
+        "https://aistudio.google.com/docs/openai"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Gemini 预设和 Flash 别名加入模型列表，新预设不抢占当前模型。",
+      "evidence": [
+        "internal/server/web/app.ts",
+        "internal/server/web/app.js"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "真实 Chromium 配合临时 Aide 实例验证保存和刷新；本地 HTTP 模拟验证列表和流式文本。",
+      "evidence": [
+        "TestGeminiPresetBrowser PASS",
+        "TestGeminiCompatibleModelDiscoveryAndTextStream PASS with -race",
+        "TestModelDiscoveryDraft and TestCompleteStreamTextDeltas PASS with -race"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新中英文说明。",
+      "evidence": [
+        "python3 scripts/check_docs.py PASS"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查源码和产物，隔离环境未使用真实密钥。",
+      "evidence": [
+        "git diff --check PASS"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "本改动开始于 RC6 已发布后，经正常 PR 审核，不修改 RC6。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": "仅模拟服务与浏览器验证。尚未验证 Starlink Free Trial 的真实密钥、模型地区或额度；如需联调请在应用模型设置输入重新签发的密钥，不要在聊天发送。"
+}

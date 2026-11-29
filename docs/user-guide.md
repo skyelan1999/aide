@@ -51,13 +51,15 @@ Mac 桌面版需要本机中文离线语音资源；浏览器须支持强制本�
 ## 2. 设置模型和策略
 
 1. 打开“模型设置”。提供商按紧凑卡片显示；展开卡片可编辑名称、API 地址、密钥和模型，高级上下文及能力参数默认收起。
-2. 添加 DeepSeek、OpenAI、通义千问、Moonshot/Kimi、智谱、硅基流动、Ollama 或自定义提供商。其他提供商使用其兼容端点；OpenAI 官方 GPT-6 系列自动使用 Responses API，其他 OpenAI 模型使用 Chat Completions。
+2. 添加 DeepSeek、OpenAI、Google Gemini、通义千问、Moonshot/Kimi、智谱、硅基流动、Ollama 或自定义提供商。其他提供商使用其兼容端点；OpenAI 官方 GPT-6 系列自动使用 Responses API，其他 OpenAI 模型使用 Chat Completions。
 3. 每家提供商可保存多把命名密钥并选择当前密钥。密钥加密保存在本机 SecretVault；设置和读取接口只返回是否已保存。调用对应提供商时，密钥仅作为认证头发送，不进入聊天正文。
 4. 点击自动获取模型，或手动添加模型 ID、显示名称和上下文窗口。最多 20 个模型；模型 ID 全局唯一，并绑定到所属提供商。
 5. 选择当前模型并保存。模型切换后，新任务使用其提供商地址和活动密钥；小秘独立模型配置不受影响。
 6. 在模型设置顶部设置默认推理强度；策略浮层可按当前模型能力切换档位。常用档位为自动、关闭、低、中、高；支持的 GPT-6.1 Sol/Astra 还可显示“超高”和“最高”。自定义 Profile 在设置 → 模型参数中维护。
 7. 手动策略使用指定 Profile；自动策略根据 `routing-policy.json` 的顺序匹配规则选择。它不是开发 Agent 工作流路由。策略只读取工程目录内不超过 1 MiB 的普通文件，拒绝符号链接、管道等特殊文件；JSON 文件无法安全读取时尝试 `routing-policy.md`，均不可用时使用默认路由。可读取但 JSON 内容非法时沿用默认路由。Profile 设置保存失败会保留原有内存配置，成功落盘后才生效。
 8. 先用短问题测试实际连接。失败时检查上游错误、模型 ID、账户权限和网络；不要仅根据"已配置"判断成功。
+
+选择 **Google Gemini** 会添加 `gemini-flash-latest`，不改变原来的当前模型。请在模型设置里添加你自己的 Gemini API 密钥，再切换模型。文本对话和自动获取模型使用 [Google 的 OpenAI 兼容接口](https://aistudio.google.com/docs/openai)；`latest` 会随 Google 更新，需要固定版本时请改用具体型号。试用权限、地区和额度以 Google 为准。
 
 旧版单 Base URL/API Key 配置会迁移为默认提供商，原有加密密钥沿用 vault 条目。保存到数据卷的模型配置优先于启动环境变量。更改 `.env` 不会自动覆盖已保存模型配置。费用由模型提供商产生。
 

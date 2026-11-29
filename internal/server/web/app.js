@@ -5440,6 +5440,7 @@ $('prompt').addEventListener('input', () => setSendMode(state.busy));
 const MODEL_PROVIDER_PRESETS = [
     { id: 'deepseek', name: 'DeepSeek', baseURL: 'https://api.deepseek.com' },
     { id: 'openai', name: 'OpenAI', baseURL: 'https://api.openai.com/v1' },
+    { id: 'gemini', name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/', starterModel: { id: 'gemini-flash-latest', name: 'Gemini Flash (latest)', contextWindow: 65536 } },
     { id: 'qwen', name: '通义千问 / DashScope', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
     { id: 'xiaomi-mimo', name: '小米 MiMo（按量计费）', baseURL: 'https://api.xiaomimimo.com/v1' },
     { id: 'xiaomi-mimo-token-plan', name: '小米 MiMo Token Plan（中国集群）', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' },
@@ -5477,6 +5478,12 @@ $('add-model-provider').onclick = () => {
     const preset = MODEL_PROVIDER_PRESETS.find((item) => item.id === $('provider-preset').value) || MODEL_PROVIDER_PRESETS.at(-1);
     const id = makeModelProviderID(preset.id);
     state.modelDraft.providers.push({ id, name: preset.name, baseURL: preset.baseURL, protocol: 'openai-compatible', keys: [], activeKeyId: '' });
+    const starter = preset.starterModel;
+    if (starter && state.modelDraft.models.length < 64 && !state.modelDraft.models.some((model) => model.id === starter.id)) {
+        state.modelDraft.models.push({ ...starter, providerId: id });
+        if (!state.modelDraft.activeModel)
+            state.modelDraft.activeModel = starter.id;
+    }
     state.modelDraft.expandedProviders.add(id);
     renderModelList();
 };

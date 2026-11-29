@@ -177,9 +177,11 @@ stateDiagram-v2
 
 ## 3. Configure models and strategies
 
-Open **Model settings**. Providers appear as compact rows; expand one to edit its name, API endpoint, credentials, and models. Context and capability fields stay collapsed until needed. Set the default reasoning effort at the top; available options depend on the selected model. GPT-6.1 Sol and Astra also expose xhigh and max. Add a DeepSeek, OpenAI, Qwen, Moonshot/Kimi, Zhipu, SiliconFlow, Ollama, or custom provider. Other providers use their compatible endpoint; official OpenAI GPT-6 models automatically use the Responses API, while other OpenAI models use Chat Completions.
+Open **Model settings**. Providers appear as compact rows; expand one to edit its name, API endpoint, credentials, and models. Context and capability fields stay collapsed until needed. Set the default reasoning effort at the top; available options depend on the selected model. GPT-6.1 Sol and Astra also expose xhigh and max. Add a DeepSeek, OpenAI, Google Gemini, Qwen, Moonshot/Kimi, Zhipu, SiliconFlow, Ollama, or custom provider. Other providers use their compatible endpoint; official OpenAI GPT-6 models automatically use the Responses API, while other OpenAI models use Chat Completions.
 
 Each provider can keep multiple named API keys and select one active key. Keys are encrypted in the local SecretVault. Settings and read APIs expose only whether a key is present. When calling that provider, the key is sent only as an authentication header and is not included in chat content. Fetch models from the expanded provider's endpoint or add IDs manually. Up to 20 models can coexist; model IDs must be globally unique and each model belongs to one provider. Selecting a model makes new tasks use its provider endpoint and active key. The separate 小秘 model settings are unaffected.
+
+Add **Google Gemini** under Model Settings to get the `gemini-flash-latest` starter choice without changing the current model. Add your own Gemini API key in Model Settings, then select the model. Aide uses [Google’s OpenAI-compatible endpoint](https://aistudio.google.com/docs/openai) for text chat and model discovery. The alias follows Google's latest Flash release; pin an explicit model ID for reproducibility. Trial access, regions, quotas and models depend on Google and are not guaranteed.
 
 Older single-endpoint settings migrate to the default provider and keep using the existing encrypted vault entry. Cloud providers normally require a key; compatible local services may not.
 
