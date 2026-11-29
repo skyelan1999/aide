@@ -4114,6 +4114,7 @@ $('prompt').addEventListener('input', () => setSendMode(state.busy));
 const MODEL_PROVIDER_PRESETS = [
   { id: 'deepseek', name: 'DeepSeek', baseURL: 'https://api.deepseek.com' },
   { id: 'openai', name: 'OpenAI', baseURL: 'https://api.openai.com/v1' },
+  { id: 'gemini', name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini' },
   { id: 'qwen', name: '通义千问 / DashScope', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
   { id: 'xiaomi-mimo', name: '小米 MiMo（按量计费）', baseURL: 'https://api.xiaomimimo.com/v1' },
   { id: 'xiaomi-mimo-token-plan', name: '小米 MiMo Token Plan（中国集群）', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' },
@@ -4145,7 +4146,7 @@ $('settings-button').onclick = openSettings;
 $('add-model-provider').onclick = () => {
   const preset = MODEL_PROVIDER_PRESETS.find((item?: any) => item.id === $('provider-preset').value) || MODEL_PROVIDER_PRESETS.at(-1)!;
   const id = makeModelProviderID(preset.id);
-  state.modelDraft.providers.push({ id, name: preset.name, baseURL: preset.baseURL, protocol: 'openai-compatible', keys: [], activeKeyId: '' });
+  state.modelDraft.providers.push({ id, name: preset.name, baseURL: preset.baseURL, protocol: preset.protocol || 'openai-compatible', keys: [], activeKeyId: '' });
   state.modelDraft.expandedProviders.add(id);
   renderModelList();
 };
@@ -4165,7 +4166,7 @@ $('settings-form').onsubmit = action(async (event?: any) => {
       const apiKey = draft.providerSecrets.get(`${provider.id}:${key.id}`) || '';
       if (apiKey) providerKeyWrites.push({ providerId: provider.id, keyId: key.id, apiKey });
     }
-    return { id: provider.id, name: provider.name, baseURL: provider.baseURL.trim(), protocol: 'openai-compatible', reasoningEffortFormat: provider.reasoningEffortFormat || '', kvCacheEngine: provider.kvCacheEngine || '', activeKeyId: provider.activeKeyId || '', keys: (provider.keys || []).map(({ id, label }: any) => ({ id, label })) };
+    return { id: provider.id, name: provider.name, baseURL: provider.baseURL.trim(), protocol: provider.protocol || 'openai-compatible', reasoningEffortFormat: provider.reasoningEffortFormat || '', kvCacheEngine: provider.kvCacheEngine || '', activeKeyId: provider.activeKeyId || '', keys: (provider.keys || []).map(({ id, label }: any) => ({ id, label })) };
   });
   const active = draft.models.find((model?: any) => model.id === draft.activeModel) || draft.models[0];
   try {
@@ -6684,6 +6685,13 @@ function renderModelList() {
     card.append(summary);
     if (draft.expandedProviders.has(provider.id)) {
       const body = el('div', 'model-provider-body');
+      const protocolLabel = el('label', 'model-provider-field', t('API 协议'));
+      const protocol = el('select');
+      for (const [value, label] of [['openai-compatible', 'OpenAI / Chat Completions'], ['gemini', 'Gemini / generateContent']]) protocol.add(new Option(label, value));
+      protocol.value = provider.protocol || 'openai-compatible';
+      protocol.setAttribute('aria-label', `${provider.name} ${t('API 协议')}`);
+      protocol.addEventListener('change', () => { provider.protocol = protocol.value; syncProtocolFields(); });
+      protocolLabel.append(protocol); body.append(protocolLabel);
       const endpointLabel = el('label', 'model-provider-field', t('API 地址'));
       const endpoint = el('input'); endpoint.type = 'url'; endpoint.required = true; endpoint.value = provider.baseURL || ''; endpoint.placeholder = 'https://api.example.com/v1';
       endpoint.setAttribute('aria-label', `${provider.name} ${t('API 地址')}`);
@@ -6708,7 +6716,15 @@ function renderModelList() {
       cacheFormat.setAttribute('aria-label', `${provider.name} ${t('KV Cache 适配')}`);
       cacheFormat.addEventListener('change', () => { provider.kvCacheEngine = cacheFormat.value; });
       cacheLabel.append(cacheFormat); body.append(cacheLabel);
-      body.append(el('p', 'model-empty-note', t('真实 KV 必须显式选择本地引擎；自动模式不会把普通兼容服务误判为 llama.cpp 或 vLLM。')));
+      const cacheNote = el('p', 'model-empty-note', t('真实 KV 必须显式选择本地引擎；自动模式不会把普通兼容服务误判为 llama.cpp 或 vLLM。'));
+      body.append(cacheNote);
+      function syncProtocolFields() {
+        const display = provider.protocol === 'gemini' ? 'none' : '';
+        reasoningLabel.style.display = display;
+        cacheLabel.style.display = display;
+        cacheNote.style.display = display;
+      }
+      syncProtocolFields();
 
       const keySection = el('div', 'model-key-section');
       const keyHeader = el('div', 'model-subsection-head');
@@ -6746,7 +6762,7 @@ function renderModelList() {
       fetch.onclick = action(async () => {
         fetch.disabled = true;
         try {
-          const data = await api('/models', { method: 'POST', body: JSON.stringify({ providerId: provider.id, baseURL: provider.baseURL, apiKey: draft.providerSecrets.get(`${provider.id}:${provider.activeKeyId}`) || '' }) });
+          const data = await api('/models', { method: 'POST', body: JSON.stringify({ providerId: provider.id, baseURL: provider.baseURL, protocol: provider.protocol || 'openai-compatible', apiKey: draft.providerSecrets.get(`${provider.id}:${provider.activeKeyId}`) || '' }) });
           let added = 0;
           for (const id of data.models || []) {
             if (draft.models.some((model?: any) => model.id === id)) continue;

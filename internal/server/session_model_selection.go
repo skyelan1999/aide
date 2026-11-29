@@ -90,6 +90,7 @@ func settingsForSelectedModel(cfg Settings, modelID string) (Settings, error) {
 	}
 	cfg.Model = modelID
 	cfg.ActiveModel = modelID
+	cfg.Protocol = ""
 	var selected *ModelRef
 	for i := range cfg.Models {
 		if cfg.Models[i].ID == modelID {
@@ -109,6 +110,7 @@ func settingsForSelectedModel(cfg Settings, modelID string) (Settings, error) {
 		for _, provider := range cfg.ModelProviders {
 			if provider.ID == providerID {
 				cfg.BaseURL = provider.BaseURL
+				cfg.Protocol = provider.Protocol
 				found = true
 				break
 			}

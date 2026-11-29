@@ -101,6 +101,7 @@ type Settings struct {
 	AgentManagement        AgentManagementPermissions `json:"agentManagement"`
 	AssistantAutoReview    bool                       `json:"assistantAutoReview,omitempty"`
 	BaseURL                string                     `json:"baseURL"`
+	Protocol               string                     `json:"protocol,omitempty"`          // Request-local selected provider wire protocol; provider settings own persistence.
 	XiaomiModelSource      string                     `json:"xiaomiModelSource,omitempty"` // inherit | configured | custom
 	XiaomiBaseURL          string                     `json:"xiaomiBaseURL,omitempty"`
 	XiaomiModel            string                     `json:"xiaomiModel,omitempty"`
@@ -270,10 +271,11 @@ func normalizeModelProviders(providers []ModelProvider) ([]ModelProvider, error)
 		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, fmt.Errorf("提供商 %s 的 API 地址无效", p.Name)
 		}
+		p.Protocol = strings.ToLower(strings.TrimSpace(p.Protocol))
 		if p.Protocol == "" {
 			p.Protocol = "openai-compatible"
 		}
-		if p.Protocol != "openai-compatible" {
+		if p.Protocol != "openai-compatible" && p.Protocol != providerProtocolGemini {
 			return nil, fmt.Errorf("提供商 %s 使用了不支持的 API 协议", p.Name)
 		}
 		if p.ReasoningEffortFormat != "" && p.ReasoningEffortFormat != "openai" && p.ReasoningEffortFormat != "codex-bridge" {
@@ -443,9 +445,10 @@ func normalizeLoadedSettings(s *Settings) error {
 }
 
 type ToolCall struct {
-	ID       string `json:"id,omitempty"`
-	Type     string `json:"type,omitempty"`
-	Function struct {
+	ID             string `json:"id,omitempty"`
+	Type           string `json:"type,omitempty"`
+	ProviderCallID string `json:"providerCallId,omitempty"`
+	Function       struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	} `json:"function"`

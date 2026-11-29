@@ -232,3 +232,38 @@ func TestProviderBillingCredentialsAreBoundToSelectedAPIKey(t *testing.T) {
 	}
 	requireStatus(t, request(a, "GET", "/api/provider-billing-credentials?providerId=ali&keyId=unknown", nil), 400)
 }
+
+func TestProviderBalanceGeminiOfficialConsoleNeverQueriesOrInventsAmount(t *testing.T) {
+	a := testApp(t)
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = supportRoundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("Gemini console fallback must not fetch the account or make a model request")
+		return nil, errors.New("unexpected")
+	})
+	for _, tc := range []struct {
+		base, protocol string
+		want           bool
+	}{
+		{"https://generativelanguage.googleapis.com/v1beta", "gemini", true},
+		{"https://generativelanguage.googleapis.com/v1/", "gemini", true},
+		{"https://generativelanguage.googleapis.com/v1beta/openai", "openai-compatible", false},
+		{"https://generativelanguage.googleapis.com/v1beta", "openai-compatible", false},
+		{"https://generativelanguage.googleapis.com.example.invalid/v1beta", "gemini", false},
+		{"https://generativelanguage.googleapis.com/v1beta?key=x", "gemini", false},
+	} {
+		a.settings.ModelProviders = []ModelProvider{{ID: "p", BaseURL: tc.base, Protocol: tc.protocol, ActiveKeyID: "k", Keys: []ModelProviderKey{{ID: "k"}}}}
+		w := request(a, "GET", "/api/balance?providerId=p&keyId=k", nil)
+		requireStatus(t, w, 200)
+		var body struct {
+			Supported         bool
+			UnsupportedReason string
+			BillingURL        string
+			BalanceInfos      []any `json:"balance_infos"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Supported || len(body.BalanceInfos) != 0 ||
+			(body.UnsupportedReason == "gemini-console") != tc.want || (body.BillingURL == geminiBillingURL) != tc.want {
+			t.Fatalf("%s %s: %s (%v)", tc.protocol, tc.base, w.Body.String(), err)
+		}
+	}
+}

@@ -165,3 +165,17 @@ test('MiMo plan credits and Kimi balance details remain distinct',async()=>{
  assert(f.cards()[1].querySelectorAll('p').some(p=>p.textContent==='现金余额 -2.00 CNY'));
  assert(f.cards()[1].querySelectorAll('p').some(p=>p.textContent==='赠送额度 8.00 CNY'));
 });
+
+test('Gemini shows the official Billing link, not a zero amount or an untrusted redirect',async()=>{
+ const original='https://aistudio.google.com/billing';
+ for(const billingURL of [original,'https://example.invalid/billing']){
+  const f=fixture(async()=>({supported:false,pricingSupported:true,unsupportedReason:'gemini-console',billingURL,balance_infos:[]}),{count:1});
+  await f.start();
+  assert.equal(f.cards()[0].dataset.state,'pending');
+  assert(!f.all('div').some(e=>e.className==='balance-amount'));
+  assert(f.all('span').some(e=>e.textContent==='官网查看余额'));
+  const link=f.all('a').find(e=>e.textContent==='打开 Google AI Studio 账单 ↗');
+  if(billingURL===original){assert.equal(link.href,original);assert.equal(link.rel,'noopener noreferrer');}
+  else assert.equal(link,undefined);
+ }
+});
