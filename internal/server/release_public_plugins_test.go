@@ -50,9 +50,9 @@ func TestReleasePublicPluginEvidenceHandoff(t *testing.T) {
 	const source = "https://github.com/skyelan1999/aide-pkg-shop/pull/76"
 	cmd := exec.Command("python3", "-B", "-c", "from public_plugins import plugin_evidence_env; print(plugin_evidence_env({'compare': '"+source+"'}))")
 	cmd.Dir = "../../scripts/ci"
-	output, err := cmd.Output()
+	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("obtain release runner evidence environment: %v", err)
+		t.Fatalf("obtain release runner evidence environment: %v\n%s", err, output)
 	}
 	name, value, ok := strings.Cut(strings.TrimSpace(string(output)), "=")
 	if !ok || name != releasePublicPriorEvidenceEnv {
