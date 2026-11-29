@@ -15,8 +15,8 @@ on:
         description: 'Authorized official RC3 only: exact main commit SHA (not a general backlog override)'
         required: false
         type: string
-      rc4_official_commit:
-        description: 'Authorized official RC4 only: exact main SHA for the reviewed backlog and specialist-evidence disposition'
+      rc5_official_commit:
+        description: 'Authorized official RC5 only: exact main SHA for the reviewed backlog and specialist-evidence disposition'
         required: false
         type: string
       cadence_exception_reason:
@@ -56,7 +56,7 @@ jobs:
           GH_EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RC3_OFFICIAL_COMMIT: ${{ inputs.rc3_official_commit }}
-          RC4_OFFICIAL_COMMIT: ${{ inputs.rc4_official_commit }}
+          RC5_OFFICIAL_COMMIT: ${{ inputs.rc5_official_commit }}
         run: python3 scripts/ci/delivery_gate.py backlog
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -73,7 +73,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VALIDATION_SCOPE: ${{ inputs.validation_scope || 'full' }}
           RC3_OFFICIAL_COMMIT: ${{ inputs.rc3_official_commit }}
-          RC4_OFFICIAL_COMMIT: ${{ inputs.rc4_official_commit }}
+          RC5_OFFICIAL_COMMIT: ${{ inputs.rc5_official_commit }}
         run: python3 scripts/ci/delivery_gate.py source
       - name: Validate documentation before full Delivery
         if: inputs.validation_scope == 'full'
@@ -128,7 +128,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ needs.source.outputs.tag }}
-          RC4_OFFICIAL_COMMIT: ${{ inputs.rc4_official_commit }}
+          RC5_OFFICIAL_COMMIT: ${{ inputs.rc5_official_commit }}
         run: python3 scripts/ci/build_candidate.py --arch ${{ matrix.arch }} --out .agent-state/ci-candidate/${{ matrix.arch }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -293,7 +293,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ needs.source.outputs.tag }}
-          RC4_OFFICIAL_COMMIT: ${{ inputs.rc4_official_commit }}
+          RC5_OFFICIAL_COMMIT: ${{ inputs.rc5_official_commit }}
         run: python3 scripts/ci/public_plugins.py verify --root .agent-state/public-plugin-reports
   publish:
     if: always() && inputs.validation_scope != 'hosts' && inputs.validation_scope != 'browser' && needs.source.outputs.publish == 'true' && needs.source.result == 'success' && needs.native.result == 'success' && needs.windows.result == 'success' && needs.macos.result == 'success' && needs.browser.result == 'success' && needs.launcher.result == 'success' && needs.public_plugins.result == 'success'
@@ -314,7 +314,7 @@ jobs:
       RELEASE_TAG: ${{ needs.source.outputs.tag }}
       RELEASE_SHA: ${{ needs.source.outputs.sha }}
       RC3_OFFICIAL_COMMIT: ${{ inputs.rc3_official_commit }}
-      RC4_OFFICIAL_COMMIT: ${{ inputs.rc4_official_commit }}
+      RC5_OFFICIAL_COMMIT: ${{ inputs.rc5_official_commit }}
       OFFICIAL_RELEASE: ${{ needs.source.outputs.official }}
       RELEASE_CADENCE_EXCEPTION_REASON: ${{ inputs.cadence_exception_reason }}
       GH_EVENT_NAME: ${{ github.event_name }}

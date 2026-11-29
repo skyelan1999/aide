@@ -18,7 +18,7 @@ import tempfile
 import uuid
 import zipfile
 
-import rc4_scope
+import rc5_scope
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / 'scripts/ci/public-plugins.lock.json'
@@ -51,7 +51,7 @@ def verify_report(report, lock, commit=None, arch=None):
         require(report.get('commit') == commit, 'Public plugin host commit differs')
     if arch is not None:
         require(report.get('architecture') == arch, 'Public plugin architecture differs')
-    prior = rc4_scope.plugin_evidence(lock, commit)
+    prior = rc5_scope.plugin_evidence(lock, commit)
     expected = {p['id']: p for p in lock['plugins']}
     rows = report.get('plugins', [])
     require(len(rows) == len(expected) and len({r.get('id') for r in rows}) == len(rows), 'Incomplete/duplicate plugin results')
@@ -124,7 +124,7 @@ def fetch_market(destination, lock):
 
 def run(image, out, market=None):
     lock = load_lock()
-    prior = rc4_scope.plugin_evidence(lock)
+    prior = rc5_scope.plugin_evidence(lock)
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
@@ -171,7 +171,7 @@ subprocess.run([sys.executable,'-m','pip','install','--user','--no-cache-dir','-
                                 '--mount', 'type=bind,src=' + str(market) + ',dst=/public-market,readonly',
                                 '-e', 'AIDE_BUILTIN_PLUGINS=', '-e', 'AIDE_RELEASE_PUBLIC_MARKET=/public-market',
                                 '-e', 'AIDE_PUBLIC_PLUGIN_EVIDENCE_DIR=/tmp/aide-public-evidence',
-                                '-e', 'AIDE_RC4_PLUGIN_PRIOR_EVIDENCE=' + json.dumps(prior), image, '-c', command],
+                                '-e', 'AIDE_RC5_PLUGIN_PRIOR_EVIDENCE=' + json.dumps(prior), image, '-c', command],
                                stdin=payload, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=1500)
         subprocess.run(['docker', 'cp', container + ':/tmp/aide-public-evidence/.', str(out)], check=True, timeout=60)
         functions = json.loads((out / 'functions.json').read_text())
