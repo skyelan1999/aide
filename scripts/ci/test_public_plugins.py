@@ -10,7 +10,7 @@ import zipfile
 from unittest.mock import patch
 
 import public_plugins as qa
-import rc5_scope
+import rc6_scope
 
 
 class PublicPluginGateTests(unittest.TestCase):
@@ -101,30 +101,32 @@ class PublicPluginGateTests(unittest.TestCase):
             qa.verify_report(report, lock)
 
 
-    def test_rc5_requires_exact_scoped_evidence_and_unaffected_fresh_checks(self):
+    def test_rc6_requires_exact_scoped_evidence_and_unaffected_fresh_checks(self):
         lock, report = self.fixture()
-        lock['marketRevision'] = report['marketRevision'] = rc5_scope.MARKET
-        for id, (digest, issue) in rc5_scope.PLUGIN_EVIDENCE.items():
+        lock['marketRevision'] = report['marketRevision'] = rc6_scope.MARKET
+        for id, (digest, issue) in rc6_scope.PLUGIN_EVIDENCE.items():
             lock['plugins'].append(dict(id=id, marketVersion='1.0.0', sha256=digest))
             report['plugins'].append(dict(
                 id=id, version='1.0.0', sha256=digest, inspection='pass',
                 installation='pass', function='prior-specialist', cases=[],
                 priorEvidence=f'https://github.com/skyelan1999/aide-pkg-shop/pull/{issue}'))
         sha = report['commit']
-        scope = dict(RC5_OFFICIAL_COMMIT=sha, GH_REPO='skyelan1999/aide',
+        scope = dict(RC6_SCOPED_COMMIT=sha, GH_REPO='skyelan1999/aide',
                      GITHUB_REF='refs/heads/main', GH_EVENT_NAME='workflow_dispatch',
-                     RELEASE_TAG=rc5_scope.TAG)
+                     RELEASE_TAG=rc6_scope.TAG, VALIDATION_SCOPE='full')
         from datetime import datetime, timezone
-        active = rc5_scope.active
+        active = rc6_scope.active
         fixed = datetime(2026, 11, 29, tzinfo=timezone.utc)
-        with patch.object(rc5_scope, 'active', side_effect=lambda sha: active(sha, fixed)):
-            with patch.dict(os.environ, dict(RC5_OFFICIAL_COMMIT='')):
+        with patch.object(rc6_scope, 'active', side_effect=lambda sha: active(sha, fixed)):
+            with patch.dict(os.environ, dict(RC6_SCOPED_COMMIT='')):
                 with self.assertRaises(ValueError):
                     qa.verify_report(report, lock, sha, 'arm64')
             with patch.dict(os.environ, scope):
                 qa.verify_report(report, lock, sha, 'arm64')
-                for broken_env in (dict(RELEASE_TAG='v0.1.19.0-RC4'),
-                                   dict(RC5_OFFICIAL_COMMIT='d' * 40), dict(GITHUB_REF='refs/heads/topic')):
+                with patch.dict(os.environ, dict(RELEASE_TAG='')):
+                    qa.verify_report(report, lock, sha, 'arm64')
+                for broken_env in (dict(RELEASE_TAG='v0.1.19.0-RC5'), dict(VALIDATION_SCOPE='hosts'),
+                                   dict(RC6_SCOPED_COMMIT='d' * 40), dict(GITHUB_REF='refs/heads/topic')):
                     with patch.dict(os.environ, broken_env), self.assertRaises(ValueError):
                         qa.verify_report(report, lock, sha, 'arm64')
                 for idx, change in ((0, {'function': 'prior-specialist'}), (1, {'function': 'pass'}),

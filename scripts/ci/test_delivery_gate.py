@@ -87,6 +87,29 @@ class DeliveryGateTests(unittest.TestCase):
                 with patch.dict(os.environ, {'RELEASE_TAG': self.tag}), self.assertRaisesRegex(ValueError, 'requires main'):
                     gate.source()
 
+    def test_rc6_full_rehearsal_checks_current_release_inputs_but_cannot_publish(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'outputs'
+            inputs = dict(GH_REPO='skyelan1999/aide', GITHUB_REF='refs/heads/main',
+                          GH_EVENT_NAME='workflow_dispatch', VALIDATION_SCOPE='full',
+                          RELEASE_TAG='', GITHUB_OUTPUT=str(output), RC6_SCOPED_COMMIT=self.sha)
+            def capture(args):
+                return self.sha if args == ['git', 'rev-parse', 'HEAD'] else ''
+            with patch.dict(os.environ, inputs, clear=True), \
+                    patch.object(gate, 'capture', side_effect=capture), \
+                    patch.object(gate.subprocess, 'run'), \
+                    patch.object(gate.rc6_scope, 'active', return_value=True), \
+                    patch.object(gate, 'expected_tag', return_value=gate.rc6_scope.TAG), \
+                    patch.object(gate, 'release_notes') as notes, \
+                    patch.object(gate, 'cadence') as cadence, patch.object(gate, 'market') as market:
+                gate.source()
+                result = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                self.assertEqual(result, dict(sha=self.sha, tag='', publish='false',
+                                              official='false', rc6_rehearsal='true'))
+                notes.assert_called_once_with(gate.rc6_scope.TAG)
+                cadence.assert_called_once()
+                market.assert_called_once()
+
     tag = 'v0.1.17.5-RC3'
     sha = 'a' * 40
 
