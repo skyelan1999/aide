@@ -3,12 +3,13 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"github.com/gorilla/websocket"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestNativePhoneHangupOnlyExplicitCurrentIntent(t *testing.T) {
@@ -129,19 +130,37 @@ func testSIPHangupEventOrder(t *testing.T, utterance string, transcriptFirst boo
 		}
 	}))
 	defer provider.Close()
+	handlerDone := make(chan struct{})
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(handlerDone)
 		r.SetPathValue("id", id)
 		a.assistantRealtimeSocketWithWork(w, r, func(ctx context.Context, _ string, h http.Header) (*websocket.Conn, *http.Response, error) {
 			return websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(provider.URL, "http"), h)
 		}, func(context.Context, string, string, string) string { t.Error("hangup dispatched work"); return "" })
 	}))
 	defer local.Close()
-	headers := http.Header{"Origin": {local.URL}, "X-Aide-SIP-Key": {sipFixtureKey}, "X-Aide-SIP-Call": {v["callId"].(string)}}
+	callID := v["callId"].(string)
+	headers := http.Header{"Origin": {local.URL}, "X-Aide-SIP-Key": {sipFixtureKey}, "X-Aide-SIP-Call": {callID}}
 	client, _, err := (&websocket.Dialer{Subprotocols: []string{"aide-realtime"}}).Dial("ws"+strings.TrimPrefix(local.URL, "http"), headers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	// httptest.Server.Close does not join a hijacked WebSocket handler.
+	// Wait for its deferred SIP receipt write before testApp removes TempDir.
+	waitHandler := func() bool {
+		select {
+		case <-handlerDone:
+			return true
+		case <-time.After(5 * time.Second):
+			return false
+		}
+	}
+	defer func() {
+		_ = client.Close()
+		if !waitHandler() {
+			t.Error("SIP relay handler did not finish cleanup")
+		}
+	}()
 	client.SetReadDeadline(time.Now().Add(3 * time.Second))
 	for {
 		var e map[string]any
@@ -162,5 +181,15 @@ func testSIPHangupEventOrder(t *testing.T, utterance string, transcriptFirst boo
 	case <-closed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("paid provider socket remained open")
+	}
+	if !waitHandler() {
+		t.Fatal("SIP relay handler did not finalize the call after hangup")
+	}
+	a.mu.Lock()
+	call := a.assistantSIPCalls[callID]
+	recordedClosed := call != nil && !call.Closed.IsZero()
+	a.mu.Unlock()
+	if !recordedClosed {
+		t.Fatal("SIP relay did not record the closed call")
 	}
 }
