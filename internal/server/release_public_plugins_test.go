@@ -68,6 +68,48 @@ func TestReleasePublicPluginEvidenceHandoff(t *testing.T) {
 	}
 }
 
+func releaseInstallCompareFromMarket(t *testing.T, a *App, revision string, raw []byte) {
+	t.Helper()
+	var s marketSnapshot
+	if err := json.Unmarshal(shippedMarket, &s); err != nil || s.Revision != revision {
+		t.Fatal("embedded catalog does not match frozen public inventory", err)
+	}
+	for _, p := range s.Catalog.Plugins {
+		if p.ID != "compare" {
+			continue
+		}
+		a.buildVersion = p.MinAideVersion
+		s.Fetched = time.Now().Unix()
+		s.Catalog.Plugins = []marketPlugin{p}
+		s.Catalog.PrivateListings = nil
+		cacheMarket(t, a, s)
+		root, err := a.marketRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		if err := skillCacheWrite(root, p.SHA256+".zip", raw); err != nil {
+			t.Fatal(err)
+		}
+		response := request(a, "GET", "/api/plugin-market", nil)
+		requireStatus(t, response, 200)
+		var result struct {
+			Plugins []struct {
+				ID              string
+				Compatible      bool
+				Incompatibility string
+			}
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil ||
+			len(result.Plugins) != 1 || result.Plugins[0].ID != p.ID || !result.Plugins[0].Compatible {
+			t.Fatalf("installed catalog must advertise compatibility at minimum host version: %v, %+v", err, result)
+		}
+		requireStatus(t, request(a, "POST", "/api/plugin-market/compare/install", marketInput(a, s)), http.StatusCreated)
+		return
+	}
+	t.Fatal("Compare missing from shipped catalog")
+}
+
 // Opt-in: only published public ZIPs, synthetic workspace/data and loopback
 // fixtures. Package bytes are installed unchanged through the real upload API.
 func TestReleasePublicPackageFunctions(t *testing.T) {
@@ -133,24 +175,29 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 			}
 			row["inspection"] = "pass"
 			a := testApp(t)
-			var body bytes.Buffer
-			form := multipart.NewWriter(&body)
-			part, err := form.CreateFormFile("bundle", p.ID+".zip")
-			if err != nil {
-				t.Fatal(err)
+			if p.ID == "compare" {
+				// Exercise the shipped catalog and trusted market install, not just ZIP upload.
+				releaseInstallCompareFromMarket(t, a, inventory.Revision, raw)
+			} else {
+				var body bytes.Buffer
+				form := multipart.NewWriter(&body)
+				part, err := form.CreateFormFile("bundle", p.ID+".zip")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = part.Write(raw); err != nil {
+					t.Fatal(err)
+				}
+				if err = form.Close(); err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest(http.MethodPost, "/api/plugins/bundle", &body)
+				req.Header.Set("Content-Type", form.FormDataContentType())
+				req.Header.Set("Authorization", "Bearer "+a.token)
+				w := httptest.NewRecorder()
+				a.Handler().ServeHTTP(w, req)
+				requireStatus(t, w, 201)
 			}
-			if _, err = part.Write(raw); err != nil {
-				t.Fatal(err)
-			}
-			if err = form.Close(); err != nil {
-				t.Fatal(err)
-			}
-			req := httptest.NewRequest(http.MethodPost, "/api/plugins/bundle", &body)
-			req.Header.Set("Content-Type", form.FormDataContentType())
-			req.Header.Set("Authorization", "Bearer "+a.token)
-			w := httptest.NewRecorder()
-			a.Handler().ServeHTTP(w, req)
-			requireStatus(t, w, 201)
 			a.runPluginHost(context.Background())
 			var found bool
 			for _, installed := range a.pluginRegistry.Plugins {
