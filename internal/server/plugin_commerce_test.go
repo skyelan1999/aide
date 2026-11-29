@@ -190,6 +190,9 @@ func TestPluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl(t *
 			t.Fatal("unexpected public package", p.ID)
 		}
 		delete(expected, p.ID)
+		if ok, reason := marketCompatible(p, p.MinAideVersion); !ok {
+			t.Fatalf("%s is incompatible on its advertised minimum %s: %s", p.ID, p.MinAideVersion, reason)
+		}
 		if p.Package == "" || p.Bytes == 0 || !marketSHA.MatchString(p.SHA256) || p.Distribution == "private" {
 			t.Fatal("old host cannot refresh public catalog")
 		}

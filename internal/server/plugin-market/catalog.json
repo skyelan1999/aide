@@ -1,5 +1,5 @@
 {
-  "revision": "2a6c609179b0b76abb49b47cee514d365fb78016",
+  "revision": "5d8971fdadb58a0e7b5704470aea865bedb064e8",
   "fetched": 0,
   "catalog": {
     "schemaVersion": 1,
@@ -313,7 +313,7 @@
         "id": "compare",
         "kind": "plugin",
         "name": "Compare · 商业版",
-        "description": "本地只读比较与 Git 日志。支持工作区和已授权的本地 Git 引用；需离线激活。",
+        "description": "本地只读比较与 Git 日志：分支树、提交拓扑和文件差异可双向联动，支持工作区及已授权的本地引用。可分类查看已缓存的 Gerrit、GitHub 和 GitLab 评审引用，不读取远端实时状态；需离线激活。",
         "version": "0.5.0",
         "author": "skyelan1999",
         "category": "workspace",
@@ -332,11 +332,7 @@
         ],
         "permissions": "读取用户选定文件、目录或本地 Git 版本；不 fetch、不修改仓库或比较输入。证据 ZIP 可能包含原文件副本。",
         "trustNotice": "专有商业软件，下载安装不代表获得使用授权。仅发布薄插件和审定的加密核心组件，不发布私有源、签发工具、发行私钥、内容密钥或客户授权。",
-        "features": [
-          "独立 Git 日志、分支树和拓扑图，查看提交与文件改动",
-          "工作区与本地引用切换；Git 日志与比较双向带入",
-          "分类展示已缓存的 Gerrit、GitHub 和 GitLab 评审引用，不包含远端实时检查"
-        ],
+        "features": [],
         "screenshots": [],
         "routing": {
           "keywords": [

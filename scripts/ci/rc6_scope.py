@@ -6,7 +6,7 @@ import re
 import subprocess
 
 TAG = 'v0.1.19.0-RC6'
-MARKET = '2a6c609179b0b76abb49b47cee514d365fb78016'
+MARKET = '5d8971fdadb58a0e7b5704470aea865bedb064e8'
 PLUGIN_EVIDENCE = {
     'compare': ('4402bb6e48a407cfa263dd7397655db90b345d8e5e0e0895a57adf3cc66657cb', 76),
     'pp-customer': ('efb458e126d7ba578625f9c0523fbe79bf52cd496a8cdc4034162978e181314a', 51),
