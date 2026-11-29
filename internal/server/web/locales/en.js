@@ -5079,6 +5079,7 @@ window.aideEnglish = {
     "额度正常": "Quota available",
     "来自插件：{0}": "From plugin: {0}",
     "仅支持计价": "Pricing only",
+    "API 协议": "API protocol",
     "官网查看余额": "View balance on Google",
     "Gemini API 预付余额请在 AI Studio 中查看。Aide 的本地费用估算不是账户余额。": "Check Gemini API prepaid credits in AI Studio. Aide's local cost estimate is not your account balance.",
     "打开 Google AI Studio 账单 ↗": "Open Google AI Studio Billing ↗",
