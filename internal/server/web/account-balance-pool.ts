@@ -47,6 +47,14 @@ interface Window {
 
 (function(root: any){
   'use strict';
+  function isOpenAIBillingPage(value: unknown): boolean {
+    if(typeof value!=='string')return false;
+    try {
+      const url=new URL(value);
+      return url.origin==='https://platform.openai.com'&&!url.username&&!url.password&&!url.search&&!url.hash
+        && /^\/(?:account|settings\/organization)\/billing\/overview\/?$/.test(url.pathname);
+    } catch {return false;}
+  }
   function amounts(response: any): BalanceAmount[] {
     return (response?.balance_infos || []).flatMap((info: any) => {
       const raw=info.total_balance;
@@ -126,9 +134,19 @@ interface Window {
     const available=(): boolean=>live()&&active()&&doc.visibilityState!=='hidden';
     const prefKey=(a: BalanceAccount,c: string): string=>'aide.balance-alarm.v1:'+JSON.stringify([initialScope,a.provider.id,a.key.id,c]);
     const readPref=(a: BalanceAccount,c: string): BalancePreference=>{if(a.preferences[c])return a.preferences[c];try{return preference(JSON.parse(storage.getItem(prefKey(a,c))),c);}catch{return preference(null,c);}};
+    const isLinuxClient=/^Linux(?:\s|$)/.test(root.navigator?.platform||'')
+      && !/Android/i.test(root.navigator?.userAgent||'') || root.navigator?.userAgentData?.platform==='Linux';
     function pageControls(account: BalanceAccount,page: any): void {
       account.pagePanel.replaceChildren();account.pagePanel.hidden=!page;
       if(!page)return;
+      // Linux has no Safari host bridge. Open the declared official page without
+      // preparing a source or exposing a stale automatic balance from another host.
+      if(isLinuxClient && isOpenAIBillingPage(page.url)) {
+        const manual=node('a','balance-pool-action',t('手动打开官网 ↗')) as HTMLAnchorElement;
+        manual.href=page.url;manual.target='_blank';manual.rel='noopener noreferrer';
+        account.pagePanel.append(node('p','balance-pool-caption',t('Linux 请在系统浏览器查看 OpenAI 官网余额，暂不自动同步。')),manual);
+        return;
+      }
       const post=async(action: string,extra={}): Promise<any>=>api('/provider-page-balance',{method:'POST',body:JSON.stringify({providerId:account.provider.id,keyId:account.key.id,action,...extra}),signal:controller.signal});
       const perform=async(action: string,extra={}): Promise<void>=>{try{await post(action,extra);if(live())await load(account);}catch{if(live())account.error.textContent=t('官网余额操作失败，请检查解锁与桥接状态');}};
       const help=node('details','') as HTMLDetailsElement,summary=node('summary','',t('官网同步说明'));help.open=!!account.pageExpanded;
@@ -232,6 +250,12 @@ interface Window {
         if(result.supported!==false&&(result.providerId!==account.provider.id||result.keyId!==account.key.id))throw new Error('identity mismatch');
         account.source.textContent=typeof result.supporter==='string'?t('来自插件：{0}',result.supporter.slice(0,128)):'';
         pageControls(account,result.pageBalance);
+        if(isLinuxClient && isOpenAIBillingPage(result.pageBalance?.url)) {
+          account.last=null;account.gauges=[];account.stale=false;account.updated=Date.now();
+          account.card.dataset.state='pending';account.credentials.hidden=true;
+          account.badge.textContent=t('官网查看余额');account.body.replaceChildren();
+          account.footer.textContent=t('未同步官网余额');report();return;
+        }
         if(result.kind==='quota'&&result.checkedAt&&(!Number.isFinite(Date.parse(result.checkedAt))||Math.abs(Date.now()-Date.parse(result.checkedAt))>120000))throw new Error('stale quota');
         account.credentials.hidden=!result.billingCredentialsRequired&&result.balanceAuth!=='aliyun-rpc';
         account.updated=Date.now();account.stale=false;
