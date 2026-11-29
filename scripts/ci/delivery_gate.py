@@ -15,7 +15,7 @@ import subprocess
 from build_candidate import verification_plan
 from public_plugins import load_lock, verify_report
 import release_evidence
-import rc4_scope
+import rc5_scope
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -96,7 +96,7 @@ def rc3_official_scope(now=None):
 def backlog():
     repo = os.environ['GH_REPO']
     require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo), 'Invalid repository')
-    official_rc = rc3_official_scope() or rc4_scope.active()
+    official_rc = rc3_official_scope() or rc5_scope.active()
     opened = []
     for endpoint, label in (('pulls', 'PR'), ('issues', 'Issue')):
         pages = json.loads(capture(['gh', 'api', '--paginate', '--slurp',
@@ -153,15 +153,15 @@ def source():
         subprocess.run(['git', 'merge-base', '--is-ancestor', 'origin/main', sha], cwd=ROOT, check=True)
     exception = os.environ.get('RELEASE_CADENCE_EXCEPTION_REASON', '').strip()
     require(not exception or bool(tag), 'Cadence exception reason requires a release tag')
-    require(not (os.environ.get('RC3_OFFICIAL_COMMIT') and os.environ.get('RC4_OFFICIAL_COMMIT')), 'Conflicting release authorizations')
+    require(not (os.environ.get('RC3_OFFICIAL_COMMIT') and os.environ.get('RC5_OFFICIAL_COMMIT')), 'Conflicting release authorizations')
     if tag:
         require(tag == expected_tag(), 'Release tag must match scripts/version.sh')
         require(capture(['git', 'rev-parse', 'refs/tags/' + tag + '^{}']) == sha, 'Release tag must identify this main commit')
         release_notes(tag)
         cadence()
         market()
-        rc4_scope.plugin_evidence(load_lock(), sha)
-    official = rc3_official_scope() or rc4_scope.active(sha)
+        rc5_scope.plugin_evidence(load_lock(), sha)
+    official = rc3_official_scope() or rc5_scope.active(sha)
     output = (f'sha={sha}\ntag={tag}\npublish={str(bool(tag)).lower()}\n'
               f'official={str(official).lower()}\n')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
