@@ -290,3 +290,12 @@ func TestGeminiProtocolIsExplicitAndPromptBlockIsExplained(t *testing.T) {
 func ioNopCloser(value string) io.ReadCloser {
 	return io.NopCloser(strings.NewReader(value))
 }
+
+func TestGeminiStreamPromptBlockIsExplained(t *testing.T) {
+	input := strings.NewReader("data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\n")
+	var out strings.Builder
+	err := translateGeminiStream(input, func(b []byte) error { _, err := out.Write(b); return err })
+	if err == nil || !strings.Contains(err.Error(), "SAFETY") || strings.Contains(out.String(), "[DONE]") {
+		t.Fatalf("stream silently swallowed prompt block: err=%v output=%q", err, out.String())
+	}
+}

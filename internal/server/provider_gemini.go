@@ -504,6 +504,10 @@ func translateGeminiStream(body io.Reader, on func([]byte) error) error {
 		if json.Unmarshal([]byte(payload), &native) != nil {
 			continue
 		}
+		if len(native.Candidates) == 0 && native.PromptFeedback.BlockReason != "" {
+			_, _, _, _, _, err := geminiChatResult(native, state.nextCallIndex)
+			return err
+		}
 		choices := []any{}
 		if native.ResponseID != "" {
 			state.responseID = native.ResponseID
