@@ -21,6 +21,10 @@ func providerAssistantMessage(cfg Settings, text string, calls []ToolCall, usage
 		m.ResponseItems = usage.responseOutput.Output
 		m.ResponseModel = cfg.Model
 	}
+	if usesGemini(cfg) && usage.responseOutput != nil && usage.responseOutput.GeminiContent != nil {
+		m.ResponseItems = usage.responseOutput.GeminiContent.Parts
+		m.ResponseModel = cfg.Model
+	}
 	return m
 }
 
@@ -93,9 +97,10 @@ func buildResponsesBody(cfg Settings, messages []Message, params ProfileParams, 
 }
 
 type openAIResponse struct {
-	Status string            `json:"status"`
-	Output []json.RawMessage `json:"output"`
-	Usage  struct {
+	Status        string            `json:"status"`
+	Output        []json.RawMessage `json:"output"`
+	GeminiContent *geminiContent    `json:"aide_gemini,omitempty"`
+	Usage         struct {
 		Input        int `json:"input_tokens"`
 		Output       int `json:"output_tokens"`
 		Total        int `json:"total_tokens"`

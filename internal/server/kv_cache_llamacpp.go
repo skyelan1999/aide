@@ -226,6 +226,10 @@ func withoutKVCache(ctx context.Context) context.Context {
 // prepareKVCacheRequest is called only after the provider body has been fully
 // built. Disabled, bypassed or unadapted providers return without changing the body.
 func prepareKVCacheRequest(ctx context.Context, cfg Settings, messages []Message, body map[string]any) (*kvCacheLease, error) {
+	if usesGemini(cfg) {
+		// Gemini native caching is provider-managed; never inject OpenAI/local-engine fields.
+		return &kvCacheLease{}, nil
+	}
 	m := cfg.kvCache
 	if m == nil {
 		return &kvCacheLease{}, nil

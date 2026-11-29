@@ -335,7 +335,10 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	rateMeter := newSessionRequestOutputMeter(ctx)
 	body := buildChatBody(cfg, messages, params, tools, false)
 	endpoint := "/chat/completions"
-	if usesOpenAIResponses(cfg) {
+	if usesGemini(cfg) {
+		body = buildGeminiBody(cfg, messages, params, tools)
+		endpoint = geminiEndpoint(cfg, false)
+	} else if usesOpenAIResponses(cfg) {
 		body = buildResponsesBody(cfg, messages, params, tools, false)
 		endpoint = "/responses"
 	}
@@ -359,7 +362,11 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		if usesGemini(cfg) {
+			req.Header.Set("X-goog-api-key", cfg.APIKey)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		}
 	}
 	client := &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
@@ -369,6 +376,11 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	defer func() { resp.Body.Close() }()
 	if usesOpenAIResponses(cfg) && resp.StatusCode == http.StatusOK {
 		if err := normalizeOpenAIResponse(resp, false); err != nil {
+			return "", nil, TokenUsage{}, err
+		}
+	}
+	if usesGemini(cfg) && resp.StatusCode == http.StatusOK {
+		if err := normalizeGeminiResponse(resp, false); err != nil {
 			return "", nil, TokenUsage{}, err
 		}
 	}
@@ -451,10 +463,11 @@ type streamChunk struct {
 			Content          string `json:"content"`
 			ReasoningContent string `json:"reasoning_content"` // DeepSeek 等模型的思考链：独立于正文，不进最终回答
 			ToolCalls        []struct {
-				Index    int    `json:"index"`
-				ID       string `json:"id"`
-				Type     string `json:"type"`
-				Function struct {
+				Index          int    `json:"index"`
+				ID             string `json:"id"`
+				ProviderCallID string `json:"providerCallId"`
+				Type           string `json:"type"`
+				Function       struct {
 					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
 				} `json:"function"`
@@ -502,7 +515,10 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	}
 	body := buildChatBody(cfg, messages, params, tools, true)
 	endpoint := "/chat/completions"
-	if usesOpenAIResponses(cfg) {
+	if usesGemini(cfg) {
+		body = buildGeminiBody(cfg, messages, params, tools)
+		endpoint = geminiEndpoint(cfg, true)
+	} else if usesOpenAIResponses(cfg) {
 		body = buildResponsesBody(cfg, messages, params, tools, true)
 		endpoint = "/responses"
 	}
@@ -523,7 +539,11 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "text/event-stream")
 		if cfg.APIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+			if usesGemini(cfg) {
+				req.Header.Set("X-goog-api-key", cfg.APIKey)
+			} else {
+				req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+			}
 		}
 		client := &http.Client{Timeout: providerStreamTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
 		return client.Do(req)
@@ -539,7 +559,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if err != nil {
 		return "", nil, TokenUsage{}, "", fmt.Errorf("模型连接失败: %w", err)
 	}
-	if resp.StatusCode == 400 && !usesOpenAIResponses(cfg) {
+	if resp.StatusCode == 400 && !usesOpenAIResponses(cfg) && !usesGemini(cfg) {
 		// 兼容性重试：去掉 stream_options 再试一次（只重试 400，且只此一次）。
 		resp.Body.Close()
 		delete(body, "stream_options")
@@ -558,6 +578,11 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	defer func() { resp.Body.Close() }()
 	if usesOpenAIResponses(cfg) && resp.StatusCode == http.StatusOK {
 		if err := normalizeOpenAIResponse(resp, true); err != nil {
+			return "", nil, TokenUsage{}, "", err
+		}
+	}
+	if usesGemini(cfg) && resp.StatusCode == http.StatusOK {
+		if err := normalizeGeminiResponse(resp, true); err != nil {
 			return "", nil, TokenUsage{}, "", err
 		}
 	}
@@ -690,6 +715,9 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			if tc.ID != "" {
 				slot.ID = tc.ID
 			}
+			if tc.ProviderCallID != "" {
+				slot.ProviderCallID = tc.ProviderCallID
+			}
 			if tc.Type != "" {
 				slot.Type = tc.Type
 			}
@@ -782,6 +810,7 @@ func mimoAuthenticationError(baseURL string, status int) error {
 func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	baseURL := a.settings.BaseURL
+	protocol := a.settings.Protocol
 	key, _ := a.modelAPIKeyLocked() // 存储的 key 从加密 vault 取；未配置/未解锁时为空，由显式入参覆盖
 	a.mu.Unlock()
 	if r.Method == http.MethodPost {
@@ -790,12 +819,16 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 			APIKey     string `json:"apiKey"`
 			ClearKey   bool   `json:"clearKey"`
 			ProviderID string `json:"providerId"`
+			Protocol   string `json:"protocol"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			fail(w, 400, err)
 			return
 		}
 		requested := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+		if strings.TrimSpace(in.Protocol) != "" {
+			protocol = strings.TrimSpace(in.Protocol)
+		}
 		if in.ProviderID != "" {
 			a.mu.Lock()
 			providerFound := false
@@ -806,6 +839,9 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				providerFound = true
+				if strings.TrimSpace(in.Protocol) == "" {
+					protocol = provider.Protocol
+				}
 				if requested == "" {
 					requested = provider.BaseURL
 				}
@@ -848,6 +884,15 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	if strings.EqualFold(strings.TrimSpace(protocol), providerProtocolGemini) {
+		ids, err := fetchGeminiModels(ctx, baseURL, key)
+		if err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("获取模型列表失败: %w", err))
+			return
+		}
+		jsonOut(w, http.StatusOK, map[string]any{"models": ids})
+		return
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(baseURL, "/")+"/models", nil)
 	if err != nil {
 		fail(w, 500, err)
@@ -876,6 +921,7 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	ids := []string{}
 	var out struct {
 		Data []struct {
 			ID string `json:"id"`
@@ -885,10 +931,9 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("模型列表返回格式无法解析"))
 		return
 	}
-	ids := make([]string, 0, len(out.Data))
-	for _, m := range out.Data {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
+	for _, model := range out.Data {
+		if model.ID != "" {
+			ids = append(ids, model.ID)
 		}
 	}
 	if len(ids) == 0 {
