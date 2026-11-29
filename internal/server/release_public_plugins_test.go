@@ -31,6 +31,43 @@ type releasePublicPlugin struct {
 	Bytes   int    `json:"bytes"`
 }
 
+const releasePublicPriorEvidenceEnv = "AIDE_PUBLIC_PLUGIN_PRIOR_EVIDENCE"
+
+func releasePublicPriorEvidence(t *testing.T) map[string]string {
+	t.Helper()
+	prior := map[string]string{}
+	if raw := os.Getenv(releasePublicPriorEvidenceEnv); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &prior); err != nil {
+			t.Fatal("invalid specialist evidence mapping", err)
+		}
+	}
+	return prior
+}
+
+// Check the actual Python runner's environment assignment against the Go
+// receiving path without running Docker or installing the whole marketplace.
+func TestReleasePublicPluginEvidenceHandoff(t *testing.T) {
+	const source = "https://github.com/skyelan1999/aide-pkg-shop/pull/76"
+	cmd := exec.Command("python3", "-B", "-c", "from public_plugins import plugin_evidence_env; print(plugin_evidence_env({'compare': '"+source+"'}))")
+	cmd.Dir = "../../scripts/ci"
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("obtain release runner evidence environment: %v", err)
+	}
+	name, value, ok := strings.Cut(strings.TrimSpace(string(output)), "=")
+	if !ok || name != releasePublicPriorEvidenceEnv {
+		t.Fatalf("release runner did not emit the evidence environment variable consumed by Go: %q", name)
+	}
+	t.Setenv(name, value)
+	if prior := releasePublicPriorEvidence(t); len(prior) != 1 || prior["compare"] != source {
+		t.Fatalf("release runner's specialist evidence did not reach Go: %v", prior)
+	}
+	t.Setenv(name, "")
+	if prior := releasePublicPriorEvidence(t); len(prior) != 0 {
+		t.Fatal("unexpected specialist evidence for an ordinary release")
+	}
+}
+
 // Opt-in: only published public ZIPs, synthetic workspace/data and loopback
 // fixtures. Package bytes are installed unchanged through the real upload API.
 func TestReleasePublicPackageFunctions(t *testing.T) {
@@ -49,12 +86,7 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 	if json.Unmarshal(lock, &inventory) != nil || len(inventory.Plugins) == 0 {
 		t.Fatal("invalid public inventory")
 	}
-	prior := map[string]string{}
-	if raw := os.Getenv("AIDE_RC4_PLUGIN_PRIOR_EVIDENCE"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &prior); err != nil {
-			t.Fatal("invalid specialist evidence mapping", err)
-		}
-	}
+	prior := releasePublicPriorEvidence(t)
 	report := map[string]any{"status": "fail", "marketRevision": inventory.Revision, "plugins": []map[string]any{}}
 	var rows []map[string]any
 	defer func() {
