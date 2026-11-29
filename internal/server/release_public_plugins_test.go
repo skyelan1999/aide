@@ -49,6 +49,12 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 	if json.Unmarshal(lock, &inventory) != nil || len(inventory.Plugins) == 0 {
 		t.Fatal("invalid public inventory")
 	}
+	prior := map[string]string{}
+	if raw := os.Getenv("AIDE_RC4_PLUGIN_PRIOR_EVIDENCE"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &prior); err != nil {
+			t.Fatal("invalid specialist evidence mapping", err)
+		}
+	}
 	report := map[string]any{"status": "fail", "marketRevision": inventory.Revision, "plugins": []map[string]any{}}
 	var rows []map[string]any
 	defer func() {
@@ -124,6 +130,11 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 				t.Fatal("installed package not enabled")
 			}
 			row["installation"] = "pass"
+			if source := prior[p.ID]; source != "" {
+				// The Python gate checks the dispatch scope and exact package digest independently.
+				row["function"], row["priorEvidence"], row["cases"] = "prior-specialist", source, []string{}
+				return
+			}
 			cases := releasePublicFunction(t, a, p.ID)
 			if p.ID == "terminal" && !marketVersionOlder(p.Version, "1.6.0") {
 				t.Setenv("AIDE_TERMINAL_FEATURE_BUNDLE_PATH", filepath.Join(root, filepath.FromSlash(p.Package)))

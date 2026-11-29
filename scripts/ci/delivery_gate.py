@@ -15,6 +15,7 @@ import subprocess
 from build_candidate import verification_plan
 from public_plugins import load_lock, verify_report
 import release_evidence
+import rc4_scope
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -95,7 +96,7 @@ def rc3_official_scope(now=None):
 def backlog():
     repo = os.environ['GH_REPO']
     require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo), 'Invalid repository')
-    official_rc3 = rc3_official_scope()
+    official_rc = rc3_official_scope() or rc4_scope.active()
     opened = []
     for endpoint, label in (('pulls', 'PR'), ('issues', 'Issue')):
         pages = json.loads(capture(['gh', 'api', '--paginate', '--slurp',
@@ -109,10 +110,10 @@ def backlog():
             if endpoint == 'issues' and 'pull_request' in entry:
                 continue
             opened.append(f"{label} #{entry['number']}")
-    blocked = [item for item in opened if not official_rc3 or item not in RC3_BACKLOG]
+    blocked = [item for item in opened if not official_rc or item not in RC3_BACKLOG]
     require(not blocked, f"Release backlog is not clear ({len(blocked)} open): " + ', '.join(blocked))
-    if official_rc3:
-        print('PASS: scoped official RC3 disposition; open and deferred: ' + (', '.join(opened) or 'none'))
+    if official_rc:
+        print('PASS: scoped official RC disposition; open and deferred: ' + (', '.join(opened) or 'none'))
     else:
         print(f'PASS: {repo} has no open pull requests or issues')
 
@@ -152,13 +153,15 @@ def source():
         subprocess.run(['git', 'merge-base', '--is-ancestor', 'origin/main', sha], cwd=ROOT, check=True)
     exception = os.environ.get('RELEASE_CADENCE_EXCEPTION_REASON', '').strip()
     require(not exception or bool(tag), 'Cadence exception reason requires a release tag')
+    require(not (os.environ.get('RC3_OFFICIAL_COMMIT') and os.environ.get('RC4_OFFICIAL_COMMIT')), 'Conflicting release authorizations')
     if tag:
         require(tag == expected_tag(), 'Release tag must match scripts/version.sh')
         require(capture(['git', 'rev-parse', 'refs/tags/' + tag + '^{}']) == sha, 'Release tag must identify this main commit')
         release_notes(tag)
         cadence()
         market()
-    official = rc3_official_scope()
+        rc4_scope.plugin_evidence(load_lock(), sha)
+    official = rc3_official_scope() or rc4_scope.active(sha)
     output = (f'sha={sha}\ntag={tag}\npublish={str(bool(tag)).lower()}\n'
               f'official={str(official).lower()}\n')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
@@ -232,7 +235,7 @@ def artifacts(root):
     notes = {'tag': tag, 'commit': sha, 'sourceSHA256': source_hash, 'pluginsBundled': False,
              'architectures': ['linux/arm64', 'linux/amd64'], 'assets': expected,
              'optionalDevelopmentTools': True, 'cadence': 'at most one public release every 7 days',
-             'checks': 'Full race/vet with runtime inventory; native ARM64/AMD64 runtime and SDK; every frozen public package installed and function-tested; 48 cross-browser cells; Windows PowerShell 5.1/7, signed macOS ARM/Intel bridge; clean Linux lifecycle; all-layer privacy, import, CRC and SHA256.',
+             'checks': 'Full race/vet with runtime inventory; native ARM64/AMD64 runtime and SDK; every frozen public package inspected and installed, with function coverage recorded separately; 48 cross-browser cells; Windows PowerShell 5.1/7, signed macOS ARM/Intel bridge; clean Linux lifecycle; all-layer privacy, import, CRC and SHA256.',
              'limits': 'No native Windows/macOS Docker Desktop lifecycle, paid-provider or physical-device acceptance; no production deployment. Optional integration skips remain explicit in RELEASE-VALIDATION.json.'}
     (root / 'RELEASE-NOTES.md').write_text(release_notes(tag))
     (root / 'RELEASE-ASSETS.txt').write_text(json.dumps(notes, ensure_ascii=False, indent=2) + '\n')

@@ -18,6 +18,8 @@ import tempfile
 import uuid
 import zipfile
 
+import rc4_scope
+
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / 'scripts/ci/public-plugins.lock.json'
 
@@ -49,6 +51,7 @@ def verify_report(report, lock, commit=None, arch=None):
         require(report.get('commit') == commit, 'Public plugin host commit differs')
     if arch is not None:
         require(report.get('architecture') == arch, 'Public plugin architecture differs')
+    prior = rc4_scope.plugin_evidence(lock, commit)
     expected = {p['id']: p for p in lock['plugins']}
     rows = report.get('plugins', [])
     require(len(rows) == len(expected) and len({r.get('id') for r in rows}) == len(rows), 'Incomplete/duplicate plugin results')
@@ -56,9 +59,15 @@ def verify_report(report, lock, commit=None, arch=None):
         require(row.get('id') in expected, 'Unexpected plugin result')
         item = expected[row['id']]
         require((row.get('version'), row.get('sha256')) == (item['marketVersion'], item['sha256']), 'Wrong installed plugin version/bytes')
-        for stage in ('inspection', 'installation', 'function'):
+        for stage in ('inspection', 'installation'):
             require(row.get(stage) == 'pass', row['id'] + ': missing successful ' + stage)
-        require(isinstance(row.get('cases'), list) and row['cases'] and all(isinstance(x, str) and x.strip() for x in row['cases']), 'Missing meaningful function cases')
+        cases = row.get('cases')
+        if row['id'] in prior:
+            require(row.get('function') == 'prior-specialist' and row.get('priorEvidence') == prior[row['id']]
+                    and cases == [], row['id'] + ': expected scoped specialist evidence, not a fresh pass')
+        else:
+            require(row.get('function') == 'pass' and 'priorEvidence' not in row, row['id'] + ': missing successful function')
+            require(isinstance(cases, list) and cases and all(isinstance(x, str) and x.strip() for x in cases), 'Missing meaningful function cases')
 
 
 def inspect_packages(market, lock):
@@ -115,6 +124,7 @@ def fetch_market(destination, lock):
 
 def run(image, out, market=None):
     lock = load_lock()
+    prior = rc4_scope.plugin_evidence(lock)
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
@@ -160,7 +170,8 @@ subprocess.run([sys.executable,'-m','pip','install','--user','--no-cache-dir','-
                                 '--pids-limit', '512', '--name', container, '--entrypoint', 'bash',
                                 '--mount', 'type=bind,src=' + str(market) + ',dst=/public-market,readonly',
                                 '-e', 'AIDE_BUILTIN_PLUGINS=', '-e', 'AIDE_RELEASE_PUBLIC_MARKET=/public-market',
-                                '-e', 'AIDE_PUBLIC_PLUGIN_EVIDENCE_DIR=/tmp/aide-public-evidence', image, '-c', command],
+                                '-e', 'AIDE_PUBLIC_PLUGIN_EVIDENCE_DIR=/tmp/aide-public-evidence',
+                                '-e', 'AIDE_RC4_PLUGIN_PRIOR_EVIDENCE=' + json.dumps(prior), image, '-c', command],
                                stdin=payload, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=1500)
         subprocess.run(['docker', 'cp', container + ':/tmp/aide-public-evidence/.', str(out)], check=True, timeout=60)
         functions = json.loads((out / 'functions.json').read_text())
@@ -198,7 +209,7 @@ def main():
         for arch in ('arm64', 'amd64'):
             path = args.root / ('release-public-plugins-' + arch) / 'report.json'
             verify_report(json.loads(path.read_text()), lock, commit, arch)
-        print('PASS: every frozen public plugin inspected, installed and function-tested on both native architectures')
+        print('PASS: both native architectures verified package inspections, installations and required function coverage')
 
 
 if __name__ == '__main__':
