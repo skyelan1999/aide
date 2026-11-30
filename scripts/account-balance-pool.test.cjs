@@ -209,3 +209,42 @@ test('Linux does not present an unrelated or credentialed website as OpenAI bill
   assert(!f.all('a').some(link=>link.textContent==='手动打开官网 ↗'&&link.href));
  }
 });
+
+test('Windows Edge/WebView2 and browsers without client hints offer the official link without Safari actions',async()=>{
+ const url='https://platform.openai.com/settings/organization/billing/overview';
+ for(const navigator of [{userAgentData:{platform:'Windows'}},{platform:'Win32'}]){
+  const requests=[];
+  const f=fixture(async(path,options)=>{
+   requests.push([path,options.method]);
+   return {supported:true,providerId:'provider',keyId:'0',balance_infos:[{currency:'USD',total_balance:50}],
+    pageBalance:{url,state:'confirm',pendingId:'preview-to-ignore',enabled:true,accountLabel:'Do not show'}};
+  },{count:1,navigator});
+  await f.start();
+  assert.deepEqual(requests,[['/balance?providerId=provider&keyId=0',undefined]]);
+  const link=f.all('a').find(e=>e.textContent==='手动打开官网 ↗');
+  assert.equal(link.href,url);
+  assert.equal(link.target,'_blank');
+  assert.equal(link.rel,'noopener noreferrer');
+  assert(!f.all('button').some(e=>/关联|重试读取|自动查询/.test(e.textContent)));
+  assert(!f.all('div').some(e=>e.className==='balance-amount'));
+  assert(!JSON.stringify(f.pool).includes('Do not show'));
+  assert(JSON.stringify(f.pool).includes('未同步官网余额'));
+ }
+});
+
+test('macOS retains native Safari OpenAI association for the same official billing page',async()=>{
+ const url='https://platform.openai.com/settings/organization/billing/overview';
+ const actions=[];
+ const f=fixture(async(path,options)=>{
+  if(path==='/provider-page-balance'){
+   const {action}=JSON.parse(options.body);actions.push(action);
+   return action==='prepare'?{openURL:url+'#aide-balance-'+'a'.repeat(32)}:{opened:true};
+  }
+  return {supported:true,providerId:'provider',keyId:'0',balance_infos:[],pageBalance:{url,state:'setup',enabled:false}};
+ },{count:1,navigator:{platform:'MacIntel'}});
+ await f.start();
+ const connect=f.all('button').find(e=>e.textContent==='关联官网余额');
+ assert(connect);
+ await connect.onclick();
+ assert.deepEqual(actions,['prepare','open','read']);
+});

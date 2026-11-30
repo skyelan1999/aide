@@ -23,9 +23,9 @@ function fixture() {
   context.window.window = context.window;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync('internal/server/web/markdown-code.js', 'utf8'), context);
-  const code = () => ({
-    className: 'language-cmake', classList: { add() {} }, dataset: {}, isConnected: true,
-    textContent: 'project(sample)', innerHTML: '',
+  const code = (language = 'cmake', textContent = 'project(sample)') => ({
+    className: 'language-' + language, classList: { add() {} }, dataset: {}, isConnected: true,
+    textContent, innerHTML: '',
   });
   return { api: context.window.AideMarkdownCode, scripts, engine, code };
 }
@@ -57,4 +57,26 @@ test('initial HTML defers grammars and heavy document libraries', () => {
   assert(!index.includes('<script src="/vendor/docx-preview/docx-preview.min.js'));
   assert(app.includes("ensureVendorScript('/vendor/jszip.min.js?v=67'"));
   assert(app.includes("ensureVendorScript('/vendor/docx-preview/docx-preview.min.js?v=67'"));
+});
+
+test('CSV and unknown code fences do not request nonexistent assets', async () => {
+  const { api, scripts, code } = fixture();
+  const csv = code('csv', 'name,score\nAlice,5');
+  const unsupported = code('made-up-language', '<not-html>');
+  const body = { querySelectorAll: selector => selector === 'pre > code' ? [csv, unsupported] : [] };
+  await api.decorate(body);
+  assert.equal(scripts.length, 0);
+  assert.equal(csv.textContent, 'name,score\nAlice,5');
+  assert.equal(csv.innerHTML, '');
+  assert.equal(unsupported.dataset.highlightLanguage, undefined);
+});
+
+test('lazy grammar allowlist exactly matches shipped assets', () => {
+  const source = fs.readFileSync('internal/server/web/markdown-code.ts', 'utf8');
+  const list = source.match(/const BUNDLED_LANGUAGES = new Set\(\[([\s\S]*?)\]\);/);
+  assert.ok(list);
+  const declared = Array.from(list[1].matchAll(/'([^']+)'/g), m => m[1]).sort();
+  const installed = fs.readdirSync('internal/server/web/vendor/highlight.js/languages')
+    .filter(name => name.endsWith('.min.js')).map(name => name.slice(0, -7)).sort();
+  assert.deepEqual(declared, installed);
 });
