@@ -224,3 +224,36 @@ func TestAidePersonaDetailBrowser(t *testing.T) {
 	}
 	t.Log(string(output))
 }
+
+func TestPersonalityDetailExplainsProviderFailuresWithoutEchoingResponse(t *testing.T) {
+	a := testApp(t)
+	var code atomic.Int32
+	const secret = "synthetic-secret-must-not-appear"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, int(code.Load()), map[string]any{"error": map[string]string{"message": secret}})
+	}))
+	defer srv.Close()
+	a.settings.BaseURL, a.settings.Model = srv.URL, "detail-fixture"
+	for _, id := range []string{personaAide, personaXiaomi} {
+		requireStatus(t, request(a, "PUT", "/api/personality", map[string]any{"id": id, "prompt": personaDetailOriginal, "enabled": true}), 200)
+		for _, tc := range []struct {
+			code int32
+			want string
+		}{{401, "HTTP 401"}, {403, "HTTP 403"}, {404, "HTTP 404"}, {429, "HTTP 429"}, {500, "HTTP 500"}} {
+			code.Store(tc.code)
+			resp := request(a, "POST", "/api/personality/evolve", map[string]string{"id": id})
+			requireStatus(t, resp, 400)
+			body := resp.Body.String()
+			if !strings.Contains(body, tc.want) || !strings.Contains(body, "原性格未变") || strings.Contains(body, secret) || strings.Contains(body, srv.URL) {
+				t.Fatalf("unexpected result for %s/%d: %s", id, tc.code, body)
+			}
+			a.mu.Lock()
+			actual := a.personalityLocked(id)
+			note := a.personalityStateLocked(id).LastAttemptNote
+			a.mu.Unlock()
+			if actual.Prompt != personaDetailOriginal || actual.Evolutions != 0 || !strings.Contains(note, tc.want) || strings.Contains(note, secret) {
+				t.Fatalf("unexpected persona/audit for %s/%d", id, tc.code)
+			}
+		}
+	}
+}

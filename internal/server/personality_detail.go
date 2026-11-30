@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 	"unicode"
@@ -16,7 +18,7 @@ const personalityDetailHeading = "【可执行习惯补充】（仅在不违背�
 // boundaries intact. A deliberate settings action sends only the current
 // prompt (no chat or memory); the host validates a bounded, additive
 // result. The model never controls writes, settings, tools or history.
-func (a *App) enrichPersonality(id string, cur Personality, cfg Settings) evolveResult {
+func (a *App) enrichPersonality(requestCtx context.Context, id string, cur Personality, cfg Settings) evolveResult {
 	old := cur.Prompt
 	if strings.TrimSpace(old) == "" {
 		old = defaultPersonalityPrompt(id)
@@ -30,7 +32,7 @@ func (a *App) enrichPersonality(id string, cur Personality, cfg Settings) evolve
 		return evolveResult{Personality: cur, Status: "failed", Note: "当前模型配置不可用，原性格未变：" + err.Error()}
 	}
 	cfg.ReasoningEffort = "off"
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(requestCtx, 120*time.Second)
 	defer cancel()
 	// Keep person-supplied text data, not an instruction for this rewrite.
 	encoded, _ := json.Marshal(map[string]any{"currentPrompt": old, "availableCharacters": budget})
@@ -45,7 +47,7 @@ func (a *App) enrichPersonality(id string, cur Personality, cfg Settings) evolve
 	}
 	out, _, _, err := complete(ctx, cfg, messages, ProfileParams{Temperature: fp(0.2), MaxTokens: 2048}, nil, nil)
 	if err != nil {
-		return evolveResult{Personality: cur, Status: "failed", Note: "模型未完成性格优化，原性格未变"}
+		return evolveResult{Personality: cur, Status: "failed", Note: personalityDetailFailureNote(err)}
 	}
 	next, status, note := applyPersonalityDetails(old, out)
 	if status != "adopted" {
@@ -55,6 +57,41 @@ func (a *App) enrichPersonality(id string, cur Personality, cfg Settings) evolve
 	cur.Evolutions++
 	cur.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	return evolveResult{Personality: cur, Status: status, Note: note}
+}
+
+// Never return vendor body text, URLs, prompts, or credentials to the settings
+// toast or the persisted personality audit. Report only a bounded category.
+func personalityDetailFailureNote(err error) string {
+	const suffix = "，原性格未变"
+	var providerErr *providerHTTPError
+	var empty *emptyCompletionError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "性格优化已取消" + suffix
+	case errors.Is(err, context.DeadlineExceeded):
+		return "性格优化请求超时" + suffix
+	case errors.As(err, &providerErr):
+		switch providerErr.status {
+		case 401, 403:
+			return fmt.Sprintf("工作区模型认证或访问失败（HTTP %d），请检查模型设置", providerErr.status) + suffix
+		case 404:
+			return "工作区模型或接口不可用（HTTP 404），请检查模型名称和接口地址" + suffix
+		case 429:
+			return "工作区模型限流或额度不足（HTTP 429），请稍后再试或检查套餐" + suffix
+		default:
+			return fmt.Sprintf("工作区模型请求失败（HTTP %d）", providerErr.status) + suffix
+		}
+	case errors.As(err, &empty):
+		if empty.finish == "length" {
+			return "模型达到输出上限，未返回可用的性格补充" + suffix
+		}
+		return "模型没有返回可用的性格补充" + suffix
+	case errors.As(err, &netErr):
+		return "无法连接工作区模型，请检查网络和接口地址" + suffix
+	default:
+		return "模型未完成性格优化" + suffix
+	}
 }
 
 func applyPersonalityDetails(old, out string) (string, string, string) {

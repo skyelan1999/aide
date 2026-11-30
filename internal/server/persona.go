@@ -569,7 +569,7 @@ func (a *App) personalityEvolve(w http.ResponseWriter, r *http.Request) {
 	revision := a.personalityRevisions[id]
 	cfg := a.settings
 	a.mu.Unlock()
-	res := a.enrichPersonality(id, cur, cfg)
+	res := a.enrichPersonality(r.Context(), id, cur, cfg)
 	if res.Status != "adopted" {
 		a.finishPersonalityAttempt(id, "manual", res.Status, cur, cur, res.Note)
 		fail(w, 400, fmt.Errorf("%s：%s", res.Status, res.Note))

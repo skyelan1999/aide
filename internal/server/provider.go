@@ -386,7 +386,7 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	}
 	if resp.StatusCode != 200 {
 		if err := mimoAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
-			return "", nil, TokenUsage{}, err
+			return "", nil, TokenUsage{}, newProviderHTTPError(resp.StatusCode, err)
 		}
 		// Keep a short provider message in the error for the caller's redacted diagnostic
 		// log. Do not include response headers or the request body (which may contain secrets).
