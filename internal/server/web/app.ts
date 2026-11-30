@@ -4819,7 +4819,7 @@ $('command-form').onsubmit = action(async (event?: any) => {
 }, {feedback:false}); // The command stream owns its lifecycle; later submits are PTY input.
 $('command-stop').onclick = () => state.commandAbort?.abort();
 $('login-dialog').addEventListener('cancel', (event?: any) => event.preventDefault());
-$('login-form').onsubmit = async (event?: any) => { event.preventDefault(); state.token = $('access-token').value.trim(); try { await initialize(); localStorage.setItem('aide-token', state.token); $('access-token').value = ''; $('login-dialog').close(); await openRoutedPluginWorkbench(); } catch (error: any) { $('login-error').textContent = error.message; } };
+$('login-form').onsubmit = async (event?: any) => { event.preventDefault(); state.token = $('access-token').value.trim(); try { await initialize(); localStorage.setItem('aide-token', state.token); $('access-token').value = ''; $('login-dialog').close(); await finishStartup(); } catch (error: any) { window.AideStartupProgress?.finish(); $('login-error').textContent = error.message; } };
 
 /* ── 设置面板（FR-58~FR-60）：品牌 logo 入口；结构由 /settings-schema.json 数据驱动；
    设置值一律经 window.aideUI 的 JSON 文档管理。必须位于 initialize() 之外：
@@ -11628,17 +11628,21 @@ $('context-compaction-retry').onclick = () => {
   if (!$('context-compaction-retry').disabled) $('compact-button').click();
 };
 async function initialize() {
+  window.AideStartupProgress?.begin();
   syncPanelButtons();
   await refreshConfig();
+  window.AideStartupProgress?.advance(1);
   if (state.config?.hasPassword && window.LockCluster) {
     showJoiningVeil();
     await LockCluster.onReady();
     if(LockCluster.effectiveLocked())applyLockVisual();else releaseLockVisual();
   }
   if (window.syncVirtualAvatarSettings) await window.syncVirtualAvatarSettings();
-  if (window.AideFileRoute?.read()) { await Promise.all([loadWorkspaceConfig(), loadSourcesList()]); if(!fileView.spec)await openFileViewMode(); return; }
-  if (window.AidePluginWorkbenchTabs?.read()) { await Promise.all([loadProfiles(),loadWorkspaceConfig(),loadSourcesList()]); setupGlobalEvents(); return; }
+  window.AideStartupProgress?.advance(2);
+  if (window.AideFileRoute?.read()) { await Promise.all([loadWorkspaceConfig(), loadSourcesList()]); window.AideStartupProgress?.advance(3); if(!fileView.spec)await openFileViewMode(); return; }
+  if (window.AidePluginWorkbenchTabs?.read()) { await Promise.all([loadProfiles(),loadWorkspaceConfig(),loadSourcesList()]); window.AideStartupProgress?.advance(3); setupGlobalEvents(); return; }
   await Promise.all([loadSessions(), loadProfiles(), loadWorkspaceConfig(), loadSourcesList()]);
+  window.AideStartupProgress?.advance(3);
   const recovered=window.AideContinuity!?await AideContinuity.readTab(recoveryScope(),'scene','workbench').catch(()=>null):null;
   if(recovered){
     state.fileDirs=recovered.fileDirs||{};
@@ -11659,9 +11663,22 @@ async function initialize() {
   refreshChatDraftChoices();
   setupGlobalEvents(); // #60
 }
+async function finishStartup() {
+  resetIdleTimer();
+  await openRoutedPluginWorkbench();
+  window.AideStartupProgress?.finish();
+}
 initialize()
-  .then(() => { resetIdleTimer(); return openRoutedPluginWorkbench(); })
-  .catch((error?: any) => { if (!$('login-dialog').open) $('login-dialog').showModal(); $('login-error').textContent = state.token ? error.message : ''; });
+  .then(finishStartup)
+  .catch((error?: any) => {
+    if (error.status !== 401 && !$('login-dialog').open) {
+      window.AideStartupProgress?.fail();
+      return;
+    }
+    window.AideStartupProgress?.finish();
+    if (!$('login-dialog').open) $('login-dialog').showModal();
+    $('login-error').textContent = state.token ? error.message : '';
+  });
 
 /* Compact-window navigation. Keeps session navigation reachable on iPhone/iPad. */
 function closeSidebarNavigation() {
