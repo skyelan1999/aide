@@ -13,7 +13,7 @@ test('alarm boundary, negative balances, scale clamping and persisted preference
  assert.deepEqual(preference({threshold:0,ceiling:50},'CNY'),{threshold:0,ceiling:50});
 });
 const flush=async()=>{for(let i=0;i<5;i++)await new Promise(setImmediate);};
-function fixture(api,{count=2,active=()=>true}={}){
+function fixture(api,{count=2,active=()=>true,navigator}={}){
  const timers=[],observers=[],store=new Map();
  class Element{
   constructor(tag){this.tagName=tag;this.children=[];this.attributes={};this.style={};this.dataset={};this.isConnected=true;this.classList={add(){},remove(){}};}
@@ -24,7 +24,7 @@ function fixture(api,{count=2,active=()=>true}={}){
  }
  const sheet={open:true,classList:{contains:()=>sheet.open}};
  const document={getElementById:id=>id==='settings-sheet'?sheet:null,visibilityState:'visible',documentElement:{},createElement:tag=>new Element(tag)};
- const context={window:{document,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)}},AbortController,URL,URLSearchParams,Date,console,MutationObserver:class{constructor(fn){observers.push(fn);}observe(){}disconnect(){}},setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){}};
+ const context={window:{document,navigator,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)}},AbortController,URL,URLSearchParams,Date,console,MutationObserver:class{constructor(fn){observers.push(fn);}observe(){}disconnect(){}},setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){}};
  vm.runInNewContext(fs.readFileSync('internal/server/web/account-balance-pool.js','utf8'),context);
  const t=(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>String(args[n]));
  const pool=context.window.AideAccountBalancePool.create({api,t,active,scope:()=> 'fixture',config:{modelProviders:[{id:'provider',name:'Provider',keys:Array.from({length:count},(_,i)=>({id:String(i),label:'Key '+i}))}]}});
@@ -164,4 +164,48 @@ test('MiMo plan credits and Kimi balance details remain distinct',async()=>{
  assert(f.cards()[0].querySelectorAll('div').some(p=>p.textContent==='25.0%'));
  assert(f.cards()[1].querySelectorAll('p').some(p=>p.textContent==='现金余额 -2.00 CNY'));
  assert(f.cards()[1].querySelectorAll('p').some(p=>p.textContent==='赠送额度 8.00 CNY'));
+});
+
+test('Gemini shows the official Billing link, not a zero amount or an untrusted redirect',async()=>{
+ const original='https://aistudio.google.com/billing';
+ for(const billingURL of [original,'https://example.invalid/billing']){
+  const f=fixture(async()=>({supported:false,pricingSupported:true,unsupportedReason:'gemini-console',billingURL,balance_infos:[]}),{count:1});
+  await f.start();
+  assert.equal(f.cards()[0].dataset.state,'pending');
+  assert(!f.all('div').some(e=>e.className==='balance-amount'));
+  assert(f.all('span').some(e=>e.textContent==='官网查看余额'));
+  const link=f.all('a').find(e=>e.textContent==='打开 Google AI Studio 账单 ↗');
+  if(billingURL===original){assert.equal(link.href,original);assert.equal(link.rel,'noopener noreferrer');}
+  else assert.equal(link,undefined);
+ }
+});
+
+test('Linux OpenAI balance opens official billing and does not expose stale bridge results',async()=>{
+ const requests=[];
+ const url='https://platform.openai.com/settings/organization/billing/overview';
+ const f=fixture(async(path)=>{
+  requests.push(path);
+  return {supported:true,providerId:'provider',keyId:'0',balance_infos:[{currency:'USD',total_balance:50}],
+   pageBalance:{url,state:'confirm',pendingId:'preview-to-ignore',enabled:true}};
+ },{count:1,navigator:{platform:'Linux x86_64'}});
+ await f.start();
+ assert.equal(requests.length,1);
+ assert.match(requests[0],/^\/balance\?/);
+ const link=f.all('a').find(e=>e.textContent==='手动打开官网 ↗');
+ assert.equal(link.href,url);
+ assert.equal(link.target,'_blank');
+ assert.equal(link.rel,'noopener noreferrer');
+ assert(!f.all('button').some(e=>/关联|重试读取|自动查询/.test(e.textContent)));
+ assert(!f.all('div').some(e=>e.className==='balance-amount'));
+ assert(JSON.stringify(f.pool).includes('未同步官网余额'));
+});
+test('Linux does not present an unrelated or credentialed website as OpenAI billing',async()=>{
+ for(const url of ['https://platform.openai.com.evil.example/settings/organization/billing/overview',
+                   'https://guest@platform.openai.com/settings/organization/billing/overview',
+                   'https://platform.openai.com/settings/organization/billing/overview#wrong']){
+  const f=fixture(async()=>({supported:true,providerId:'provider',keyId:'0',balance_infos:[],
+    pageBalance:{url,state:'setup',enabled:false}}),{count:1,navigator:{platform:'Linux aarch64'}});
+  await f.start();
+  assert(!f.all('a').some(link=>link.textContent==='手动打开官网 ↗'&&link.href));
+ }
 });

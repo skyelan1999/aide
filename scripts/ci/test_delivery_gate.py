@@ -17,7 +17,7 @@ class DeliveryGateTests(unittest.TestCase):
         # Test inputs must not inherit the real branch/dispatch/tag that runs CI.
         environment = patch.dict(os.environ, {'GITHUB_REF': 'refs/heads/main',
             'GH_EVENT_NAME': 'workflow_dispatch', 'RELEASE_TAG': '',
-            'RELEASE_CADENCE_EXCEPTION_REASON': '', 'VALIDATION_SCOPE': 'full'})
+            'RELEASE_CADENCE_EXCEPTION_REASON': '', 'RC3_OFFICIAL_COMMIT': '', 'VALIDATION_SCOPE': 'full'})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -37,6 +37,34 @@ class DeliveryGateTests(unittest.TestCase):
         with patch.dict(os.environ, {'GH_REPO': 'owner/repo'}), patch.object(gate, 'capture', side_effect=pages):
             with self.assertRaisesRegex(ValueError, r'2 open.*PR #11, Issue #13'):
                 gate.backlog()
+
+    def test_rc3_official_scope_is_bounded_and_expiring(self):
+        now = datetime.datetime(2026, 11, 29, tzinfo=datetime.timezone.utc)
+        self.assertFalse(gate.rc3_official_scope(now))
+        inputs = dict(GH_REPO='skyelan1999/aide', GITHUB_REF='refs/heads/main',
+                      GH_EVENT_NAME='workflow_dispatch', RELEASE_TAG='v0.1.19.0-RC3',
+                      RC3_OFFICIAL_COMMIT=self.sha)
+        with patch.dict(os.environ, inputs), patch.object(gate, 'capture', return_value=self.sha):
+            self.assertTrue(gate.rc3_official_scope(now))
+            for key, value in dict(GH_REPO='owner/fork', GITHUB_REF='refs/heads/topic',
+                                   GH_EVENT_NAME='push', RELEASE_TAG='v0.1.19.0-RC4',
+                                   RC3_OFFICIAL_COMMIT='b' * 40).items():
+                with self.subTest(key=key), patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
+                    gate.rc3_official_scope(now)
+            with self.assertRaisesRegex(ValueError, 'expired'):
+                gate.rc3_official_scope(datetime.datetime(2026, 12, 3, tzinfo=datetime.timezone.utc))
+
+    def test_rc3_backlog_retains_open_items_but_blocks_unlisted_items(self):
+        speech = dict(number=918, state='open')
+        old = dict(number=1007, state='open', draft=True)
+        new = dict(number=1014, state='open')
+        with patch.dict(os.environ, {'GH_REPO': 'skyelan1999/aide'}), \
+                patch.object(gate, 'rc3_official_scope', return_value=True):
+            with patch.object(gate, 'capture', side_effect=[json.dumps([[old]]), json.dumps([[speech]])]):
+                gate.backlog()
+            with patch.object(gate, 'capture', side_effect=[json.dumps([[old]]), json.dumps([[speech], [new]])]):
+                with self.assertRaisesRegex(ValueError, r'1 open.*Issue #1014'):
+                    gate.backlog()
 
     def test_backlog_rejects_malformed_api_payload(self):
         with patch.dict(os.environ, {'GH_REPO': 'owner/repo'}), patch.object(gate, 'capture', return_value='[]'):
@@ -58,6 +86,29 @@ class DeliveryGateTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0], ['git', 'merge-base', '--is-ancestor', 'origin/main', self.sha])
                 with patch.dict(os.environ, {'RELEASE_TAG': self.tag}), self.assertRaisesRegex(ValueError, 'requires main'):
                     gate.source()
+
+    def test_rc6_full_rehearsal_checks_current_release_inputs_but_cannot_publish(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'outputs'
+            inputs = dict(GH_REPO='skyelan1999/aide', GITHUB_REF='refs/heads/main',
+                          GH_EVENT_NAME='workflow_dispatch', VALIDATION_SCOPE='full',
+                          RELEASE_TAG='', GITHUB_OUTPUT=str(output), RC6_SCOPED_COMMIT=self.sha)
+            def capture(args):
+                return self.sha if args == ['git', 'rev-parse', 'HEAD'] else ''
+            with patch.dict(os.environ, inputs, clear=True), \
+                    patch.object(gate, 'capture', side_effect=capture), \
+                    patch.object(gate.subprocess, 'run'), \
+                    patch.object(gate.rc6_scope, 'active', return_value=True), \
+                    patch.object(gate, 'expected_tag', return_value=gate.rc6_scope.TAG), \
+                    patch.object(gate, 'release_notes') as notes, \
+                    patch.object(gate, 'cadence') as cadence, patch.object(gate, 'market') as market:
+                gate.source()
+                result = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                self.assertEqual(result, dict(sha=self.sha, tag='', publish='false',
+                                              official='false', rc6_rehearsal='true'))
+                notes.assert_called_once_with(gate.rc6_scope.TAG)
+                cadence.assert_called_once()
+                market.assert_called_once()
 
     tag = 'v0.1.17.5-RC3'
     sha = 'a' * 40
@@ -189,6 +240,29 @@ class DeliveryGateTests(unittest.TestCase):
             for identity in ('123', True, -1):
                 with self.subTest(identity=identity), self.assertRaisesRegex(ValueError, 'database ID'):
                     run(identity, release)
+
+    def test_market_gate_rejects_changed_head(self):
+        revision = 'a' * 40
+        lock = dict(marketRepository='owner/shop', marketRevision=revision)
+        with patch.object(gate, 'load_lock', return_value=lock), patch.object(
+                gate, 'capture', side_effect=[json.dumps(dict(sha=revision)),
+                                             json.dumps(dict(sha='b' * 40))]) as api:
+            gate.market()
+            with self.assertRaisesRegex(ValueError, 'Public market changed after freeze'):
+                gate.market()
+        self.assertEqual(api.call_args.args[0], ['gh', 'api', 'repos/owner/shop/commits/main'])
+
+    def test_tagged_source_stops_before_exporting_outputs_when_market_is_stale(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'outputs'
+            with patch.dict(os.environ, {'RELEASE_TAG': self.tag, 'GITHUB_OUTPUT': str(output)}), \
+                    patch.object(gate, 'capture', side_effect=[self.sha, '', self.sha]), \
+                    patch.object(gate.subprocess, 'run'), patch.object(gate, 'expected_tag', return_value=self.tag), \
+                    patch.object(gate, 'release_notes'), patch.object(gate, 'cadence'), \
+                    patch.object(gate, 'market', side_effect=ValueError('Public market changed after freeze')):
+                with self.assertRaisesRegex(ValueError, 'Public market changed after freeze'):
+                    gate.source()
+            self.assertFalse(output.exists())
 
     def test_weekly_cadence_counts_rcs_ignores_drafts_and_has_exact_boundary(self):
         now = datetime.datetime(2026, 10, 30, 12, tzinfo=datetime.timezone.utc)

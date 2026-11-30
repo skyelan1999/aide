@@ -130,7 +130,7 @@
             input.append(option);
         } input.value = value; fields[name] = add(label, input); };
         const check = (name, label, value) => { const input = make('input'); input.type = 'checkbox'; input.checked = !!value; fields[name] = add(label, input); input.parentNode.classList.add('message-checkbox'); };
-        const s = config.settings;
+        const s = config.settings, native = window.aideLinuxNotifications;
         select('badge', '角标样式', [['number', '数字'], ['dot', '仅红点'], ['off', '关闭']], s.badge);
         form.append(make('h4', tr('计入总角标的内容')));
         for (const [key, label] of [['chats', '单聊未读'], ['groups', '群聊未读'], ['contacts', '联系人与群组申请'], ['files', '需处理的文件传输'], ['reminders', '未完成提醒']])
@@ -140,7 +140,7 @@
         form.append(make('h4', tr('新消息提示')));
         check('popup', '应用内提示', s.popup);
         check('sound', '提示音', s.sound);
-        check('desktop', '浏览器桌面通知', s.desktop);
+        check('desktop', native ? '系统桌面通知' : '浏览器桌面通知', s.desktop);
         form.append(make('p', tr('关闭角标不会清除未读；查看提醒不会自动完成事项。声音和桌面通知默认关闭。'), 'message-empty'));
         const error = make('p', null, 'message-empty');
         error.setAttribute('role', 'alert');
@@ -149,6 +149,30 @@
         status.setAttribute('aria-live', 'polite');
         status.hidden = error.hidden = true;
         form.append(status, error);
+        // A shared preference can have been enabled in a browser before this
+        // Linux installation has obtained its own local consent.
+        if (native && s.desktop && !native.granted) {
+            const authorize = make('button', tr('允许此 Linux 桌面的通知'), 'quiet');
+            authorize.type = 'button';
+            form.append(authorize);
+            authorize.onclick = async () => {
+                authorize.disabled = true;
+                error.hidden = true;
+                try {
+                    if (await native.request())
+                        authorize.hidden = true;
+                    else
+                        throw new Error();
+                }
+                catch (_) {
+                    error.textContent = tr('系统未允许桌面通知。');
+                    error.hidden = false;
+                }
+                finally {
+                    authorize.disabled = false;
+                }
+            };
+        }
         let accepted = JSON.parse(JSON.stringify(s)), revision = config.revision, queue = Promise.resolve(), edit = 0, conflictEpoch = 0, permissionEpoch = 0;
         let desktopAllowed = !!s.desktop;
         const restore = () => {
@@ -219,18 +243,22 @@
             input.onchange = changed;
         fields.desktop.onchange = async () => {
             const epoch = ++permissionEpoch;
-            if (!fields.desktop.checked || desktopAllowed)
+            if (!fields.desktop.checked || (native ? native.granted : desktopAllowed)) {
+                if (fields.desktop.checked)
+                    desktopAllowed = true;
                 return changed();
-            status.textContent = tr('等待浏览器通知授权…');
+            }
+            status.textContent = tr(native ? '等待系统通知授权…' : '等待浏览器通知授权…');
             status.hidden = false;
             error.textContent = '';
             error.hidden = true;
             try {
-                const allowed = 'Notification' in window && await window.Notification.requestPermission() === 'granted';
+                const allowed = native ? await native.request()
+                    : 'Notification' in window && await window.Notification.requestPermission() === 'granted';
                 if (epoch !== permissionEpoch || form.isConnected === false)
                     return;
                 if (!allowed)
-                    throw new Error(tr('浏览器未允许桌面通知。'));
+                    throw new Error(tr(native ? '系统未允许桌面通知。' : '浏览器未允许桌面通知。'));
                 desktopAllowed = true;
                 return changed();
             }

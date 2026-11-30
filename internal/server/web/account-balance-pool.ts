@@ -47,6 +47,14 @@ interface Window {
 
 (function(root: any){
   'use strict';
+  function isOpenAIBillingPage(value: unknown): boolean {
+    if(typeof value!=='string')return false;
+    try {
+      const url=new URL(value);
+      return url.origin==='https://platform.openai.com'&&!url.username&&!url.password&&!url.search&&!url.hash
+        && /^\/(?:account|settings\/organization)\/billing\/overview\/?$/.test(url.pathname);
+    } catch {return false;}
+  }
   function amounts(response: any): BalanceAmount[] {
     return (response?.balance_infos || []).flatMap((info: any) => {
       const raw=info.total_balance;
@@ -126,9 +134,19 @@ interface Window {
     const available=(): boolean=>live()&&active()&&doc.visibilityState!=='hidden';
     const prefKey=(a: BalanceAccount,c: string): string=>'aide.balance-alarm.v1:'+JSON.stringify([initialScope,a.provider.id,a.key.id,c]);
     const readPref=(a: BalanceAccount,c: string): BalancePreference=>{if(a.preferences[c])return a.preferences[c];try{return preference(JSON.parse(storage.getItem(prefKey(a,c))),c);}catch{return preference(null,c);}};
+    const isLinuxClient=/^Linux(?:\s|$)/.test(root.navigator?.platform||'')
+      && !/Android/i.test(root.navigator?.userAgent||'') || root.navigator?.userAgentData?.platform==='Linux';
     function pageControls(account: BalanceAccount,page: any): void {
       account.pagePanel.replaceChildren();account.pagePanel.hidden=!page;
       if(!page)return;
+      // Linux has no Safari host bridge. Open the declared official page without
+      // preparing a source or exposing a stale automatic balance from another host.
+      if(isLinuxClient && isOpenAIBillingPage(page.url)) {
+        const manual=node('a','balance-pool-action',t('手动打开官网 ↗')) as HTMLAnchorElement;
+        manual.href=page.url;manual.target='_blank';manual.rel='noopener noreferrer';
+        account.pagePanel.append(node('p','balance-pool-caption',t('Linux 请在系统浏览器查看 OpenAI 官网余额，暂不自动同步。')),manual);
+        return;
+      }
       const post=async(action: string,extra={}): Promise<any>=>api('/provider-page-balance',{method:'POST',body:JSON.stringify({providerId:account.provider.id,keyId:account.key.id,action,...extra}),signal:controller.signal});
       const perform=async(action: string,extra={}): Promise<void>=>{try{await post(action,extra);if(live())await load(account);}catch{if(live())account.error.textContent=t('官网余额操作失败，请检查解锁与桥接状态');}};
       const help=node('details','') as HTMLDetailsElement,summary=node('summary','',t('官网同步说明'));help.open=!!account.pageExpanded;
@@ -232,6 +250,12 @@ interface Window {
         if(result.supported!==false&&(result.providerId!==account.provider.id||result.keyId!==account.key.id))throw new Error('identity mismatch');
         account.source.textContent=typeof result.supporter==='string'?t('来自插件：{0}',result.supporter.slice(0,128)):'';
         pageControls(account,result.pageBalance);
+        if(isLinuxClient && isOpenAIBillingPage(result.pageBalance?.url)) {
+          account.last=null;account.gauges=[];account.stale=false;account.updated=Date.now();
+          account.card.dataset.state='pending';account.credentials.hidden=true;
+          account.badge.textContent=t('官网查看余额');account.body.replaceChildren();
+          account.footer.textContent=t('未同步官网余额');report();return;
+        }
         if(result.kind==='quota'&&result.checkedAt&&(!Number.isFinite(Date.parse(result.checkedAt))||Math.abs(Date.now()-Date.parse(result.checkedAt))>120000))throw new Error('stale quota');
         account.credentials.hidden=!result.billingCredentialsRequired&&result.balanceAuth!=='aliyun-rpc';
         account.updated=Date.now();account.stale=false;
@@ -239,6 +263,14 @@ interface Window {
           account.last=null;account.gauges=[];account.card.dataset.state='pending';account.badge.textContent=result.supported===false?t(result.pricingSupported?'仅支持计价':'无支持插件'):result.upgradeRequired?t('待更新宿主'):result.billingCredentialsRequired?t('待配置 RAM'):t(result.kind==='quota'?'额度不可查':'余额不可查');
           account.body.replaceChildren(node('p','balance-pool-caption',result.pageBalance?t(pageMessage(result.pageBalance.state)):result.upgradeRequired?t('额度接口不可用，请更新对应插件的宿主组件。'):result.pricingSupported?t('插件已提供计价，此账户没有余额查询能力。'):result.billingCredentialsRequired?t('展开下方配置，绑定此 Key 的 RAM 费用凭证。'):t('此账户暂时无法返回余额或额度，不计作零值。')));
           if(result.pageBalance)account.badge.textContent=t(result.pageBalance.state==='confirm'?'待确认账户':result.pageBalance.state==='setup'?'待关联官网':'待恢复同步');
+          if(result.unsupportedReason==='gemini-console'){
+            account.badge.textContent=t('官网查看余额');
+            account.body.replaceChildren(node('p','balance-pool-caption',t('Gemini API 预付余额请在 AI Studio 中查看。Aide 的本地费用估算不是账户余额。')));
+            if(result.billingURL==='https://aistudio.google.com/billing'){
+              const link=node('a','balance-pool-caption',t('打开 Google AI Studio 账单 ↗')) as HTMLAnchorElement;
+              link.href=result.billingURL;link.target='_blank';link.rel='noopener noreferrer';account.body.append(link);
+            }
+          }
           if(result.unsupportedReason==='bailian-plan'||result.unsupportedReason==='bailian-endpoint'){
             const plan=result.unsupportedReason==='bailian-plan';
             account.badge.textContent=t(plan?'套餐余额不可查':'百炼地址未匹配');
@@ -246,7 +278,7 @@ interface Window {
           }
         } else {account.last=result;render(account);}
         const pageChecked=Number(result.pageBalance?.checkedAt);
-        account.footer.textContent=result.pageBalance&&!(pageChecked>0)?t('尚未同步'):t('更新于 {0}',new Date(result.pageBalance?pageChecked*1000:account.updated).toLocaleTimeString());
+        account.footer.textContent=result.unsupportedReason==='gemini-console'?t('未同步官网余额'):result.pageBalance&&!(pageChecked>0)?t('尚未同步'):t('更新于 {0}',new Date(result.pageBalance?pageChecked*1000:account.updated).toLocaleTimeString());
       }catch(e){if(!live()||controller.signal.aborted)return;account.stale=true;if(account.last)render(account);else{account.card.dataset.state='stale';account.badge.textContent=t('更新失败');account.body.replaceChildren(node('p','balance-pool-caption',t('查询失败，稍后重试；未将未知余额记为零。')));}account.footer.textContent=account.updated?t('上次更新 {0}',new Date(account.updated).toLocaleTimeString()):t('尚未更新');}
       report();
     }

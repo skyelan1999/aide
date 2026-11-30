@@ -337,11 +337,17 @@ DeepSeek 官方模型 `deepseek-flash`（兼容旧名 `deepseek-v4-flash`、`dee
 
 OpenAI Supporter 对精确列出的官方模型按 USD 标准输入、输出和缓存命中价计费；DeepSeek 按 CNY 与官方峰谷日历计费。汇总会分别显示 USD 与 CNY，不做汇率换算。OpenAI 的 Batch/Fast 等服务档位、缓存写入、区域附加费和非 token 费用不在本插件快照内。余额卡片还可显示已启用插件为账户提供的金额余额或额度窗口。金额和百分比额度分开呈现。没有对应插件能力时显示“仅支持计价”或“无支持插件”，缺失的余额不计作零。
 
+### Google Gemini API 预付余额
+
+原生 Google Gemini 的模型设置使用 `Gemini / generateContent` 协议和 Google 官方 API 地址。已配置密钥后，「账户余额池」提供 [Google AI Studio Billing](https://aistudio.google.com/billing) 入口，请在官网选择与 API 项目关联的结算账户。Google 未提供文档化的 Gemini API 预付余额查询接口；Aide 不读取登录凭证、不会用本地估算填充余额，也不会把未查询到的余额显示为零。GeminiSupporter 的 USD 计价与实际账户余额是独立的数据。
+
 ### OpenAI 官网余额同步
 
 在 macOS 上安装并启用 OpenAI Supporter 后，进入「系统 → 消耗统计」，在官方 OpenAI API 的 Key 卡片上点击「关联官网余额」。Aide 会通过原生桥接打开 Safari。如果站点以标签页打开，可用 Safari 的「窗口 → 将标签页移到新窗口」将其分离。若窄窗口隐藏了项目设置，放大窗口后回到 Aide 点「重试读取」。
 
 账户所有者核对余额预览中的组织、项目与 Key 后，可确认开启同步。同步需要 Aide Computer Bridge 的辅助功能权限和保持登录的 Safari 专用窗口。确认后每五分钟读取官网可见的余额、币种和账户标识。金额支持官网的 `$` 和 `US$` 两种美元格式。
+
+Linux 在同一张卡片上用「手动打开官网」查看余额。系统浏览器可使用自己的登录会话，Aide 不读取、不缓存、也不自动同步 Linux 上的官网余额。
 
 阿里云百炼北京按量付费账户可通过 RAM 费用凭证查询余额。插件已启用时，未匹配的百炼地址会提示核对地区与 Base URL，套餐地址会提示到百炼控制台查看额度。
 

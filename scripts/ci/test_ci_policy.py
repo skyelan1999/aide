@@ -60,6 +60,18 @@ class CIPolicyTests(unittest.TestCase):
             self.assertIn(platform, delivery)
         self.assertIn('chromium firefox webkit', delivery)
 
+    def test_rc6_rehearsal_verifies_assets_without_release_access(self):
+        delivery = (ROOT / '.github/workflows/aide-delivery.yml').read_text()
+        rehearsal, publish = delivery.split('\n  rc6_rehearsal:\n', 1)[1].split('\n  publish:\n', 1)
+        self.assertIn("inputs.release_tag == ''", rehearsal)
+        self.assertIn('needs: [source, native, windows, macos, browser, launcher, public_plugins]', rehearsal)
+        self.assertIn('contents: read', rehearsal)
+        self.assertIn('delivery_gate.py artifacts', rehearsal)
+        self.assertIn('rc6-rehearsal-verified', rehearsal)
+        self.assertNotIn('contents: write', rehearsal)
+        self.assertNotIn('gh release', rehearsal)
+        self.assertIn("needs.source.outputs.publish == 'true'", publish)
+
     def test_release_browser_has_real_entrypoint_and_receipt_gate(self):
         fixture = (ROOT / 'internal/server/release_browser_test.go').read_text()
         runner = (ROOT / 'scripts/browser-release-matrix.cjs').read_text()
