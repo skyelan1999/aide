@@ -1975,3 +1975,19 @@ html[data-theme="dark"] .mermaid{background:#161f2a;color:#edf5ff}
 .kv-cache-engine{overflow-wrap:anywhere}
 .kv-cache-control .execution-policy-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 @media (max-width:600px){.kv-cache-control .execution-policy-fields{grid-template-columns:minmax(0,1fr)}}
+
+/* Calendar preview in the existing reminder panel; the reminder list remains the editor. */
+.reminder-view-actions,.reminder-calendar-toolbar{display:flex;align-items:center;gap:5px}
+.reminder-calendar-toggle{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.reminder-calendar-toggle .ui-icon{width:14px;height:14px}
+.reminder-calendar-toggle[aria-pressed=true],.reminder-calendar-day[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--bubble-bg)}
+.reminder-calendar-toolbar{justify-content:space-between;flex-wrap:wrap}
+.reminder-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.reminder-calendar-grid .reminder-calendar-day{position:relative;min-width:0;min-height:36px;padding:2px 0 10px}
+.reminder-calendar-day[aria-current=date]{font-weight:700}
+.reminder-calendar-weekday,.reminder-calendar-help{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.reminder-calendar-count{position:absolute;bottom:2px;left:0;right:0;font-size:9px;color:var(--accent)}
+.reminder-calendar-detail h4{margin:5px 0 8px}
+.reminder-calendar-event{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;margin:0 0 6px;padding:8px;border:1px solid var(--line-soft);border-radius:8px;overflow-wrap:anywhere}
+.reminder-calendar-event time{font-variant-numeric:tabular-nums;color:var(--muted)}
+.reminder-calendar-event .reminder-description{width:100%;margin-bottom:0}
