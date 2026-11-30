@@ -37,12 +37,15 @@
     },
     "verification": {
       "status": "in_progress",
-      "summary": "Focused tests and Chromium settings fixture pass. Actual desktop gesture-to-draft verification is still required.",
+      "summary": "Focused tests, Mac native gesture regressions, actual isolated X11 window capture, and Chromium settings with synthetic bridges pass. Real Windows gesture-to-draft and representative Linux window-manager verification remain manual.",
       "evidence": [
-        "node scripts/desktop-capture.test.cjs",
-        "python3 scripts/test_windows_desktop.py: 3 passed",
-        "python3 scripts/test_linux_desktop.py: 10 passed, isolated Xvfb test skipped",
-        "Chromium settings with mocked native bridge: Windows, X11, unsupported Linux and browser-only cases passed"
+        "node scripts/desktop-capture.test.cjs: original draft/lock/navigation safeguards",
+        "python3 scripts/test_macos_desktop.py -v: 15 passed, including Swift double-modifier and capture geometry regressions",
+        "python3 scripts/test_windows_desktop.py: 3 passed; portable gesture checks do not claim Win32 execution",
+        "AIDE_TEST_ISOLATED_X11=1 python3 scripts/test_linux_desktop.py -v: 11 passed inside a disposable Xvfb display, including exact target PNG pixels despite window overlap and rejection of stale foreground state",
+        "Chromium reported correct Mac, Windows, X11, unsupported Wayland and browser-only settings using isolated native fixtures",
+        "TypeScript, localization and documentation checks passed",
+        "Pinned Zig/WebView2 and Go 1.26 native desktop cross-build produced a PE32+ Windows AMD64 launcher; physical shortcut-to-draft remains unverified"
       ]
     },
     "documentation": {
@@ -70,5 +73,5 @@
   },
   "release_authorization": "",
   "rollback": "Disable the shortcut in Aide settings, or revert this task and rebuild the native launcher.",
-  "handoff": "Verify window-only capture and draft-only delivery from an actual Windows desktop and an isolated X11 desktop. Wayland/XWayland are not supported by this implementation."
+  "handoff": "Verify a normal foreground window reaches the draft, never auto-sends, and fails closed across locking or app switching on a real Windows desktop. Linux native pixel capture was verified in isolated Xvfb; verify physical shortcut with the intended X11 desktop/window manager. Wayland/XWayland are not supported."
 }
