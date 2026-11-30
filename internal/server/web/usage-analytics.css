@@ -83,3 +83,17 @@
 .active-usage-table caption{text-align:start;font-weight:600;margin-bottom:8px}
 .active-usage-table th,.active-usage-table td{padding:6px 0;border-bottom:1px solid var(--line);text-align:start}
 .active-usage-table td{text-align:end}
+.active-usage-trend{padding:12px 14px 8px;margin:0 0 24px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.active-usage-trend>.analytics-section-title{margin:0 0 6px}
+.active-usage-trend-detail{margin:0 0 12px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.active-usage-plot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;padding-inline-end:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.active-usage-y{display:grid;grid-template-rows:0 1fr 0;height:120px;align-items:center;text-align:end;white-space:nowrap}
+.active-usage-x{grid-column:2;display:flex;justify-content:space-between}
+.active-usage-plot svg{display:block;width:100%;height:120px;overflow:visible}
+.active-usage-plot svg>*{vector-effect:non-scaling-stroke}
+.active-usage-line{fill:none;stroke:var(--brand-text);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.active-usage-line.is-partial{stroke-dasharray:4 4}
+.active-usage-cursor{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 3}
+.active-usage-marker{stroke:var(--brand-text);stroke-width:6;stroke-linecap:round}
+.active-usage-trend input[type="range"]{display:block;min-height:24px;width:100%;margin:4px 0 0;accent-color:var(--brand-text);cursor:pointer}
+.active-usage-trend input[type="range"]:focus-visible{outline:2px solid var(--brand-text);outline-offset:1px}
