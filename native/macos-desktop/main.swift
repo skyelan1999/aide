@@ -260,6 +260,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     var startup: Process?
     var computerControlHost: AideComputerControlHost?
     var statusLabel: NSTextField?
+    var startupProgress: NSProgressIndicator?
     var retryButton: NSButton?
     var pageErrors = 0
     var smokeAttempts = 0
@@ -382,7 +383,16 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         note.font = .systemFont(ofSize: 36, weight: .bold)
         let retry = NSButton(title: "重试连接", target: self, action: #selector(retryConnect))
         retry.isHidden = true
-        let stack = NSStackView(views: [note, label, retry])
+        let progress = NSProgressIndicator()
+        progress.style = .bar
+        progress.isIndeterminate = true
+        progress.setAccessibilityLabel("正在连接本地工作台")
+        progress.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        progress.isHidden = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !progress.isHidden { progress.startAnimation(nil) }
+        startupProgress?.stopAnimation(nil)
+        startupProgress = progress
+        let stack = NSStackView(views: [note, label, progress, retry])
         stack.orientation = .vertical
         stack.spacing = 20
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -439,6 +449,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     self.session = session
                     self.origin = origin
                     self.startComputerControlHost()
+                    self.startupProgress?.stopAnimation(nil)
+                    self.startupProgress = nil
                     let web = self.makeWebView(configuration: WKWebViewConfiguration(), window: self.mainWindow)
                     var url = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
                     url.fragment = "token=" + session.token
@@ -454,6 +466,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func connectionFailed(_ message: String) {
+        startupProgress?.stopAnimation(nil)
+        startupProgress?.isHidden = true
         statusLabel?.stringValue = String(message.prefix(500))
         retryButton?.isHidden = false
         if smokeOutput != nil { writeSmoke(["ok": false, "stage": "connect", "message": "Local startup failed"]) }
@@ -922,6 +936,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if (error as NSError).code == NSURLErrorCancelled { return }
         if webView == views[mainWindow] && session != nil {
             showLoading("工作台连接失败，请确认本地服务仍在运行。")
+            startupProgress?.stopAnimation(nil)
+            startupProgress?.isHidden = true
             retryButton?.isHidden = false
         }
     }
