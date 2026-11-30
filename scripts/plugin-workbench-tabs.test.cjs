@@ -62,9 +62,18 @@ test('routed page rechecks workspace, current enabled plugin and lock before cre
  route.id='video-preview';context.loadPluginsPanel=async()=>{state.plugins=[{...plugin,id:'video-preview'}];};await context.openRoutedPluginWorkbench();assert.equal(calls.length,1);assert.deepEqual(guides,['compare','video-preview']);
 });
 test('manual login resumes a plugin deep link after authentication and closes the login dialog',async()=>{
- const {readAppSource,sourceStatement}=require('./fixtures/app-source.cjs'),app=readAppSource();const line=sourceStatement(app,"$('login-form').onsubmit");
+ const {readAppSource,sourceFunction,sourceStatement}=require('./fixtures/app-source.cjs'),app=readAppSource();const line=sourceStatement(app,"$('login-form').onsubmit");
  const calls=[],nodes={'login-form':{},'access-token':{value:'fixture-only'},'login-dialog':{open:true,close(){this.open=false;calls.push('close');}},'login-error':{}};
- const context={$:id=>nodes[id],state:{},initialize:async()=>calls.push('initialize'),localStorage:{setItem:(k,v)=>calls.push(k)},openRoutedPluginWorkbench:async()=>{assert.equal(nodes['login-dialog'].open,false);calls.push('route');}};
- vm.runInNewContext(line,context);await nodes['login-form'].onsubmit({preventDefault(){}});
- assert.deepEqual(calls,['initialize','aide-token','close','route']);assert.equal(nodes['access-token'].value,'');
+ const context={$:id=>nodes[id],state:{},initialize:async()=>calls.push('initialize'),localStorage:{setItem:(k,v)=>calls.push(k)},
+  resetIdleTimer:()=>calls.push('idle'),window:{AideStartupProgress:{finish:()=>calls.push('finish')}},
+  openRoutedPluginWorkbench:async()=>{assert.equal(nodes['login-dialog'].open,false);calls.push('route');}};
+ vm.runInNewContext(sourceFunction(app,'finishStartup')+'\n'+line,context);await nodes['login-form'].onsubmit({preventDefault(){}});
+ assert.deepEqual(calls,['initialize','aide-token','close','idle','route','finish']);assert.equal(nodes['access-token'].value,'');
+
+ calls.length=0;nodes['login-dialog'].open=true;nodes['access-token'].value='rejected-fixture';
+ context.initialize=async()=>{calls.push('initialize');throw Error('fixture authentication denied');};
+ await nodes['login-form'].onsubmit({preventDefault(){}});
+ assert.deepEqual(calls,['initialize','finish'],'failed login neither saves the token nor opens a scoped route');
+ assert.equal(nodes['login-dialog'].open,true);
+ assert.equal(nodes['login-error'].textContent,'fixture authentication denied');
 });
