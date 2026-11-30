@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -51,6 +52,12 @@ func main() {
 	mux.HandleFunc("/plugin-workbench/fixture", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, `<!doctype html><script>addEventListener('message',e=>{if(e.data==='connect'&&e.ports[0])e.ports[0].postMessage('isolated-port-ready')});parent.postMessage('fixture-ready','*')</script><h2>Isolated plugin fixture</h2>`)
+	})
+	mux.HandleFunc("/plugin-viewer/"+strings.Repeat("a", 64)+"/window", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox allow-scripts")
+		fmt.Fprint(w, `<!doctype html><title>Terminal graphics fixture</title><h1>Loopback viewer fixture</h1><button id="viewer-close">Close</button>`)
+		_ = os.WriteFile(filepath.Join(filepath.Dir(*ready), "viewer-loaded"), []byte("ok"), 0600)
 	})
 	data, _ := json.Marshal(map[string]string{"origin": origin, "certificate": path})
 	if err = os.WriteFile(*ready, data, 0600); err != nil {

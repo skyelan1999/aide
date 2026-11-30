@@ -210,7 +210,8 @@ interface Window {
          windowView='legacy-viewer-'+args.port;
         }
         if(navigator.userActivation?.isActive){
-         if(typeof window.AideNativeWorkbenchWindow?.open==='function')nativeWindow=window.AideNativeWorkbenchWindow;
+         const candidate=window.AideNativeWorkbenchWindow;
+         if(typeof candidate?.open==='function'&&(!candidate.viewerOnly||windowKind==='viewer'))nativeWindow=candidate;
          else{
           popup=window.open('about:blank','_blank','popup');
           if(popup){popup.opener=null;item.pendingViewerPopup=popup;}
