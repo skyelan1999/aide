@@ -1,0 +1,83 @@
+{
+  "id": "active-usage-trend",
+  "request": "这块做个曲线分析吧",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "M native/windows-launcher/computer_bridge.hpp\n?? native/windows-launcher/desktop_capture.hpp\n?? native/windows-launcher/modifier_gesture.hpp",
+  "acceptance": [
+    "每日折线与当前范围和原有逐日表一致；刷新数据，纵轴从零开始，末段以虚线标识尚未完成的今日。",
+    "保留本端前台时长统计口径和同源存储，展示所选时段总计、含零日和今日的日均、单日峰值。",
+    "可悬停、点击、用键盘查看代表日期；验证 390px 窄屏和明暗主题。"
+  ],
+  "scope": [
+    "internal/server/web/usage-analytics.ts",
+    "internal/server/web/usage-analytics.js",
+    "internal/server/web/usage-analytics.css",
+    "internal/server/web/index.html",
+    "internal/server/web/i18n.ts",
+    "internal/server/web/i18n.js",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "scripts/browser-active-usage.cjs",
+    "docs/user-guide.md",
+    "docs/tasks/active-usage-trend.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户所指为设置 → 数据分析 → 使用时长；仅增加曲线分析，不改变统计范围或采集。",
+      "evidence": [
+        "用户 Windows 工作台截图与同条消息"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "沿用 activeDays 原有日聚合；使用原生 SVG 折线和原生日期滑块，表格保留作为等价数据入口。",
+      "evidence": [
+        "internal/server/web/usage-analytics.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "同步范围、刷新、趋势、合计／日均／峰值；区分未结束的当天；沿用主题令牌。",
+      "evidence": [
+        "internal/server/web/usage-analytics.ts",
+        "internal/server/web/usage-analytics.css",
+        "internal/server/web/locales/en.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "独立 Aide Go 测试服务器 + 真实无头 Chromium 通过；另用固定数据组件夹具验证精确值、鼠标和肤色变化。",
+      "evidence": [
+        "AIDE_ACTIVE_USAGE_BROWSER=1 go test -mod=vendor ./internal/server -run '^TestActiveUsageBrowser$' -count=1 -v（Go 1.26.0，真实 Chromium，PASS）",
+        "Chromium 组件夹具：精确日值、零轴、今日虚线、键盘/鼠标、7/30/90、刷新、390px、明暗主题通过",
+        "node scripts/usage-analytics.test.cjs",
+        "node scripts/test_i18n.cjs",
+        "node scripts/test_i18n_coverage.cjs"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "用户指南记录折线、日均、末段虚线和视图交互，不变更计时定义。",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "趋势无新增运行依赖或运行数据；本地夹具和工具链位于临时目录。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Aide 源码功能交接，不涉及 Terminal 市场发版或 Aide 本体发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退显示层修改；本端 5 秒时长数据不迁移、清空或重写。",
+  "handoff": "验证通过后提交独立 Aide 变更；若与存储分析同批集成，共享 usage assets 和本地化版本须一起核对。"
+}

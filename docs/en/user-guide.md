@@ -421,6 +421,9 @@ flowchart TD
     DO2 --> DO3
 ```
 
+
+In **Settings → Data analysis → Storage usage**, Aide shows the most recent snapshot for the selected workspace on this server without starting a fresh scan. Select **Rescan** to see current progress and a preview of the largest Aide data categories after that stage finishes. The previous snapshot stays visible until the scan succeeds and remains available if it fails. The scanner measures local file metadata only and does not traverse SSH workspaces.
+
 ## 8. Usage and pricing
 
 **Settings → Data Analysis → Usage** shows token totals and a daily heatmap. For DeepSeek's official `deepseek-flash` (also the legacy IDs `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp`) and `deepseek-v4-pro` models, input cache hits, input cache misses, and output use separate official rates. Calls are priced using China Standard Time and the peak/off-peak window in effect when the call was made. Cache counts returned by DeepSeek appear in the daily detail; if a compatible endpoint omits them, input is conservatively treated as all cache misses and the cost is labeled an estimate. OpenAI Supporter applies its dated USD standard-rate snapshot to exact model IDs, including cached input. CNY and USD totals are shown separately without conversion. Batch/Fast service tiers, cache writes, regional surcharges and non-token charges are outside this plugin's rate model. The balance panel can also show currency balances or quota windows supplied by installed provider-support plugins. Currency and percentage quotas are distinct; unavailable data is not treated as zero. Without a supporting plugin the panel identifies pricing-only or unsupported accounts. An ordinary OpenAI API key has no balance endpoint of its own.

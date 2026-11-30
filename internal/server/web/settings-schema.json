@@ -451,6 +451,12 @@
       "controls": [{ "id": "storage-usage", "type": "storage-usage", "label": "存储占用" }]
     },
     {
+      "id": "conversation-insights",
+      "title": "会话分析",
+      "description": "查看热门话题、常见用户输入和 Aide 输出，用于人工改进性格。",
+      "controls": [{ "id": "conversation-insights", "type": "conversation-insights", "label": "会话分析" }]
+    },
+    {
       "id": "sessions-data",
       "title": "归档",
       "description": "归档会话管理与会话数据全部导出",
@@ -634,12 +640,13 @@
     {
       "id": "data-analysis",
       "title": "数据分析",
-      "description": "模型消耗、使用时长、网络流量与存储占用",
+      "description": "模型消耗、使用时长、网络流量、存储占用与会话趋势",
       "pages": [
         "stats",
         "active-usage",
         "network-usage",
-        "storage-usage"
+        "storage-usage",
+        "conversation-insights"
       ]
     }
   ]
