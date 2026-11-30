@@ -186,6 +186,7 @@ interface Window {
   }
   function persist(): void {
     rawSet(KEY, JSON.stringify(doc));
+    window.dispatchEvent(new Event('aide:linux-ui-changed'));
   }
 
   /* ── 首次应用：同步执行，早于首次内容绘制 ── */
