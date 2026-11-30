@@ -282,7 +282,7 @@ func (a *App) applyRememberedFiles(task *Task) bool {
 	a.mu.Lock()
 	s := a.approvalSessionLocked(task)
 	payload := approvalFilesFingerprint(task.Files)
-	matched := s != nil && !s.Deleted && task.Status == "awaiting_approval" && len(task.Files) > 0 && a.rememberedApprovalLocked(task, "files", payload)
+	matched := s != nil && !s.Deleted && task.FileAudit == nil && task.Status == "awaiting_approval" && len(task.Files) > 0 && a.rememberedApprovalLocked(task, "files", payload)
 	a.mu.Unlock()
 	if !matched {
 		return false
@@ -302,8 +302,10 @@ func (a *App) applyRememberedFiles(task *Task) bool {
 	})
 	if w.status != http.StatusOK {
 		a.mu.Lock()
-		task.ApprovalState = "manual"
-		_ = a.save(s)
+		if task.FileAudit == nil {
+			task.ApprovalState = "manual"
+			_ = a.save(s)
+		}
 		a.mu.Unlock()
 	}
 	a.broadcastSessionsChanged(s.ID)
