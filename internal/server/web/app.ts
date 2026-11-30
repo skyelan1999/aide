@@ -485,7 +485,7 @@ async function selectSession(id?: any) {
     let draft: any;
     if (!sameSession) {
       persistChatDraft();
-      sessionDrafts.set(chatDraftKey(state.session?.id || ''), {text:$('prompt').value, attachments:state.attachments.map((a?: any)=>({...a})),start:$('prompt').selectionStart,end:$('prompt').selectionEnd,scroll:$('prompt').scrollTop});
+      sessionDrafts.set(chatDraftKey(state.session?.id || ''), {text:composerPromptValue(), attachments:state.attachments.map((a?: any)=>({...a})),start:$('prompt').selectionStart,end:$('prompt').selectionEnd,scroll:$('prompt').scrollTop});
       draft = sessionDrafts.get(chatDraftKey(id)) || savedDraft;
     }
     // Attachment rendering immediately caches the composer: its owner must
@@ -493,13 +493,13 @@ async function selectSession(id?: any) {
     state.session = loaded;
     state.sessionJSON = json;
     if (!sameSession) {
-      $('prompt').value = draft ? draft.text : loaded.pendingPrompt || '';
+      restoreComposerPrompt(draft ? draft.text : loaded.pendingPrompt || '');
       state.attachments = draft?.attachments?.map((a?: any)=>({...a})) || [];
       renderAttachments();restoreChatSelection(draft);
     }
     if(!sameSession)refreshChatDraftChoices();
     scheduleChatRecovery();
-    if (loaded.pendingPrompt && !$('prompt').value.trim()) $('prompt').value = loaded.pendingPrompt;
+    if (loaded.pendingPrompt && !composerPromptValue().trim()) { restoreComposerPrompt(loaded.pendingPrompt); renderAttachments(); }
     if (changed || !sameSession) renderSession(); // 数据未变时跳过重渲染，点击更轻快
     if (!sameSession) window.aideExperience?.revealContent($('timeline'));
     if(loaded.kind==='assistant')window.aideAssistantLiveSync?.();
@@ -1571,7 +1571,7 @@ async function newSession() {
   state.historyLimit = SESSION_HISTORY_PAGE; state.historyScroll = false;
   cancelContextPreview();
   paintSessionSelection('', false);
-  clearTimeout(state.poll); closeStream(); composerOutputRate?.reset(); state.live = {}; state.liveStable = {}; state.liveRound = {}; state.liveTool = {}; state.liveReasoning = {}; state.runPhase = {}; state.streamRetryAt = 0; state.sessionJSON = ''; state.session = null; state.attachments = []; renderAttachments(); renderSession(); $('prompt').focus(); if (typeof hideContextPreview === 'function') hideContextPreview();
+  clearTimeout(state.poll); closeStream(); composerOutputRate?.reset(); state.live = {}; state.liveStable = {}; state.liveRound = {}; state.liveTool = {}; state.liveReasoning = {}; state.runPhase = {}; state.streamRetryAt = 0; state.sessionJSON = ''; state.session = null; state.attachments = []; state.promptQuotes = []; renderAttachments(); renderSession(); $('prompt').focus(); if (typeof hideContextPreview === 'function') hideContextPreview();
   persistWorkspaceScene();
   refreshChatDraftChoices();
   loadSessions().catch(() => {});
@@ -1945,8 +1945,39 @@ function renderClarification(run?: any, box?: any, inTaskHub = false) {
   disable(clarificationSubmissions.has(key));
   box.append(card);
 }
-// Quote metadata rides in the editable prompt, using the existing draft, queue
-// and history paths. Only rendered sources in the active session are addressable.
+// Keep references in the existing wire/draft format, but not in the textarea.
+type ComposerQuote = Extract<SessionQuotePart, {type:'quote'}>;
+function sessionQuoteLabel(kind: SessionQuoteKind, action = false) {
+  const output = kind === 'stage' || kind === 'step';
+  return t(action ? (output ? '引用阶段输出（仅作为上下文）' : '引用用户输入（仅作为上下文）')
+    : (output ? '引用阶段输出' : '引用用户输入'));
+}
+function sessionQuoteIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  svg.classList.add('session-quote-icon');
+  const shape = document.createElementNS(ns,'path');
+  shape.setAttribute('d','M10 6H4v9h6v-5H7c0-2 1-3 3-4Zm10 0h-6v9h6v-5h-3c0-2 1-3 3-4Z');
+  svg.append(shape);
+  return svg;
+}
+function composerPromptValue(text = String($('prompt')?.value || ''), refs: ComposerQuote[] = state.promptQuotes) {
+  const api = window.AideSessionQuotes;
+  if (!api || !refs.length) return text;
+  const blocks = refs.map(q => api.insert(q.token, sessionQuoteLabel(q.kind, true), q.text)).filter(Boolean);
+  return [text.trimEnd(), ...blocks].filter(Boolean).join('\n\n');
+}
+function restoreComposerPrompt(value: string) {
+  const api = window.AideSessionQuotes;
+  state.promptQuotes = [];
+  if (!api || !value.includes('[aide-quote:')) { $('prompt').value = value; return; }
+  const parts = api.parts(value);
+  if (!parts.some(part => part.type === 'quote')) { $('prompt').value = value; return; }
+  state.promptQuotes = parts.filter((part): part is ComposerQuote => part.type === 'quote');
+  $('prompt').value = parts.filter(part => part.type === 'text').map(part => part.text).join('\n').trimEnd();
+}
 function sessionQuoteSource(node: HTMLElement, sessionId: string, runId: string, kind: SessionQuoteKind, id: string, content: string) {
   const quotes = window.AideSessionQuotes;
   if (!quotes || typeof content !== 'string' || !content.trim()) return;
@@ -1954,23 +1985,46 @@ function sessionQuoteSource(node: HTMLElement, sessionId: string, runId: string,
   if (!token) return;
   node.dataset.quoteSource = token;
   const scope = recoveryScope();
-  const label = t(kind === 'stage' || kind === 'step' ? '引用阶段输出（仅作为上下文）' : '引用用户输入（仅作为上下文）');
-  const button = el('button', 'quiet session-quote-action', t('引用此条'));
+  const label = sessionQuoteLabel(kind, true);
+  const button = el('button', 'quiet session-quote-action');
+  button.append(sessionQuoteIcon());
   button.type = 'button'; button.title = label; button.setAttribute('aria-label', label);
   button.onclick = () => {
     if (lockScreen.locked || state.pendingSessionId || state.session?.id !== sessionId || recoveryScope() !== scope || !button.isConnected) return;
     const prompt = $('prompt');
     if (!prompt || prompt.disabled || prompt.readOnly) return;
-    const excerpt = quotes.insert(token, label, content);
+    if (state.promptQuotes.some((quote: ComposerQuote) => quote.token === token)) { prompt.focus(); return; }
+    const excerpt = quotes.parts(quotes.insert(token, label, content)).find((part): part is ComposerQuote => part.type === 'quote');
     if (!excerpt) return;
-    const draft = prompt.value.replace(/\s+$/u, '');
-    const next = draft ? draft+'\n\n'+excerpt : excerpt;
-    if (composerByteLength(next) > PROMPT_MAX_BYTES) { toast(t('引用未添加：任务描述超过长度限制')); return; }
-    prompt.value = next;
-    prompt.focus(); prompt.setSelectionRange(next.length,next.length);
-    prompt.dispatchEvent(new Event('input', {bubbles:true}));
+    const next = [...state.promptQuotes, excerpt];
+    if (composerByteLength(composerPromptValue(prompt.value, next)) > PROMPT_MAX_BYTES) { toast(t('引用未添加：任务描述超过长度限制')); return; }
+    state.promptQuotes = next;
+    renderAttachments();
+    prompt.focus();
+    updateSendEnabled();
   };
   return button;
+}
+function quoteAttachmentContent(quote: ComposerQuote) {
+  const tile = el('span','quote-tile-content');
+  const copy = el('span','quote-tile-copy');
+  copy.append(el('strong','quote-tile-label',sessionQuoteLabel(quote.kind)), el('span','quote-tile-preview',quote.text.replace(/\s+/g,' ')));
+  tile.append(sessionQuoteIcon(),copy);
+  return tile;
+}
+function quoteAttachmentDetails(quote: ComposerQuote, sessionId: string) {
+  const detail = el('details','quote-tile-details') as HTMLDetailsElement;
+  const summary = el('summary','quote-tile-summary');
+  summary.append(quoteAttachmentContent(quote));
+  const body = el('div','quote-tile-body');
+  body.append(el('div','session-quote-excerpt',quote.text));
+  if (window.AideSessionQuotes?.belongs(quote.token, sessionId)) {
+    const jump = el('button','quiet',t('返回原文')); jump.type='button';
+    jump.onclick=()=>void revealSessionQuote(quote.token,sessionId);
+    body.append(jump);
+  }
+  detail.append(summary, body);
+  return detail;
 }
 async function revealSessionQuote(token: string, sessionId: string) {
   const quotes = window.AideSessionQuotes;
@@ -2000,16 +2054,8 @@ function renderSessionQuoteInput(node: HTMLElement, text: string, sessionId: str
   if (!quotes || !text?.includes('[aide-quote:')) { node.textContent = text || ''; return; }
   for (const part of quotes.parts(text)) {
     if (part.type === 'text') { if(part.text.trim()) node.append(el('div','session-quote-user-copy',part.text)); continue; }
-    const quote = el('blockquote','session-quote-card');
-    const title = t(part.kind === 'stage' || part.kind === 'step' ? '引用阶段输出' : '引用用户输入');
-    const top = el('div','session-quote-card-header');
-    top.append(el('strong','',title));
-    if (quotes.belongs(part.token, sessionId)) {
-      const jump = el('button','quiet',t('返回原文')); jump.type='button';
-      jump.onclick=()=>void revealSessionQuote(part.token,sessionId);
-      top.append(jump);
-    }
-    quote.append(top, el('div','session-quote-excerpt',part.text));
+    const quote = el('div','session-quote-card');
+    quote.append(quoteAttachmentDetails(part,sessionId));
     node.append(quote);
   }
 }
@@ -2635,6 +2681,19 @@ function renderQueueBar() {
 function renderAttachments() {
   scheduleChatRecovery();
   $('attachment-chips').replaceChildren();
+  for (const quote of state.promptQuotes as ComposerQuote[]) {
+    const chip = el('div','composer-quote-chip');
+    const remove = el('button','quiet quote-chip-remove','×'); remove.type='button';
+    const preview = Array.from(quote.text.replace(/\s+/g,' ')).slice(0,36).join('');
+    remove.setAttribute('aria-label', t('移除引用：{0}', preview));
+    remove.onclick = () => {
+      if (lockScreen.locked || state.pendingSessionId) return;
+      state.promptQuotes = state.promptQuotes.filter((item: ComposerQuote) => item !== quote);
+      renderAttachments(); updateSendEnabled(); $('prompt').focus();
+    };
+    chip.append(quoteAttachmentDetails(quote,state.session?.id || ''), remove);
+    $('attachment-chips').append(chip);
+  }
   if (typeof scheduleContextPreview === 'function') scheduleContextPreview();
   state.attachments.forEach((a?: any, index?: any) => {
     const sourceName = a.source ? (state.sources.find((source?: any) => source.id === a.source)?.name || a.source) : '';
@@ -3917,8 +3976,9 @@ $('prompt').addEventListener('paste', (event?: any) => {
 $('task-form').onsubmit = action(async (event?: any) => {
   event.preventDefault();
   if (state.submitting || state.approvalModeBusy) return; // Enter 连击与点击不可重复创建 run
-  const prompt = $('prompt').value.trim(); if (!prompt && !state.attachments.length) return; // 允许仅附件发送
+  const prompt = composerPromptValue().trim(); if (!prompt && !state.attachments.length) return; // 允许仅附件发送
   if (state.mode!=='pw' && !state.config?.configured) { openSettings(); return; }
+  if (composerByteLength(prompt) > PROMPT_MAX_BYTES) { toast(t('任务文字超过 20,000 字节，请缩短文字或改用附件。')); return; }
   if (state.previewOverLimit) { toast(state.contextMeter?.draftNotice || t("上下文预算超限：请缩短任务或减少附件后再发送")); return; }
   const sendMotion = window.aideExperience?.beginSend($('send'));
   state.submitting = true;
@@ -3927,7 +3987,7 @@ $('task-form').onsubmit = action(async (event?: any) => {
   const autoReview = composerAutoReview();
   const draftSession = state.session; // R07：捕获发送时对象，后续等待不得覆盖新选择
   const submittedSelection = sessionModelPreferences(draftSession);
-  const submittedScope=recoveryScope(),submittedDraft={text:$('prompt').value,attachments:state.attachments.map((a?: any)=>({...a}))};
+  const submittedScope=recoveryScope(),submittedDraft={text:composerPromptValue(),attachments:state.attachments.map((a?: any)=>({...a}))};
   const clearSubmittedDraft=async()=>{
     await window.AideContinuity?.sentChatDraft(submittedScope,draftSession?.id||'',submittedDraft).catch(recoveryFailure);
     const cached=sessionDrafts.get(chatDraftKey(draftSession?.id||'',submittedScope));
@@ -3961,7 +4021,7 @@ $('task-form').onsubmit = action(async (event?: any) => {
         // 小秘文字会话不经过 aide 的 run/done 流；直接朗读本次小秘回复。
         // 静默/忽略动作没有面向用户的回复，不触发 TTS。
         await clearSubmittedDraft();
-        if(recoveryScope()===submittedScope&&state.session?.id===target.id&&chatContent({text:$('prompt').value,attachments:state.attachments})===chatContent(submittedDraft)){ $('prompt').value = ''; state.attachments = []; renderAttachments(); }
+        if(recoveryScope()===submittedScope&&state.session?.id===target.id&&chatContent({text:composerPromptValue(),attachments:state.attachments})===chatContent(submittedDraft)){ $('prompt').value = ''; state.attachments = []; state.promptQuotes = []; renderAttachments(); }
         // 转交成功后立即打开后端刚创建的 aide 会话。此前固定回到小秘，
         // 导致新会话虽已出现在侧栏，主区域仍停留在欢迎页或小秘历史。
         if (state.session?.id !== target.id || recoveryScope() !== submittedScope) return;
@@ -4003,8 +4063,8 @@ $('task-form').onsubmit = action(async (event?: any) => {
     await stopContextCompactionWatch();
     stopContextCompactionWatch = null;
     await clearSubmittedDraft();
-    if (recoveryScope()===submittedScope&&state.session?.id === target.id&&chatContent({text:$('prompt').value,attachments:state.attachments})===chatContent(submittedDraft)) { // 只清空成功发送且未继续编辑的快照
-      $('prompt').value = ''; state.attachments = []; renderAttachments();
+    if (recoveryScope()===submittedScope&&state.session?.id === target.id&&chatContent({text:composerPromptValue(),attachments:state.attachments})===chatContent(submittedDraft)) { // 只清空成功发送且未继续编辑的快照
+      $('prompt').value = ''; state.attachments = []; state.promptQuotes = []; renderAttachments();
     }
     if (state.session?.id === target.id) { // R07：提交完成后不得抢走用户已切换到的会话
       await selectSession(target.id);
@@ -4199,7 +4259,7 @@ async function refreshContextPreview() {
   state.previewController = controller;
   const scope = contextMeterScope();
   if (contextMeterTransitioning()) return;
-  const prompt = $('prompt').value.trim();
+  const prompt = composerPromptValue().trim();
   if ((!prompt && !state.attachments?.length) || !state.config?.configured || state.mode === 'pw') { hideContextPreview(); return; }
   $('context-preview').classList.remove('hidden');
   const showNotice = (notice: string, blocked = false) => {
@@ -4252,7 +4312,7 @@ function composerControlRun() {
   if (state.pendingSessionId || state.session?.kind === 'assistant') return null;
   return [...(state.session?.runs || [])].reverse().find((run?: any) => ['running','awaiting_clarification'].includes(run.status)) || null;
 }
-function composerHasDraft() { return !!$('prompt')?.value.trim() || !!state.attachments?.length; }
+function composerHasDraft() { return !!$('prompt')?.value.trim() || !!state.promptQuotes?.length || !!state.attachments?.length; }
 function resizeComposerInput() {
   const input = $('prompt');
   if (!input?.style || !input.isConnected) return;
@@ -8213,7 +8273,7 @@ async function restoreWorkspaceScene() {
   if($('editor-dialog')?.open)$('editor-dialog').close();
   state.pendingSessionId='';state.session=null;state.sessionJSON='';
   state.live={};state.liveStable={};state.liveRound={};state.liveTool={};state.liveReasoning={};state.runPhase={};
-  state.attachments=[];state.file=null;state.root='workspace';state.source='';state.dir='.';state.fileDirs={};
+  state.attachments=[];state.promptQuotes=[];state.file=null;state.root='workspace';state.source='';state.dir='.';state.fileDirs={};
   state.fileSelection.clear();state.fileSearch='';$('file-search').value='';$('prompt').value='';
   renderAttachments();renderSession();paintSessionSelection('',false);window.AideTaskOutcome?.close();
   const scope=recoveryScope();
@@ -8233,7 +8293,7 @@ async function restoreWorkspaceScene() {
     else {
       const draft=await window.AideContinuity?.readTab(scope,'chat','').catch(()=>null);
       if(scope!==recoveryScope())return;
-      if(draft){$('prompt').value=draft.text||'';state.attachments=draft.attachments||[];renderAttachments();restoreChatSelection(draft);}
+      if(draft){restoreComposerPrompt(draft.text||'');state.attachments=draft.attachments||[];renderAttachments();restoreChatSelection(draft);}
     }
     if(scene?.openFile?.path&&(scene.openFile.root==='workspace'||scene.openFile.root==='context'&&state.sources.some((s?: any)=>s.id===scene.openFile.source&&s.enabled))){
       state.root=scene.openFile.root;state.source=scene.openFile.source||'';
@@ -11649,7 +11709,7 @@ async function initialize() {
   }
   await loadInitialFilePanel();
   if(recovered?.session){try{await selectSession(recovered.session);}catch(e: any){toast(t('上次会话暂不可用'));}}
-  else if(window.AideContinuity!){const draft=await AideContinuity.readTab(recoveryScope(),'chat','').catch(()=>null);if(draft){$('prompt').value=draft.text||'';state.attachments=draft.attachments||[];renderAttachments();restoreChatSelection(draft);}}
+  else if(window.AideContinuity!){const draft=await AideContinuity.readTab(recoveryScope(),'chat','').catch(()=>null);if(draft){restoreComposerPrompt(draft.text||'');state.attachments=draft.attachments||[];renderAttachments();restoreChatSelection(draft);}}
   recoveryReady=true;
   if(recovered?.openFile?.path&&(recovered.openFile.root==='workspace'||recovered.openFile.root==='context'&&state.sources.some((s?: any)=>s.id===recovered.openFile.source&&s.enabled))){
     state.root=recovered.openFile.root;state.source=recovered.openFile.source||'';
