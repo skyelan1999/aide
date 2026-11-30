@@ -151,9 +151,12 @@ struct Desktop {
    const call=(operation,options)=>new Promise(resolve=>{const id=String(++seq);const timer=setTimeout(()=>{pending.delete(id);resolve({});},10000);pending.set(id,{resolve,timer});chrome.webview.postMessage({id,operation,options});});
    Object.defineProperty(window,'AideNativeWorkbenchWindow',{value:Object.freeze({viewerOnly:true,open:path=>call('viewer.open',{path}),close:viewer=>call('viewer.close',{viewer})})});
   })();)JS";
-  checked(tab->web->AddScriptToExecuteOnDocumentCreated(viewerScript,nullptr),"Native viewer initialization unavailable");
+  // NewWindowRequested transfers the new WebView's contents: all injected
+  // scripts must be installed before set_NewWindow. Use one registration and
+  // only complete the pending popup from its completion handler.
+  const std::wstring bridges=std::wstring(viewerScript)+script;
   auto installed=callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([ready](HRESULT result,LPCWSTR){ready(SUCCEEDED(result));return S_OK;});
-  checked(tab->web->AddScriptToExecuteOnDocumentCreated(script,installed.get()),"Native authentication initialization failed");
+  checked(tab->web->AddScriptToExecuteOnDocumentCreated(bridges.c_str(),installed.get()),"Native bridge initialization failed");
  }
  void add(std::wstring uri,std::function<void(const std::shared_ptr<Tab>&)> complete={}){
   if(tabs.size()>=16){if(complete)complete(nullptr);post([this]{MessageBoxW(window,L"Close an unused Aide tab before opening more pages.",L"Aide",MB_OK);});return;}
