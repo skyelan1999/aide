@@ -17,13 +17,16 @@ inline std::vector<BYTE> certificate(const std::string& pem) {
  wchar_t name[512]{};auto size=CertGetNameStringW(cert,CERT_NAME_DNS_TYPE,0,nullptr,name,512);bool valid=CertVerifyTimeValidity(nullptr,cert->pCertInfo)==0&&size>1&&_wcsicmp(name,L"localhost")==0;CertFreeCertificateContext(cert);
  if(!valid)throw std::runtime_error("Local certificate host or validity mismatch");return bytes;
 }
+}
+#include "desktop_viewer.hpp"
+namespace aide_desktop {
 struct Desktop {
- struct Tab {Ptr<ICoreWebView2Controller> controller;Ptr<ICoreWebView2> web;bool closed=false,closing=false;unsigned generation=0;std::wstring title=L"Aide";};
+ struct Tab {Ptr<ICoreWebView2Controller> controller;Ptr<ICoreWebView2> web;bool closed=false,closing=false;unsigned generation=0;std::vector<unsigned> viewerIds;std::wstring title=L"Aide";};
  struct Reply {std::shared_ptr<Tab> tab;unsigned generation;std::string id;json value;std::shared_ptr<Hello::Operation> operation;};
  HWND window=nullptr,bar=nullptr;std::wstring origin,entry,className;fs::path profile,statusFile;std::vector<BYTE> pin;
  Ptr<ICoreWebView2Environment> environment;std::vector<std::shared_ptr<Tab>> tabs;
  Chrome chrome;Hello hello;std::shared_ptr<Hello::Operation> ceremony;size_t selected=0;bool closingAll=false;DWORD closeStarted=0;
- ComputerBridge computer;
+ ComputerBridge computer;DesktopViewers viewers;
  HMODULE loader=nullptr;HICON smallIcon=nullptr,bigIcon=nullptr;
  ~Desktop(){if(smallIcon)DestroyIcon(smallIcon);if(bigIcon)DestroyIcon(bigIcon);}
  void icons(){auto instance=GetModuleHandleW(nullptr);auto iconSmall=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(201),IMAGE_ICON,chrome.px(16),chrome.px(16),0)),iconBig=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(201),IMAGE_ICON,chrome.px(32),chrome.px(32),0));if(iconSmall){SendMessageW(window,WM_SETICON,ICON_SMALL,reinterpret_cast<LPARAM>(iconSmall));if(smallIcon)DestroyIcon(smallIcon);smallIcon=iconSmall;}if(iconBig){SendMessageW(window,WM_SETICON,ICON_BIG,reinterpret_cast<LPARAM>(iconBig));if(bigIcon)DestroyIcon(bigIcon);bigIcon=iconBig;}}
@@ -39,7 +42,8 @@ struct Desktop {
  }
 
  void select(size_t index){if(index>=tabs.size())return;if(active()!=tabs[index]){pause(active());hello.cancel(ceremony);}selected=index;TabCtrl_SetCurSel(bar,int(index));for(size_t i=0;i<tabs.size();i++)if(tabs[i]->controller)tabs[i]->controller->put_IsVisible(i==index);if(active()->controller)active()->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);SetWindowTextW(window,active()->title.c_str());resize();}
- void erase(const std::shared_ptr<Tab>& tab){if(tab->closed)return;tab->closed=true;pause(tab);hello.cancel(ceremony);if(tab->controller)tab->controller->Close();tab->web=Ptr<ICoreWebView2>();tab->controller=Ptr<ICoreWebView2Controller>();auto i=std::find(tabs.begin(),tabs.end(),tab);if(i==tabs.end())return;size_t index=size_t(i-tabs.begin());bool wasSelected=index==selected;TabCtrl_DeleteItem(bar,int(index));tabs.erase(i);if(tabs.empty()){DestroyWindow(window);return;}if(index<selected)--selected;if(wasSelected)selected=std::min(index,tabs.size()-1);select(selected);}
+ void closeViewers(const std::shared_ptr<Tab>& tab){for(auto id:tab->viewerIds)viewers.close(id);tab->viewerIds.clear();}
+ void erase(const std::shared_ptr<Tab>& tab){if(tab->closed)return;tab->closed=true;closeViewers(tab);pause(tab);hello.cancel(ceremony);if(tab->controller)tab->controller->Close();tab->web=Ptr<ICoreWebView2>();tab->controller=Ptr<ICoreWebView2Controller>();auto i=std::find(tabs.begin(),tabs.end(),tab);if(i==tabs.end())return;size_t index=size_t(i-tabs.begin());bool wasSelected=index==selected;TabCtrl_DeleteItem(bar,int(index));tabs.erase(i);if(tabs.empty()){DestroyWindow(window);return;}if(index<selected)--selected;if(wasSelected)selected=std::min(index,tabs.size()-1);select(selected);}
  void close(const std::shared_ptr<Tab>& tab){if(!tab||tab->closed||tab->closing)return;tab->closing=true;
   if(!tab->web){erase(tab);return;}
   auto done=callback<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>([this,tab](HRESULT result,LPCWSTR value){tab->closing=false;if(tab->closed)return S_OK;
@@ -52,10 +56,30 @@ struct Desktop {
  void send(const std::shared_ptr<Tab>& tab,const std::string& id,const json& value){if(!tab->closed&&tab->web){auto reply=json{{"aideBiometrics",true},{"id",id},{"result",value}}.dump();tab->web->PostWebMessageAsJson(wide(reply).c_str());}}
  void message(const std::shared_ptr<Tab>& tab,ICoreWebView2WebMessageReceivedEventArgs* args){
   LPWSTR sourceRaw=nullptr,bodyRaw=nullptr;checked(args->get_Source(&sourceRaw),"Message source unavailable");auto source=takeString(sourceRaw);
-  if(!authRoot(source,origin)||tab!=active()||tab->closed||!IsWindowVisible(window)||IsIconic(window))return;
+  if(!workbenchRoot(source,origin)||tab->closed)return;
   if(FAILED(args->get_WebMessageAsJson(&bodyRaw)))return;auto text=utf8(takeString(bodyRaw));if(text.size()>65536)return;auto body=json::parse(text,nullptr,false);
   if(!body.is_object()||body.size()!=3||!body.contains("id")||!body["id"].is_string()||!body.contains("operation")||!body["operation"].is_string()||!body.contains("options")||!body["options"].is_object())return;
   auto id=body["id"].get<std::string>(),operation=body["operation"].get<std::string>();if(!std::regex_match(id,std::regex("[0-9]{1,9}")))return;
+  if(operation=="viewer.close"){
+   const auto& args=body["options"];if(args.size()!=1||!args.contains("viewer")||!args["viewer"].is_string())return;
+   auto viewer=args["viewer"].get<std::string>();
+   auto it=std::find_if(tab->viewerIds.begin(),tab->viewerIds.end(),[&](unsigned v){return viewer==std::to_string(v);});
+   if(it!=tab->viewerIds.end()){viewers.close(*it);tab->viewerIds.erase(it);}
+   send(tab,id,json::object());return;
+  }
+  if(operation=="viewer.open"){
+   if(tab!=active()||!IsWindowVisible(window)||IsIconic(window))return;
+   const auto& args=body["options"];if(args.size()!=1||!args.contains("path")||!args["path"].is_string())return;
+   const auto text=args["path"].get<std::string>();if(text.size()>100){send(tab,id,json::object());return;}
+   auto path=wide(text);auto generation=tab->generation;
+   auto& ids=tab->viewerIds;ids.erase(std::remove_if(ids.begin(),ids.end(),[this](unsigned v){return !viewers.alive(v);}),ids.end());
+   viewers.open(environment.get(),window,className,origin,path,pin,[this,tab,id,generation](unsigned viewer){
+    if(tab->closed||tab->generation!=generation){if(viewer)viewers.close(viewer);return;}
+    if(viewer){tab->viewerIds.push_back(viewer);send(tab,id,{{"id",std::to_string(viewer)}});}
+    else send(tab,id,json::object());
+   });return;
+  }
+  if(!authRoot(source,origin)||tab!=active()||!IsWindowVisible(window)||IsIconic(window))return;
   if(operation=="appearance"){try{chrome.apply(window,bar,body["options"]);}catch(...){}return;}
   auto reject=[&](const char* name,const char* message){send(tab,id,{{"error",{{"name",name},{"message",message}}}});};
   if(operation=="status"){send(tab,id,hello.status(profile/L"hello-credentials.json"));return;}
@@ -81,7 +105,7 @@ struct Desktop {
   EventRegistrationToken token{};
   auto navigation=callback<ICoreWebView2NavigationStartingEventHandler,ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs*>([this,tab](ICoreWebView2*,auto* args){
    LPWSTR raw=nullptr;args->get_Uri(&raw);auto uri=takeString(raw);BOOL user=FALSE;args->get_IsUserInitiated(&user);
-   ++tab->generation;if(tab==active())hello.cancel(ceremony);
+   ++tab->generation;closeViewers(tab);if(tab==active())hello.cancel(ceremony);
    if(!local(uri,origin)){args->put_Cancel(TRUE);if(user&&external(uri))ShellExecuteW(window,L"open",uri.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}return S_OK;});
   checked(tab->web->add_NavigationStarting(navigation.get(),&token),"Navigation guard unavailable");
   auto title=callback<ICoreWebView2DocumentTitleChangedEventHandler,ICoreWebView2*,IUnknown*>([this,tab](ICoreWebView2* web,IUnknown*){
@@ -121,6 +145,13 @@ struct Desktop {
    if(FAILED(dialog->Show(window))){pending->put_Cancel(TRUE);return;}Ptr<IShellItem> item;if(FAILED(dialog->GetResult(item.put()))){pending->put_Cancel(TRUE);return;}
    LPWSTR path=nullptr;if(FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&path))){pending->put_Cancel(TRUE);return;}auto chosen=takeString(path);pending->put_ResultFilePath(chosen.c_str());return; });return S_OK;});
   downloads->add_DownloadStarting(download.get(),&token);
+  const wchar_t* viewerScript=LR"JS((()=>{if(window!==top||location.pathname!=='/'||location.search)return;
+   let seq=800000000;const pending=new Map();
+   chrome.webview.addEventListener('message',event=>{const m=event.data;if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);p.resolve(m.result);});
+   const call=(operation,options)=>new Promise(resolve=>{const id=String(++seq);const timer=setTimeout(()=>{pending.delete(id);resolve({});},10000);pending.set(id,{resolve,timer});chrome.webview.postMessage({id,operation,options});});
+   Object.defineProperty(window,'AideNativeWorkbenchWindow',{value:Object.freeze({viewerOnly:true,open:path=>call('viewer.open',{path}),close:viewer=>call('viewer.close',{viewer})})});
+  })();)JS";
+  checked(tab->web->AddScriptToExecuteOnDocumentCreated(viewerScript,nullptr),"Native viewer initialization unavailable");
   auto installed=callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([ready](HRESULT result,LPCWSTR){ready(SUCCEEDED(result));return S_OK;});
   checked(tab->web->AddScriptToExecuteOnDocumentCreated(script,installed.get()),"Native authentication initialization failed");
  }
@@ -152,7 +183,7 @@ struct Desktop {
    case WM_APP+2:{std::unique_ptr<std::function<void()>> task(reinterpret_cast<std::function<void()>*>(l));(*task)();return 0;}
    case WM_APP+3:if(size_t(w)<self->tabs.size())self->close(self->tabs[size_t(w)]);return 0;
    case WM_APP+1:{std::unique_ptr<Reply> reply(reinterpret_cast<Reply*>(l));if(self->ceremony==reply->operation)self->ceremony.reset();if(!reply->operation->cancelled&&!reply->tab->closed&&reply->tab==self->active()&&reply->generation==reply->tab->generation&&IsWindowVisible(hwnd)&&!IsIconic(hwnd))self->send(reply->tab,reply->id,reply->value);return 0;}
-   case WM_DESTROY:self->hello.cancel(self->ceremony);PostQuitMessage(0);return 0;
+   case WM_DESTROY:self->viewers.clear();self->hello.cancel(self->ceremony);PostQuitMessage(0);return 0;
   }
   return DefWindowProcW(hwnd,message,w,l);
  }
@@ -180,7 +211,7 @@ struct Desktop {
   checked(create(nullptr,(profile/L"WebView2").c_str(),nullptr,ready.get()),"Install Microsoft Edge WebView2 Runtime, then retry");
   ACCEL keys[]={{FVIRTKEY|FCONTROL,'T',101},{FVIRTKEY|FCONTROL,'W',102}};auto accel=CreateAcceleratorTableW(keys,2);MSG msg{};
   while(GetMessageW(&msg,nullptr,0,0)>0){if(!TranslateAcceleratorW(window,accel,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
-  DestroyAcceleratorTable(accel);computer.stop();for(auto& tab:tabs)if(tab->controller)tab->controller->Close();tabs.clear();environment=Ptr<ICoreWebView2Environment>();CoUninitialize();return 0;
+  DestroyAcceleratorTable(accel);computer.stop();viewers.clear();for(auto& tab:tabs)if(tab->controller)tab->controller->Close();tabs.clear();environment=Ptr<ICoreWebView2Environment>();CoUninitialize();return 0;
  }
 };
 }
