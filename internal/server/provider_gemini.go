@@ -300,6 +300,11 @@ func geminiThinkingConfig(cfg Settings) map[string]any {
 		if effort == "off" {
 			level = "MINIMAL"
 		}
+		// Gemini 3.8 Flash rejects MINIMAL; LOW is its lowest supported level.
+		// Keep thought summaries off when the caller requested "off".
+		if model == "gemini-3.8-flash" && level == "MINIMAL" {
+			level = "LOW"
+		}
 		switch level {
 		case "MINIMAL", "LOW", "MEDIUM", "HIGH":
 			return map[string]any{"thinkingLevel": level, "includeThoughts": effort != "off"}

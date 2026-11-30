@@ -257,3 +257,50 @@ func TestPersonalityDetailExplainsProviderFailuresWithoutEchoingResponse(t *test
 		}
 	}
 }
+
+func TestPersonalityDetailUsesSupportedGemini38ThinkingForBothPersonas(t *testing.T) {
+	a := testApp(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			GenerationConfig struct {
+				ThinkingConfig struct {
+					ThinkingLevel   string `json:"thinkingLevel"`
+					IncludeThoughts *bool  `json:"includeThoughts"`
+				} `json:"thinkingConfig"`
+			} `json:"generationConfig"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		thinking := body.GenerationConfig.ThinkingConfig
+		if r.URL.Path != "/models/gemini-3.8-flash:generateContent" ||
+			thinking.ThinkingLevel != "LOW" || thinking.IncludeThoughts == nil || *thinking.IncludeThoughts {
+			t.Errorf("unexpected Gemini request path=%q thinking=%+v", r.URL.Path, thinking)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		jsonOut(w, http.StatusOK, map[string]any{"candidates": []any{map[string]any{
+			"finishReason": "STOP",
+			"content": map[string]any{"role": "model", "parts": []any{
+				map[string]string{"text": "[\"" + personaDetailAddition + "\"]"},
+			}},
+		}}})
+	}))
+	defer srv.Close()
+	a.settings.BaseURL, a.settings.Model, a.settings.Protocol = srv.URL, "gemini-3.8-flash", providerProtocolGemini
+	for _, id := range []string{personaAide, personaXiaomi} {
+		t.Run(id, func(t *testing.T) {
+			requireStatus(t, request(a, "PUT", "/api/personality", map[string]any{"id": id, "prompt": personaDetailOriginal, "enabled": true}), 200)
+			resp := request(a, "POST", "/api/personality/evolve", map[string]string{"id": id})
+			requireStatus(t, resp, 200)
+			var result Personality
+			if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil ||
+				result.Evolutions != 1 || !strings.HasPrefix(result.Prompt, personaDetailOriginal+"\n") ||
+				!strings.Contains(result.Prompt, personaDetailAddition) {
+				t.Fatalf("unexpected persona result: %+v (%v)", result, err)
+			}
+		})
+	}
+}
