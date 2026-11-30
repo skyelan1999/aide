@@ -422,6 +422,8 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 		var p struct {
 			Name      string            `json:"name"`
 			Arguments map[string]string `json:"arguments"`
+			// Protocol bookkeeping only; never forward it to tools or use it for authorization.
+			Meta map[string]json.RawMessage `json:"_meta"`
 		}
 		params := json.NewDecoder(bytes.NewReader(req.Params))
 		params.DisallowUnknownFields()

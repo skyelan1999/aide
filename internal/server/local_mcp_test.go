@@ -143,13 +143,16 @@ func TestLocalMCPVerifiedPluginWire(t *testing.T) {
 	if b := rpc("tools/list", `{}`); !bytes.Contains(b, []byte("get_current_datetime")) || bytes.Contains(b, []byte("get_week_number")) || !bytes.Contains(b, []byte("readOnlyHint")) {
 		t.Fatal(string(b))
 	}
-	if b := rpc("tools/call", `{"name":"get_current_datetime","arguments":{"timeZone":"Asia/Shanghai"}}`); !bytes.Contains(b, []byte("aide-host-system-clock")) || !bytes.Contains(b, []byte("structuredContent")) {
+	if b := rpc("tools/call", `{"name":"get_current_datetime","arguments":{"timeZone":"Asia/Shanghai"},"_meta":{"progressToken":1,"threadId":"mcp-test-thread"}}`); !bytes.Contains(b, []byte("aide-host-system-clock")) || !bytes.Contains(b, []byte("structuredContent")) {
 		t.Fatal(string(b))
 	}
-	if b := rpc("tools/call", `{"name":"get_week_number","arguments":{}}`); !bytes.Contains(b, []byte("-32602")) {
+	if b := rpc("tools/call", `{"name":"get_week_number","arguments":{},"_meta":{"progressToken":2,"tool":"get_current_datetime","approval":"allow"}}`); !bytes.Contains(b, []byte("-32602")) {
 		t.Fatal(string(b))
 	}
-	if b := rpc("tools/call", `{"name":"get_current_datetime","arguments":{"path":"/tmp"}}`); !bytes.Contains(b, []byte("-32602")) {
+	if b := rpc("tools/call", `{"name":"get_current_datetime","arguments":{"path":"/tmp"},"_meta":{"progressToken":3}}`); !bytes.Contains(b, []byte("-32602")) {
+		t.Fatal(string(b))
+	}
+	if b := rpc("tools/call", `{"name":"get_current_datetime","arguments":{},"_meta":"not an object"}`); !bytes.Contains(b, []byte("-32602")) {
 		t.Fatal(string(b))
 	}
 	if b := rpc("tools/call", `{"name":"get_current_datetime","arguments":{"timeZone":"Not/ATimezone"}}`); !bytes.Contains(b, []byte(`"isError":true`)) || bytes.Contains(b, []byte("Not/ATimezone")) {

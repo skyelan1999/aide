@@ -38,8 +38,8 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "Targeted Go tests including real loopback TLS and genuine market plugin; Chromium exercised generated settings component with mock API; Windows Docker Desktop not tested",
+      "status": "complete",
+      "summary": "Mac Docker Desktop 29.8 + Codex CLI 0.171.0-alpha.13.2: actual MCP discovery and direct clock call over authenticated, certificate-verified STDIO; write requests remain pending without disk mutation, disable revoked the token; Chromium consent flows and targeted Go tests. Windows Docker Desktop not tested.",
       "evidence": [
         "internal/server/local_mcp_test.go",
         "scripts/browser-local-mcp.cjs"
@@ -60,11 +60,11 @@
     },
     "release": {
       "status": "pending",
-      "summary": "No publication. Review and actual Windows Docker Desktop/Codex interoperability smoke remain pending.",
+      "summary": "No publication. Windows Docker Desktop remains unverified.",
       "evidence": []
     }
   },
   "release_authorization": "Local implementation and verification only. No merge, publish, push, or enablement authorized in this assignment.",
   "rollback": "Disable the independent switch or revoke the grant immediately; revert this isolated change to remove feature.",
-  "handoff": "Draft: test the STDIO adapter on actual Windows Docker Desktop and connect from Codex before declaring Windows deployment verified."
+  "handoff": "macOS Docker Desktop verified with the real Codex app-server; validate separately on Windows before claiming Windows support."
 }

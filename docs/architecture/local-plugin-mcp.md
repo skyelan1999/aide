@@ -33,6 +33,8 @@ args = ["C:/absolute/path/aide-mcp-docker.py", "FULL_LOCAL_AIDE_CONTAINER_ID"]
 env_vars = ["AIDE_MCP_TOKEN"]
 ```
 
+在 macOS 上用 `command = "python3"`，并将适配器路径换成本机绝对路径。
+
 适配器在本机 Docker Desktop Linux 引擎选定容器内连接固定的 `127.0.0.1:8080`，用该容器现有 `/data/certs/cert.pem` 校验 TLS；不调用 shell，不挂载 Docker 套接字到 Aide，不接受远程 Docker context，不通过参数或 Docker 环境传令牌。macOS Docker Desktop 固定访问当前用户的 `~/.docker/run/docker.sock`。Linux 常规本机 Docker 的适配器固定访问 `/var/run/docker.sock`；未验证自定义端口、Rootless、非 Docker Desktop Windows 引擎或远程执行环境。
 
 ## 协议与权限
