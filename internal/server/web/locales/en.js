@@ -5546,6 +5546,7 @@ window.aideEnglish = {
     "重新分析": "Analyze again",
     "只使用当前工作区已有的普通会话记录，不调用模型、不上传内容，也不自动修改 Aide 性格。": "Uses only existing ordinary conversations in this workspace. No model calls, uploads, or automatic changes to Aide’s personality.",
     "内容已隐藏": "Content hidden",
+    "{0} 次": "Count: {0}",
     "暂无可统计记录。": "No eligible records yet.",
     "正在分析本地会话…": "Analyzing local conversations…",
     "已达到统计上限，仅显示样本。": "Analysis limit reached; showing a sample.",
