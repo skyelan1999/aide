@@ -1,0 +1,69 @@
+{
+  "id": "sftp-fixture-canonical-root",
+  "request": "改修的修掉：修复本机 macOS 默认临时目录下 SFTP 安全回归的测试夹具误报。",
+  "baseline": "c360d11b5e714590a336a65af1ac2f11474fb097",
+  "initial_status": "",
+  "acceptance": [
+    "The ordinary write and overwrite cases pass with the default macOS TMPDIR.",
+    "Workspace and source tests continue to reject symlink destinations and staging attacks."
+  ],
+  "scope": [
+    "internal/server/sftp_bounds_test.go",
+    "docs/tasks/sftp-fixture-canonical-root.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Distinguish a CI test-fixture false positive from a product regression.",
+      "evidence": [
+        "TestIssue695And697MutationsRejectLinks failed at the first ordinary write on unmodified main and in the combined integration."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Canonicalize the test server root before setting its source and workspace paths; never relax product SFTP ancestor checks.",
+      "evidence": [
+        "macOS /var is a symlink; the test SFTP helper responds to REALPATH lexically."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Resolve temp-root aliases in the shared SFTP fixture and fail explicitly if resolution fails.",
+      "evidence": [
+        "internal/server/sftp_bounds_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Ran the mutation/security and bounded-read tests on Darwin ARM64 with the default TMPDIR.",
+      "evidence": [
+        "go test -mod=vendor -count=1 -timeout=2m -run=^(TestIssue695And697MutationsRejectLinks|TestIssue79SFTPReadBoundsAndBinaryControl)$ -v ./internal/server",
+        "Both workspace and source subtests passed; no real remote connection."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Test-only behavior; record reproduction and scope here without changing user or release documentation.",
+      "evidence": [
+        "No runtime, API, compatibility or asset behavior changed."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Keep the isolated patch limited to the fixture and its task record.",
+      "evidence": [
+        "gofmt and git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No merge, release or deployment in this task.",
+      "evidence": [
+        "User requested evening batch review."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": "Branch ready for review; CI should run on the submitted head. The sandbox prevents Unix socket creation for separate tests, and native Darwin DWG has a separate resource-limit issue."
+}
