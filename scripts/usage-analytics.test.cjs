@@ -42,7 +42,7 @@ const app = fs.readFileSync(path.join(root, 'internal/server/web/app.js'), 'utf8
 assert.match(app, /'network-usage': \(\) => window\.AideUsageAnalytics\.renderNetwork/);
 assert.match(app, /'storage-usage': \(\) => window\.AideUsageAnalytics\.renderStorage/);
 assert.match(source, /const data = await api\('\/network-usage'\)/);
-assert.match(source, /const data = await api\('\/storage-usage'\)/);
+assert.match(source, /const result = await api\('\/storage-usage'\)/);
 assert.doesNotMatch(source, /await api\('\/api\//);
 assert.match(source, /storageShareStrip\(disks, 'storage-disk-strip'/);
 assert.match(source, /data\.workspaceAudit\?\.reason === 'ssh-source'/);
