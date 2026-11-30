@@ -46,6 +46,23 @@ const event={preventDefault(){}};
   const inputs=all(denied).filter(e=>e.tagName==='input');inputs[inputs.length-1].checked=true;
   assert.equal(permissionCalls,0,'mount must not request permission');await inputs[inputs.length-1].onchange();assert.equal(permissionCalls,1);assert.equal(persistCalls,0);assert.equal(inputs[inputs.length-1].checked,false);
   inputs[0].checked=false;await inputs[0].onchange();assert.equal(persistCalls,1,'denial must not block unrelated saves');
+  let nativeRequests=0,nativeSaves=[];
+  const bridge=scope.window.aideLinuxNotifications={
+    granted:false,request:async()=>{nativeRequests++;bridge.granted=true;return true;}
+  };
+  const linux=n.settingsForm({host,config:clone(config),tr:x=>x,labelFor:k=>k,save:async value=>{nativeSaves.push(clone(value));}});
+  const linuxToggle=all(linux).find(e=>e.attrs['aria-label']==='系统桌面通知');
+  assert.equal(nativeRequests,0);linuxToggle.checked=true;await linuxToggle.onchange();
+  assert.equal(permissionCalls,1,'Linux uses its host rather than the browser prompt');
+  assert.equal(nativeRequests,1);assert.equal(nativeSaves[0].settings.desktop,true);
+  linuxToggle.checked=false;await linuxToggle.onchange();assert.equal(nativeSaves[1].settings.desktop,false);
+  bridge.granted=false;
+  const shared=clone(config);shared.settings.desktop=true;
+  const remote=n.settingsForm({host,config:shared,tr:x=>x,labelFor:k=>k,save:async value=>{nativeSaves.push(clone(value));}});
+  const authorize=all(remote).find(e=>e.textContent==='允许此 Linux 桌面的通知');
+  assert.equal(nativeRequests,1);await authorize.onclick();assert.equal(nativeRequests,2);
+  assert.equal(authorize.hidden,true);assert.equal(nativeSaves.length,2,'local permission must not rewrite shared settings');
+  delete scope.window.aideLinuxNotifications;
   let release,active=0,maxActive=0;const writes=[];
   const ordered=n.settingsForm({host,config:clone(config),tr:x=>x,labelFor:k=>k,save:async(value,revision)=>{
     active++;maxActive=Math.max(maxActive,active);writes.push({value:clone(value),revision});if(writes.length===1)await new Promise(resolve=>release=resolve);active--;return{revision:revision+1,settings:value.settings};

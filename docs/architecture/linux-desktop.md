@@ -11,6 +11,7 @@ bash desktop.sh
 - 原生窗口使用隔离 WebKit 会话，不借用系统浏览器登录。外部 HTTP(S) 链接要由用户主动点击，并交由系统浏览器打开。窗口关闭后不保留浏览器缓存和登录；仅保留白名单内的外观、语言、工作台快捷键和文件渲染偏好。服务端的工作区和对话不受影响。
 - OpenAI 官方余额在 Linux 由系统浏览器打开账单页，不采集页面或后台冒充同步。macOS 仍使用原生 Safari。
 - X11 电脑桥接保持原状；原生 Wayland 截图/控件树、系统生物识别、macOS 原生证件及文件集成不属于此桌面入口。当前 Aide 来源的下载使用本机保存对话框；复杂插件场景仍可用 `bash start.sh`。无图形会话继续用浏览器或远程访问原有服务。
+- 消息 → 通知与角标 → 系统桌面通知，确认原生授权后投递到当前 Linux 会话的通知服务（D-Bus），需要 WebKitGTK 2.40 或更新版。规则仍由 Aide 的开关、会话免打扰和锁屏控制；无通知服务时仍可用应用内提示。不提供系统角标或关闭 Aide 后的后台推送。
 - 回退不涉及迁移：运行 `bash start.sh` 即可。
 
 设置页各功能与 Linux 的支持边界见 [设置对照](linux-settings-parity.md)。
@@ -18,3 +19,5 @@ bash desktop.sh
 ## 验证
 
 运行 `python3 scripts/test_linux_desktop.py` 和 `node --test scripts/account-balance-pool.test.cjs`。窗口的端到端验收须在 Linux 图形会话或 Linux Xvfb 上运行；通过常规浏览器或 macOS 单测不代表通过 Linux 桌面验收。
+
+原生通知验收：在带 WebKitGTK 4.1、Xvfb、D-Bus 和 xdotool 的隔离 Linux 环境运行 `dbus-run-session -- xvfb-run -a /usr/bin/python3 scripts/test_linux_desktop_native.py notifications`。夹具使用真实页面点击和 GTK 弹窗，验证拒绝、允许、重开恢复和端口变更时重新申请；接收端为隔离的模拟通知服务，未验证具体桌面环境的视觉样式。
