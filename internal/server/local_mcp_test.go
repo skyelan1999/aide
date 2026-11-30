@@ -207,3 +207,76 @@ func TestLocalMCPVerifiedPluginWire(t *testing.T) {
 		t.Fatal(status)
 	}
 }
+
+func TestLocalMCPReadWriteRequiresManualNoteApproval(t *testing.T) {
+	a := testApp(t)
+	const peer, host, origin = "127.0.0.1:8932", "localhost:8098", "http://localhost:8098"
+	admin := func(body string) *httptest.ResponseRecorder {
+		return mcpTestRequest(a, "POST", localMCPAdminPath, peer, host, origin, a.token, body)
+	}
+	rpc := func(token, method string, params any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mcpTestRequest(a, "POST", localMCPPath, peer, host, "", token, string(body))
+	}
+	grant := func() string {
+		w := admin(`{"action":"token","tools":["aide_propose_workspace_note"]}`)
+		requireStatus(t, w, 200)
+		var result struct{ Token string }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Token) != 64 {
+			t.Fatal("no token", err)
+		}
+		return result.Token
+	}
+	call := func(token, name, content string) *httptest.ResponseRecorder {
+		return rpc(token, "tools/call", map[string]any{"name": localMCPNoteTool, "arguments": map[string]string{"name": name, "content": content}})
+	}
+	requireStatus(t, admin(`{"action":"enable","consent":true}`), 200)
+	requireStatus(t, admin(`{"action":"token","tools":["aide_propose_workspace_note"]}`), 400)
+	requireStatus(t, admin(`{"action":"set_mode","mode":"read-write"}`), 400)
+	requireStatus(t, admin(`{"action":"set_mode","mode":"read-write","consent":true}`), 200)
+	token := grant()
+	if w := rpc(token, "tools/list", nil); !strings.Contains(w.Body.String(), localMCPNoteTool) {
+		t.Fatal(w.Body.String())
+	}
+	if w := call(token, "../outside.md", "denied"); !strings.Contains(w.Body.String(), `"error"`) {
+		t.Fatal(w.Body.String())
+	}
+	w := call(token, "demo.md", "approved note")
+	var result struct {
+		Result struct{ StructuredContent map[string]string }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	v := result.Result.StructuredContent
+	if v["status"] != "proposal_pending" || v["sessionId"] == "" || v["proposalId"] == "" {
+		t.Fatal(w.Body.String())
+	}
+	target := filepath.Join(a.workPath, "mcp-notes", "note-demo.md")
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("file written before approval: %v", err)
+	}
+	applyPath := "/api/sessions/" + v["sessionId"] + "/runs/" + v["proposalId"] + "/apply"
+	requireStatus(t, mcpTestRequest(a, "POST", applyPath, peer, host, origin, token, "{}"), 401)
+	requireStatus(t, request(a, "POST", applyPath, nil), 200)
+	b, err := os.ReadFile(target)
+	if err != nil || string(b) != "approved note" {
+		t.Fatal(string(b), err)
+	}
+	if w := call(token, "demo.md", "replacement"); !strings.Contains(w.Body.String(), `"error"`) {
+		t.Fatal(w.Body.String())
+	}
+	a.mu.Lock()
+	a.wsRevision++
+	a.mu.Unlock()
+	if w := call(token, "elsewhere.md", "not authorized in new workspace"); !strings.Contains(w.Body.String(), `"error"`) {
+		t.Fatal(w.Body.String())
+	}
+	requireStatus(t, admin(`{"action":"set_mode","mode":"read-only"}`), 200)
+	requireStatus(t, call(token, "after.md", "revoked"), 401)
+	requireStatus(t, admin(`{"action":"token","tools":["aide_propose_workspace_note"]}`), 400)
+}

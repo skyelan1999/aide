@@ -25,6 +25,9 @@ const localMCPPath = "/mcp"
 const localMCPAdminPath = "/api/local-mcp"
 const localMCPVersion = "2025-11-25"
 const localMCPTTL = 30 * time.Minute
+const localMCPReadOnly = "read-only"
+const localMCPReadWrite = "read-write"
+const localMCPNoteTool = "aide_propose_workspace_note"
 
 // Only independently reviewed source is executed. The current release's entry
 // is standalone; other plugin code, settings, hooks and imports are not loaded.
@@ -33,15 +36,20 @@ const localMCPClockDigest = "b3db579744968c0544841803f7c3b3cdf3e6430371f8485428f
 type localMCPSetting struct {
 	mu      sync.Mutex
 	enabled bool
+	mode    string
 	grant   *localMCPGrant
 }
 type localMCPGrant struct {
-	hash   [32]byte
-	expiry time.Time
-	tools  map[string]bool
-	ctx    context.Context
-	cancel context.CancelFunc
-	active chan struct{}
+	hash         [32]byte
+	expiry       time.Time
+	tools        map[string]bool
+	ctx          context.Context
+	cancel       context.CancelFunc
+	active       chan struct{}
+	mode         string
+	workspaceID  string
+	workspaceRev uint64
+	notes        int
 }
 type localMCPTool struct {
 	Name        string          `json:"name"`
@@ -59,6 +67,11 @@ func localMCPTools() []localMCPTool {
 	return []localMCPTool{
 		tool("get_current_datetime", "Current date/time from the verified Aide Current Time plugin (local host clock).", map[string]any{"timeZone": zone}),
 		tool("get_week_number", "Calculate an ISO-8601 week using the verified Aide Current Time plugin.", map[string]any{"timeZone": zone, "date": map[string]any{"type": "string", "format": "date", "maxLength": 10}}),
+		{Name: localMCPNoteTool, Description: "Submit a new plain-text note in mcp-notes/ for manual Aide review. Does not write the note, replace files, or run commands.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
+				"name": map[string]any{"type": "string", "maxLength": 68}, "content": map[string]any{"type": "string", "maxLength": 4096},
+			}, "required": []string{"name", "content"}, "additionalProperties": false},
+			Annotations: map[string]bool{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
 	}
 }
 
@@ -122,7 +135,7 @@ func localMCPDecode(w http.ResponseWriter, r *http.Request, dst any) error {
 func (a *App) localMCPClock(name string) []byte {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if toolDeniedIn(a.settings.DisabledTools, name) {
+	if (name != "get_current_datetime" && name != "get_week_number") || toolDeniedIn(a.settings.DisabledTools, name) {
 		return nil
 	}
 	var enabled bool
@@ -195,6 +208,7 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		a.localMCP.mu.Lock()
 		enabled := a.localMCP.enabled
+		mode := a.localMCP.accessMode()
 		var expiresAt *time.Time
 		authorized := []string{}
 		if g := a.localMCP.grant; g != nil && time.Now().Before(g.expiry) {
@@ -208,15 +222,16 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 		a.localMCP.mu.Unlock()
 		available := []string{}
 		for _, tool := range localMCPTools() {
-			if a.localMCPClock(tool.Name) != nil {
+			if a.localMCPToolAvailable(tool.Name, mode) {
 				available = append(available, tool.Name)
 			}
 		}
-		jsonOut(w, http.StatusOK, map[string]any{"enabled": enabled, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath})
+		jsonOut(w, http.StatusOK, map[string]any{"enabled": enabled, "mode": mode, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath})
 	case http.MethodPost:
 		var in struct {
 			Action  string   `json:"action"`
 			Consent bool     `json:"consent"`
+			Mode    string   `json:"mode"`
 			Tools   []string `json:"tools"`
 		}
 		if localMCPDecode(w, r, &in) != nil {
@@ -238,8 +253,19 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.localMCP.enabled = true
+		case "set_mode":
+			if !a.localMCP.enabled || (in.Mode != localMCPReadOnly && in.Mode != localMCPReadWrite) ||
+				(in.Mode == localMCPReadWrite && !in.Consent) {
+				fail(w, http.StatusBadRequest, errors.New("Enable MCP and explicitly confirm read-write access"))
+				return
+			}
+			if in.Mode != a.localMCP.accessMode() {
+				revoke()
+				a.localMCP.mode = in.Mode
+			}
 		case "disable":
 			a.localMCP.enabled = false
+			a.localMCP.mode = localMCPReadOnly
 			revoke()
 		case "revoke":
 			revoke()
@@ -248,9 +274,10 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusBadRequest, errors.New("Enable MCP and select at least one available tool"))
 				return
 			}
+			mode := a.localMCP.accessMode()
 			selected := map[string]bool{}
 			for _, name := range in.Tools {
-				if name != "get_current_datetime" && name != "get_week_number" || a.localMCPClock(name) == nil || selected[name] {
+				if !a.localMCPToolAvailable(name, mode) || selected[name] {
 					fail(w, http.StatusBadRequest, errors.New("Selected MCP tool is unavailable"))
 					return
 				}
@@ -265,7 +292,10 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			expires := time.Now().Add(localMCPTTL)
 			ctx, cancel := context.WithDeadline(a.bgCtx, expires)
 			revoke()
-			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4)}
+			a.mu.Lock()
+			workspaceID, workspaceRev := a.wsID(), a.wsRevision
+			a.mu.Unlock()
+			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev}
 			jsonOut(w, http.StatusOK, map[string]any{"token": bearer, "expiresAt": expires})
 			return
 		default:
@@ -383,7 +413,7 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 	case "tools/list":
 		out := []localMCPTool{}
 		for _, tool := range localMCPTools() {
-			if g.tools[tool.Name] && a.localMCPClock(tool.Name) != nil {
+			if g.tools[tool.Name] && a.localMCPGrantToolAvailable(g, tool.Name) {
 				out = append(out, tool)
 			}
 		}
@@ -393,8 +423,19 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 			Name      string            `json:"name"`
 			Arguments map[string]string `json:"arguments"`
 		}
-		if json.Unmarshal(req.Params, &p) != nil || !g.tools[p.Name] || !localMCPArgsOK(p.Name, p.Arguments) {
+		params := json.NewDecoder(bytes.NewReader(req.Params))
+		params.DisallowUnknownFields()
+		if params.Decode(&p) != nil || !g.tools[p.Name] || !localMCPArgsOK(p.Name, p.Arguments) {
 			reply(nil, -32602, "Unknown, unapproved or invalid tool call")
+			return
+		}
+		if p.Name == localMCPNoteTool {
+			note, err := a.localMCPProposeNote(g, p.Arguments, lock.Gen)
+			if err != nil {
+				reply(nil, -32602, "Note proposal rejected: permission, workspace, conflict, or proposal limit")
+				return
+			}
+			reply(map[string]any{"content": []any{map[string]string{"type": "text", "text": "Note proposal is awaiting manual approval in Aide. No workspace file has been written."}}, "structuredContent": note}, 0, "")
 			return
 		}
 		code := a.localMCPClock(p.Name)
@@ -424,6 +465,10 @@ func localMCPVersionOK(v string) bool {
 	return v == localMCPVersion || v == "2025-06-18" || v == "2025-03-26"
 }
 func localMCPArgsOK(name string, args map[string]string) bool {
+	if name == localMCPNoteTool {
+		return len(args) == 2 && localMCPNoteName.MatchString(args["name"]) &&
+			len(args["content"]) > 0 && len(args["content"]) <= 4096 && !strings.ContainsRune(args["content"], 0)
+	}
 	for k, v := range args {
 		if k == "timeZone" && len(v) > 0 && len(v) <= 80 {
 			continue
