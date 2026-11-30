@@ -2840,20 +2840,7 @@ func (a *App) voiceFilter(w http.ResponseWriter, r *http.Request) {
 	va.mu.Unlock()
 	a.mu.Lock()
 	a.recordAgenticExchangeLocked(text, dec, "voice")
-	if entry.Action == "send" {
-		// #34：小秘有效交互计数持久化，达到阈值后台演化。
-		fire, trigger := a.onPersonalityInteractLocked(personaXiaomi)
-		var sample string
-		if fire {
-			sample = a.personalitySampleLocked(personaXiaomi)
-		}
-		a.mu.Unlock()
-		if fire {
-			go a.runAutoEvolve(personaXiaomi, modeRefine, trigger, sample)
-		}
-	} else {
-		a.mu.Unlock()
-	}
+	a.mu.Unlock()
 	jsonOut(w, 200, entry)
 }
 
