@@ -1,0 +1,74 @@
+{
+  "id": "desktop-global-capture-windows-linux",
+  "request": "后面这个功能windows和linux也要做适配：全局截屏到 Aide",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "Clean baseline before task-specific edits; other analytics work isolated.",
+  "acceptance": [
+    "Off by default; double Shift or Ctrl on supported Windows or Linux X11 only after enabling locally.",
+    "Capture only the eligible foreground window. Keep source and destination stable and use the existing one-use draft ticket.",
+    "Attach PNG and metadata to the active draft, never automatically send. Unsupported Wayland and web-only clients show a limitation."
+  ],
+  "scope": [
+    "Windows native launcher + gesture policy",
+    "Linux GTK/WebKit launcher for local X11",
+    "Shared settings/draft bridge and docs; macOS behavior preserved"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Desktop parity for the existing native feature.",
+      "evidence": [
+        "User request and the Settings > General > Shortcuts screenshot"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Reuse the browser draft guards; native capture via Windows window rendering or X11 Composite; no whole-screen fallback.",
+      "evidence": [
+        "Existing desktop capture bridge and native platform contract"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Added Windows and X11 capture and platform-specific settings.",
+      "evidence": [
+        "Desktop launchers and shared renderer"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Focused tests and Chromium settings fixture pass. Actual desktop gesture-to-draft verification is still required.",
+      "evidence": [
+        "node scripts/desktop-capture.test.cjs",
+        "python3 scripts/test_windows_desktop.py: 3 passed",
+        "python3 scripts/test_linux_desktop.py: 10 passed, isolated Xvfb test skipped",
+        "Chromium settings with mocked native bridge: Windows, X11, unsupported Linux and browser-only cases passed"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented differences and supported launch modes.",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Scoped diff checked; no production instances or host configuration modified.",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Feature development only. No host release or installation.",
+      "evidence": [
+        "No full release requested"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Disable the shortcut in Aide settings, or revert this task and rebuild the native launcher.",
+  "handoff": "Verify window-only capture and draft-only delivery from an actual Windows desktop and an isolated X11 desktop. Wayland/XWayland are not supported by this implementation."
+}

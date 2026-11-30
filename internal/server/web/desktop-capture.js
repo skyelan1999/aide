@@ -50,7 +50,7 @@
         description.className = 'section-desc';
         wrap.append(title, description);
         if (!native()) {
-            wrap.append(create('p', t('此功能需要 macOS 原生 Aide 桌面端。')));
+            wrap.append(create('p', t('此功能需要支持全局截屏的 Aide 原生桌面端。')));
             return wrap;
         }
         const label = create('label'), enabled = create('input');
@@ -59,11 +59,6 @@
         label.append(enabled, document.createTextNode(' ' + t('启用全局截屏')));
         const comboLabel = create('label', t('触发方式')), combo = create('select');
         combo.setAttribute('aria-label', t('截屏触发方式'));
-        for (const [value, text] of [['shift', '双击 Shift'], ['command', '双击 Command']]) {
-            const option = create('option', t(text));
-            option.value = value;
-            combo.append(option);
-        }
         comboLabel.append(combo);
         const permission = create('button', t('授权全局按键与屏幕录制')), refresh = create('button', t('刷新权限状态'));
         for (const b of [permission, refresh]) {
@@ -77,9 +72,23 @@
         let disposed = false, current = null, busy = false;
         const show = (value) => {
             current = value;
-            enabled.checked = value.enabled;
-            combo.value = value.modifier;
-            status.textContent = value.accessibility && value.screenRecording ? t('全局截屏权限已就绪') : t('需要在系统隐私设置中允许 Aide 辅助功能和屏幕录制。');
+            const platform = value.platform === 'windows' || value.platform === 'linux' ? value.platform : 'macos';
+            const supported = value.supported !== false;
+            enabled.checked = !!value.enabled;
+            const alternative = platform === 'macos' ? ['command', '双击 Command'] : ['control', '双击 Ctrl'];
+            combo.replaceChildren();
+            for (const [id, text] of [['shift', '双击 Shift'], alternative]) {
+                const option = create('option', t(text));
+                option.value = id;
+                combo.append(option);
+            }
+            combo.value = value.modifier === alternative[0] ? alternative[0] : 'shift';
+            permission.hidden = platform !== 'macos';
+            if (!supported) {
+                status.textContent = platform === 'linux' ? t('此 Linux 会话不支持全局截屏。请使用本地 X11 桌面；Wayland 不会回退为全屏截取。') : t('当前桌面会话不支持全局截屏。');
+                return;
+            }
+            status.textContent = platform === 'macos' ? (value.accessibility && value.screenRecording ? t('全局截屏权限已就绪') : t('需要在系统隐私设置中允许 Aide 辅助功能和屏幕录制。')) : t('全局截屏仅在当前设备启用，只添加待发送附件。');
             if (value.enabled) {
                 const result = value.lastResult === 'Attached' ? t('截图已加入草稿') : value.lastResult === 'Capturing' ? t('正在截屏…') : value.lastResult || (!value.listening ? t('按键监听未启动，请关闭后重新开启。') : value.modifierEvents ? t('已检测到按键，等待快速双击修饰键。') : t('尚未检测到按键，请在其他应用中双击修饰键。'));
                 status.textContent += ' · ' + result;
@@ -100,8 +109,11 @@
         }
         finally {
             busy = false;
-            if (!disposed)
-                controls.forEach(n => n.disabled = false);
+            if (!disposed) {
+                refresh.disabled = false;
+                const disabled = !current || current.supported === false;
+                enabled.disabled = combo.disabled = permission.disabled = disabled;
+            }
         } };
         const save = () => run({ action: 'configure', enabled: enabled.checked, modifier: combo.value });
         enabled.onchange = save;
