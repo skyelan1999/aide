@@ -3,6 +3,7 @@
 window.aideEnglish = {
   "开启分块审计": "Start grouped review",
   "分块审计": "Grouped review",
+  "测试": "Tests",
   "配置与构建": "Configuration and build",
   "界面与资源": "UI and assets",
   "已批准": "Approved",
