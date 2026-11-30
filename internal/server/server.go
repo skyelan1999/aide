@@ -543,6 +543,7 @@ func makeSessionHistoryView(s *Session, limit int) sessionHistoryView {
 const assistantSessionKind = "assistant"
 
 type App struct {
+	localMCP       localMCPSetting
 	officePreviews officePreviewCache
 	storageScan    storageScanManager
 	lan            lanAccess
@@ -1624,6 +1625,7 @@ func (a *App) buildHandler() {
 		jsonOut(w, 200, map[string]any{"status": "ok", "service": "aide", "instanceId": a.startedAt.UTC().Format(time.RFC3339Nano), "capabilities": map[string]int{"messageBridgeProtocol": messaging.LANBridgeProtocolVersion, "remoteAccessProtocol": messaging.LANRemoteAccessProtocolVersion, "voipHostProtocol": 1}, "voipReady": voipReady, "integrity": a.integrityStatus()})
 	})
 	mux.HandleFunc("GET /api/config", a.config)
+	mux.HandleFunc(localMCPAdminPath, a.localMCPAdmin)
 	mux.HandleFunc("GET /api/voip/settings", a.voipSettingsAPI)
 	mux.HandleFunc("PUT /api/voip/settings", a.voipSettingsAPI)
 	mux.HandleFunc("GET /api/voip/socket", a.voipCallSocket)
@@ -1986,6 +1988,10 @@ func (a *App) buildHandler() {
 		}
 		if strings.HasPrefix(r.URL.Path, "/wopi/") {
 			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == localMCPPath {
+			a.serveLocalMCP(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/debug/") {
