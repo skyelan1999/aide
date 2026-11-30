@@ -13,7 +13,14 @@ import (
 func issue79SFTPFixture(t *testing.T, source bool) (*App, Source, string) {
 	t.Helper()
 	a := testApp(t)
-	remote := t.TempDir()
+	// The in-process SFTP fixture's REALPATH reply is lexical. On macOS,
+	// the default temporary directory passes through /var -> /private/var.
+	// Canonicalize only the fixture root so the real ancestor checks remain
+	// enabled and still reject symlinks created inside the test workspace.
+	remote, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
