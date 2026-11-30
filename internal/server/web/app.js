@@ -430,6 +430,7 @@ function sessionRevision(s) {
         sessionTextRevision(JSON.stringify(sessionPluginPlanView(run))),
         sessionTextRevision(JSON.stringify(run?.steps?.map((s) => s.outputSegments) || [])),
         sessionTextRevision(JSON.stringify(run?.approvalReviews || [])),
+        run?.fileAudit?.snapshot, run?.fileAudit?.revision,
         sessionTextRevision(JSON.stringify(run?.pw || null)),
         sessionTextRevision(typeof run?.pendingQuestion === 'string' ? run.pendingQuestion : JSON.stringify(run?.pendingQuestion || null)),
     ].join(':')).join(';');
@@ -465,7 +466,7 @@ function sessionRunRenderSignature(run, view = {}) {
         sessionPluginPlanView(run),
         run.modelRoutes || [], run.environments || null, run.parallelism, [run?.parallel?.phase, run?.parallel?.reason, run?.parallel?.parts?.map((part) => [part.title, part.status])],
         run.pw, run.mode, run.model, run.prompt, run.status, run.created, run.error, run.applied,
-        run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews,
+        run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
         run.pendingQuestion, run.canResume, run.pauseRequested, run.stopRequested, run.attachments, run.steers,
         run.steps?.map((step) => [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
         run.files?.map((file) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied]),
@@ -2775,6 +2776,155 @@ function buildFileDiff(file, { el }) {
         node.append(el('div', 'file-diff-note', '… ' + result.truncated));
     return { node, stats };
 }
+function buildGroupedFileAudit(run, sessionId, openDetails) {
+    const section = el('section', 'grouped-file-audit');
+    const audit = run.fileAudit;
+    const endpoint = `/sessions/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(run.id)}`;
+    const isCurrent = () => state.session?.id === sessionId && section.isConnected;
+    const label = (id) => ({
+        code: t('代码'), test: t('测试'), docs: t('文档'), config: t('配置与构建'), asset: t('界面与资源'), other: t('其他'),
+    }[id] || id);
+    const status = el('p', 'muted');
+    status.setAttribute('role', 'status');
+    let busy = false;
+    const update = async (suffix, body, button, applied = false) => {
+        if (busy || !isCurrent())
+            return;
+        busy = true;
+        button.disabled = true;
+        status.textContent = '';
+        try {
+            await api(endpoint + suffix, { method: 'POST', body: JSON.stringify(body) });
+            if (state.session?.id !== sessionId)
+                return;
+            await selectSession(sessionId);
+            if (applied && state.session?.id === sessionId) {
+                toast(t('文件修改已写入各自的目标目录'));
+                await loadFiles();
+            }
+        }
+        catch (e) {
+            status.textContent = e.message || t('操作失败');
+        }
+        finally {
+            busy = false;
+            button.disabled = false;
+        }
+    };
+    if (!audit) {
+        const start = el('button', 'quiet', t('开启分块审计'));
+        start.type = 'button';
+        start.onclick = () => update('/file-audit', { action: 'start' }, start);
+        section.append(start, status);
+        return section;
+    }
+    section.append(el('h5', '', t('分块审计')), el('p', 'muted', t('按文件类型查看 Aide 提交的提案差异。每块都批准后，才可按现有权限一次应用整个提案；不会执行 Git 提交或推送。')));
+    const pending = run.status === 'awaiting_approval';
+    const labels = { approve: t('已批准'), rework: t('退回重改') };
+    for (const group of audit.groups || []) {
+        const block = el('details', 'grouped-audit-block');
+        const key = run.id + ':file-audit:' + group.id;
+        block.dataset.key = key;
+        block.open = openDetails.has(key);
+        const decision = labels[group.decision] || t('待审计');
+        block.append(el('summary', '', t('{0} · {1} 个文件 · {2}', label(group.id), group.indexes.length, decision)));
+        for (const index of group.indexes) {
+            const file = run.files[index];
+            if (!file)
+                continue;
+            const preview = el('details', 'grouped-audit-file');
+            preview.dataset.key = key + ':' + index;
+            preview.open = openDetails.has(preview.dataset.key);
+            const heading = el('summary', '', proposalFileLabel(file));
+            preview.append(heading);
+            let loaded = false;
+            const fill = () => {
+                if (!preview.open || loaded)
+                    return;
+                loaded = true;
+                const diff = buildFileDiff(file, { el });
+                if (diff.stats)
+                    heading.append(diff.stats);
+                preview.append(diff.node);
+                const exact = el('details', 'grouped-audit-exact');
+                exact.append(el('summary', '', t('查看原文与提案全文')));
+                exact.addEventListener('toggle', () => {
+                    if (!exact.open || exact.childElementCount !== 1)
+                        return;
+                    exact.append(el('strong', '', t('原文')), el('pre', '', file.before || ''), el('strong', '', t('提案')), el('pre', '', file.content || ''));
+                });
+                preview.append(exact);
+            };
+            preview.addEventListener('toggle', fill);
+            fill();
+            block.append(preview);
+        }
+        if (group.incomplete?.length)
+            block.append(el('p', 'approval-risk', t('此块的旧版本预览不完整。请让 Aide 生成可完整审查的提案后再批准。')));
+        if (pending) {
+            const note = el('textarea', 'group-audit-note');
+            note.value = group.note || '';
+            note.rows = 2;
+            note.placeholder = t('填写审计意见；退回时必填');
+            note.setAttribute('aria-label', t('审计意见'));
+            const controls = el('div', 'session-msg-actions grouped-audit-actions');
+            const action = (caption, verdict) => {
+                const b = el('button', 'quiet', caption);
+                b.type = 'button';
+                b.onclick = () => update('/file-audit', { action: 'decide', snapshot: audit.snapshot, revision: audit.revision,
+                    group: group.id, decision: verdict, note: note.value }, b);
+                return b;
+            };
+            const approve = action(t('批准此块'), 'approve');
+            if (group.incomplete?.length)
+                approve.disabled = true;
+            controls.append(action(t('保存意见'), group.decision || ''), approve, action(t('退回此块重改'), 'rework'));
+            if (group.decision)
+                controls.append(action(t('改为待审计'), ''));
+            block.append(note, controls);
+        }
+        else if (group.note)
+            block.append(el('p', 'group-audit-note', group.note));
+        section.append(block);
+    }
+    if (pending) {
+        const footer = el('div', 'grouped-audit-actions');
+        const ready = audit.groups.length > 0 && audit.groups.every((group) => group.decision === 'approve' && !group.incomplete?.length);
+        const apply = el('button', 'primary', t('仅应用本次已审计的提案'));
+        apply.type = 'button';
+        apply.disabled = !ready;
+        apply.onclick = () => update('/apply', { auditSnapshot: audit.snapshot, auditRevision: audit.revision }, apply, true);
+        const refresh = el('button', 'quiet', t('核对当前审计快照'));
+        refresh.type = 'button';
+        refresh.onclick = () => update('/file-audit', { action: 'start' }, refresh);
+        footer.append(apply, refresh);
+        const rejected = audit.groups.filter((group) => group.decision === 'rework');
+        if (rejected.length) {
+            const draft = el('button', 'quiet', t('把退回意见填入输入框'));
+            draft.type = 'button';
+            draft.onclick = () => {
+                if (!isCurrent())
+                    return;
+                const prompt = $('prompt');
+                if (prompt.value.trim()) {
+                    toast(t('输入框已有草稿，请先处理现有草稿'));
+                    return;
+                }
+                const lines = [t('按审计意见重改提案 {0}。先核对当前候选与文件版本，不要应用、提交或推送。', run.id)];
+                for (const group of rejected) {
+                    lines.push('', label(group.id) + '：', ...group.indexes.map((index) => run.files[index]).filter(Boolean).map((file) => '- ' + proposalFileLabel(file)), group.note);
+                }
+                prompt.value = lines.join('\n');
+                prompt.dispatchEvent(new Event('input', { bubbles: true }));
+                prompt.focus();
+            };
+            footer.append(draft);
+        }
+        section.append(footer);
+    }
+    section.append(status);
+    return section;
+}
 function renderTaskPrompt(run) {
     const bubble = el('div', 'user-message', run.prompt);
     if (run.assistantManaged)
@@ -3092,18 +3242,21 @@ function renderSession() {
                 }
                 renderApprovalIntent(proposal, fileApprovalExecutionIntent(run.files));
             }
-            for (const file of run.files) {
-                const details = el('details');
-                details.dataset.key = run.id + ':' + (file.source || '') + ':' + file.path;
-                details.open = openDetails.has(details.dataset.key);
-                details.append(el('summary', '', (file.applied ? '✓ ' : '+ ') + proposalFileLabel(file)));
-                const diff = buildFileDiff(file, { el });
-                details.append(diff.node);
-                if (diff.stats)
-                    details.querySelector('summary').append(diff.stats);
-                proposal.append(details);
-            }
-            if (run.status === 'awaiting_approval') {
+            if (run.fileAudit || run.status === 'awaiting_approval')
+                proposal.append(buildGroupedFileAudit(run, state.session.id, openDetails));
+            if (!run.fileAudit)
+                for (const file of run.files) {
+                    const details = el('details');
+                    details.dataset.key = run.id + ':' + (file.source || '') + ':' + file.path;
+                    details.open = openDetails.has(details.dataset.key);
+                    details.append(el('summary', '', (file.applied ? '✓ ' : '+ ') + proposalFileLabel(file)));
+                    const diff = buildFileDiff(file, { el });
+                    details.append(diff.node);
+                    if (diff.stats)
+                        details.querySelector('summary').append(diff.stats);
+                    proposal.append(details);
+                }
+            if (run.status === 'awaiting_approval' && !run.fileAudit) {
                 const applyFiles = async (remember = false, expiresAt = '', button = null) => {
                     if (button && button.disabled)
                         return;

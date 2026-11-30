@@ -246,3 +246,13 @@
 /* Keep adjacent sent and received messages visibly separated. */
 #timeline .assistant-msg{margin-block:12px}
 #timeline .run>.user-message{margin-bottom:12px}
+
+/* Grouped review of the task's versioned file proposal. */
+.grouped-file-audit { display: grid; gap: .55rem; min-width: 0; }
+.grouped-file-audit h5, .grouped-file-audit p { margin: 0; }
+.grouped-file-audit details { min-width: 0; }
+.grouped-file-audit details summary { overflow-wrap: anywhere; }
+.grouped-audit-file { margin-inline-start: .65rem; }
+.grouped-audit-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .3rem; }
+.group-audit-note { width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; }
+.grouped-audit-exact pre { max-height: 18rem; overflow: auto; white-space: pre; }

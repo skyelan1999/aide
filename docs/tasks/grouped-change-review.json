@@ -1,0 +1,74 @@
+{
+  "id": "grouped-change-review",
+  "request": "添加分块审计功能，就是对比提交的差异，根据功能或者类型分块分析区别，然后由用户提供审计建议合并提交或者拒绝重改",
+  "baseline": "c360d11b5e714590a336a65af1ac2f11474fb097",
+  "initial_status": "",
+  "acceptance": [
+    "Aide 文件提案按文件类型分块，围绕原版本和候选内容显示逐行差异及完整文本",
+    "记录每块审计意见、待审、批准和退回状态，意见跨刷新/重启保留",
+    "审计启用后自动/旧式确认不可绕过；内容、版本或决定变化后要求重新核对",
+    "只有所有块批准后才能通过现有手动路径一次应用；退回只可显式填入用户输入，不自动发送或执行"
+  ],
+  "scope": [
+    "文件提案待审批界面、相关 API 与服务器应用管线",
+    "不执行任意 Git 比较/合并/commit/push，不进行局部文件或 hunk 写入"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "文件类型分块及版本绑定的人工决策；不把文件候选等同于 Git 提交。",
+      "evidence": [
+        "acceptance",
+        "scope"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "服务端保存分块与版本快照，采用版本校验的原 apply 路径；旧基线仅在本地严格哈希比对且有界读取时补全。",
+      "evidence": [
+        "internal/server/grouped_file_audit.go",
+        "internal/server/workflow.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现 UI、快照、意见及可回退决定。审计后阻止其他自动批准路径，拒绝仅生成用户可编辑草稿。",
+      "evidence": [
+        "internal/server/web/app.ts",
+        "internal/server/grouped_file_audit_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完整 TypeScript 构建、重点 Go/API 回归、文档检查通过。隔离 Aide 与 Chromium 实测审计分块、退回仅产生草稿、拒绝时阻断、刷新保留意见、全部批准后真实写回，两种窗口宽度；未使用生产、模型或远程工作区。",
+      "evidence": [
+        "npm run build:ts",
+        "go test -mod=vendor ./internal/server -run TestGroupedFileAudit|TestSessionFullAutoFilesUseNormalApplyPath|TestApprovalPurposeForFileProposalAndReceipt",
+        "node scripts/browser-grouped-file-audit.cjs (1440/390 px, temporary Aide data/workspace)",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "用户指南说明开启方式、未通过拦截、原版本限制、Git 范围与草稿行为。",
+      "evidence": [
+        "docs/user-guide.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅源代码、生成 TS 产物、测试和文档进入提交；浏览器运行使用独立临时目录。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "当前仅提交审阅分支；未合入、未发布、未安装。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本 PR 恢复原审批界面。新版主动开启的审计会保存在提案中；回退版本不认识审计状态，回退前应避免继续应用该类未审提案。",
+  "handoff": "用户要求晚间统一合入，当前不合并或发布；真实 Git refs/commits 对比不在当前 PR。"
+}

@@ -1849,6 +1849,7 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/resume", a.resumeTask)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/cancel", a.cancelTask)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/apply", a.applyTask)
+	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/file-audit", a.updateGroupedFileAudit)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/decline", a.declineTask)
 	mux.HandleFunc("POST /api/sessions/{id}/plan", a.addPlanTask)
 	mux.HandleFunc("PATCH /api/sessions/{id}/plan/{item}", a.updatePlanTask)
