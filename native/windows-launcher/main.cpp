@@ -620,6 +620,7 @@ int wmain(int argc,wchar_t** argv){
    else if(a==L"--licenses"){std::cout<<embedded_json_license<<'\n'<<embedded_miniz_license<<'\n'<<embedded_helper_licenses;return 0;}
    else if(a==L"desktop"||a==L"desktop-stop"||a==L"start-built"||a==L"build"||a==L"clean"||a==L"docker_clean"||a==L"verify"||a==L"release"||a==L"start"||a==L"stop"||a==L"status"||a==L"host-status"||a==L"host-stop"||a==L"recover-stop"||a==L"supervise"||a==L"worker-port"||a==L"worker-update"||a==L"open"||a==L"refresh-helpers"||a==L"clean-cache"||a==L"choose-directory"||a==L"confirm-directory-restart")action=a;
    else if(a==L"--launcher-contract"){std::cout<<"aide-launcher-contract=2\n";return 0;}
+   else if(a==L"--windows-terminal-viewer-contract"){std::cout<<"aide-windows-terminal-viewer=1\n";return 0;}
    else if(a==L"--windows-lan-remote-access-contract"){std::cout<<"aide-windows-lan-remote-access=1\n";return 0;}
    else if(a==L"--help"){std::cout<<"aide-launcher.exe [start|stop|build|clean|docker_clean|verify|release|status|host-status|host-stop|recover-stop|supervise|open|clean-cache] [--root DIR] [--project NAME] [--no-browser] [--force-build] [--dry-run] [--licenses]\n";return 0;}
    else throw std::runtime_error("Unknown launcher argument");
@@ -645,7 +646,24 @@ int wmain(int argc,wchar_t** argv){
   }
   auto compiledRoot=fs::absolute(root)/L".aide-data/native";auto compiledReceipt=compiledRoot/L"compiled-launcher.json";
   realPath(root/L".aide-data");realPath(compiledRoot);realPath(compiledReceipt);
-  if(fs::exists(compiledReceipt)&&!dryRun&&action!=L"build"&&action!=L"clean"&&action!=L"host-stop"&&action!=L"recover-stop"){auto value=parseJson(read(compiledReceipt,4096));auto hash=value.value("sha256",""),file=value.value("file","");if(!digest(hash)||file!="launcher-"+hash+".exe")throw std::runtime_error("Invalid compiled native host receipt");auto dir=compiledRoot/L"compiled";realPath(dir);auto target=dir/wide(file);realPath(target);if(sha256(target)!=hash)throw std::runtime_error("Compiled native host checksum mismatch");if(!fs::equivalent(target,module())){stateRoot=compiledRoot;auto probe=run(target,{L"--launcher-contract"},5000);bool compatible=!probe.code&&trim(probe.out)=="aide-launcher-contract=2";if(compatible&&(action==L"start"||action==L"start-built"||action==L"refresh-helpers")){auto feature=run(target,{L"--windows-lan-remote-access-contract"},5000);compatible=!feature.code&&trim(feature.out)=="aide-windows-lan-remote-access=1";}if(compatible){Args args;for(int i=1;i<argc;i++)args.push_back(argv[i]);args.insert(args.end(),{L"--root",root.wstring()});return delegateNative(target,args);}}}
+  if(fs::exists(compiledReceipt)&&!dryRun&&action!=L"build"&&action!=L"clean"&&action!=L"host-stop"&&action!=L"recover-stop"){
+   auto value=parseJson(read(compiledReceipt,4096));auto hash=value.value("sha256",""),file=value.value("file","");
+   if(!digest(hash)||file!="launcher-"+hash+".exe")throw std::runtime_error("Invalid compiled native host receipt");
+   auto dir=compiledRoot/L"compiled";realPath(dir);auto target=dir/wide(file);realPath(target);
+   if(sha256(target)!=hash)throw std::runtime_error("Compiled native host checksum mismatch");
+   if(!fs::equivalent(target,module())){
+    stateRoot=compiledRoot;
+    auto supports=[&](const wchar_t* flag,const char* expected){auto probe=run(target,{flag},5000);return !probe.code&&trim(probe.out)==expected;};
+    bool compatible=supports(L"--launcher-contract","aide-launcher-contract=2");
+    if(compatible&&(action==L"start"||action==L"start-built"||action==L"refresh-helpers"))
+     compatible=supports(L"--windows-lan-remote-access-contract","aide-windows-lan-remote-access=1");
+    // Entry points that can create a desktop must not silently select a cached
+    // launcher from before the native Terminal graphics window was implemented.
+    if(compatible&&(action==L"start"||action==L"start-built"||action==L"open"||action==L"desktop"))
+     compatible=supports(L"--windows-terminal-viewer-contract","aide-windows-terminal-viewer=1");
+    if(compatible){Args args;for(int i=1;i<argc;i++)args.push_back(argv[i]);args.insert(args.end(),{L"--root",root.wstring()});return delegateNative(target,args);}
+   }
+  }
   if(action==L"choose-directory")return chooseDirectory();
   if(action==L"confirm-directory-restart")return MessageBoxW(nullptr,L"Apply saved directory permissions and recreate Aide? Save your work first. Running tasks and phone connections will stop.",L"Aide directories",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)==IDOK?0:2;
   if(force&&action!=L"build"&&action!=L"clean")throw std::runtime_error("--force-build is valid only with build or clean; start never compiles");

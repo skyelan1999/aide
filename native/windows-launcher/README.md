@@ -44,7 +44,11 @@ resizable, maximizable desktop window rather than an extra workbench tab. The
 window is scoped to the active Terminal viewer grant and only displays that
 viewer's ticketed page. Closing the viewer does not end the SSH session. Closing
 its workbench or removing its access closes or revokes the viewer. Older hosts
-can use the plugin's split view.
+can use the plugin's split view. Updating only the Terminal plugin or server
+won't add native windows to an older desktop executable. Use a matching Windows
+package, or run `build.bat` for a source checkout when it is safe to restart.
+A viewer-capable launcher checks `--windows-terminal-viewer-contract` before
+delegating any desktop-opening action to a cached launcher.
 
 ## One distributed executable, concurrent tasks
 

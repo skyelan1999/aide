@@ -6,6 +6,7 @@ template<class I> const IID& iid(){return __uuidof(I);}
 template<> inline const IID& iid<ICoreWebView2_14>(){return IID_ICoreWebView2_14;}
 template<> inline const IID& iid<ICoreWebView2_4>(){return IID_ICoreWebView2_4;}
 template<> inline const IID& iid<ICoreWebView2NavigationStartingEventHandler>(){return IID_ICoreWebView2NavigationStartingEventHandler;}
+template<> inline const IID& iid<ICoreWebView2NavigationCompletedEventHandler>(){return IID_ICoreWebView2NavigationCompletedEventHandler;}
 template<> inline const IID& iid<ICoreWebView2DocumentTitleChangedEventHandler>(){return IID_ICoreWebView2DocumentTitleChangedEventHandler;}
 template<> inline const IID& iid<ICoreWebView2NewWindowRequestedEventHandler>(){return IID_ICoreWebView2NewWindowRequestedEventHandler;}
 template<> inline const IID& iid<ICoreWebView2WindowCloseRequestedEventHandler>(){return IID_ICoreWebView2WindowCloseRequestedEventHandler;}

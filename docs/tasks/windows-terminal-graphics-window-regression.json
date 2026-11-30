@@ -1,0 +1,78 @@
+{
+  "id": "windows-terminal-graphics-window-regression",
+  "request": "这个没实现，还是有点问题（Windows Terminal 独立打开退回分屏）",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "工作树从基线单独创建，开始时无现存改动。",
+  "acceptance": [
+    "Windows 原生宿主打开同一 SSH/X11 会话的独立可最大化图形窗口；不影响 SSH 或用户环境。",
+    "繁忙的 Terminal 在真实点击时预留窗口意图；后续窗口打开仍经过当前工作区、插件、视图/端口和票据校验。",
+    "不支持原生图形窗口、意图逾期或打开失败时，保留现有分屏，不重复连接。"
+  ],
+  "scope": [
+    "Aide Windows 启动器缓存兼容检查、工作台桥接及对应测试。",
+    "Terminal 插件配套变更单独维护；不部署、不触碰用户设备、现有服务和 SSH。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户已有运行中的分屏，但独立打开退回同一分屏。",
+      "evidence": [
+        "用户提供的 Windows 设备终端快照（不含日志外发）"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "区分宿主版本不兼容与请求排队丢失临时手势。用户真机命中原因未知。新宿主为缓存要求能力指纹；工作台只在前端活跃手势期间为受管 Terminal viewer 暂存一次性意图，不放开浏览器弹窗限制。",
+      "evidence": [
+        "native/windows-launcher/main.cpp",
+        "internal/server/web/plugin-workbench.ts",
+        "真实 Chromium 夹具：立即投递有手势、延迟 5.5 秒后失效"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "宿主桥接及缓存守门完成；插件在入队前同步投递意图，调用仍保持串行；页面脚本缓存键升至 22。",
+      "evidence": [
+        "internal/server/web/index.html",
+        "internal/server/web/plugin-workbench.ts 与生成 JS",
+        "Terminal 插件 src/workbench.js / vendor/plugin-workbench-client.js"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "TypeScript 构建、WorkBench 模拟桥接、可移植 Windows 策略、双架构 Windows 目标对象交叉编译、以及实际 Chromium 运行 Terminal 打包资源均通过。实际用户 Windows WebView2 未验收。",
+      "evidence": [
+        "node --test scripts/plugin-workbench.test.cjs：32/32",
+        "python3 scripts/test_windows_desktop.py：3/3",
+        "python3 scripts/test_windows_bootstrap_cache.py：通过",
+        "Zig C++ -c native/windows-launcher/main.cpp：x86_64-windows-gnu 和 aarch64-windows-gnu 均通过（嵌入资源声明为夹具；非完整 Windows 发布）",
+        "Terminal Chromium browser-graphical-window.cjs：7 个查看模式、输出回退和延迟输入下的真实手势预留均通过",
+        "python3 scripts/check_docs.py：593 Markdown、2594 本地链接"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明主程序、宿主和插件版本必须配套；不将两条已知失败路径视为用户实例已确认的根因。",
+      "evidence": [
+        "native/windows-launcher/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树只保留任务相关改动。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅供合并审阅；未发布、重启或连接用户设备。",
+      "evidence": [
+        "用户真机需在方便时以匹配宿主、服务和插件重测。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退补丁即可；不涉及数据迁移、连接状态或权限。旧宿主仍保留分屏。",
+  "handoff": "缓存守门需要新版 Windows launcher；排队意图需要新版 Aide Web 与 Terminal 插件一并更新。区分本地模拟、真实浏览器夹具与用户真实 Windows。"
+}

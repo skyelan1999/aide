@@ -46,6 +46,8 @@ def main():
             'if errorlevel 1 exit /b 1\nlauncher-test.exe --self-test\n')
         subprocess.run(['cmd.exe', '/d', '/c', str(command)], check=True, cwd=folder)
         binary = folder / 'launcher-test.exe'
+        viewer = subprocess.check_output([str(binary), '--windows-terminal-viewer-contract'], text=True, timeout=10)
+        assert viewer.strip() == 'aide-windows-terminal-viewer=1', 'Native graphics launcher contract missing'
         for source in (False, True):
             root = folder / ('source fixture' if source else 'release fixture')
             root.mkdir()

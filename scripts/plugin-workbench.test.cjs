@@ -8,8 +8,9 @@ function fixture(response={protocol:1,url:'/plugin-workbench/'+'a'.repeat(64)}){
  class MessageChannel{constructor(){const make=()=>({received:[],closed:false,start(){},close(){this.closed=true;},postMessage(value){this.other.received.push(value);return this.other.onmessage?.({data:value});}});this.port1=make();this.port2=make();this.port1.other=this.port2;this.port2.other=this.port1;}}
  const urls=new Set();const urlAPI={createObjectURL(){const u='blob:test-'+urls.size;urls.add(u);return u;},revokeObjectURL(u){urls.delete(u);}};
  class MutationObserver{constructor(fn){themeChange=fn;}observe(){}disconnect(){themeChange=null;}}
- const window={confirm:()=>confirmResult,open:(...args)=>opened.push(args),addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]},navigator={userActivation:{isActive:false}},ctx={window,navigator,document,MutationObserver,getComputedStyle:()=>({getPropertyValue:()=>root.dataset.theme==='light'?'#f2f3f5':'#202328'}),requestAnimationFrame:fn=>(fn(),1),cancelAnimationFrame:()=>{},AbortController,MessageChannel,ArrayBuffer,Blob,TextDecoder,URLSearchParams,encodeURIComponent,URL:urlAPI,crypto:{randomUUID:()=>"speech-session"},setTimeout:()=>1,clearTimeout:()=>{},setInterval:f=>(interval=f,1),clearInterval:()=>{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../internal/server/web/plugin-workbench.js'),'utf8'),ctx);
- return{activate:()=>navigator.userActivation.isActive=true,modal:value=>modal=value,confirm:value=>confirmResult=value,opened,window,root,themeChange:()=>themeChange?.(),controller:window.AidePluginWorkbench,urls,nodes,events,focus,errors,services:{api:async()=>response,t:x=>x,toast:x=>errors.push(x),blocked:()=>blocked,scope:()=>scope,enabled:()=>enabled},tick:()=>interval(),block:()=>blocked=true,changeScope:()=>scope='two',disable:()=>enabled=false};
+ let now=Date.now();class TestDate extends Date{static now(){return now;}}
+ const window={confirm:()=>confirmResult,open:(...args)=>opened.push(args),addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]},navigator={userActivation:{isActive:false}},ctx={window,navigator,document,Date:TestDate,MutationObserver,getComputedStyle:()=>({getPropertyValue:()=>root.dataset.theme==='light'?'#f2f3f5':'#202328'}),requestAnimationFrame:fn=>(fn(),1),cancelAnimationFrame:()=>{},AbortController,MessageChannel,ArrayBuffer,Blob,TextDecoder,URLSearchParams,encodeURIComponent,URL:urlAPI,crypto:{randomUUID:()=>"speech-session"},setTimeout:()=>1,clearTimeout:()=>{},setInterval:f=>(interval=f,1),clearInterval:()=>{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../internal/server/web/plugin-workbench.js'),'utf8'),ctx);
+ return{activate:(active=true)=>navigator.userActivation.isActive=active,advance:ms=>now+=ms,modal:value=>modal=value,confirm:value=>confirmResult=value,opened,window,root,themeChange:()=>themeChange?.(),controller:window.AidePluginWorkbench,urls,nodes,events,focus,errors,services:{api:async()=>response,t:x=>x,toast:x=>errors.push(x),blocked:()=>blocked,scope:()=>scope,enabled:()=>enabled},tick:()=>interval(),block:()=>blocked=true,changeScope:()=>scope='two',disable:()=>enabled=false};
 }
 const plugin={id:'test',enabled:true,workbench:{protocol:1,title:'Test'}};
 test('workbench uses sandbox without same-origin or credentials and close unloads the frame',async()=>{const f=fixture();await f.controller.open(plugin,f.services);const frame=f.nodes.find(n=>n.tag==='iframe');assert.equal(frame.attributes.sandbox,'allow-scripts allow-downloads');assert.equal(frame.attributes.allow,'fullscreen *');assert.equal(frame.attributes.allowfullscreen,'');assert.equal(frame.src,'/plugin-workbench/'+'a'.repeat(64));f.controller.close();assert.equal(frame.src,'about:blank');assert.equal(f.focus.count,1);});
@@ -73,6 +74,51 @@ test('native detached viewer accepts only the scoped route and closes with the w
  assert.equal(port.received.at(-1).result.windowOpened,true);
  assert.equal(port.received.at(-1).result.fallbackUrl,undefined);
  f.controller.close();assert.deepEqual(closed,['native-handle']);
+});
+
+test('a busy Terminal reserves a one-use native viewer gesture, bound to view and port',async()=>{
+ const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'graphics',kind:'viewer'}]}};
+ const f=fixture(response),opened=[];
+ f.window.AideNativeWorkbenchWindow={viewerOnly:true,async open(route){opened.push(route);return {id:'native'};},async close(){}};
+ await f.controller.open({...bridgePlugin,id:'terminal'},f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');
+ f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
+ const handshake=frame.contentWindow.messages[0],port=handshake.ports[0],nonce='1'.repeat(32);
+ assert(handshake.data.capabilities.includes('terminal.viewer.intent'));
+ const prefix='/plugin-viewer/'+'c'.repeat(64);
+ let finish;
+ f.services.api=async(url,options)=>{
+  if(options.method==='DELETE')return {};
+  const req=JSON.parse(options.body);
+  assert(!('viewerIntent' in req),'never send viewer intent to API');
+  if(req.method==='tool.call')return new Promise(resolve=>{finish=()=>resolve({requestId:req.requestId,status:'result',result:{}});});
+  return {requestId:req.requestId,status:'result',result:{protocol:1,url:prefix+'/window',fallbackUrl:prefix+'/websockify'}};
+ };
+ const reserve=()=>port.postMessage({protocol:1,method:'terminal.viewer.intent',view:'graphics',viewerPort:5700,nonce});
+ const send=(id,viewerPort=5700)=>port.postMessage({protocol:1,requestId:id,method:'window.open',arguments:{view:'graphics',viewerPort},viewerIntent:nonce});
+ await reserve();
+ await send('withoutGesture');
+ assert.equal(port.received.at(-1).result.windowOpened,false);
+ f.activate();
+ const pending=port.postMessage({protocol:1,requestId:'busy',method:'tool.call',tool:'own_tool'});
+ await reserve();
+ assert.equal(opened.length,0);
+ f.activate(false);
+ finish();await pending;
+ await send('detach');
+ assert.equal(port.received.at(-1).result.windowOpened,true);
+ await send('replay');
+ assert.equal(port.received.at(-1).result.windowOpened,false);
+ f.activate();await reserve();f.activate(false);
+ await send('wrongPort',5701);
+ assert.equal(port.received.at(-1).result.windowOpened,false);
+ await send('cannotReuse');
+ assert.equal(port.received.at(-1).result.windowOpened,false);
+ f.activate();await reserve();f.activate(false);f.advance(15000);
+ await send('expired');
+ assert.equal(port.received.at(-1).result.windowOpened,false);
+ assert.deepEqual(opened,[prefix+'/window']);
+ f.controller.close();
 });
 
 const bridgePlugin={...plugin,workbench:{...plugin.workbench,tools:['own_tool']}};
