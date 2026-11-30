@@ -492,18 +492,8 @@ func (a *App) assistantMessageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if dec.Action == "dispatch" {
 		disp = a.dispatchToAideLocked(dec.DispatchText)
-		fire, trigger := a.onPersonalityInteractLocked(personaXiaomi)
-		var sample string
-		if fire {
-			sample = a.personalitySampleLocked(personaXiaomi)
-		}
-		a.mu.Unlock()
-		if fire {
-			go a.runAutoEvolve(personaXiaomi, modeRefine, trigger, sample)
-		}
-	} else {
-		a.mu.Unlock()
 	}
+	a.mu.Unlock()
 	if dec.Action == "dispatch" && disp != nil {
 		a.startDispatchedAssistantTaskWithContext(r.Context(), disp, dec.DispatchText, in.AvatarFeedback, text)
 	}

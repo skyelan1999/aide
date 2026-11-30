@@ -5832,7 +5832,7 @@ const controlRenderers: any = { keybindings: () => {const onCleanup=(unsub?: any
   "knowledge-embedding-policy": renderKnowledgeEmbeddingPolicy,
   "capabilities": () => window.aideCapabilities!.render({api,t,blocked:()=>lockScreen.locked||!state.token,active:()=>settingsPanel.active==='accessibility'&&settingsPanel.activeChild==='interface-tests'&&$('settings-sheet').classList.contains('open')}),
   "markdown-history": renderMarkdownHistoryControl,
-  'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
+  'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights!.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
 
 function renderSystemLogsControl() {
   const wrap = el('div', 'settings-control system-logs-control');
@@ -13725,6 +13725,7 @@ controlRenderers['persona-switch'] = renderPersonaSwitchControl;
 // 设置：可演化性格系统（aide 基本聊天 / 小秘语音页），开关 + 提示词 + 保存/重置/演化
 function renderPersonalityControl(control?: any) {
   const pid = control.persona || 'aide';
+  const voice = pid === 'xiaomi';
   const wrap = el('div', 'settings-control personality-panel');
   const head = el('div', 'control-label');
   head.append(el('span', '', t(control.label || (pid === 'xiaomi' ? '助理性格系统' : 'aide 性格系统'))));
@@ -13743,18 +13744,21 @@ function renderPersonalityControl(control?: any) {
   const btns = el('div', 'personality-btns');
   const mk = (cls?: any, txt?: any) => { const b = el('button', cls, txt); b.type = 'button'; return b; };
   const resetBtn = mk('quiet', t('重置默认'));
-  const evolveBtn = mk('quiet', t('立即演化'));
+  const evolveBtn = mk('quiet', t('立即优化'));
   btns.append(resetBtn, evolveBtn);
 
   const meta = el('div', 'personality-meta');
   wrap.append(head, top, ta, btns, meta);
-  if (pid === 'xiaomi') {
-    wrap.append(el('small', 'muted', t('性格演化会使用小秘会话中的语音与文字历史，并从整段历史取样；加密语音历史需先在历史设置中解锁。')));
+  if (voice) {
+    wrap.append(el('small', 'muted', t('助理性格不会随交互自动改写。立即优化只把当前提示词发送给已配置的工作区模型，保留原设定，不读取聊天、语音记录或声音样本。')));
+  } else {
+    wrap.append(el('small', 'muted', t('aide 不再随聊天或上下文压缩自动改写性格。立即优化只将当前提示词交给已配置的模型，保留原有设定，只补充具体工作习惯，不读取会话历史。')));
   }
 
   const renderMeta = (p?: any) => {
     meta.replaceChildren();
-    meta.append(el('span', '', t('已演化 {0} 次 · 约 {1} tokens', p.evolutions ?? 0, p.estTokens ?? 0)));
+    const count = p.promptChars ?? Array.from(p.prompt || '').length;
+    meta.append(el('span', '', t('已优化 {0} 次 · {1} / {2} 字符', p.evolutions ?? 0, count, p.maxPromptChars ?? 4000)));
     if (p.updatedAt) meta.append(el('span', '', ' · ' + new Date(p.updatedAt).toLocaleString()));
   };
   const apply = (p?: any) => {
@@ -13763,8 +13767,9 @@ function renderPersonalityControl(control?: any) {
     renderMeta(p);
   };
 
-  cb.disabled=ta.disabled=true;
-  api('/personality?id=' + pid).then((p?: any)=>{apply(p);cb.disabled=ta.disabled=false;}).catch((e?: any) => toast(e.message || String(e)));
+  const setControlsDisabled = (disabled: boolean) => { cb.disabled = ta.disabled = resetBtn.disabled = evolveBtn.disabled = disabled; };
+  setControlsDisabled(true);
+  api('/personality?id=' + pid).then((p?: any)=>{apply(p);setControlsDisabled(false);}).catch((e?: any) => toast(e.message || String(e)));
 
   const personalitySave=settingsAutosave(wrap,()=>({id:pid,enabled:cb.checked,prompt:ta.value}),{write:async (payload?: any)=>{
     const p=await api('/personality',{method:'PUT',body:JSON.stringify(payload)});
@@ -13779,14 +13784,14 @@ function renderPersonalityControl(control?: any) {
     toast(t('已重置'));
   });
   evolveBtn.onclick = action(async () => {
-    evolveBtn.disabled = true; const orig = evolveBtn.textContent; evolveBtn.textContent = t('演化中…');
+    setControlsDisabled(true); const orig = evolveBtn.textContent; evolveBtn.textContent = t('优化中…');
     try {
       await personalitySave.flush();
       const p = await api('/personality/evolve', { method: 'POST', body: JSON.stringify({ id: pid }) });
       apply({ ...p, estTokens: Math.ceil((p.prompt || '').length / 4) });
-      toast(t('性格已精简演化'));
+      toast(t('已保留原性格并补充工作习惯'));
     } catch (e: any) { toast(e.message || String(e)); }
-    finally { evolveBtn.disabled = false; evolveBtn.textContent = orig; }
+    finally { setControlsDisabled(false); evolveBtn.textContent = orig; }
   });
   return wrap;
 }

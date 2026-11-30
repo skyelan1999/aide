@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,14 @@ import (
 	"testing"
 	"time"
 )
+
+func evolutionFixture(mode, content string) string {
+	if mode == "manual" || mode == "evolve" {
+		fixture, _ := json.Marshal([]string{content})
+		return string(fixture)
+	}
+	return content
+}
 
 func TestIssue101EvolutionCannotOverwriteInterveningEdits(t *testing.T) {
 	for _, mode := range []string{"manual", "automatic"} {
@@ -23,7 +32,7 @@ func TestIssue101EvolutionCannotOverwriteInterveningEdits(t *testing.T) {
 				backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					close(started)
 					<-release
-					jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "你是 aide。" + strings.Repeat("新", 25)}}}})
+					jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: evolutionFixture(mode, "你是 aide。"+strings.Repeat("新", 25))}}}})
 				}))
 				defer backend.Close()
 				defer unblock()
@@ -111,7 +120,7 @@ func TestIssue101OverlappingEvolutionOnlyAdoptsCurrentDraft(t *testing.T) {
 				if i == 0 {
 					content = "你是 aide。" + strings.Repeat("先", 25)
 				}
-				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: content}}}})
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: evolutionFixture(mode, content)}}}})
 			}))
 			defer func() { release(0); release(1); backend.Close() }()
 			a.settings.BaseURL, a.settings.Model = backend.URL, "test"
@@ -156,7 +165,11 @@ func TestIssue101OverlappingEvolutionOnlyAdoptsCurrentDraft(t *testing.T) {
 			current := a.personalityLocked(personaAide)
 			historyLen := len(a.personalityStateLocked(personaAide).History)
 			a.mu.Unlock()
-			if current.Prompt != newest || current.Evolutions != 1 || historyLen != 1 {
+			expected := newest
+			if mode == "manual" {
+				expected, _, _ = applyPersonalityDetails("你是 aide。"+strings.Repeat("旧", 80), evolutionFixture(mode, newest))
+			}
+			if current.Prompt != expected || current.Evolutions != 1 || historyLen != 1 {
 				t.Errorf("overlap overwrote new draft or duplicated history: evolutions%d history%d", current.Evolutions, historyLen)
 			}
 		})

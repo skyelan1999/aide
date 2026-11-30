@@ -798,12 +798,6 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, fmt.Errorf("无法启动任务：执行记录未能保存，原阶段和草稿已保留。请检查存储空间和目录权限后重试：%w", err))
 		return
 	}
-	// #34：aide 每条用户消息累计计数，达到阈值后台触发常规演化（持久化、不阻塞响应）。
-	if a.activePersonaID() == personaAide && a.personalityLocked(personaAide).Enabled {
-		if fire, trigger := a.onPersonalityInteractLocked(personaAide); fire {
-			go a.runAutoEvolve(personaAide, modeRefine, trigger, a.personalitySampleLocked(personaAide))
-		}
-	}
 	runTimeout := taskExecutionTimeout(task)
 	ctx, cancel := withTaskRunBudget(context.Background(), runTimeout)
 	a.cancels[task.ID] = cancel
@@ -6816,11 +6810,6 @@ func (a *App) compactSession(w http.ResponseWriter, r *http.Request) {
 	}
 	*sess = candidate
 	a.resetCompactionCircuitLocked(compactionCircuitKey{sessionID: sessionID, model: cfg.Model})
-	// 压缩整理后，若 aide 性格已启用，后台用"纯压缩模式"演化（只减不增，不阻塞响应）。#34
-	if a.personalityLocked(personaAide).Enabled {
-		sample := messagesSample(snap.messages)
-		go a.runAutoEvolve(personaAide, modeCompress, "compaction", sample)
-	}
 	afterTokens := candidate.LastCompaction.AfterTokens
 	a.setContextCompactionProgressLocked(sessionID, streamEvent{Event: "compaction", SessionID: sessionID, Phase: "completed", BeforeTokens: beforeTokens, AfterTokens: afterTokens, Folded: split})
 	jsonOut(w, 200, map[string]any{"ok": true, "folded": split, "compact": summary, "compactedMessages": sess.CompactedMessages, "beforeTokens": beforeTokens, "afterTokens": afterTokens})
