@@ -102,3 +102,16 @@ test('approval status and session control remain available through dialogue and 
  assert.deepEqual(next.tools,first.tools);assert(next.messages.some(m=>m.role==='tool'));
  const disabled=await assistantAgent({...input,turnId:'approval-disabled',hostTools:[]},api);assert.deepEqual(disabled.tools,[]);
 });
+
+test('emotion management list only returns existing emotional records, paginated without mention rules', t=>{
+ const s=new Store(fixture(t));
+ try {
+  s.add('fact','Fixture fact',T);
+  s.add('emotion','Fixture emotion',T);
+  s.data.mentionRules.push({term:'Fixture hidden topic',at:T});
+  const page=s.management({operation:'list',kind:'emotion'},T);
+  assert.equal(page.total,1);assert.deepEqual(page.records.map(r=>r.kind),['emotion']);
+  assert.deepEqual(page.mentionRules,[]);
+  assert.equal(s.management({operation:'list'},T).total,2);
+ } finally {s.close();}
+});
