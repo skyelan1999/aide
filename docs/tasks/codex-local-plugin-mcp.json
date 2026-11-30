@@ -1,0 +1,70 @@
+{
+  "id": "codex-local-plugin-mcp",
+  "request": "无障碍设置增加本机 MCP，供 Codex 调用 Aide 插件",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "Existing MCP client and read-only external debug; no inbound Codex plugin MCP.",
+  "acceptance": [
+    "Default off, visible warning and explicit confirmation before enabling.",
+    "Read-only results from user-selected, enabled, reviewed plugin tools via standard MCP",
+    "Separate short-lived credential; immediate revoke/disable; peer-loopback data plane."
+  ],
+  "scope": [
+    "Aide General > Accessibility, authenticated MCP settings and data endpoints",
+    "Current Time 1.1.0 date and ISO week tools; no other scopes in this revision",
+    "Windows Docker Desktop STDIO adapter remains subject to deployment smoke test"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "complete",
+      "summary": "Record product scope and independent warning",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md"
+      ]
+    },
+    "design": {
+      "status": "complete",
+      "summary": "Separation of scoped bearer data plane from owner control; Docker adapter reaches container loopback",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md",
+        "scripts/aide-mcp-docker.py"
+      ]
+    },
+    "implementation": {
+      "status": "complete",
+      "summary": "Add guarded MCP tool dispatch and Accessibility controls",
+      "evidence": [
+        "internal/server/local_mcp.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Targeted Go tests including real loopback TLS and genuine market plugin; Chromium exercised generated settings component with mock API; Windows Docker Desktop not tested",
+      "evidence": [
+        "internal/server/local_mcp_test.go",
+        "scripts/browser-local-mcp.cjs"
+      ]
+    },
+    "documentation": {
+      "status": "complete",
+      "summary": "Document supported scope, credential handling and topology",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md",
+        "docs/user-guide.md"
+      ]
+    },
+    "cleanup": {
+      "status": "complete",
+      "summary": "git diff --check passed; no release output or credentials included",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "No publication. Review and actual Windows Docker Desktop/Codex interoperability smoke remain pending.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "Local implementation and verification only. No merge, publish, push, or enablement authorized in this assignment.",
+  "rollback": "Disable the independent switch or revoke the grant immediately; revert this isolated change to remove feature.",
+  "handoff": "Draft: test the STDIO adapter on actual Windows Docker Desktop and connect from Codex before declaring Windows deployment verified."
+}

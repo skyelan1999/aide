@@ -13652,6 +13652,113 @@ function renderDebugAccessControl() {
 }
 controlRenderers['debug-access'] = renderDebugAccessControl;
 
+function renderLocalMCPControl() {
+  type LocalMCPStatus = { enabled: boolean; expiresAt: string | null; availableTools: string[]; authorizedTools: string[] };
+  const wrap = el('div', 'settings-control dbg-wrap');
+  const name = t('允许本机 Codex 通过 MCP 调用插件');
+  const warning = t('警告：持有短期令牌的受信本机客户端可以调用你选定的只读插件工具，并接收结果。不要共享令牌或公开端口；关闭后立即撤销。默认不允许写入、终端或远程访问。');
+  const head = el('div', 'control-label'); head.append(el('span', '', name));
+  const label = el('label', 'dbg-row');
+  const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.disabled = true;
+  label.append(toggle, el('span', '', name));
+  const warn = el('p', 'dbg-warn', warning);
+  const status = el('p', 'section-desc'); status.setAttribute('role', 'status');
+  const body = el('div', 'dbg-card');
+  const tokenBox = el('div', 'dbg-row'); tokenBox.hidden = true;
+  const tokenField = document.createElement('input');
+  tokenField.type = 'password'; tokenField.readOnly = true; tokenField.autocomplete = 'off';
+  tokenField.setAttribute('aria-label', t('本机 MCP 临时令牌'));
+  const copyToken = el('button', 'quiet', t('复制临时令牌')) as HTMLButtonElement; copyToken.type = 'button';
+  const tokenExpiry = el('small', '');
+  tokenBox.append(tokenField, copyToken, tokenExpiry);
+  const options = el('fieldset', 'dbg-card'); options.append(el('legend', '', t('为新令牌选择只读工具')));
+  const generate = el('button', 'quiet', t('生成临时令牌')) as HTMLButtonElement; generate.type = 'button';
+  const revoke = el('button', 'quiet', t('立即吊销')) as HTMLButtonElement; revoke.type = 'button';
+  const buttonRow = el('div', 'dbg-row'); buttonRow.append(generate, revoke);
+  const config = el('pre', 'dbg-token');
+  const copyConfig = el('button', 'quiet', t('复制 Codex 配置（不含令牌）')) as HTMLButtonElement; copyConfig.type = 'button';
+  const mode = document.createElement('select');
+  mode.setAttribute('aria-label', t('Codex MCP 连接方式'));
+  for (const [value, labelText] of [['direct', t('直接连接本机 Aide')], ['docker', t('Docker Desktop 本机适配器')]]) {
+    const option = document.createElement('option'); option.value = value; option.textContent = labelText; mode.append(option);
+  }
+  const formatConfig = () => mode.value === 'docker'
+    ? '[mcp_servers.aide_local]\ncommand = "python"\nargs = ["ABSOLUTE_PATH_TO_AIDE_MCP_DOCKER_PY", "FULL_LOCAL_AIDE_CONTAINER_ID"]\nenv_vars = ["AIDE_MCP_TOKEN"]'
+    : '[mcp_servers.aide_local]\nurl = ' + JSON.stringify(location.origin + '/mcp') + '\nbearer_token_env_var = "AIDE_MCP_TOKEN"';
+  const syncConfig = () => { config.textContent = formatConfig(); };
+  syncConfig(); mode.onchange = syncConfig;
+  body.append(options, buttonRow, tokenBox, mode, config, copyConfig,
+    el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
+  body.hidden = true;
+  let current: LocalMCPStatus | null = null, busy = false, generation = 0;
+  let selected = new Set<string>();
+  let tokenTimer = 0;
+  function forgetToken() {
+    clearTimeout(tokenTimer); tokenField.value = ''; tokenExpiry.textContent = ''; tokenBox.hidden = true;
+  }
+  function show() {
+    toggle.checked = current?.enabled === true;
+    toggle.disabled = busy || !current;
+    body.hidden = !current?.enabled;
+    generate.disabled = busy || selected.size === 0;
+    revoke.disabled = busy || !current?.expiresAt;
+    options.disabled = busy;
+    status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启，尚未生成令牌')) : t('本机 MCP 当前已关闭');
+  }
+  async function load() {
+    const attempt = ++generation;
+    const result = await api('/local-mcp') as LocalMCPStatus;
+    if (attempt !== generation) return;
+    current = result;
+    const allowed = new Set(result.availableTools);
+    selected = new Set([...selected, ...result.authorizedTools].filter(x => allowed.has(x)));
+    options.replaceChildren(el('legend', '', t('为新令牌选择只读工具')));
+    for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')]]) {
+      if (!allowed.has(id)) continue;
+      const bit = document.createElement('input');
+      bit.type = 'checkbox'; bit.checked = selected.has(id);
+      bit.onchange = () => { if (bit.checked) selected.add(id); else selected.delete(id); show(); };
+      const item = el('label', 'dbg-row'); item.append(bit, el('span', '', description)); options.append(item);
+    }
+    if (!allowed.size) options.append(el('small', '', t('没有可授权的工具。请安装并启用受支持的「当前时间」插件，且不要禁用对应工具。')));
+    if (!result.expiresAt) forgetToken();
+    show();
+  }
+  async function mutate(req: Record<string, any>) {
+    if (busy || !current) return;
+    busy = true; show(); forgetToken();
+    try {
+      const result = await api('/local-mcp', { method: 'POST', body: JSON.stringify(req) });
+      selected = new Set();
+      await load();
+      if (req.action === 'token' && current?.enabled && result.token && wrap.isConnected) {
+        tokenField.value = result.token; tokenExpiry.textContent = t('有效期至 {0}', new Date(result.expiresAt).toLocaleString());
+        tokenBox.hidden = false;
+        tokenTimer = window.setTimeout(forgetToken, 120000);
+      }
+    } catch (error: any) {
+      toast(error?.message || t('无法读取本机 MCP 设置'));
+      try { await load(); } catch { /* Keep prior confirmed state. */ }
+    } finally { busy = false; show(); }
+  }
+  toggle.onchange = () => {
+    const next = toggle.checked; toggle.checked = current?.enabled === true;
+    if (next && !window.confirm(warning)) return;
+    void mutate({ action: next ? 'enable' : 'disable', consent: next });
+  };
+  generate.onclick = () => { void mutate({ action: 'token', tools: [...selected] }); };
+  revoke.onclick = () => { void mutate({ action: 'revoke' }); };
+  copyToken.onclick = action(async () => {
+    if (tokenField.value) { await navigator.clipboard.writeText(tokenField.value); forgetToken(); toast(t('已复制')); }
+  });
+  copyConfig.onclick = action(async () => { await navigator.clipboard.writeText(formatConfig()); toast(t('已复制')); });
+  wrap.append(head, label, warn, status, body);
+  void load().catch(() => { status.textContent = t('无法读取本机 MCP 设置'); });
+  return wrap;
+}
+controlRenderers['local-mcp'] = renderLocalMCPControl;
+
+
 // 设置：小秘麦克风输入源选择
 function renderVoiceInputSourceControl() {
   const wrap = el('div', 'settings-control');

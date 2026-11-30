@@ -403,6 +403,11 @@
               "id": "debug-access",
               "type": "debug-access",
               "label": "允许外部 AI 接入调试"
+            },
+            {
+              "id": "local-mcp",
+              "type": "local-mcp",
+              "label": "允许本机 Codex 通过 MCP 调用插件"
             }
           ]
         },

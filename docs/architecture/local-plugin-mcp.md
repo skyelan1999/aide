@@ -1,0 +1,40 @@
+# 本机插件 MCP：Codex 接入
+
+在 **设置 → 通用 → 无障碍设置 → 允许本机 Codex 通过 MCP 调用插件** 启用。开关与「允许外部 AI 接入调试」完全独立，默认关闭，服务重启后也关闭。开启前会提示风险并要求确认；不确认不会启用。
+
+持有令牌的客户端能直接调用已选择的只读工具并接收结果，不再逐次向 Aide 弹窗。只授权受信本机客户端；不要公开端口、共享令牌，或把它粘贴到聊天、命令行参数、URL、Git、日志或项目配置中。每次生成都替换前一次授权，30 分钟过期；立即吊销或关闭会使旧令牌失效，并取消在途调用。Aide 锁定时拒绝调用。只显示明文一次，服务内存仅保存散列。
+
+## 支持范围
+
+首版接受显式选择的「当前时间」市场插件 1.1.0 两项工具：`get_current_datetime` 与 `get_week_number`。插件必须已启用、实有执行器，入口还须匹配审核过的精确散列，工具禁用/插件停用都会即时收回。本功能调用已安装插件的实际 JS handler，仅加载匹配散列的无依赖入口；不把插件管理面、未审阅插件、会话、文件、终端、远程设备、调试数据或写接口开放为 MCP 能力。选项和结果不新增持久存储；工具调用不触发模型或联网。升级至未审阅的版本会隐藏工具。
+
+### 本机原生服务
+
+把面板的无密钥配置放入 Codex 本机配置；仅在 Codex 本机进程环境设置 `AIDE_MCP_TOKEN`，随后重启 Codex。例：
+
+```toml
+[mcp_servers.aide_local]
+url = "https://localhost:8097/mcp"
+bearer_token_env_var = "AIDE_MCP_TOKEN"
+```
+
+按实际端口替换地址。首次连接需在 Codex 运行环境验证当前 Aide 自签本机证书：先核对当前实例 `data/certs/cert.pem` 的指纹，再把该公有证书加入 Codex 所用信任库。不读取或分发私钥，不跳过 TLS 校验。WebView 已信任证书不等于 Codex 已信任。
+
+### Windows Docker Desktop
+
+宿主发布到 `localhost` 的 Aide 服务在容器内可能看到桥接地址，直接 HTTP 数据面会拒绝，不能凭请求 Host 冒充本机。改用同一台电脑上的 Codex **STDIO** 模式和仓库的 [本机 Docker 适配器](../../scripts/aide-mcp-docker.py)。这会使用本机 Docker 的 `exec` 权限，只在你控制的、运行受信 Aide 镜像的本机容器使用。Python 和 Docker CLI 必须已安装；选择当前 Aide 的完整 64 位十六进制容器 ID，容器重建后更新 ID。
+
+```toml
+[mcp_servers.aide_local]
+command = "python"
+args = ["C:/absolute/path/aide-mcp-docker.py", "FULL_LOCAL_AIDE_CONTAINER_ID"]
+env_vars = ["AIDE_MCP_TOKEN"]
+```
+
+适配器在本机 Docker Desktop Linux 引擎选定容器内连接固定的 `127.0.0.1:8080`，用该容器现有 `/data/certs/cert.pem` 校验 TLS；不调用 shell，不挂载 Docker 套接字到 Aide，不接受远程 Docker context，不通过参数或 Docker 环境传令牌。Linux 常规本机 Docker 的适配器固定访问 `/var/run/docker.sock`；未验证自定义端口、Rootless、非 Docker Desktop Windows 引擎或远程执行环境。
+
+## 协议与权限
+
+- `POST /mcp`：支持 2025 年 Streamable HTTP 兼容版本，`initialize`、通知（202）、`ping`、`tools/list`、`tools/call`，不提供 SSE、资源、提示词或服务端通知。实际 TCP 对端和 Host 都必须是回环；有 Origin 时须与当前地址完全一致；拒绝转发头和 URL 凭据。
+- `GET/POST /api/local-mcp`：设置面只认普通本机 Aide owner Bearer，不认调试/LAN/插件 MCP 令牌；写操作要求精确同源 Origin。Windows 容器发布本地 WebView 可通过原有 owner 鉴权界面管理，不改变数据面对实际对端的要求。
+- 参考 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 和 [Codex MCP 配置](https://developers.openai.com/codex/mcp)。
