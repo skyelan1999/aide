@@ -18,7 +18,27 @@ macOS 使用根目录的 `名称.command`，Linux 使用 `bash 名称.sh`，Wind
 
 `start` 永不编译代码或镜像；`AIDE_BUILD_FROM_SOURCE=1`、`AIDE_FORCE_REBUILD=1` 也不改变这一点。健康实例的普通重复 start 不重新创建容器或刷新后台组件。显式 build 完成后的内部启动路径则必须应用新镜像，不能只打开旧实例。源码更新流程为 `git pull` → `build` → 自动启动；失败不切换成公开 Release 来掩盖构建错误。
 
-Mac 源码版的显式 `build` 同步编译安装 WKWebView 桌面宿主；日常 `start` 优先打开本安装已编译的 `Aide.app`，不存在时保留浏览器入口。独立的 `desktop.command` 可只构建安装 Mac 窗口，不重编译后台镜像。参见 [macOS 独立工作台](macos-desktop.md)。
+Mac 源码版的显式 `build` 同步编译安装 WKWebView 桌面宿主；日常 `start` 优先打开本安装已编译的 `Aide.app`，不存在时保留浏览器入口。独立的 `desktop.command` 可只构建安装 Mac 窗口，不重编译后台镜像。参见 [macOS 独立工作台](macos-desktop.md)。 Linux 可单独运行 `bash desktop.sh` 打开 GTK/WebKitGTK 窗口；`bash start.sh` 的系统浏览器入口保持不变。参见 [Linux 独立工作台](linux-desktop.md)。
+
+### POSIX 启动就绪等待（#981）
+
+macOS/Linux 的构建后启动、普通启动和 Mac 桌面启动，等待正在运行的本安装实例完成初始化，默认就绪预算为 600 秒。容器 HTTP 健康响应和宿主 HTTPS/实例身份核对共用一个截止时间；每次网络探测有连接及请求超时，每 15 秒显示等待阶段与已用时间，就绪后自动继续打开工作台，无需手动重试。可在启动环境设置 `AIDE_STARTUP_TIMEOUT=1..1800`（秒）；构建协调器与 Mac 桌面外层调用保留相应等待余量。
+
+初始化期间 Docker 暂时标记 `unhealthy` 不等于服务进程退出；进程仍运行时继续等待。容器退出、重启或归属不符会停止等待，宿主响应身份不符拒绝打开。真正到达截止时间才报告等待超时并保留实例和数据；普通重复 start 不重建正在初始化的容器。显式 Release 激活继续保留既有失败回退规则。Windows 原生启动器有独立流程，本次未修改。
+
+### 大会话库启动性能（#982）
+
+未启用按需加载时，启动归位、数据完整性检查、会话加载与首次镜像升级确认，共用仅限本次启动的会话解析结果。每次仍读取当前完整文件并计算 SHA256；只有字节摘要完全相同时才复用已完成的完整类型解析，文件变化后重新解析，不使用文件名、长度或修改时间代替内容校验。程序二进制完整性仍每次重新读取计算。首次就绪健康响应后释放启动缓存，后续周期巡检保持原有独立验证路径。
+
+加载后仅在中断任务、停止意图或审批状态实际需要恢复时保存会话；未变化的历史保持原字节与修改时间。编号修复、归档桶迁移、回滚及小秘结果唤醒仍按原规则执行。服务日志的 `startup:` 记录各阶段耗时、会话数量、恢复写入数量及解析复用次数，只输出汇总信息，不包含会话正文或凭据。性能验收见 `docs/tasks/startup-performance-20261122.json`。
+
+### 会话历史按需加载（#983）
+
+标准 Compose 安装默认启用 `AIDE_LAZY_SESSIONS=1`。启动先从可再生目录 `cache/session-catalogue-v1` 读取经过本机访问令牌 HMAC 认证的会话与任务摘要，核对原文件尺寸、修改时间和会话身份，列表不加载完整正文。打开或操作某个会话时，重新读取并完整解析原始文件，核对读取期间的文件身份，恢复该会话的中断/停止状态后再提供历史或写入。多个 HTTP 请求合并读取同一会话，磁盘读取期间不持有全局会话锁；内部工具的同步读取也有完整加载保护。
+
+索引不是权威历史。索引缺失、过期、签名不符或版本不匹配时，完整读取原件并重建索引；旧会话库首次迁移需要一次全量解析，之后启动只读摘要。未加载正文的对象在保存入口被拒绝，不能用空消息或摘要覆盖原件。归档、编号修复与恢复写入先读取完整会话；全文搜索和导出会按请求读取涉及的历史。原始 JSON 保留，索引可以重新生成。
+
+按需模式的历史正文校验被明确标记为 `integrity=pending`，报告含 `deferredSessions`；这不等同于全部历史已经检查完成。程序二进制、配置与目录仍在启动和周期检查中验证，索引匹配的旧正文在真正读取时校验，发生变化的文件回退完整检查。可在启动环境或 `.env` 设置 `AIDE_LAZY_SESSIONS=0` 回到完整加载；不经 Compose 的单独二进制保持兼容路径。验收和一次性迁移耗时记录在 `docs/tasks/lazy-session-startup-20261122.json`。
 
 ## 构建与资源归属
 
@@ -31,6 +51,16 @@ Windows 源码入口修复见 [#646](https://github.com/skyelan1999/aide/issues/
 源码 build 需要 Git、Docker Compose、Buildx；POSIX 协调器还需要 Bash/Python 3。Windows 首次 `build.bat` 通过 Docker 的 `native-launcher` 目标生成引导 EXE，再由原生启动器编排当前运行镜像和当前原生宿主构建；宿主无需安装 PowerShell、Python 或 C++ 编译器。当前编译产物使用校验过的不可变 `launcher-<sha256>.exe`，入口按本安装收据转交，避免覆盖正在执行的 EXE。
 
 每个安装目录拥有独立的 `aide-<目录摘要>` docker-container Buildx 构建器、`aide:source-<目录摘要>` 镜像和 `.aide-data/build/owner.json` 归属收据。已有同名构建器但无匹配收据时拒绝接管。构建器限制为 4 GiB / 2 核；增量层和 cache mount 留在该构建器中。冷启动需要获取 BuildKit、基础镜像、固定工具链及依赖；默认 Docker 引擎已有基础镜像 tag 不代表专用构建器已有离线缓存。无网络的机器优先使用完整 Release 包，或预先准备该专用构建环境。
+
+### macOS / Linux 构建前网络选源
+
+POSIX 源码 `build` 首先用宿主 Node.js/npm 编译 TypeScript（CI 使用 Node.js 24），首次执行按锁文件安装依赖，再运行 `npm run build:ts`。预构建运行包的 `start` 不做这一步。源码镜像保留 Go CLI 用于命令面板；POSIX、Windows 原生启动器和隔离 selfdev A/B 在应用新构建前须核对 `source` 镜像标签、源码指纹和安装归属；启动阶段只有源码检出可加载 `source`，发行包和更新包不会将它当成发行镜像。发行镜像仍须为 `slim`，不包含 Go SDK；需开发工具时使用独立 SDK。Linux 的 Codex Bridge 在本地 Docker 网桥上使用受认证的管理请求；停止失败仍须显式报错。Linux 干净安装验收仅显式引入这两个工具，不继承宿主的完整环境。
+
+源码构建在计算指纹、创建构建器及下载依赖之前，并发检测 Docker 标准源与 DaoCloud 镜像、PyPI 与清华镜像、Debian 与清华镜像。Docker 检测包含匿名令牌与清单读取；APT、PyPI 检查有效的源响应。标准源可用时优先使用标准源，失败而国内源可用时直接预选国内源。设置 `AIDE_BUILD_SOURCE=standard` 或 `china` 可明确指定，默认 `auto`。探测结果写入本安装 `.aide-data/build/network.json`，不包含凭据。
+
+存在可用的本地 Python 运行镜像时，包源另在 Docker 网络中探测，以容器结果决定初始包源；冷机器无可用镜像时明确报告仅有宿主探测结果。Docker 引擎和 BuildKit 的实际拉取继续校验镜像；探测成功不证明所有镜像层或依赖均可下载。两端均未探测成功时保留有效原配置并报告，后续失败恢复仍适用。私有源、额外索引、离线安装和镜像摘要继续遵循各自配置。Windows 原生宿主目前沿用下述失败恢复流程。
+
+macOS 启动或重新打开 Aide 时，会唤起已安装的 `com.skyelan.aide.pp-offline-license` 用户服务。服务启动使用其既有安装配置，不强制重启正在运行的核心。准备容器时，仅将已存在的标准 `bridge` 目录只读映射至 `/run/pp-license`，不映射设备状态目录；健康实例的普通重开不重建容器，新映射需在正常应用镜像时生效。缺失或失败的组件会给出提示，不阻止工作台启动。PP 商业插件需要另外安装本机授权组件，Aide 源码编译不包含私有核心和用户授权。
 
 ### 构建失败后的中国大陆源恢复
 
@@ -55,7 +85,7 @@ BuildKit 自身启动镜像、GitHub Codex Bridge 源码、WebView/Windows SDK �
 
 ### POSIX 构建自动回收（#745）
 
-macOS `build.command` 与 Linux `build.sh` 在镜像身份校验、应用及健康检查成功后（Docker 状态为 starting 时最多等候 30 秒），自动回收本安装不再被容器引用的过时 slim 运行镜像。归属标签逐项复核，移除过时 tag 后按完整 ID 处理遗留的无 tag 镜像，不使用强制镜像删除。保留当前运行镜像、任何运行中或已退出容器仍引用的镜像、其他安装镜像、构建参数指定的依赖镜像、`dependencies/dependency-seed/sdk-seed` 及 toolbox 编译/验收工具镜像；不停止容器、不删除数据卷或工作区。
+macOS `build.command` 与 Linux `build.sh` 在镜像身份校验、应用及健康检查成功后（Docker 状态为 starting 时最多等候 30 秒），自动回收本安装不再被容器引用的过时 `source` 运行镜像及旧版 `slim` 运行镜像。归属标签逐项复核，移除过时 tag 后按完整 ID 处理遗留的无 tag 镜像，不使用强制镜像删除。保留当前运行镜像、任何运行中或已退出容器仍引用的镜像、其他安装镜像、构建参数指定的依赖镜像、`dependencies/dependency-seed/sdk-seed` 及 toolbox 编译/验收工具镜像；不停止容器、不删除数据卷或工作区。
 
 随后仅对有匹配归属收据的专用构建器执行 `type=regular`、`until=24h`、`--max-used-space 20GB` 的定向缓存回收。保留最近 24 小时使用的增量层以及所有编译/下载 cache mount；因此 20GB 是回收目标，不是缓存总量的硬上限。使用 Docker 默认构建器时跳过缓存回收，避免清理共享构建器。Docker 过滤及空间策略见 [Buildx prune](https://docs.docker.com/reference/cli/docker/buildx/prune/)。
 
@@ -141,3 +171,9 @@ Selected directories retain their `/mounts/<id>` paths. The native helper holds 
 The native helper and launcher must be updated together. The Windows resident host launches an immutable helper copy and checks its preparation receipt. Workers remain while Docker uses their volumes; retired generations stop only when those owned volumes are unused. Preserve configuration and identity receipts for recovery. `active.json` has no export secrets and uses mode 0644 for the container UID; its private host parent is 0700. Export keys and other bridge receipts remain private.
 
 RO is enforced by the host server. Writes synchronize before stable acknowledgment; bounded soft NFS timeouts mean helper failure or host suspension can cause I/O errors that require rereading before assuming a save. `nolock` does not coordinate native-host database writers: stop concurrent writers before opening the same database through the bridge. Special files and foreign ownership changes are refused. See the [source and isolated acceptance record](../reviews/2026-11-12-directory-object-bridge/README.md) for tested scope and hardware limits.
+
+
+### 认证 Python 包索引
+
+普通 `docker compose build` 不读取宿主 `PIP_INDEX_URL`，使用 Dockerfile 默认索引。源码启动器可通过宿主 `PIP_INDEX_URL` 接收无凭据的公开镜像，并在传给 Buildx 前校验。认证索引请把完整 HTTPS URL 单独写在构建目录外只有自己可读的文件中，把文件路径（不是 URL）设置为宿主环境变量 `AIDE_PIP_INDEX_FILE`，然后运行源码构建入口。不要把认证 URL 写进仓库、`.env` 或命令行。
+启动器通过 BuildKit secret `aide_pip_index` 传入文件，不将 URL 作为构建参数。认证安装不输出原始 pip 日志、不切换镜像、不使用公共 pip 缓存，也不能和 `PIP_OFFLINE=1` 一起启用。手动调用 Buildx 时使用 `--secret id=aide_pip_index,src=/path/outside/context`、`--build-arg AIDE_PRIVATE_PIP=1` 和 `--no-cache-filter dev,build,runtime-base`，不要把认证 URL 填到 `--build-arg PIP_INDEX_URL=...`。

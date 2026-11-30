@@ -13,7 +13,7 @@ test('alarm boundary, negative balances, scale clamping and persisted preference
  assert.deepEqual(preference({threshold:0,ceiling:50},'CNY'),{threshold:0,ceiling:50});
 });
 const flush=async()=>{for(let i=0;i<5;i++)await new Promise(setImmediate);};
-function fixture(api,{count=2,active=()=>true}={}){
+function fixture(api,{count=2,active=()=>true,navigator}={}){
  const timers=[],observers=[],store=new Map();
  class Element{
   constructor(tag){this.tagName=tag;this.children=[];this.attributes={};this.style={};this.dataset={};this.isConnected=true;this.classList={add(){},remove(){}};}
@@ -24,7 +24,7 @@ function fixture(api,{count=2,active=()=>true}={}){
  }
  const sheet={open:true,classList:{contains:()=>sheet.open}};
  const document={getElementById:id=>id==='settings-sheet'?sheet:null,visibilityState:'visible',documentElement:{},createElement:tag=>new Element(tag)};
- const context={window:{document,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)}},AbortController,URL,URLSearchParams,Date,console,MutationObserver:class{constructor(fn){observers.push(fn);}observe(){}disconnect(){}},setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){}};
+ const context={window:{document,navigator,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)}},AbortController,URL,URLSearchParams,Date,console,MutationObserver:class{constructor(fn){observers.push(fn);}observe(){}disconnect(){}},setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){}};
  vm.runInNewContext(fs.readFileSync('internal/server/web/account-balance-pool.js','utf8'),context);
  const t=(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>String(args[n]));
  const pool=context.window.AideAccountBalancePool.create({api,t,active,scope:()=> 'fixture',config:{modelProviders:[{id:'provider',name:'Provider',keys:Array.from({length:count},(_,i)=>({id:String(i),label:'Key '+i}))}]}});
@@ -44,12 +44,44 @@ test('website preview stays separate until explicit per-key confirmation and pau
  paused=true;await f.all('button')[0].onclick();assert(!f.all('div').some(e=>e.className==='balance-amount'));assert(JSON.stringify(f.pool).includes('待恢复同步'));
 });
 test('website association opens only the declared source and performs no model call',async()=>{
- const requests=[],popup={opener:{},location:{href:''}};let windowFeatures='';
+ const requests=[];
  const f=fixture(async(path,options)=>{
-  if(path==='/provider-page-balance'){const body=JSON.parse(options.body);requests.push(body);return body.action==='prepare'?{openURL:'https://billing.example.com/home#aide-balance-'+ 'a'.repeat(32)}:{};}
+  if(path==='/provider-page-balance'){const body=JSON.parse(options.body);requests.push(body);return body.action==='prepare'?{openURL:'https://billing.example.com/home#aide-balance-'+ 'a'.repeat(32)}:{opened:true};}
   return{supported:true,providerId:'provider',keyId:'0',balance_infos:[],pageBalance:{url:'https://billing.example.com/home',state:'setup',enabled:false}};
- },{count:1});f.window.open=(_url,_name,features)=>{windowFeatures=features;return popup;};await f.start();await f.all('button').find(e=>e.textContent==='关联官网余额').onclick();
- assert(!windowFeatures.split(',').some(x=>/^popup(?:=|$)/.test(x)));assert(windowFeatures.includes('toolbar=yes'));assert.equal(popup.opener,null);assert.equal(popup.location.href,'https://billing.example.com/home#aide-balance-'+'a'.repeat(32));assert.deepEqual(requests.map(x=>x.action),['prepare','read']);
+ },{count:1});
+ let popupAttempts=0;f.window.open=()=>{popupAttempts++;};
+ await f.start();await f.all('button').find(e=>e.textContent==='关联官网余额').onclick();
+ assert.equal(popupAttempts,0);
+ assert.deepEqual(requests,['prepare','open','read'].map(action=>({providerId:'provider',keyId:'0',action})));
+});
+test('a failed website launch allows manual navigation only to the prepared source',async()=>{
+ const requests=[];const declared='https://billing.example.com/home';
+ const url=declared+'#aide-balance-'+'a'.repeat(32);
+ let prepared=url;
+ const f=fixture(async(path,options)=>{
+  if(path==='/provider-page-balance'){
+   const {action}=JSON.parse(options.body);requests.push(action);
+   if(action==='prepare')return{openURL:prepared};
+   throw Error('bridge unavailable');
+  }
+  return{supported:true,providerId:'provider',keyId:'0',balance_infos:[],pageBalance:{url:declared,state:'setup',enabled:false}};
+ },{count:1});await f.start();
+ const launch=f.all('button').find(e=>e.textContent==='关联官网余额');
+ const link=f.all('a').find(e=>e.textContent==='手动打开官网 ↗');
+ await launch.onclick();
+ assert.deepEqual(requests,['prepare','open']);
+ assert.equal(link.hidden,false);assert.equal(link.href,url);assert.equal(link.target,'_blank');
+ prepared=url.replace('billing.example.com','other.example.com');
+ await launch.onclick();
+ assert.deepEqual(requests,['prepare','open','prepare']);assert.equal(link.hidden,true);
+});
+test('the installed Bailian supporter distinguishes address and plan support from missing plugins',async()=>{
+ const labels=['百炼地址未匹配','套餐余额不可查','无支持插件'];
+ const reasons=['bailian-endpoint','bailian-plan',undefined];
+ const f=fixture(async path=>({supported:false,unsupportedReason:reasons[Number(new URLSearchParams(path.split('?')[1]).get('keyId'))]}),{count:3});await f.start();
+ for(const [index,card] of f.cards().entries()){
+  assert(card.querySelectorAll('span').some(e=>e.textContent===labels[index]));
+ }
 });
 test('all keys have separate cards and alarms; failures retain stale data without reflecting errors',async()=>{
  let fail=false;const queries=[];
@@ -94,7 +126,7 @@ test('closing the settings sheet clears unsaved RAM fields',async()=>{
  const f=fixture(async path=>({supported:true,providerId:'provider',keyId:new URLSearchParams(path.split('?')[1]).get('keyId'),billingCredentialsRequired:true,balance_infos:[]}));
  await f.start();const inputs=f.cards()[0].querySelectorAll('input');inputs[0].value='synthetic-id';inputs[1].value='synthetic-secret';
  f.sheet.open=false;f.observers[1]();assert.equal(inputs[0].value,'');assert.equal(inputs[1].value,'');
- const app=fs.readFileSync('internal/server/web/app.js','utf8');assert.match(app,/active:\(\)=>!lockScreen.locked && !!\$\('settings-sheet'\)\?\.classList.contains\('open'\)/);
+ const {readAppSource,sourceMatch}=require('./fixtures/app-source.cjs'),app=readAppSource();sourceMatch(app,/active:\(\)=>!lockScreen.locked && !!\$\('settings-sheet'\)\?\.classList.contains\('open'\)/);
 });
 
 test('plugin quota windows render as percentages without currency amounts or pricing controls',async()=>{
@@ -119,4 +151,61 @@ test('website help is collapsed by default, remembers expansion across refresh, 
  assert.equal(help().open,true);
  assert(f.all('p').some(p=>p.textContent==='专用官网窗口已关闭，请恢复窗口后继续同步。'));
  assert.equal(f.all('div').filter(d=>d.className==='balance-amount').length,0);
+});
+
+test('MiMo plan credits and Kimi balance details remain distinct',async()=>{
+ const f=fixture(async path=>{
+  const keyId=new URLSearchParams(path.split('?')[1]).get('keyId');
+  if(keyId==='0')return{supported:true,providerId:'provider',keyId,kind:'quota',quota_infos:[{id:'mimo',label:'MiMo Token Plan',remainingPercent:25,remainingCredits:25,totalCredits:100}]};
+  return{supported:true,providerId:'provider',keyId,balance_infos:[{currency:'CNY',total_balance:'6',available_cash_balance:'-2',granted_balance:'8'}]};
+ });
+ await f.start();
+ assert(f.cards()[0].querySelectorAll('p').some(p=>p.textContent==='剩余积分 25 / 100'));
+ assert(f.cards()[0].querySelectorAll('div').some(p=>p.textContent==='25.0%'));
+ assert(f.cards()[1].querySelectorAll('p').some(p=>p.textContent==='现金余额 -2.00 CNY'));
+ assert(f.cards()[1].querySelectorAll('p').some(p=>p.textContent==='赠送额度 8.00 CNY'));
+});
+
+test('Gemini shows the official Billing link, not a zero amount or an untrusted redirect',async()=>{
+ const original='https://aistudio.google.com/billing';
+ for(const billingURL of [original,'https://example.invalid/billing']){
+  const f=fixture(async()=>({supported:false,pricingSupported:true,unsupportedReason:'gemini-console',billingURL,balance_infos:[]}),{count:1});
+  await f.start();
+  assert.equal(f.cards()[0].dataset.state,'pending');
+  assert(!f.all('div').some(e=>e.className==='balance-amount'));
+  assert(f.all('span').some(e=>e.textContent==='官网查看余额'));
+  const link=f.all('a').find(e=>e.textContent==='打开 Google AI Studio 账单 ↗');
+  if(billingURL===original){assert.equal(link.href,original);assert.equal(link.rel,'noopener noreferrer');}
+  else assert.equal(link,undefined);
+ }
+});
+
+test('Linux OpenAI balance opens official billing and does not expose stale bridge results',async()=>{
+ const requests=[];
+ const url='https://platform.openai.com/settings/organization/billing/overview';
+ const f=fixture(async(path)=>{
+  requests.push(path);
+  return {supported:true,providerId:'provider',keyId:'0',balance_infos:[{currency:'USD',total_balance:50}],
+   pageBalance:{url,state:'confirm',pendingId:'preview-to-ignore',enabled:true}};
+ },{count:1,navigator:{platform:'Linux x86_64'}});
+ await f.start();
+ assert.equal(requests.length,1);
+ assert.match(requests[0],/^\/balance\?/);
+ const link=f.all('a').find(e=>e.textContent==='手动打开官网 ↗');
+ assert.equal(link.href,url);
+ assert.equal(link.target,'_blank');
+ assert.equal(link.rel,'noopener noreferrer');
+ assert(!f.all('button').some(e=>/关联|重试读取|自动查询/.test(e.textContent)));
+ assert(!f.all('div').some(e=>e.className==='balance-amount'));
+ assert(JSON.stringify(f.pool).includes('未同步官网余额'));
+});
+test('Linux does not present an unrelated or credentialed website as OpenAI billing',async()=>{
+ for(const url of ['https://platform.openai.com.evil.example/settings/organization/billing/overview',
+                   'https://guest@platform.openai.com/settings/organization/billing/overview',
+                   'https://platform.openai.com/settings/organization/billing/overview#wrong']){
+  const f=fixture(async()=>({supported:true,providerId:'provider',keyId:'0',balance_infos:[],
+    pageBalance:{url,state:'setup',enabled:false}}),{count:1,navigator:{platform:'Linux aarch64'}});
+  await f.start();
+  assert(!f.all('a').some(link=>link.textContent==='手动打开官网 ↗'&&link.href));
+ }
 });

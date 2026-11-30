@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('internal/server/web/app.js', 'utf8');
-const start = source.indexOf("  const rcLock = $('runtime-card');");
-const end = source.indexOf('  if(workspaceChanged)await restoreWorkspaceScene();', start);
+const source = require('./fixtures/app-source.cjs').readAppSource();
+const {sourceIndex}=require('./fixtures/starmap-source.cjs');
+const start = sourceIndex(source,"  const rcLock = $('runtime-card');");
+const end = sourceIndex(source,'  if(workspaceChanged)await restoreWorkspaceScene();');
 assert.ok(start > 0 && end > start);
 const handlers = {}, classes = {};
 const overlay = { dataset: {}, addEventListener(k, fn) { assert.equal(handlers[k], undefined); handlers[k] = fn; }, setAttribute(k, v) { this[k] = v; } };

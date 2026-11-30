@@ -541,12 +541,21 @@ func (a *App) parallelCall(ctx context.Context, task *Task, cfg Settings, input 
 		if len(task.RequestSnapshots) < 12 && !task.SnapshotsTruncated {
 			task.RequestSnapshots = append(task.RequestSnapshots, RequestSnapshot{Purpose: purpose, Model: cfg.Model, MaxTokens: params.MaxTokens, Messages: append([]Message(nil), input...), Body: append(json.RawMessage(nil), body...), SHA256: hex.EncodeToString(sum[:]), At: time.Now().UTC().Format(time.RFC3339Nano)})
 			snapshotIndex = len(task.RequestSnapshots) - 1
+			task.RequestSnapshots[snapshotIndex].compactBody()
 		} else {
 			task.SnapshotsTruncated = true
 		}
 	}
 	started := time.Now()
-	out, calls, usage, err := complete(ctx, cfg, input, params, nil, rec)
+	var out string
+	var calls []ToolCall
+	var usage TokenUsage
+	var err error
+	if isQwenRealtime(cfg.Model) {
+		out, calls, usage, _, err = completeQwenRealtime(ctx, cfg, input, nil, rec, nil)
+	} else {
+		out, calls, usage, _, err = completeStream(ctx, cfg, input, params, nil, rec, nil, nil)
+	}
 	completed := time.Now()
 	a.mu.Lock()
 	requestOutcome := "completed"
@@ -560,6 +569,7 @@ func (a *App) parallelCall(ctx context.Context, task *Task, cfg Settings, input 
 		snapshot := &task.RequestSnapshots[snapshotIndex]
 		snapshot.CompletedAt = completed.UTC().Format(time.RFC3339Nano)
 		snapshot.ElapsedMillis = completed.Sub(started).Milliseconds()
+		applyProviderRequestTiming(snapshot, started, usage)
 		snapshot.Outcome = "completed"
 		snapshot.FailureCode = ""
 		if err != nil {

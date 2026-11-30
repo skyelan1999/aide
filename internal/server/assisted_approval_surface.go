@@ -116,7 +116,11 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	input := task.surfaceApprovalInput
 	inputJSON, _ := json.Marshal(input)
 	action, _ := json.Marshal(q)
-	record := ApprovalReview{Command: string(action), Status: "reviewing", Reason: "正在独立审核单次界面操作", At: time.Now().UTC().Format(time.RFC3339Nano), Source: "model", Kind: q.Kind, Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(string(action) + string(inputJSON))}
+	var explanation struct {
+		Purpose *approvalPurpose `json:"approvalPurpose,omitempty"`
+	}
+	_ = json.Unmarshal(task.PendingQuestion, &explanation)
+	record := ApprovalReview{Command: string(action), Status: "reviewing", Reason: "正在独立审核单次界面操作", At: time.Now().UTC().Format(time.RFC3339Nano), Source: "model", Kind: q.Kind, Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(string(action) + string(inputJSON)), Purpose: cleanApprovalPurpose(explanation.Purpose)}
 	if len(task.ApprovalReviews) >= 50 {
 		task.ApprovalReviews = task.ApprovalReviews[len(task.ApprovalReviews)-49:]
 	}
@@ -158,7 +162,7 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	reason = surfaceReviewReason(reason, input)
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
-	current := session != nil && !session.Deleted && a.sessions[session.ID] == session && a.approvalSessionLocked(task) == session && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision
+	current := session != nil && !session.Deleted && a.sessionLocked(session.ID) == session && a.approvalSessionLocked(task) == session && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision
 	status := "manual"
 	if !current {
 		status, approved, reason = "aborted", false, "审批已取消、超时或执行环境已变化，未自动放行"
@@ -183,6 +187,14 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	} else {
 		approved = false
 	}
+	if approved && session != nil && session.ApprovalMode == sessionApprovalAssistedAuto {
+		if err := a.approvalAudit.append(approvalAuditEntry{Action: "session_assisted_auto_confirmed", SessionID: session.ID, RunID: task.ID, Mode: sessionApprovalAssistedAuto, Kind: q.Kind, Fingerprint: record.Fingerprint}); err != nil {
+			approved = false
+			task.ApprovalState = "declined"
+			task.Error = "辅助通过审批的审计日志写入失败，操作未执行: " + err.Error()
+			_ = a.save(session)
+		}
+	}
 	if approved {
 		select {
 		case task.AnswerCh <- "确认":
@@ -191,6 +203,9 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 		}
 	}
 	a.mu.Unlock()
+	if !approved {
+		a.rejectAssistedAutoApproval(task, round, gen)
+	}
 	if session != nil {
 		a.broadcastSessionsChanged(session.ID)
 	}

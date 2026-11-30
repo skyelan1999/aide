@@ -174,12 +174,12 @@ func TestToolLoopUpstreamErrorPreservesChain(t *testing.T) {
 	}
 }
 
-// TestAnalyzeShellFailureDwgHint 验证 dwg/apt 失败被翻译成“换 dxf/ezdxf”引导，
-// 阻止模型在 dwg 闭源格式上无效空转。
+// TestAnalyzeShellFailureDwgHint distinguishes a missing executable from a
+// blanket claim that the runtime cannot read/convert DWG files.
 func TestAnalyzeShellFailureDwgHint(t *testing.T) {
-	out := analyzeShellFailure("dwgwrite -o /workspace/x.dwg /workspace/x.dxf", "", 127, nil)
-	if !strings.Contains(out, "ezdxf") || !strings.Contains(out, ".dxf") {
-		t.Fatalf("dwg 失败未引导换 dxf: %s", out)
+	out := analyzeShellFailure("dwgwrite -o /workspace/x.dwg /workspace/x.dxf", "bash: dwgwrite: command not found", 127, nil)
+	if !strings.Contains(out, "命令不存在") || strings.Contains(out, "无法直接生成或转换") {
+		t.Fatalf("missing DWG executable misdiagnosed: %s", out)
 	}
 	out2 := analyzeShellFailure("apt-get install libredwg-dev", "permission denied", 1, nil)
 	if !strings.Contains(out2, "apt") && !strings.Contains(out2, "root") {

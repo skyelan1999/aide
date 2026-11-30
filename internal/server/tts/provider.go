@@ -16,6 +16,7 @@ import (
 
 // SynthOpts 一次合成的参数。零值表示用 Provider 默认值。
 type SynthOpts struct {
+	Language string // Optional explicit synthesis language; empty keeps provider auto detection.
 	// Voice 目标音色名（edge-tts 形如 zh-CN-XiaoxiaoNeural）。空=按 Gender 映射默认音色。
 	Voice string
 	// Rate 语速倍率：1.0 正常，0.8 慢，1.3 快。
@@ -129,6 +130,8 @@ func NewProvider(name string, cfg Config) (TTSProvider, error) {
 		return newOpenAI(cfg), nil
 	case "qwen":
 		return newQwen(cfg), nil
+	case "mimo", "mimo-tts":
+		return newMiMo(cfg), nil
 	case "clone", "voice-clone", "cloned":
 		return newClone(cfg), nil
 	default:
@@ -179,6 +182,8 @@ func buildChain(cfg Config) []TTSProvider {
 		return []TTSProvider{newOpenAI(cfg)}
 	case "qwen":
 		return []TTSProvider{newQwen(cfg)}
+	case "mimo", "mimo-tts":
+		return []TTSProvider{newMiMo(cfg)}
 	case "clone", "voice-clone", "cloned":
 		if c := newClone(cfg); c.Available() {
 			chain = append(chain, c)

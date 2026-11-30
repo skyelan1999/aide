@@ -88,12 +88,13 @@ type daemonProc struct {
 	cmd          *exec.Cmd
 	stdin        io.WriteCloser
 
-	mu      sync.Mutex // 保护 cmd/stdin/pending/nextID
-	nextID  int64
-	pending map[int64]chan rpcResp
-	readyCh chan struct{}
-	doneCh  chan struct{}
-	stopCh  chan struct{}
+	mu            sync.Mutex // 保护 cmd/stdin/pending/nextID
+	nextID        int64
+	pending       map[int64]chan rpcResp
+	terminalReads map[int64]struct{} // kept until response or replacement process, even if browser disconnects
+	readyCh       chan struct{}
+	doneCh        chan struct{}
+	stopCh        chan struct{}
 
 	statusMu   sync.RWMutex
 	status     daemonStatus
@@ -199,10 +200,11 @@ func (a *App) daemonPluginMain(id string) string {
 	return filepath.Join(a.pluginsPath, id, "index.js")
 }
 
-// restore 容器/进程重启后按注册表期望状态自动恢复：声明 daemon 且 enabled 的插件自动拉起。
+// restore 容器/进程重启后按注册表期望状态自动恢复：声明 daemon、enabled 且允许自启动的插件自动拉起。
+// 旧注册表没有 autoStart 字段，pluginAutoStart 将其视为 true，保持升级前行为。
 func (m *DaemonManager) restore() {
 	for _, p := range m.app.pluginRegistry.Plugins {
-		if p.Daemon && p.Enabled {
+		if p.Daemon && p.Enabled && pluginAutoStart(p) {
 			if err := m.Start(p.ID); err != nil {
 				log.Printf("[daemon] 自动恢复 %s 失败: %v", p.ID, err)
 			}
@@ -234,6 +236,9 @@ func (m *DaemonManager) StartWithPath(id, pluginMain string) error {
 
 // StartWithSettings starts a daemon with its workspace-local non-secret settings snapshot.
 func (m *DaemonManager) StartWithSettings(id, pluginMain string, settings map[string]any) error {
+	if id == retiredOfficePluginID {
+		return errRetiredOfficePlugin
+	}
 	version := ""
 	// Read the package being started, not the old registry entry during upgrade.
 	if file, openErr := os.Open(filepath.Join(filepath.Dir(pluginMain), "manifest.json")); openErr == nil {
@@ -377,6 +382,7 @@ func (p *daemonProc) spawn() {
 		// 测试替身：不拉起真实 node；由钩子模拟慢启动（就绪后 close readyCh）与退出（close doneCh）。
 		doneCh := make(chan struct{})
 		p.pending = map[int64]chan rpcResp{}
+		p.terminalReads = nil
 		p.doneCh = doneCh
 		readyCh := p.readyCh
 		p.mu.Unlock()
@@ -426,6 +432,7 @@ func (p *daemonProc) spawn() {
 	doneCh := make(chan struct{})
 	p.stdin = stdin
 	p.pending = map[int64]chan rpcResp{}
+	p.terminalReads = nil
 	p.doneCh = doneCh
 	p.mu.Unlock()
 
@@ -491,6 +498,7 @@ func (p *daemonProc) readLoop(stdout io.ReadCloser, doneCh chan struct{}, cmd *e
 			ch, ok := p.pending[*msg.ID]
 			if ok {
 				delete(p.pending, *msg.ID)
+				delete(p.terminalReads, *msg.ID)
 			}
 			p.mu.Unlock()
 			if ok {

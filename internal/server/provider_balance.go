@@ -101,6 +101,48 @@ func signBalanceRPC(ak, secret string, at time.Time, nonce string) url.Values {
 	q.Set("Signature", base64.StdEncoding.EncodeToString(mac.Sum(nil)))
 	return q
 }
+
+// Explain a known Alibaba endpoint mismatch without applying rates or sending a
+// configured credential to a different billing service.
+func (a *App) bailianBalanceReasonLocked(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if !strings.HasSuffix(host, ".maas.aliyuncs.com") && host != "dashscope.aliyuncs.com" &&
+		host != "dashscope-intl.aliyuncs.com" && host != "dashscope-us.aliyuncs.com" && !isBailianPlanHost(host) {
+		return ""
+	}
+	for _, p := range a.pluginRegistry.Plugins {
+		if p.ID != "ali-bailian-supporter" || !p.Enabled || a.pluginError(p.ID) != "" {
+			continue
+		}
+		if isBailianPlanHost(host) {
+			return "bailian-plan"
+		}
+		return "bailian-endpoint"
+	}
+	return ""
+}
+
+// AI Studio Prepay is separate from Google Cloud credits and is not exposed
+// through a documented Gemini API balance endpoint.
+const geminiBillingURL = "https://aistudio.google.com/billing"
+
+func officialGeminiBilling(baseURL, protocol string) bool {
+	if !strings.EqualFold(strings.TrimSpace(protocol), providerProtocolGemini) {
+		return false
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "generativelanguage.googleapis.com") ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
+		return false
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	return path == "/v1beta" || path == "/v1"
+}
+
 func (a *App) listBalance(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	p, kid, e := a.billingTargetLocked(r.URL.Query().Get("providerId"), r.URL.Query().Get("keyId"), "")
@@ -112,6 +154,13 @@ func (a *App) listBalance(w http.ResponseWriter, r *http.Request) {
 	c, owner := a.providerSupportLocked(p.BaseURL)
 	if c == nil || c.Balance == nil {
 		out := map[string]any{"supported": false, "balance_infos": []any{}}
+		if officialGeminiBilling(p.BaseURL, p.Protocol) {
+			out["unsupportedReason"] = "gemini-console"
+			out["billingURL"] = geminiBillingURL
+		}
+		if reason := a.bailianBalanceReasonLocked(p.BaseURL); c == nil && reason != "" {
+			out["unsupportedReason"] = reason
+		}
 		if c != nil {
 			out["pricingSupported"] = len(c.Models) > 0
 			out["supporter"] = c.Name
@@ -155,6 +204,11 @@ func (a *App) listBalance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		key, e = a.vaultKeyByIDLocked(modelProviderVaultID(p.ID, kid))
+		if e == nil && b.Format == miMoPlan && strings.HasPrefix(key, "ttp-") {
+			a.mu.Unlock()
+			jsonOut(w, 200, map[string]any{"supported": false, "kind": "quota", "quota_infos": []any{}, "balance_infos": []any{}})
+			return
+		}
 		if e == nil && key == "" {
 			e = errors.New("model API key not configured")
 		}
@@ -245,6 +299,14 @@ func (a *App) listBalance(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, out)
 }
 func normalizeBalance(raw []byte, format string) (map[string]any, error) {
+	switch format {
+	case miMoMetered:
+		return normalizeMiMoBalance(raw)
+	case miMoPlan:
+		return normalizeMiMoPlan(raw)
+	case moonshotBalance:
+		return normalizeMoonshotBalance(raw)
+	}
 	if format == "quota-windows" {
 		return normalizeQuotaWindows(raw)
 	}

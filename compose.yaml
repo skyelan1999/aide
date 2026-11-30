@@ -20,8 +20,10 @@ services:
         AIDE_RUN_TESTS: ${AIDE_RUN_TESTS:-0}
         # #43：由 scripts/aide.sh start 计算的 Go 源码哈希，写进镜像 label aide.srcsha，供快捷路径比对。
         AIDE_SRC_SHA: ${AIDE_SRC_SHA:-unknown}
-        # #46：pip 依赖源；离线/air-gap 首次构建先 scripts/prebuild-wheels.sh 再置 PIP_OFFLINE=1。
-        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
+        # 不从宿主环境隐式转发索引。公开镜像和认证索引用带校验的源码启动器。
+        # 离线/air-gap 首次构建先 scripts/prebuild-wheels.sh 再置 PIP_OFFLINE=1。
+        AIDE_BUILD_SOURCE: ${AIDE_BUILD_SOURCE:-auto}
+        AIDE_APT_SOURCE: ${AIDE_APT_SOURCE:-standard}
         PIP_OFFLINE: ${PIP_OFFLINE:-0}
         AIDE_CN_SOURCE_FALLBACK: ${AIDE_CN_SOURCE_FALLBACK:-1}
     ports:
@@ -35,6 +37,7 @@ services:
       # Password-protected LAN workbench: host relay opens only with explicit consent.
       - "127.0.0.1::45842"
     environment:
+      AIDE_LAZY_SESSIONS: ${AIDE_LAZY_SESSIONS:-1}
       # Keep the Go heap below the cgroup cap so GC runs before the kernel OOM
       # killer takes the whole service down.
       GOMEMLIMIT: 2600MiB
@@ -54,6 +57,11 @@ services:
       AIDE_BROWSER_BRIDGE_TOKEN: ${AIDE_BROWSER_BRIDGE_TOKEN:-}
       AIDE_COMPUTER_BRIDGE_TOKEN: ${AIDE_COMPUTER_BRIDGE_TOKEN:-}
       AIDE_COMPUTER_BRIDGE_URL: ${AIDE_COMPUTER_BRIDGE_URL:-http://host.docker.internal:17778}
+      # 可选 brdplan 原生编辑器服务；默认留空=禁用。外部卷/网络见 docker/compose.brdplan.yaml（按需显式启用）。
+      AIDE_BRDPLAN_EDITOR_URL: ${AIDE_BRDPLAN_EDITOR_URL:-}
+      AIDE_BRDPLAN_EDITOR_TOKEN_FILE: ${AIDE_BRDPLAN_EDITOR_TOKEN_FILE:-}
+      AIDE_BRDPLAN_EDITOR_SESSION: ${AIDE_BRDPLAN_EDITOR_SESSION:-}
+      AIDE_BRDPLAN_EDITOR_WORKSPACE: ${AIDE_BRDPLAN_EDITOR_WORKSPACE:-}
     volumes:
       - type: bind
         source: ${AIDE_WORKSPACE:-.}

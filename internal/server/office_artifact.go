@@ -24,8 +24,8 @@ func checkOfficeArchive(b []byte) error {
 }
 
 func checkOfficeArchiveReader(r io.ReaderAt, size int64) error {
-	if size <= 0 || size > maxRawFile {
-		return errors.New("Office 文件为空或超过大小限制")
+	if size <= 0 {
+		return errors.New("Office 文件为空")
 	}
 	z, err := zip.NewReader(r, size)
 	if err != nil {
@@ -107,8 +107,8 @@ func officeRun(input []byte, op string, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(b) == 0 || len(b) > maxRawFile {
-		return nil, errors.New("Office 输出为空或超过文件大小限制")
+	if len(b) == 0 {
+		return nil, errors.New("Office 输出为空")
 	}
 	return b, nil
 }
@@ -130,8 +130,8 @@ func officeExtractText(b []byte, ext string) (string, error) {
 
 func officeExtractTextLimit(b []byte, ext string, outputLimit int) (string, error) {
 	if strings.EqualFold(ext, ".pdf") {
-		if len(b) == 0 || len(b) > maxRawFile {
-			return "", errors.New("PDF 文件为空或超过大小限制")
+		if len(b) == 0 {
+			return "", errors.New("PDF 文件为空")
 		}
 		if !bytes.HasPrefix(bytes.TrimSpace(b[:min(len(b), 1024)]), []byte("%PDF-")) {
 			return "", errors.New("文件不是有效的 PDF")
@@ -161,6 +161,9 @@ func officeExtractTextLimit(b []byte, ext string, outputLimit int) (string, erro
 func (a *App) officeCreateTool(wsRoot *os.Root, mode, remotePath, p, kind string, spec any) string {
 	if err := safePath(p); err != nil {
 		return "路径无效: " + err.Error()
+	}
+	if err := a.validatePjplanFilename(path.Base(p)); err != nil {
+		return "Office 文档命名未通过 PjPlan 校验: " + err.Error()
 	}
 	if strings.ToLower(path.Ext(p)) != "."+kind {
 		return "文件扩展名必须是 ." + kind
@@ -259,7 +262,7 @@ func (a *App) officeXlsxView(w http.ResponseWriter, r *http.Request) {
 	if knowledgeReadOnly {
 		b, err = a.knowledgeReadViewer(r.Context(), r.URL.Query().Get("root"), sourceID, p, origin, workspace, 16<<20)
 	} else if rootedReadOnly {
-		b, current, err = a.readBoundedPreviewInput(r.Context(), r)
+		b, current, err = a.readBoundedPreviewInput(r.Context(), r, dwgInputLimit)
 	} else {
 		b, src, err = a.officeReadBytes(p, sourceID)
 	}
@@ -340,10 +343,6 @@ func (a *App) officeXlsxEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Hash == "" || len(in.Changes) == 0 || len(in.Changes) > 500 {
 		fail(w, 400, errors.New("缺少版本或修改单元格过多"))
-		return
-	}
-	if err := a.collaboraWriteError(in.Path, in.Source); err != nil {
-		fail(w, 409, err)
 		return
 	}
 	if in.Source == "" && in.WorkspaceID != a.wsID() {

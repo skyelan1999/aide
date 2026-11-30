@@ -6,6 +6,8 @@
 
 ### AI + IDE：把项目、模型、工具与执行过程放进同一个工作台。
 
+`aide.` 字标旁的 `R/D/P` 代表 **Research、Development、Productivity（研究、开发与生产力）**。第二阶段，aide 聚焦垂直领域：以研究深化理解，以开发连接工具，让成果转化为可持续的生产力。
+
 连接本地或 SSH 项目，用自选模型理解资料、编写与修改文件、调用工具、检查结果。文件提案、审批、执行回执和运行轨迹围绕同一个任务保存。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![GitHub release](https://img.shields.io/github/v/release/skyelan1999/aide?include_prereleases)](https://github.com/skyelan1999/aide/releases) [![GitHub stars](https://img.shields.io/github/stars/skyelan1999/aide?style=flat&color=yellow)](https://github.com/skyelan1999/aide/stargazers)
@@ -31,6 +33,7 @@ flowchart LR
 | 能力 | 当前源码提供什么 |
 | --- | --- |
 | 对话与工程任务 | 多轮工具执行、规划与审查、运行中插话/排队、暂停与继续 |
+| 目标与项目记忆 | [交付物与逐项用户验收、项目知识](docs/project-goals-knowledge.md)；[需求变更影响与分阶段业务流程](docs/project-impact-workflows.md) |
 | 多模型与上下文 | 提供商及命名密钥、参数策略、兼容 Chat Completions / Responses 的适配、上下文预算与压缩 |
 | 并行协作 | 1X～5X、10X 容量；主环境与私有执行环境异步协同，工具与测试在各自范围执行，候选汇入主项目仍经版本校验与审批 |
 | 文件与资料 | 本地与 SSH/SFTP 工作区、引用的可见/只读/可写控制、Markdown 编辑与历史、可解析文档和图片附件 |
@@ -38,14 +41,12 @@ flowchart LR
 | 知识与检索 | 文件/会话/代码星图、来源身份与差量同步、原文检索和本地 TF-IDF 片段排序；可选语义能力单独配置 |
 | 插件与工作台 | 独立插件市场、工具注册、专用工作台、图片证据与受控文档保存接口 |
 | 审批与电脑控制 | 手动/辅助审批；受授权约束的浏览器访问、应用检查、视觉定位、点击、拖拽、滚动和组合键 |
-| 助理与语音 | 工作统筹、任务交办、朗读和语音通话；提供商、设备权限和本机能力分别配置 |
+| 助理与语音 | 工作统筹、任务交办、朗读和语音通话。消息语音与助理电话可各自启用[局域网 SIP 话机接管](docs/architecture/decentralized-messages.md#局域网-sip-话机接管) |
 | 桌面体验 | 快捷键绑定、明暗配色、工作台背景；macOS 可配置双 Shift / 双 Command 应用截屏并附应用上下文 |
 | 过程与运维 | 会话调用轨迹、请求与累计用量、诊断、备份、源码构建及发行包校验 |
 
 并发倍率不是等比例提速承诺；模型审查不是测试通过。详细接口、约束与已有验收见[功能说明](docs/features.md)和[技术白皮书](docs/architecture/aide-technical-whitepaper.md)。
 
-
-源码增补（2026-11-13）：现有任务规划支持交付物与逐项验收，项目记忆支持带来源的事实、约束、决策和未决问题；见[项目目标与知识记录](docs/project-goals-knowledge.md)。此增补不包含在 v0.1.19.0-RC2 安装包中。
 
 ## 快速开始
 
@@ -55,7 +56,7 @@ flowchart LR
 
 ### 从源码构建
 
-标准源码路径需要 Git、Docker Engine、Docker Compose 和 Buildx；macOS 可使用 Docker Desktop。
+标准源码路径需要 Git、Docker Engine、Docker Compose、Buildx，以及用于编译 TypeScript 的 Node.js 和 npm（CI 使用 Node.js 24）。macOS 可使用 Docker Desktop。仅启动预构建镜像不需要这套前端编译工具。
 
 ```bash
 git clone https://github.com/skyelan1999/aide.git
@@ -105,8 +106,3 @@ bash scripts/install.sh --source
 ## 许可与致谢
 
 [MIT License](LICENSE)。第三方组件保留各自许可。aide 是独立项目，借鉴 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的设计思路，不是 DeepSeek 官方产品，也不承诺完整 DSH/Cordis 运行时兼容。
-
-
-[0.1.19 使用与迁移](docs/release-guide-0.1.19.md)。
-
-源码增补：需求变更影响清单与可复用业务阶段流程见[使用说明](docs/project-impact-workflows.md)，沿用当前规划、插件、审批和验收；已发布 RC2 包不含此增补。

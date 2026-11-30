@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ES2020",
+    "moduleResolution": "node",
+    "allowJs": false,
+    "checkJs": false,
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false,
+    "newLine": "lf"
+  },
+  "include": [
+    "*.ts",
+    "locales/*.ts"
+  ],
+  "exclude": [
+    "assistant-pcm-worklet.ts",
+    "voip-pcm-worklet.ts",
+    "audio-worklet.d.ts"
+  ]
+}

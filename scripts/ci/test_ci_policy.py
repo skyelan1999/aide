@@ -1,5 +1,6 @@
 """The lightweight daily path must never implicitly enter full publication."""
 import os
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -15,11 +16,39 @@ class CIPolicyTests(unittest.TestCase):
         ci = (ROOT / '.github/workflows/aide-ci.yml').read_text()
         self.assertIn('needs: [quick, go]', ci)
         self.assertIn('basic_go.py', ci)
-        self.assertIn('github.head_ref || github.ref_name', ci)
+        self.assertIn('github.event_name }}-${{ github.event.pull_request.number || github.ref', ci)
+        self.assertIn('cancel-in-progress: true',ci)
+        self.assertIn("    branches: ['**']",ci)
+        self.assertIn('  pull_request:',ci)
         self.assertNotIn('docker build', ci)
         self.assertNotIn('test_go_snapshot.py', ci)
         self.assertNotIn('launcher_clean_environment', ci)
         self.assertTrue(any(command[:2] == ['go', 'test'] and './...' in command for command in basic_go.COMMANDS))
+
+    def test_typescript_dependencies_and_generated_assets_are_release_gates(self):
+        delivery = (ROOT / '.github/workflows/aide-delivery.yml').read_text()
+        source = delivery.split('  source:', 1)[1].split('  native:', 1)[0]
+        native = delivery.split('  native:', 1)[1].split('  launcher:', 1)[0]
+        for stage in (source, native):
+            self.assertIn('npm ci --ignore-scripts --no-audit --no-fund', stage)
+        self.assertLess(source.index('npm ci'), source.index('scripts/agent-route.py verify quick'))
+        self.assertLess(native.index('npm ci'), native.index('scripts/ci/build_candidate.py'))
+
+        ci = (ROOT / '.github/workflows/aide-ci.yml').read_text()
+        self.assertIn('npm run build:ts', ci)
+        self.assertLess(ci.index('npm run build:ts'), ci.index("git diff --exit-code -- '*.js'"))
+        self.assertIn("git diff --exit-code -- '*.js' '*.cjs'", ci)
+        self.assertIn("git ls-files --others --exclude-standard -- '*.js'", ci)
+        self.assertIn("git ls-files --others --exclude-standard -- '*.js' '*.cjs'", ci)
+        package = json.loads((ROOT / 'package.json').read_text())
+        self.assertEqual(package['scripts']['typecheck'].count('tsc -p'), 8)
+        self.assertEqual(package['scripts']['build:ts'].count('tsc -p'), 8)
+        self.assertIn('npm run check:ts-sources', package['scripts']['typecheck'])
+        self.assertIn('npm run check:ts-sources', package['scripts']['build:ts'])
+        launcher = (ROOT / 'scripts/launcher.py').read_text()
+        local_build = launcher.split('    def build(self):', 1)[1].split('    def owned_containers', 1)[0]
+        self.assertIn('self.compile_typescript()', local_build)
+        self.assertLess(local_build.index('self.compile_typescript()'), local_build.index("'source-sha'"))
 
     def test_delivery_is_explicit_and_every_gate_is_required(self):
         delivery = (ROOT / '.github/workflows/aide-delivery.yml').read_text()
@@ -30,6 +59,18 @@ class CIPolicyTests(unittest.TestCase):
         for platform in ('ubuntu-24.04-arm', 'ubuntu-24.04', 'windows-2025', 'macos-15-intel'):
             self.assertIn(platform, delivery)
         self.assertIn('chromium firefox webkit', delivery)
+
+    def test_rc6_rehearsal_verifies_assets_without_release_access(self):
+        delivery = (ROOT / '.github/workflows/aide-delivery.yml').read_text()
+        rehearsal, publish = delivery.split('\n  rc6_rehearsal:\n', 1)[1].split('\n  publish:\n', 1)
+        self.assertIn("inputs.release_tag == ''", rehearsal)
+        self.assertIn('needs: [source, native, windows, macos, browser, launcher, public_plugins]', rehearsal)
+        self.assertIn('contents: read', rehearsal)
+        self.assertIn('delivery_gate.py artifacts', rehearsal)
+        self.assertIn('rc6-rehearsal-verified', rehearsal)
+        self.assertNotIn('contents: write', rehearsal)
+        self.assertNotIn('gh release', rehearsal)
+        self.assertIn("needs.source.outputs.publish == 'true'", publish)
 
     def test_release_browser_has_real_entrypoint_and_receipt_gate(self):
         fixture = (ROOT / 'internal/server/release_browser_test.go').read_text()

@@ -1,0 +1,83 @@
+{
+  "id": "context-budget-step-market-20261120",
+  "request": "修复历史自动压缩后仍超上下文预算的两项主程序回归；发布 STEP Viewer 0.1.3 并更新 Aide 插件市场，完成测试、合并和推送",
+  "baseline": "bc60a3ec30aaff1de78e39688aebb4fbe3aa8405",
+  "initial_status": "M internal/server/context_recovery_test.go\n M internal/server/workflow.go",
+  "acceptance": [
+    "历史自动压缩后的摘要不会仅因输出预算边界导致请求超窗；没有可再压缩历史时，仅小幅回收输出预留并保留至少1024 token。",
+    "两项自动压缩回归及 DWG #968、交付 #969 定向回归通过。",
+    "STEP Viewer 0.1.3 Release ZIP 与 SHA256SUMS 已上传，ZIP 哈希与复现构建一致。",
+    "aide-pkg-shop 市场目录及公开 ZIP 已更新，线上 ZIP 大小与 SHA-256 匹配。",
+    "修复经 Aide CI 后合并推送；线上插件市场更新已验证，内置全量发布快照只有完成全插件验收后才另行更新。"
+  ],
+  "scope": [
+    "Aide: internal/server/workflow.go, internal/server/context_recovery_test.go, docs/tasks/context-budget-step-market-20261120.json",
+    "STEP Viewer: manifest.json, README.md and Release v0.1.3 package/tag",
+    "aide-pkg-shop: listings/step-viewer.json, versioned package ZIP, catalog.json and routing.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户授权修复、合并，要求插件Release后更新市场。",
+      "evidence": [
+        "本轮用户消息：继续修，合并，插件release后更新市场"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留连续摘要；历史无可再压缩项时按超额加64 token余量微调输出预留，最少1024。市场采用新版本路径与锁定SHA，旧包不覆盖。",
+      "evidence": [
+        "重现输入7834、输出8192、窗口16000及摘要29 tokens；超窗26。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Aide预算修复及回归断言已实现；STEP Viewer v0.1.3 Release 与官方动态市场目录已发布。Aide冻结的全插件发布快照保持原状态，避免不完整锁定。",
+      "evidence": [
+        "STEP Viewer source main 007708eb / tag v0.1.3",
+        "aide-pkg-shop PR #69 merged at 2204f36a"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "最终实现通过定向 race 回归、Aide quick/Go/vet 门禁、PR CI；插件包测试和官方目录/线上包校验均通过。完整本地 Go race 套件在修复前曾于基线同样失败的两项上下文测试处被停止；修复后的完整 Go CI 成功，未声称本地 full race 重跑。",
+      "evidence": [
+        "Aide targeted Docker Go race: TestStartTaskCompactsOverBudgetHistoryBeforeProviderCall, TestContextRecoveryPreflightCompactsMultipleHistoryBatches, TestAnalyzeShellFailureDwgHint, TestAssistantDeliveryWaitsForSourceProposalApproval, TestAssistantDeliveryEvidenceGate — PASS after final 65a60723.",
+        "Aide local python3 scripts/agent-route.py verify quick — PASS (.agent-state/verify-20261120T102425858889Z.log).",
+        "Aide go vet -mod=vendor ./internal/server — PASS.",
+        "Aide PR #973 checks quick, go and gate — SUCCESS at head 65a607231bda7af073c37f979fb1627b7d800b8a.",
+        "STEP Viewer package: 13 Python tests and 6 Node tests — PASS; reproducible ZIP 212495 bytes, SHA-256 bb3bbeae3985fbd100f7c0bc8ec345fd24fd7a020f5c04628513246150249c57.",
+        "Official shop catalog and routing checks — PASS; Pages deployed; live catalog and downloaded ZIP bytes/SHA matched exactly."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新插件README、Release说明、市场listing和Aide任务账本，准确标注包限制、租约和测试边界。",
+      "evidence": [
+        "STEP Viewer README and Release v0.1.3",
+        "aide-pkg-shop listing STEP Viewer 0.1.3"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时诊断输出；检查diff无空白错误。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "Aide预算修复及STEP Viewer插件发布/市场更新全部已合并推送；相关 issue 已按验证结果关闭。",
+      "evidence": [
+        "Aide PR #973 merged as 07bafd6fd5580976a67c901ef69dd0b13cc464b9; main verified at that SHA.",
+        "Aide issues #974, #968, #969, #971 are CLOSED/COMPLETED.",
+        "STEP Viewer release PR #6 merged at 007708ebac7dfb1cb72d7c52905ffd3aeb236ca0; v0.1.3 Release assets include ZIP and SHA256SUMS.",
+        "aide-pkg-shop PR #69 merged at 2204f36afdfbd53328a102eb8cb5d116cadbb4fa; Pages deployment succeeded; live ZIP SHA-256 verified.",
+        "The Aide offline frozen public-package snapshot remains at its existing 31-plugin QA revision. The online market fetches current main; expanding the frozen snapshot to the live 36-plugin catalog requires complete package QA and was not claimed."
+      ]
+    }
+  },
+  "release_authorization": "用户明确要求：“继续修，合并，插件release后更新市场”。该消息授权修复/合并、插件发布及随后更新市场。",
+  "rollback": "Aide: revert relevant PR. Market: revert Aide market pointer and shop catalog commits; keep published versions immutable and never overwrite old packages.",
+  "handoff": "完成。上下文压缩在摘要单独导致轻微超窗时，仅回收超额加64 token余量，输出预留下限1024。STEP Viewer 0.1.3已发布，官方市场目录和线上包身份一致。Aide main 的在线市场会按运行时刷新到 shop main；仓库离线冻结的公开包清单仍是31项，未冒充为对当前36项目录的完整双架构验收。"
+}

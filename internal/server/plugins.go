@@ -47,23 +47,27 @@ type PluginWorkbench struct {
 	ProfessionalWorkflow bool `json:"professionalWorkflow,omitempty"`
 	Microphone           bool `json:"microphone,omitempty"`
 	OnDeviceSpeech       bool `json:"onDeviceSpeech,omitempty"`
+	Geolocation          bool `json:"geolocation,omitempty"`
 
-	HostComponent   string                     `json:"hostComponent,omitempty"`
-	ProjectMessages bool                       `json:"projectMessages,omitempty"`
-	MobileCapture   bool                       `json:"mobileCapture,omitempty"`
-	Viewer          *PluginWorkbenchViewer     `json:"viewer,omitempty"`
-	FileHandler     *PluginFileHandler         `json:"fileHandler,omitempty"`
-	FileAccess      *PluginWorkbenchFileAccess `json:"fileAccess,omitempty"`
-	FileExtensions  []string                   `json:"fileExtensions,omitempty"`
-	CloseBehavior   string                     `json:"closeBehavior,omitempty"`
-	Tools           []string                   `json:"tools,omitempty"`
-	Protocol        int                        `json:"protocol"`
-	Entry           string                     `json:"entry"`
-	Title           string                     `json:"title"`
-	Standalone      *bool                      `json:"standalone,omitempty"`
+	HostComponent   string                           `json:"hostComponent,omitempty"`
+	ProjectMessages bool                             `json:"projectMessages,omitempty"`
+	MobileCapture   bool                             `json:"mobileCapture,omitempty"`
+	Viewer          *PluginWorkbenchViewer           `json:"viewer,omitempty"`
+	Windows         map[string]PluginWorkbenchWindow `json:"windows,omitempty"`
+	TerminalOutput  int                              `json:"terminalOutput,omitempty"`
+	FileHandler     *PluginFileHandler               `json:"fileHandler,omitempty"`
+	FileAccess      *PluginWorkbenchFileAccess       `json:"fileAccess,omitempty"`
+	FileExtensions  []string                         `json:"fileExtensions,omitempty"`
+	CloseBehavior   string                           `json:"closeBehavior,omitempty"`
+	Tools           []string                         `json:"tools,omitempty"`
+	Protocol        int                              `json:"protocol"`
+	Entry           string                           `json:"entry"`
+	Title           string                           `json:"title"`
+	Standalone      *bool                            `json:"standalone,omitempty"`
 }
 
 type PluginManifest struct {
+	AssistantAgent  *PluginAssistantAgent  `json:"assistantAgent,omitempty"`
 	ProviderSupport *PluginProviderSupport `json:"providerSupport,omitempty"`
 	ModelRouter     *PluginModelRouter     `json:"modelRouter,omitempty"`
 
@@ -75,7 +79,8 @@ type PluginManifest struct {
 	Author         string           `json:"author,omitempty"`
 	Main           string           `json:"main"`
 	Enabled        bool             `json:"enabled"`
-	Daemon         bool             `json:"daemon,omitempty"` // 协议 v1.2：常驻守护插件
+	AutoStart      *bool            `json:"autoStart,omitempty"` // 常驻插件随 Aide 启动；nil 保持旧版默认开启
+	Daemon         bool             `json:"daemon,omitempty"`    // 协议 v1.2：常驻守护插件
 	Settings       map[string]any   `json:"settings,omitempty"`
 	SettingsSchema map[string]any   `json:"settingsSchema,omitempty"`
 	InstalledAt    string           `json:"installedAt"`
@@ -90,6 +95,10 @@ type pluginRegistry struct {
 	Plugins         []PluginManifest `json:"plugins"`
 	RemovedBuiltins []string         `json:"removedBuiltins,omitempty"`
 }
+
+const retiredOfficePluginID = "office"
+
+var errRetiredOfficePlugin = errors.New("Office 插件已退役，请使用 Aide 内置的 Office 文档功能")
 
 // loadPlugins reads only explicitly installed workspace plugins. The host does
 // not seed source checkouts or install plugins from its image/environment.
@@ -106,7 +115,15 @@ func (a *App) loadPlugins() error {
 	if err := json.Unmarshal(b, &a.pluginRegistry); err != nil {
 		return fmt.Errorf("解析 plugins/registry.json: %w", err)
 	}
-	return a.recoverPluginUpgrades()
+	if err := a.recoverPluginUpgrades(); err != nil {
+		return err
+	}
+	for i := range a.pluginRegistry.Plugins {
+		if a.pluginRegistry.Plugins[i].ID == retiredOfficePluginID {
+			a.pluginRegistry.Plugins[i].Enabled = false
+		}
+	}
+	return nil
 }
 
 func (a *App) savePluginRegistry() error {
@@ -155,7 +172,9 @@ func (a *App) runPluginHost(ctx context.Context) {
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/home/aide"}
 	if err := cmd.Run(); err != nil {
 		a.recordIncident(ctx, incident{Module: "plugins", Phase: "load-host"}, err, time.Time{})
-	} // Preserve existing surface on failure.
+		// Keep the in-memory surface. A persisted result may predate retirement.
+		return
+	}
 	if b, err := os.ReadFile(surfacePath); err == nil && len(b) <= 2<<20 {
 		a.mu.Lock()
 		a.pluginSurface = b
@@ -229,13 +248,14 @@ func (a *App) listPlugins(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	items := make([]map[string]any, 0, len(a.pluginRegistry.Plugins))
 	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == "computer-control" {
+		if p.ID == "computer-control" || p.ID == retiredOfficePluginID {
 			continue
 		}
 		items = append(items, map[string]any{
 			"id": p.ID, "name": p.Name, "description": p.Description, "version": p.Version,
 			"author": p.Author, "enabled": p.Enabled, "installedAt": p.InstalledAt, "daemon": p.Daemon,
-			"error": a.pluginError(p.ID), "settings": pluginSettingsOrEmpty(p.Settings),
+			"autoStart": pluginAutoStart(p),
+			"error":     a.pluginError(p.ID), "settings": pluginSettingsOrEmpty(p.Settings),
 			"updateURL": pluginUpdateSource(p), "updatedAt": p.UpdatedAt, "upgradeBackup": p.UpgradeBackup,
 			"settingsSchema": a.pluginSettingsSchema(p.ID, p.SettingsSchema),
 			"workbench":      p.Workbench,
@@ -292,6 +312,11 @@ func pluginSettingsOrEmpty(settings map[string]any) map[string]any {
 func (a *App) updatePluginSettings(w http.ResponseWriter, r *http.Request) {
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
+	id := r.PathValue("id")
+	if id == retiredOfficePluginID {
+		fail(w, http.StatusGone, errRetiredOfficePlugin)
+		return
+	}
 	var in struct {
 		Settings map[string]any `json:"settings"`
 	}
@@ -308,7 +333,6 @@ func (a *App) updatePluginSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("插件设置不能超过 32 KiB"))
 		return
 	}
-	id := r.PathValue("id")
 	if id == "computer-control" {
 		fail(w, http.StatusGone, errors.New("电脑控制设置已迁移到 Aide 设置"))
 		return
@@ -400,6 +424,10 @@ func (a *App) uploadPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !pluginIDPattern.MatchString(in.ID) {
 		fail(w, 400, errors.New("插件 id 只能含字母、数字、-、_，长度 1–64"))
+		return
+	}
+	if in.ID == retiredOfficePluginID {
+		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return
 	}
 	if in.ID == "computer-control" {
@@ -553,6 +581,9 @@ func parsePluginBundle(raw []byte) (PluginManifest, map[string][]byte, error) {
 	if len(code) == 0 || len(code) > maxPluginCode {
 		return PluginManifest{}, nil, errors.New("插件入口缺失或超过 256 KiB")
 	}
+	if manifest.AssistantAgent != nil && manifest.AssistantAgent.Protocol != 1 {
+		return PluginManifest{}, nil, errors.New("unsupported assistant agent protocol")
+	}
 	if manifest.Workbench != nil {
 		if manifest.Workbench.ProfessionalWorkflow && manifest.ID != "professional-workflow" {
 			return PluginManifest{}, nil, errors.New("professionalWorkflow 为 ProfessionalWorkflow 专用宿主能力")
@@ -563,6 +594,14 @@ func parsePluginBundle(raw []byte) (PluginManifest, map[string][]byte, error) {
 		page := packageFiles[manifest.Workbench.Entry]
 		if len(page) == 0 || len(page) > maxWorkbenchHTML {
 			return PluginManifest{}, nil, errors.New("插件工作台 HTML 缺失或超过 2 MiB")
+		}
+		for _, window := range manifest.Workbench.Windows {
+			if window.Kind == "viewer" && (manifest.ID != "terminal" || manifest.Workbench.Viewer == nil) {
+				return PluginManifest{}, nil, errors.New("viewer window is reserved for Terminal with a viewer grant")
+			}
+			if page := packageFiles[window.Entry]; len(page) == 0 || len(page) > maxWorkbenchHTML {
+				return PluginManifest{}, nil, errors.New("workbench window HTML is missing or exceeds 2 MiB")
+			}
 		}
 	}
 	if err := validatePluginModelRouter(manifest.ModelRouter, packageFiles); err != nil {
@@ -609,6 +648,10 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 	manifest, packageFiles, err := parsePluginBundle(raw)
 	if err != nil {
 		fail(w, 400, err)
+		return
+	}
+	if manifest.ID == retiredOfficePluginID {
+		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return
 	}
 	main := manifest.Main
@@ -740,6 +783,10 @@ func (a *App) togglePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if id == retiredOfficePluginID {
+		fail(w, http.StatusGone, errRetiredOfficePlugin)
+		return
+	}
 	if id == "computer-control" {
 		fail(w, http.StatusGone, errors.New("电脑控制已整合到 Aide，不再作为独立插件管理"))
 		return
@@ -797,6 +844,52 @@ func (a *App) togglePlugin(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, map[string]any{"id": id, "enabled": in.Enabled, "error": errText})
 }
 
+func pluginAutoStart(p PluginManifest) bool {
+	return p.AutoStart == nil || *p.AutoStart
+}
+
+// updatePluginAutoStart controls the next Aide launch without changing the
+// plugin's enabled state or stopping a daemon that is already running.
+func (a *App) updatePluginAutoStart(w http.ResponseWriter, r *http.Request) {
+	a.pluginLifecycle.Lock()
+	defer a.pluginLifecycle.Unlock()
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	id := r.PathValue("id")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := managementGuardLocked(a, r); err != nil {
+		fail(w, 409, err)
+		return
+	}
+	for i := range a.pluginRegistry.Plugins {
+		p := &a.pluginRegistry.Plugins[i]
+		if p.ID != id {
+			continue
+		}
+		if !p.Daemon {
+			fail(w, 409, errors.New("仅声明 daemon 的插件支持后台自启动管理"))
+			return
+		}
+		value := in.Enabled
+		previous := p.AutoStart
+		p.AutoStart = &value
+		if err := a.savePluginRegistry(); err != nil {
+			p.AutoStart = previous
+			fail(w, 500, err)
+			return
+		}
+		jsonOut(w, 200, map[string]any{"id": id, "autoStart": value})
+		return
+	}
+	fail(w, 404, errors.New("插件不存在"))
+}
+
 func (a *App) deletePlugin(w http.ResponseWriter, r *http.Request) {
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
@@ -851,6 +944,9 @@ func (a *App) callPluginTool(pluginID, toolName string, args map[string]any) (an
 }
 
 func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName string, args map[string]any) (value any, callErr error) {
+	if pluginID == retiredOfficePluginID {
+		return nil, errRetiredOfficePlugin
+	}
 	if pluginID == "computer-control" {
 		return nil, errors.New("电脑控制已迁移为 Aide 内置能力")
 	}

@@ -192,12 +192,66 @@ func (a *App) marketRoot() (*os.Root, error) {
 	}
 	return root.OpenRoot("cache/plugin-market")
 }
+
+// The generic plug-in updater must not use a forward proxy for arbitrary
+// sources. An administrator may opt in to the process proxy for the official
+// market only, where both HTTPS hosts and repository paths are fixed.
+const marketUseEnvProxy = "AIDE_OFFICIAL_MARKET_USE_ENV_PROXY"
+
+func officialMarketRequest(u *url.URL) bool {
+	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery || u.RawPath != "" {
+		return false
+	}
+	switch u.Host {
+	case "api.github.com":
+		return u.Path == "/repos/"+marketRepository+"/git/ref/heads/main"
+	case "raw.githubusercontent.com":
+		prefix := "/" + marketRepository + "/"
+		if !strings.HasPrefix(u.Path, prefix) || path.Clean(u.Path) != u.Path {
+			return false
+		}
+		revision, file, ok := strings.Cut(strings.TrimPrefix(u.Path, prefix), "/")
+		return ok && marketRevision.MatchString(revision) && (file == "catalog.json" ||
+			(strings.HasPrefix(file, "packages/") && strings.HasSuffix(file, ".zip")))
+	}
+	return false
+}
+
+type officialMarketTransport struct {
+	direct, proxied http.RoundTripper
+	proxy           func(*http.Request) (*url.URL, error)
+}
+
+func (t officialMarketTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet || !officialMarketRequest(req.URL) {
+		return nil, errors.New("官方市场代理请求超出官方 HTTPS 目录")
+	}
+	proxy, err := t.proxy(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxy == nil {
+		// Honor NO_PROXY without dropping the ordinary direct dial policy.
+		return t.direct.RoundTrip(req)
+	}
+	return t.proxied.RoundTrip(req)
+}
+
+var officialMarketProxyTransport = func() *http.Transport {
+	p := http.DefaultTransport.(*http.Transport).Clone()
+	p.Proxy = http.ProxyFromEnvironment
+	return p
+}()
+
 func (a *App) marketClient() *http.Client {
 	base := a.pluginUpdateClient
 	if base == nil {
 		base = newPluginUpdateClient()
 	}
 	c := *base
+	if a.pluginUpdateClient == nil && os.Getenv(marketUseEnvProxy) == "1" {
+		c.Transport = officialMarketTransport{direct: c.Transport, proxied: officialMarketProxyTransport, proxy: http.ProxyFromEnvironment}
+	}
 	prior := base.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Hostname() != "raw.githubusercontent.com" && req.URL.Hostname() != "api.github.com" {
@@ -363,7 +417,7 @@ func marketCompare(a, b string) (int, bool) {
 func marketVersionOlder(a, b string) bool { n, ok := marketCompare(a, b); return ok && n < 0 }
 func marketCompatible(p marketPlugin, version string) (bool, string) {
 	for _, f := range p.Features {
-		if f != "office-offline-v1" && f != "office-collabora-v1" && f != "provider-browser-balance-v1" && f != "map-image-document-v1" && f != "provider-account-quota-v1" && f != "plugin-tool-images-v1" && f != "skill-library-v1" && f != "plugin-authoring-v1" && f != "private-plugin-v1" && f != "terminal-workbench-v1" && f != "terminal-ssh-workspace-v1" && f != "terminal-communications-v1" && f != "terminal-relay-v1" {
+		if f != "provider-browser-balance-v1" && f != "map-image-document-v1" && f != "provider-account-quota-v1" && f != "plugin-tool-images-v1" && f != "skill-library-v1" && f != "plugin-authoring-v1" && f != "private-plugin-v1" && f != "terminal-workbench-v1" && f != "terminal-ssh-workspace-v1" && f != "terminal-communications-v1" && f != "terminal-relay-v1" {
 			return false, "当前 Aide 不支持此插件所需能力"
 		}
 	}
@@ -393,7 +447,7 @@ func (a *App) marketCatalogAPI(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	entries := []map[string]any{}
 	for _, p := range snapshot.Catalog.entries() {
-		if p.ID == "computer-control" {
+		if p.ID == "computer-control" || p.ID == retiredOfficePluginID {
 			continue
 		}
 		compatible, reason := marketCompatibleForRuntime(p, version, a.buildRuntimeMode)
@@ -407,7 +461,8 @@ func (a *App) marketCatalogAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		item["incompatibility"] = reason
 		if p.Distribution != "private" {
-			item["downloadURL"] = "/api/plugin-market/" + p.ID + "/download?revision=" + snapshot.Revision
+			query := url.Values{"revision": {snapshot.Revision}, "version": {p.Version}, "sha256": {p.SHA256}}
+			item["downloadURL"] = "/api/plugin-market/" + p.ID + "/download?" + query.Encode()
 		}
 		if local, ok := installed[p.ID]; ok {
 			item["installedVersion"] = local.Version
@@ -446,7 +501,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		}
 		return b, nil
 	}
-	// Bound reusable public package cache without deleting any existing files.
+	// The cache boundary limits retained ZIPs; a verified download can still be served.
 	directory, e := root.Open(".")
 	if e != nil {
 		return nil, e
@@ -464,9 +519,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 			used += i.Size()
 		}
 	}
-	if count >= 64 || used+p.Bytes > 256<<20 {
-		return nil, errors.New("插件下载缓存已满，请先清理不再需要的下载缓存")
-	}
+	cacheHasRoom := count < 64 && used+p.Bytes <= 256<<20
 	b, err := pluginFetch(ctx, a.marketClient(), marketRaw+s.Revision+"/"+p.Package, maxPluginBundle)
 	if err != nil {
 		return nil, err
@@ -477,8 +530,10 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	if err := validateMarketPackage(b, p); err != nil {
 		return nil, err
 	}
-	if err = skillCacheWrite(root, name, b); err != nil {
-		return nil, err
+	if cacheHasRoom {
+		if err = skillCacheWrite(root, name, b); err != nil {
+			return nil, err
+		}
 	}
 	return b, nil
 }
@@ -493,29 +548,50 @@ func validateMarketPackage(b []byte, p marketPlugin) error {
 	}
 	return nil
 }
-func (a *App) marketSelected(ctx context.Context, id, revision string) (marketSnapshot, marketPlugin, error) {
+
+type marketDownloadIdentity struct {
+	Version string
+	SHA256  string
+}
+
+func (a *App) marketSelected(ctx context.Context, id, revision string, download *marketDownloadIdentity) (marketSnapshot, marketPlugin, error) {
 	s, _, err := a.loadMarket(ctx, false)
 	if err != nil {
 		return s, marketPlugin{}, err
 	}
-	if s.Revision != revision {
+	// Installation remains pinned to the reviewed snapshot. A read-only download
+	// may use the current official snapshot if the reviewed bytes are unchanged.
+	if s.Revision != revision && (download == nil || !marketRevision.MatchString(revision)) {
 		return s, marketPlugin{}, errors.New("市场目录已更新，请刷新并重新确认")
 	}
 	for _, p := range s.Catalog.entries() {
-		if p.ID == id {
+		if p.ID == id && p.ID != retiredOfficePluginID {
+			if download != nil && (p.Version != download.Version || p.SHA256 != download.SHA256) {
+				return s, marketPlugin{}, errors.New("插件版本或摘要已变化，请重新确认")
+			}
 			return s, p, nil
 		}
 	}
 	return s, marketPlugin{}, errors.New("官方目录中没有此插件")
 }
 func (a *App) marketDownload(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("id") == retiredOfficePluginID {
+		fail(w, http.StatusGone, errRetiredOfficePlugin)
+		return
+	}
 	if r.PathValue("id") == "computer-control" {
 		fail(w, http.StatusGone, errors.New("电脑控制已整合到 Aide，不再单独分发"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	s, p, err := a.marketSelected(ctx, r.PathValue("id"), r.URL.Query().Get("revision"))
+	query := r.URL.Query()
+	version, digest := query.Get("version"), query.Get("sha256")
+	var reviewed *marketDownloadIdentity
+	if version != "" || digest != "" {
+		reviewed = &marketDownloadIdentity{Version: version, SHA256: digest}
+	}
+	s, p, err := a.marketSelected(ctx, r.PathValue("id"), query.Get("revision"), reviewed)
 	if err != nil {
 		fail(w, 409, err)
 		return
@@ -535,6 +611,10 @@ func (a *App) marketDownload(w http.ResponseWriter, r *http.Request) {
 	w.Write(raw)
 }
 func (a *App) marketInstall(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("id") == retiredOfficePluginID {
+		fail(w, http.StatusGone, errRetiredOfficePlugin)
+		return
+	}
 	if r.PathValue("id") == "computer-control" {
 		fail(w, http.StatusGone, errors.New("电脑控制已整合到 Aide，不再通过插件市场单独安装"))
 		return
@@ -600,7 +680,7 @@ func (a *App) marketInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s, p, err := a.marketSelected(ctx, r.PathValue("id"), in.Revision)
+	s, p, err := a.marketSelected(ctx, r.PathValue("id"), in.Revision, nil)
 	if err != nil {
 		fail(w, 409, err)
 		return

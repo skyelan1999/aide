@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,23 +33,41 @@ func TestContextRecoveryRetainsUncompactedHistory(t *testing.T) {
 }
 
 func TestCompactionTransportRetryIsBoundedAndCancelable(t *testing.T) {
-	for _, mode := range []string{"recover", "permanent EOF", "API error", "cancel"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mode      string
+		status    int
+		wantCalls int32
+	}{
+		{"recover EOF", "eof", 0, 2},
+		{"recover HTTP 429", "status", http.StatusTooManyRequests, 2},
+		{"recover HTTP 500", "status", http.StatusInternalServerError, 2},
+		{"recover HTTP 502", "status", http.StatusBadGateway, 2},
+		{"permanent EOF", "eof", 0, compactionMaxAttempts},
+		{"permanent HTTP 503", "status", http.StatusServiceUnavailable, compactionMaxAttempts},
+		{"ordinary API error", "status", http.StatusUnauthorized, 1},
+		{"cancel", "cancel", 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			var calls atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				n := calls.Add(1)
 				_, _ = io.Copy(io.Discard, r.Body)
-				if mode == "API error" {
-					http.Error(w, "no authorization", 401)
+				if tc.mode == "status" && (tc.wantCalls == 1 || tc.wantCalls == compactionMaxAttempts || n == 1) {
+					http.Error(w, "fixture", tc.status)
 					return
 				}
-				if mode == "recover" && n > 1 {
+				if tc.mode == "status" {
+					parallelReply(w, `{"goal":"preserve evidence","decisions":[],"files":[],"facts":["ID-R42"],"pending":[]}`)
+					return
+				}
+				if tc.mode == "eof" && n > 1 && tc.wantCalls == 2 {
 					parallelReply(w, `{"goal":"preserve evidence","facts":["ID-R42"]}`)
 					return
 				}
-				if mode == "cancel" {
+				if tc.mode == "cancel" {
 					cancel()
 				}
 				conn, _, err := w.(http.Hijacker).Hijack()
@@ -57,23 +77,96 @@ func TestCompactionTransportRetryIsBoundedAndCancelable(t *testing.T) {
 			}))
 			defer provider.Close()
 			out, err := completeCompactionRequest(ctx, Settings{BaseURL: provider.URL, Model: "fixture"}, []Message{{Role: "user", Content: "ID-R42"}})
-			want := int32(2)
-			if mode == "API error" || mode == "cancel" {
-				want = 1
+			if calls.Load() != tc.wantCalls {
+				t.Fatalf("got %d requests; want %d (err=%v)", calls.Load(), tc.wantCalls, err)
 			}
-			if calls.Load() != want {
-				t.Fatalf("got %d requests; want %d", calls.Load(), want)
+			if tc.wantCalls == 2 && (err != nil || !strings.Contains(out, "ID-R42")) {
+				t.Fatalf("transient failure did not recover: %q %v", out, err)
 			}
-			if mode == "recover" && (err != nil || !strings.Contains(out, "ID-R42")) {
-				t.Fatalf("transient EOF did not recover: %q %v", out, err)
-			}
-			if mode != "recover" && err == nil {
+			if tc.wantCalls != 2 && err == nil {
 				t.Fatal("failure hidden by retry")
 			}
-			if mode == "permanent EOF" && !errors.Is(err, io.EOF) {
+			if tc.name == "permanent EOF" && !errors.Is(err, io.EOF) {
 				t.Fatalf("original EOF was not retained: %v", err)
 			}
 		})
+	}
+}
+
+func TestCompactionTransportRetryPublishesBackoffAndHonorsCancellation(t *testing.T) {
+	t.Run("recovery metadata", func(t *testing.T) {
+		var calls atomic.Int32
+		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) < compactionMaxAttempts {
+				http.Error(w, "fixture", http.StatusBadGateway)
+				return
+			}
+			parallelReply(w, `{"goal":"ok"}`)
+		}))
+		defer provider.Close()
+		var attempts []int
+		var delays []time.Duration
+		out, err := completeCompactionRequest(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"}, []Message{{Role: "user", Content: "fixture"}}, func(nextAttempt int, delay time.Duration, _ error) {
+			attempts = append(attempts, nextAttempt)
+			delays = append(delays, delay)
+		})
+		if err != nil || out == "" || calls.Load() != compactionMaxAttempts {
+			t.Fatalf("calls=%d out=%q err=%v", calls.Load(), out, err)
+		}
+		if !reflect.DeepEqual(attempts, []int{2, 3}) || !reflect.DeepEqual(delays, compactionRetryBackoff) {
+			t.Fatalf("attempts=%v delays=%v", attempts, delays)
+		}
+	})
+	t.Run("cancel during backoff", func(t *testing.T) {
+		var calls atomic.Int32
+		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			http.Error(w, "fixture", http.StatusServiceUnavailable)
+		}))
+		defer provider.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		_, err := completeCompactionRequest(ctx, Settings{BaseURL: provider.URL, Model: "fixture"}, []Message{{Role: "user", Content: "fixture"}}, func(_ int, _ time.Duration, _ error) { cancel() })
+		if !errors.Is(err, context.Canceled) || calls.Load() != 1 {
+			t.Fatalf("calls=%d err=%v", calls.Load(), err)
+		}
+	})
+}
+
+func TestCompactionBatchRetryDoesNotReplayCompletedMap(t *testing.T) {
+	a := testApp(t)
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 2 {
+			http.Error(w, "temporary second-map failure", http.StatusInternalServerError)
+			return
+		}
+		parallelReply(w, `{"goal":"keep continuity","decisions":[],"files":[],"facts":[],"pending":[]}`)
+	}))
+	defer provider.Close()
+	folded := []Message{{Role: "user", Content: strings.Repeat("a", 8000)}, {Role: "assistant", Content: strings.Repeat("b", 8000)}}
+	summary, err := a.buildCompactionSummary(context.Background(), folded, Settings{BaseURL: provider.URL, Model: "fixture"}, "")
+	if err != nil || summary == "" {
+		t.Fatalf("batch recovery failed: calls=%d summary=%q err=%v", calls.Load(), summary, err)
+	}
+	// Two map calls and one reduce are required. Only the failed second map is
+	// replayed; replaying the completed first map would produce a fifth call.
+	if calls.Load() != 4 {
+		t.Fatalf("calls=%d, want 4 (successful map batches must not replay)", calls.Load())
+	}
+}
+
+func TestCompactionRetryPolicyRejectsPermanentConfigurationErrors(t *testing.T) {
+	for _, err := range []error{
+		newProviderHTTPError(http.StatusBadRequest, errors.New("bad request")),
+		newProviderHTTPError(http.StatusUnauthorized, errors.New("unauthorized")),
+		fmt.Errorf("provider: %w", x509.UnknownAuthorityError{}),
+		context.Canceled,
+		context.DeadlineExceeded,
+	} {
+		if compactionRetryable(err) {
+			t.Fatalf("permanent error was retryable: %v", err)
+		}
 	}
 }
 
@@ -151,6 +244,17 @@ func TestContextRecoveryActiveBudgetPreservesScopeAndProtocol(t *testing.T) {
 	if !seen["CURRENT_SCOPE"] || !seen["LATEST_CORRECTION"] || len(original[2].ToolCalls) != 1 {
 		t.Fatal("scope or source mutated")
 	}
+	call := testToolCall("list_files", "{}")
+	groupFirst := []Message{
+		{Role: "assistant", ToolCalls: []ToolCall{call}},
+		{Role: "tool", ToolCallID: call.ID, Content: "result"},
+		{Role: "assistant", Content: strings.Repeat("older work ", 1800)},
+		{Role: "user", Content: "continue"},
+	}
+	got, e = a.fitActiveContext(context.Background(), cfg, groupFirst, ProfileParams{MaxTokens: 512}, nil, nil)
+	if e != nil || len(got) != 4 || got[0].Role != "system" || !reflect.DeepEqual(got[1:3], groupFirst[:2]) {
+		t.Fatal("summary must not separate an initial pinned tool call from its results", e)
+	}
 }
 
 func TestContextRecoveryActiveFailurePreservesInput(t *testing.T) {
@@ -168,6 +272,117 @@ func TestContextRecoveryActiveFailurePreservesInput(t *testing.T) {
 	after, _ := json.Marshal(got)
 	if e == nil || string(before) != string(after) {
 		t.Fatal("failed compaction destroyed original context")
+	}
+}
+
+func TestContextRecoveryFinalToolGroupBoundary(t *testing.T) {
+	a := testApp(t)
+	first, second := testToolCall("read_file", strings.Repeat("x", 18000)), testToolCall("list_files", "{}")
+	second.ID = "call-2"
+	group := []Message{
+		{Role: "user", Content: "original scope"},
+		{Role: "assistant", ToolCalls: []ToolCall{first, second}},
+		{Role: "tool", ToolCallID: second.ID, Content: "listed"},
+		{Role: "tool", ToolCallID: first.ID, Content: "read"},
+	}
+	for _, end := range []int{2, 3, 4} {
+		want := 1
+		if end == len(group) {
+			want = len(group)
+		}
+		if got := safeCompactionSplit(group[:end], 2); got != want {
+			t.Errorf("%d messages: boundary %d, want %d", end, got, want)
+		}
+	}
+	if _, cut := a.snapshotForCompactBudget(&Session{Messages: group}, 1200); cut != len(group) {
+		t.Fatalf("completed final exchange stranded outside summary: cut %d", cut)
+	}
+	var long []Message
+	for range compactMaxFolded - 1 {
+		long = append(long, Message{Role: "assistant", Content: "completed"})
+	}
+	long = append(long, group[1:]...)
+	if _, cut := a.snapshotForCompactBudget(&Session{Messages: long}, 0); cut != compactMaxFolded-1 {
+		t.Fatalf("a tool group across the batch cap should remain intact for the next pass, got cut %d", cut)
+	}
+}
+
+func TestContextRecoveryFitsRecentHistoryBesideRequiredRequest(t *testing.T) {
+	a := testApp(t)
+	requests := make(chan []Message, 1)
+	var sawRecent atomic.Bool
+	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []Message `json:"messages"`
+			Tools    []any     `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("request JSON: %v", err)
+		}
+		if len(body.Tools) != 0 {
+			requests <- body.Messages
+			parallelReply(w, "done")
+			return
+		}
+		for _, message := range body.Messages {
+			if strings.Contains(message.Content, "RECENT_RESULT") {
+				sawRecent.Store(true)
+			}
+		}
+		parallelReply(w, `{"goal":"preserve scope","decisions":[],"files":[],"facts":["RECENT_RESULT"],"pending":[]}`)
+	}))
+	defer p.Close()
+	cfg := Settings{BaseURL: p.URL, Model: "test", Models: []ModelRef{{ID: "test", ContextWindow: 4096}}}
+	a.settings = cfg
+	call := testToolCall("inspect", "{}")
+	tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "inspect", "description": strings.Repeat("d", 2400)}}}
+	input := []Message{
+		{Role: "system", Content: strings.Repeat("s", 8800)},
+		{Role: "assistant", Content: strings.Repeat("h", 8000)},
+		{Role: "user", Content: "CURRENT_REQUEST"},
+		{Role: "assistant", ToolCalls: []ToolCall{call}},
+		{Role: "tool", ToolCallID: call.ID, Content: "RECENT_RESULT " + strings.Repeat("r", 3500)},
+	}
+	original := cloneCompactMessages(input)
+	params := ProfileParams{MaxTokens: 512}
+	got, err := a.fitActiveContext(context.Background(), cfg, input, params, tools, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = complete(context.Background(), cfg, got, params, tools, nil); err != nil {
+		t.Fatal(err)
+	}
+	var final []Message
+	select {
+	case final = <-requests:
+	default:
+		t.Fatal("provider did not receive the fitted tool-enabled request")
+	}
+	if !sawRecent.Load() || len(final) != 3 || final[0].Content != input[0].Content || !strings.Contains(final[1].Content, "RECENT_RESULT") || final[2].Content != "CURRENT_REQUEST" {
+		t.Fatalf("fitted provider request lost required input or tool evidence (messages=%d)", len(final))
+	}
+	if estimateProviderPromptTokens(final, tools)+params.MaxTokens > 4096 || !reflect.DeepEqual(input, original) {
+		t.Fatal("fitted request exceeded budget or changed source")
+	}
+}
+
+func TestContextRecoveryUnfinishedToolGroupStaysRaw(t *testing.T) {
+	a := testApp(t)
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		parallelReply(w, `{"goal":"work","decisions":[],"files":[],"facts":[],"pending":[]}`)
+	}))
+	defer provider.Close()
+	cfg := Settings{BaseURL: provider.URL, Model: "test", Models: []ModelRef{{ID: "test", ContextWindow: 4096}}}
+	a.settings = cfg
+	first, second := testToolCall("read_file", strings.Repeat("a", 19000)), testToolCall("list_files", "{}")
+	second.ID = "call-2"
+	input := []Message{{Role: "system", Content: "policy"}, {Role: "user", Content: "current scope"}, {Role: "assistant", ToolCalls: []ToolCall{first, second}}, {Role: "tool", ToolCallID: first.ID, Content: "partial result"}}
+	before := cloneCompactMessages(input)
+	got, err := a.fitActiveContext(context.Background(), cfg, input, ProfileParams{MaxTokens: 512}, nil, nil)
+	if err == nil || calls.Load() != 0 || !reflect.DeepEqual(before, got) || !reflect.DeepEqual(before, input) {
+		t.Fatal("oversized unfinished exchange must remain available to resume without a summary request")
 	}
 }
 
@@ -274,6 +489,105 @@ func TestContextRecoveryCompactionInvalidatesOldUsageAnchor(t *testing.T) {
 	}
 }
 
+func TestCompactionRequestsStructuredJSONWhenSupported(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		capability string
+		wantFormat bool
+	}{
+		{name: "compatible provider", wantFormat: true},
+		{name: "explicitly unsupported", capability: "unsupported", wantFormat: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t)
+			var calls atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				format, hasFormat := body["response_format"]
+				if hasFormat != tc.wantFormat {
+					t.Errorf("response_format presence=%v, want %v", hasFormat, tc.wantFormat)
+				}
+				if hasFormat {
+					value, ok := format.(map[string]any)
+					if !ok || value["type"] != "json_object" {
+						t.Errorf("unexpected response_format: %#v", format)
+					}
+				}
+				parallelReply(w, `{"goal":"preserve context","decisions":[],"files":[],"facts":[],"pending":[]}`)
+			}))
+			defer provider.Close()
+			cfg := Settings{BaseURL: provider.URL, Model: "fixture"}
+			if tc.capability != "" {
+				cfg.Models = []ModelRef{{ID: "fixture", Capabilities: map[string]string{"structured_output": tc.capability}}}
+			}
+			summary, err := a.summarizeCompactionBatch(context.Background(), cfg, []Message{{Role: "user", Content: "history"}})
+			if err != nil || summary == "" || calls.Load() != 1 {
+				t.Fatalf("calls=%d summary=%q err=%v", calls.Load(), summary, err)
+			}
+		})
+	}
+}
+
+func TestManualCompactionUsesProviderUsageCalibration(t *testing.T) {
+	a := testApp(t)
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		parallelReply(w, `{"goal":"compressed after observed overflow","decisions":[],"files":[],"facts":[],"pending":[]}`)
+	}))
+	defer provider.Close()
+	a.settings.BaseURL = provider.URL
+	a.settings.Model = "fixture"
+	a.settings.ModelProviders = nil
+	a.settings.Models = []ModelRef{{ID: "fixture", ContextWindow: 65536}}
+	created := createSession(t, a)
+	a.mu.Lock()
+	s := a.sessions[created.ID]
+	s.Messages = []Message{{Role: "user", Content: "old"}, {Role: "assistant", Content: "answer"}, {Role: "user", Content: "latest"}}
+	base := a.buildContextPreview(s, "", "chat", "", nil, a.settings, ProfileParams{}, true)
+	s.Runs = []*Task{{ID: "observed", ContextAnchor: &ContextUsageAnchor{
+		Usage: TokenUsage{Prompt: 93178, Completion: 1970}, PromptEstimate: base.InputEstimate, CompletionEstimate: 1251,
+		// A changed runtime header must not hide the same observed overflow that
+		// the sidebar already presents to the user.
+		HeaderFingerprint: "changed-runtime-header", SummaryFingerprint: contextSummaryFingerprint(base.Messages),
+	}}}
+	a.mu.Unlock()
+	if _, split := a.snapshotForCompact(s); split != 0 {
+		t.Fatal("small raw history fixture unexpectedly exceeds the legacy threshold")
+	}
+	w := request(a, "POST", "/api/sessions/"+s.ID+"/compact", map[string]any{})
+	if w.Code != 200 || requests.Load() == 0 || s.CompactedMessages == 0 {
+		t.Fatalf("status=%d requests=%d folded=%d body=%s", w.Code, requests.Load(), s.CompactedMessages, w.Body.String())
+	}
+}
+
+func TestRequiredCompactionFoldsDespiteNominalHistoryBudget(t *testing.T) {
+	a := testApp(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parallelReply(w, `{"goal":"required recovery","decisions":[],"files":[],"facts":[],"pending":[]}`)
+	}))
+	defer provider.Close()
+	created := createSession(t, a)
+	a.mu.Lock()
+	s := a.sessions[created.ID]
+	s.Messages = []Message{{Role: "user", Content: "old"}, {Role: "assistant", Content: "answer"}, {Role: "user", Content: "latest"}}
+	a.mu.Unlock()
+	if _, split := a.snapshotForCompactBudget(s, compactKeepTokens); split != 0 {
+		t.Fatal("fixture must begin below the nominal history budget")
+	}
+	cfg := Settings{BaseURL: provider.URL, Model: "fixture"}
+	if err := a.compactSessionForContext(context.Background(), s.ID, cfg, 8192, compactKeepTokens); err != nil {
+		t.Fatal(err)
+	}
+	if s.CompactedMessages == 0 {
+		t.Fatal("confirmed over-window recovery deadlocked on the nominal history estimate")
+	}
+}
+
 func TestContextRecoverySummaryNormalizesTextShapesOnly(t *testing.T) {
 	summary, e := parseCompactSummary(`{"goal":["first goal","second goal"],"constraints":"no writes","decisions":[],"files":[],"facts":"code R731861","pending":[]}`)
 	if e != nil {
@@ -349,12 +663,15 @@ func TestContextRecoverySummaryRetriesAndSurvivesRepeatedRuns(t *testing.T) {
 
 func TestContextRecoveryPreflightCompactsMultipleHistoryBatches(t *testing.T) {
 	a := testApp(t)
+	var responseReserve atomic.Int64
 	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Stream bool `json:"stream"`
+			Stream    bool `json:"stream"`
+			MaxTokens int  `json:"max_tokens"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body.Stream {
+			responseReserve.Store(int64(body.MaxTokens))
 			sseSeq(w, w.(http.Flusher), []string{`{"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}`})
 			return
 		}
@@ -363,6 +680,10 @@ func TestContextRecoveryPreflightCompactsMultipleHistoryBatches(t *testing.T) {
 	defer p.Close()
 	a.settings = Settings{BaseURL: p.URL, Model: "test", ActiveModel: "test", Models: []ModelRef{{ID: "test", ContextWindow: 16000}}}
 	s := createSession(t, a)
+	// Exercise repeated history compaction, independently of the evolving
+	// builtin schema size. Genuine over-budget-current-input tests stay separate.
+	minimum := a.buildContextPreview(s, "continue", "chat", "", nil, a.settings, ProfileParams{MaxTokens: 8192}, false)
+	a.settings.Models[0].ContextWindow = max(16000, minimum.TotalEstimate+2048)
 	a.mu.Lock()
 	s = a.sessions[s.ID]
 	for i := 0; i < 450; i++ {
@@ -373,6 +694,9 @@ func TestContextRecoveryPreflightCompactsMultipleHistoryBatches(t *testing.T) {
 	w := request(a, "POST", "/api/sessions/"+s.ID+"/runs", map[string]any{"mode": "chat", "prompt": "continue"})
 	requireStatus(t, w, 202)
 	waitTaskDone(t, a, s.ID)
+	if got := responseReserve.Load(); got <= 1024 || got > 8192 {
+		t.Fatalf("expected compaction to restore a usable bounded output reserve, got max_tokens=%d", got)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if s.CompactedMessages <= 400 || s.Runs[0].Status != "completed" {

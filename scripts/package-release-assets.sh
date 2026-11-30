@@ -55,11 +55,12 @@ for TARGET in macos-${PLATFORM#linux/} windows-${PLATFORM#linux/} ubuntu-${PLATF
   case "$TARGET" in
     macos-*) LAUNCHERS=(start.command stop.command docker_clean.command verify.command);;
     windows-*) LAUNCHERS=(start.bat stop.bat docker_clean.bat verify.bat);;
-    ubuntu-*) LAUNCHERS=(start.sh stop.sh docker_clean.sh verify.sh);;
+    ubuntu-*) LAUNCHERS=(start.sh desktop.sh stop.sh docker_clean.sh verify.sh);;
   esac
   PACKAGE="$STAGING/aide-$TAG-$TARGET"
   mkdir -p "$PACKAGE/scripts" "$PACKAGE/docker-images" "$PACKAGE/workspace" "$PACKAGE/context"
   for launcher in "${LAUNCHERS[@]}"; do cp "$ROOT/$launcher" "$PACKAGE/"; done
+  if [[ "$TARGET" == ubuntu-* ]]; then cp "$ROOT/scripts/linux-desktop.py" "$ROOT/scripts/desktop-session.py" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" == windows-* ]]; then cp "$WINDOWS_LAUNCHER" "$PACKAGE/aide-launcher.exe"; cp "$ROOT/scripts/windows-entrypoint.bat" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" != windows-* ]]; then
     cp "$ROOT/scripts/launcher.py" "$ROOT/scripts/aide-maintenance.sh" "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/aide.sh" "$ROOT/scripts/message-lan-control.sh" "$PACKAGE/scripts/"
@@ -103,7 +104,8 @@ mkdir -p "$FULL_PACKAGE/scripts" "$FULL_PACKAGE/docker-images" "$FULL_PACKAGE/wo
 cp "$ROOT"/stop.{command,sh,bat} "$ROOT"/docker_clean.{command,sh,bat} "$ROOT"/verify.{command,sh,bat} "$FULL_PACKAGE/"
 cp "$ROOT/scripts/launcher.py" "$ROOT/scripts/aide-maintenance.sh" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/message-lan-control.sh" "$FULL_PACKAGE/scripts/"
-cp "$ROOT/start.command" "$ROOT/start.sh" "$ROOT/start.bat" "$FULL_PACKAGE/"
+cp "$ROOT/start.command" "$ROOT/start.sh" "$ROOT/desktop.sh" "$ROOT/start.bat" "$FULL_PACKAGE/"
+cp "$ROOT/scripts/linux-desktop.py" "$ROOT/scripts/desktop-session.py" "$FULL_PACKAGE/scripts/"
 cp "$WINDOWS_LAUNCHER" "$FULL_PACKAGE/aide-launcher.exe"
 cp "$ROOT/scripts/windows-entrypoint.bat" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/scripts/windows-launcher-asset.sh" "$FULL_PACKAGE/scripts/"

@@ -4,9 +4,17 @@
 
 ## 日常提交
 
-[Aide CI](../../.github/workflows/aide-ci.yml) 在所有分支 push、main PR 和手动运行时触发。`quick` 执行仓库静态、前端行为与流程合约检查，另以 `scripts/ci/basic_go.py` 编译所有 Go 包、运行鉴权/文件边界/上下文恢复/调度等关键回归并运行 vet。分支保护所需的汇总名称仍为 `gate`。
+[Aide CI](../../.github/workflows/aide-ci.yml) 在所有分支 push、main PR 和手动运行时触发。`quick` 执行仓库静态、前端行为与流程合约检查，另以 `scripts/ci/basic_go.py` 编译所有 Go 包、运行鉴权/文件边界/上下文恢复/调度等关键回归并运行 vet。分支保护所需的汇总名称仍为 `gate`。并发分组区分 PR 编号、push 分支和手动运行；同一次推送触发的 push 与 PR 检查互不取消，同一个 PR 的旧运行仍会被新提交取代。
 
 日常 CI 不构建发行镜像，不自动跑完整 race、跨系统、浏览器和公开插件测试，不自动发布。文档站点工作流另按其路径规则运行。历史一次性 RC3 发布工作流已退役，不能绕过 Delivery。
+
+日常 CI 还会直接用 BuildKit 挂载合成的 pip 源凭据，检查成功和缺失两条路径，并扫描构建日志、镜像历史、配置与导出的镜像层。本检查不连接真实私有源，也不替代 Release 对完整镜像的验收。
+
+## 全量 Release 前置清理与文档门禁
+
+先逐项解决主仓库现有的全部 PR 和 Issue。有效改动在当前 main 验收后合入，有效缺陷验收后关闭；重复、已被替代或不再适用的条目须记录依据。不要把仍需处理的条目关掉充数。预检命令：`GH_REPO=skyelan1999/aide python3 scripts/ci/delivery_gate.py backlog`。候选和正式发行的全量 Delivery 均在运行构建矩阵前查询 GitHub 的全部开放 PR（含草稿）及 Issue；任一未清理或 API 无法核实即失败。正式发行在创建草稿前和转为公开前再次检查；hosts/browser 局部检查不受此门禁约束。
+
+启动全量 Delivery 前（包括不发布的候选），以最近一次公开发行和本次候选提交之间的差异为基线，逐类核对中英文 README、用户指南、架构和 API、配置与部署、插件、验收及发行说明。更新所有受影响的文档；未变更的类别记录理由。运行 `python3 scripts/check_docs.py`，将更新纳入同一候选源码，再触发全量验收。Delivery 的 source 阶段会在启动构建矩阵前复查文档结构和链接；自动检查不能替代人工核对行为、兼容性及迁移说明。
 
 ## Release 必需矩阵
 
@@ -22,11 +30,15 @@
 | Windows | Windows 2025 AMD64 | 原生 Go helper、消息/mTLS、Windows xsys 审查断言；启动器编译；PowerShell 5.1 和 7 各自验证目录启动、镜像槽、升级代理 | 10 项宿主命令（Windows 使用真实 Win32/BAT 套件，不执行 POSIX 专用启动器）、日志、平台与 SHA |
 | macOS | macOS 15 ARM、Intel | 原生 helper、消息/mTLS、relay/launcher（不在 Darwin 调用无实现的 xsys 子包）；临时目录构建 Swift Computer Bridge，codesign 深度验证 | 每平台 8 项命令与实际 Go 测试终态；不修改系统授权 |
 | 浏览器 | Chromium/Firefox/WebKit × 中文/英文 × blue/comfort × 明/暗 × 1440/390 | 48 格真实 App：审批意图/原始命令/拒绝；文件拖入及图片粘贴；附件实际发送；流式 Markdown 与刷新持久化；未授权和路径穿越拒绝；输入框可见和无脚本异常 | 48 个截图与逐格 checks；WebKit 旧文档取消按实际同源 API 方法/路径及文档代际匹配单独记录；旧文档在导航提交前发出的请求仍跟踪，POST/PATCH 取消不算写入成功，新文档/活动阶段/未知路径/引擎异常仍失败；不能用空匹配 Go test 代替报告 |
-| 新装与生命周期 | 独立 Linux checkout，路径含空格和中文 | 新 HOME/config/data/project/builder/image、构建启动、停止/重启/清理、数据哨兵、拒绝未经满足门禁的 release | clean-linux-launcher result 与命令/健康记录 |
-| 包与镜像 | 已有 packager，两个架构 | 全层隐私扫描；Aide 不带插件和开发工具；SDK 单独交付；ZIP CRC/身份/摘要；导出后移除自建 tag、导入并再次运行健康和鉴权检查 | package/import/privacy/smoke/SDK 证明 |
+| 新装与生命周期 | 独立 Linux checkout，路径含空格和中文 | 新 HOME/config/data/project/builder/image，仅显式引入 Node.js 24/npm 等构建依赖、构建启动、停止/重启/清理、数据哨兵、拒绝未经满足门禁的 release | clean-linux-launcher result 与命令/健康记录 |
+| 包与镜像 | 已有 packager，两个架构 | 全层隐私扫描；正式候选镜像必须标为 `slim`，不带插件和开发工具；仅源码启动入口接受标为 `source` 的源码镜像，保留 Go CLI，发行开发 SDK 单独交付；ZIP CRC/身份/摘要；导出后移除自建 tag、导入并再次运行健康和鉴权检查 | package/import/privacy/smoke/SDK 证明 |
 | 发布 | main 上现有 version.sh tag | 所有 job 成功且具体报告完备；市场冻结未漂移；先草稿上传，远端 API 独立摘要与精确附件集合验证 | RELEASE-VALIDATION.json、RELEASE-ASSETS.txt、SHA256SUMS |
 
+双架构原生镜像构建在 Go 全量测试前检查构建阶段内的插件凭据交接模块可导入。日常 CI 使用仅含该 Docker 阶段所复制文件的临时目录执行同一 Python 交接入口，避免仓库根目录的完整检出掩盖漏拷贝；随后 Go 测试检查实际环境变量交接，并在失败时保留 Python 错误。该自检不替代市场插件实装或功能验收。 SIP 挂断回归单独断言上游连接关闭和本地通话收尾；测试在删除临时目录前等待 WebSocket 处理器退出，确保日志、回执写入完成。
+
 运行器标签见 [GitHub 官方说明](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)；引擎安装见 [Playwright 官方文档](https://playwright.dev/docs/browsers)。Linux WebKit 覆盖 WebKit 引擎，不能代称原生 Safari/macOS 隐私授权验收。
+
+Go 工具调用预算回归使用独立的有限等待窗口，以适应原生 CI 上 26 次调用逐条记录的开销；仍要求会话正常结束且记录恰好 26 次调用。超时报告末次状态和调用数，不重试、不跳过，也不改变产品运行超时。
 
 ## 当前公开插件安装包范围
 
@@ -57,7 +69,7 @@
 | file-preview | 原发布 Python renderer 产生真实 JPEG、原件不变、穿越拒绝 | 先验证图片路径；Office/HTML 转换须另有 LibreOffice/Chromium 环境，不能以此替代 |
 | step-viewer | 安装需确认、发布引擎摘要、已知 10×20×30 STEP 实体实际转换、网格与边界 | 原生 ARM/AMD 分别执行 |
 | browser-control / computer-control | 已发布 handler 与带鉴权的隔离 bridge 协议互通 | 模拟 bridge 响应，不代替物理桌面点击或系统权限验收 |
-| tts-tools | 已安装原生音色入口、非法编码拒绝、合成服务协议夹具的真实请求/下载/WAV 落盘/续跑不重提 | 不使用真实付费合成账户 |
+| tts-tools | 已安装原生音色入口、非法编码拒绝、合成服务协议夹具的真实请求、下载、空白工作区自动建目录并核对 WAV 字节、续跑不重复提交或下载 | 不使用真实付费合成账户 |
 | codex-bridge | 已发布 handler 与本机 manager fixture 完成配对、授权持久化、额度换算、模型目录、断开；秘密不返回 | 不冒称真实 Codex 推理或账户额度验收 |
 
 这些是本轮必需的可重现功能场景，不是所有插件所有硬件、格式和付费服务的穷尽证明。发布记录必须保留这些限制。新增 public 包或改变任一包必须更新冻结清单和相应用例，重新跑两架构；不能只改版本号/摘要来跳过失败。
@@ -95,11 +107,11 @@ python3 scripts/ci/test_inventory.py --write
 
 ## 失败修复、提交和重跑
 
-本轮用户已授权：不满足检查时主动定位、修复并提交。确认是已有主程序/公开插件缺陷时，先在集中 Aide Issue 记录版本、复现和影响，修复提交关联 Issue；仅当前新增测试接入尚未完成时，直接修正接入。不能把依赖下载失败或漏装环境依赖写成产品逻辑缺陷。
+是否允许定位、修复、提交或推送由当次任务授权决定，本页不构成持续授权。获得明确授权后，确认是已有主程序/公开插件缺陷时，先在集中 Aide Issue 记录版本、复现和影响，修复提交关联 Issue；仅当前新增测试接入尚未完成时，直接修正接入。不能把依赖下载失败或漏装环境依赖写成产品逻辑缺陷。
 
 修复后先跑失败场景，再跑受影响回归及完整 Delivery。每次代码/安装包变化都产生新提交和新证据；不能把旧提交的通过报告带给新 Release。只重建确需修复的插件，经过包、安装、功能与市场身份更新后再冻结。没有可验证的安全修复时保留失败，说明所需条件，不放松门禁凑数。
 
-CI 本身不授予任意工作流自动改代码/写仓库的权限。本轮由已获用户授权的开发流程执行修复和提交；后续 CI 默认只报告失败并阻止发布。发布权限只给受全部必需门禁约束的 publish job。
+CI 本身不授予任意工作流自动改代码/写仓库的权限；只有获得当次明确授权的开发流程才可执行修复和提交，CI 默认只报告失败并阻止发布。发布权限只给受全部必需门禁约束的 publish job。
 
 ## 发布、升级与回滚
 

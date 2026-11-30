@@ -254,7 +254,7 @@ class PrebuiltImportTests(unittest.TestCase):
         self.url='https://github.com/skyelan1999/aide/releases/download/v0.1.17.0-RC2/fixture.tar.gz'
         self.manifest=self.root/'docker/prebuilt-images.tsv';self.write_manifest()
         self.bin=self.root/'bin';self.bin.mkdir()
-        program='#!'+sys.executable+r"""
+        program='#!/bin/sh\n""":"\nexec "'+sys.executable+'" "$0" "$@"\n":"""\n'+r"""
 import os,sys,pathlib,json,shutil
 args=sys.argv[1:];root=pathlib.Path(os.environ['FIX_ROOT'])
 with (root/'calls').open('a') as f:f.write(json.dumps([pathlib.Path(sys.argv[0]).name]+args)+'\n')
@@ -382,7 +382,7 @@ class RunningRuntimeReuseTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         root=Path(self.temp.name);self.docker=root/'docker'
-        self.docker.write_text("#!"+sys.executable+"\n"+r"""
+        self.docker.write_text("#!/bin/sh\n\"\"\":\"\nexec \""+sys.executable+"\" \"$0\" \"$@\"\n\":\"\"\"\n"+r"""
 import sys,os,json
 args=sys.argv[1:];state=os.environ.get('FIX_STATE','healthy')
 if args[:3]==['compose','ps','--status']:
@@ -390,14 +390,20 @@ if args[:3]==['compose','ps','--status']:
 if args[:3]==['compose','exec','-T']:
  if state=='unhealthy':sys.exit(22)
  print(json.dumps({'service':'other' if state=='foreign' else 'aide','status':'ok'},separators=(',',':')));sys.exit(0)
+if args[:2]==['inspect','--format']:
+ print(('false' if state=='stopped' else 'true')+'|'+('/foreign' if state=='foreign' else os.environ['PROJECT_DIR'])+'|'+('other' if state=='wrong-service' else 'aide'));sys.exit(0)
 if args[0]=='info':print('linux/arm64');sys.exit(0)
 if args[:2]==['image','inspect']:
  if state=='missing':sys.exit(1)
- print('sha256:'+'1'*64+'|'+('linux/amd64' if state=='wrong-platform' else 'linux/arm64')+'|'+'2'*64+'|'+('' if state=='incomplete' else '8.0.1.1.0'));sys.exit(0)
+ platform='linux/amd64' if state in ('wrong-platform','source-wrong-platform') else 'linux/arm64'
+ source='invalid' if state=='source-bad-fingerprint' else '2'*64
+ cad='8.0.1.1.0' if state in ('healthy','wrong-platform','source-cad') else '<no value>'
+ profile='source' if state.startswith('source') else state if state in ('slim','toolbox') else '<no value>'
+ print('|'.join(('sha256:'+'1'*64,platform,source,cad,profile)));sys.exit(0)
 sys.exit(90)
 """);self.docker.chmod(0o755)
-    def probe(self,kind,state):
-        return subprocess.run(['bash','-ec','source "$1"; '+kind+' "$2" aide:local','fixture',str(ROOT/'scripts/prebuilt-image.sh'),str(self.docker)],env=dict(os.environ,FIX_STATE=state),capture_output=True,text=True)
+    def probe(self,kind,state,*args):
+        return subprocess.run(['bash','-ec','source "$1"; '+kind+' "$2" aide:local "${@:3}"','fixture',str(ROOT/'scripts/prebuilt-image.sh'),str(self.docker),*args],env=dict(os.environ,FIX_STATE=state,PROJECT_DIR=str(self.docker.parent)),capture_output=True,text=True)
     def test_source_selection_respects_checkout_and_explicit_override(self):
         root=self.docker.parent
         def selected(mode):
@@ -409,6 +415,9 @@ sys.exit(90)
     def test_running_instance_requires_local_service_health(self):
         for state,success in [('healthy',True),('stopped',False),('unhealthy',False),('foreign',False)]:
             with self.subTest(state=state):self.assertEqual(self.probe('launcher_running_ready',state).returncode==0,success)
+    def test_owned_running_instance_is_preserved_during_slow_start(self):
+        for state,success in [('healthy',True),('unhealthy',True),('stopped',False),('foreign',False),('wrong-service',False)]:
+            with self.subTest(state=state):self.assertEqual(self.probe('launcher_running_owned_instance',state).returncode==0,success)
     def test_only_explicit_a_b_activation_bypasses_healthy_reuse(self):
         def policy(mode,start_built,activation):
             result=subprocess.run(['bash','-ec','source "$1"; launcher_may_reuse_running "$2" "$3" "$4"','fixture',str(ROOT/'scripts/prebuilt-image.sh'),mode,str(start_built),str(activation)])
@@ -419,8 +428,19 @@ sys.exit(90)
                 self.assertFalse(policy(mode,0,1))
         self.assertFalse(policy('start',1,0))
         self.assertFalse(policy('stop',0,0))
+    def test_non_start_modes_skip_startup_only_reuse_probe(self):
+        lines=(ROOT/'scripts/aide.sh').read_text().splitlines()
+        condition=next(line for line in lines if 'launcher_may_reuse_running "$MODE"' in line)
+        self.assertIn('[[ "$MODE" == start || "$MODE" == start-image || "$MODE" == start-bundle ]] && launcher_may_reuse_running',condition)
     def test_installed_runtime_requires_platform_and_complete_metadata(self):
         for state,success in [('healthy',True),('missing',False),('wrong-platform',False),('incomplete',False)]:
             with self.subTest(state=state):self.assertEqual(self.probe('launcher_local_runtime_ready',state).returncode==0,success)
+
+    def test_source_profile_requires_a_source_checkout(self):
+        for mode, accepted in [('source', {'source','slim','healthy'}), ('release', {'slim','healthy'})]:
+            for state in ('source','slim','healthy','source-cad','source-wrong-platform','source-bad-fingerprint','toolbox'):
+                with self.subTest(installation=mode,state=state):
+                    self.assertEqual(self.probe('launcher_local_runtime_ready',state,mode).returncode==0,state in accepted)
+        self.assertNotEqual(self.probe('launcher_local_runtime_ready','source').returncode,0)
 
 if __name__ == '__main__': unittest.main()

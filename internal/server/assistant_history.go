@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,11 +19,54 @@ import (
 func (a *App) xiaomiModelSettings(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	jsonOut(w, 200, a.xiaomiModelSettingsLocked())
+}
+
+func (a *App) xiaomiModelSettingsLocked() map[string]any {
 	source := a.settings.XiaomiModelSource
 	if source == "" {
 		source = "inherit"
 	}
-	jsonOut(w, 200, map[string]any{"source": source, "baseURL": a.settings.XiaomiBaseURL, "model": a.settings.XiaomiModel, "hasKey": a.vault != nil && a.vault.Has(VaultIDXiaomiModelAPIKey)})
+	out := map[string]any{"source": source, "baseURL": a.settings.XiaomiBaseURL, "model": a.settings.XiaomiModel, "hasKey": a.vault != nil && a.vault.Has(VaultIDXiaomiModelAPIKey)}
+	// Resolve through the execution path; never expose the resolved credential.
+	cfg, err := a.xiaomiModelConfigLocked()
+	out["effectiveModel"] = cfg.Model
+	if err != nil && source != "inherit" {
+		out["effectiveModel"] = a.settings.XiaomiModel
+	}
+	out["configured"] = err == nil && cfg.Model != "" && cfg.BaseURL != ""
+	if model, found := assistantModelRef(a.settings, a.settings.XiaomiModel); source == "configured" && found && !supportsAssistantTools(model) {
+		if current, _ := assistantModelRef(a.settings, a.settings.Model); supportsAssistantTools(current) {
+			out["fallbackModel"] = current.ID
+		}
+	}
+	return out
+}
+
+func assistantModelRef(cfg Settings, id string) (ModelRef, bool) {
+	pos := slices.IndexFunc(cfg.Models, func(model ModelRef) bool { return model.ID == id })
+	if pos < 0 {
+		return ModelRef{ID: id}, false
+	}
+	return cfg.Models[pos], true
+}
+
+func supportsAssistantTools(model ModelRef) bool {
+	id := strings.ToLower(strings.TrimSpace(model.ID))
+	if id == "" || model.Capabilities["tool_calls"] == "unsupported" || generationModelOutput(id) != "" {
+		return false
+	}
+	switch voiceModelAPI(model) {
+	case "qwen-tts", "mimo-tts", "openai-speech", "openai-realtime":
+		return false
+	}
+	for _, part := range strings.FieldsFunc(id, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == '/' }) {
+		switch part {
+		case "asr", "transcribe", "whisper", "embedding", "embeddings", "rerank":
+			return false
+		}
+	}
+	return !strings.HasPrefix(id, "gpt-realtime-translate")
 }
 
 func (a *App) updateXiaomiModelSettings(w http.ResponseWriter, r *http.Request) {
@@ -54,19 +98,21 @@ func (a *App) updateXiaomiModelSettings(w http.ResponseWriter, r *http.Request) 
 			fail(w, 400, errors.New("自定义模型名称不能为空且最长 128 个字符"))
 			return
 		}
+		if !supportsAssistantTools(ModelRef{ID: in.Model}) {
+			fail(w, 400, errors.New("助理模型需要支持对话和工具调用"))
+			return
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if in.Source == "configured" {
-		found := false
-		for _, model := range a.settings.Models {
-			if model.ID == in.Model {
-				found = true
-				break
-			}
-		}
+		model, found := assistantModelRef(a.settings, in.Model)
 		if !found {
 			fail(w, 400, errors.New("所选模型已不可用，请重新选择"))
+			return
+		}
+		if !supportsAssistantTools(model) {
+			fail(w, 400, errors.New("助理模型需要支持对话和工具调用"))
 			return
 		}
 		if _, err := settingsForSelectedModel(a.settings, in.Model); err != nil {
@@ -102,34 +148,38 @@ func (a *App) updateXiaomiModelSettings(w http.ResponseWriter, r *http.Request) 
 		fail(w, 500, err)
 		return
 	}
-	jsonOut(w, 200, map[string]any{"source": in.Source, "baseURL": in.BaseURL, "model": in.Model, "hasKey": a.vault != nil && a.vault.Has(VaultIDXiaomiModelAPIKey)})
+	jsonOut(w, 200, a.xiaomiModelSettingsLocked())
 }
 
 func (a *App) xiaomiModelConfigLocked() (Settings, error) {
 	cfg := a.settings
 	if cfg.XiaomiModelSource != "custom" {
 		if cfg.XiaomiModelSource == "configured" {
-			found := false
-			for _, model := range cfg.Models {
-				if model.ID == cfg.XiaomiModel {
-					found = true
-					break
-				}
-			}
+			model, found := assistantModelRef(cfg, cfg.XiaomiModel)
 			if !found {
 				return cfg, errors.New("所选模型已不可用，请重新选择")
 			}
-			var err error
-			cfg, err = settingsForSelectedModel(cfg, cfg.XiaomiModel)
-			if err != nil {
+			// Older versions offered the entire model catalog. An explicitly
+			// incompatible saved model can use the existing chat default.
+			if supportsAssistantTools(model) {
+				var err error
+				cfg, err = settingsForSelectedModel(cfg, cfg.XiaomiModel)
+				if err != nil {
+					return cfg, err
+				}
+				cfg.APIKey, err = a.modelAPIKeyForConfigLocked(cfg)
 				return cfg, err
 			}
-			cfg.APIKey, err = a.modelAPIKeyForConfigLocked(cfg)
-			return cfg, err
+		}
+		if model, _ := assistantModelRef(cfg, cfg.Model); cfg.Model != "" && !supportsAssistantTools(model) {
+			return cfg, errors.New("请为助理选择支持对话和工具调用的模型")
 		}
 		key, err := a.modelAPIKeyLocked()
 		cfg.APIKey = key
 		return cfg, err
+	}
+	if !supportsAssistantTools(ModelRef{ID: cfg.XiaomiModel}) {
+		return cfg, errors.New("请为助理选择支持对话和工具调用的模型")
 	}
 	cfg.billingIsolated = true
 	cfg.BaseURL, cfg.Model, cfg.ActiveModel = cfg.XiaomiBaseURL, cfg.XiaomiModel, cfg.XiaomiModel
@@ -374,7 +424,7 @@ func (a *App) assistantMessageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// 在锁内取 *Session 指针副本，避免与 dispatchToAideLocked 并发写 a.sessions 触发 map 竞争。
 	a.mu.Lock()
-	s := a.sessions[r.PathValue("id")]
+	s := a.sessionLocked(r.PathValue("id"))
 	workspace := a.wsID()
 	if s != nil {
 		if err := a.validateScheduleDispatchLocked(r.Context(), s); err != nil {
@@ -404,41 +454,9 @@ func (a *App) assistantMessageHandler(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]any{"action": "locked", "reason": "请先解锁小秘会话"})
 		return
 	}
-	runFallback := func(reason string) {
-		if source != "text" {
-			fail(w, 503, errors.New("语音助理暂不可用，请检查模型设置后重试"))
-			return
-		}
-		a.mu.Lock()
-		if err := a.validateScheduleDispatchLocked(r.Context(), s); err != nil {
-			a.mu.Unlock()
-			fail(w, 409, err)
-			return
-		}
-		var entry VoiceHistoryEntry
-		if va != nil {
-			entry = va.recordFallback(text, reason)
-		} else {
-			entry = VoiceHistoryEntry{Time: time.Now().Format("2006-01-02 15:04:05"), Heard: text, Text: text, Action: "send", Mode: "queue", Reason: reason}
-		}
-		a.recordAssistantExchangeLocked(text, entry, "text")
-		disp := a.dispatchToAideLocked(entry.Text)
-		a.mu.Unlock()
-		if disp != nil {
-			a.startDispatchedAssistantTaskWithContext(r.Context(), disp, entry.Text, in.AvatarFeedback, text)
-		}
-		jsonOut(w, 200, map[string]any{
-			"action": entry.Action, "text": entry.Text, "reply": describeVoiceEntry(entry),
-			"dispatched": disp, "reason": entry.Reason,
-		})
-	}
 
 	if cfg.BaseURL == "" || cfg.Model == "" || va == nil {
-		if a.mixSoulEnabled() {
-			fail(w, 503, errors.New("assistant agent model unavailable"))
-			return
-		}
-		runFallback("小秘模型未配置，原文已转交 aide")
+		fail(w, 503, errors.New("助理模型尚未配置，未执行或转交任务"))
 		return
 	}
 	// #62 修复：与 unlockAssistantSession 同一把锁（a.assistantUnlocked），不再误用 voice-history
@@ -450,14 +468,15 @@ func (a *App) assistantMessageHandler(w http.ResponseWriter, r *http.Request) {
 	// 注入模型 API Key（与 execute 一致），跑 agentic 自主决策循环
 	dec, err := a.runAssistantAgenticLoop(r.Context(), cfg, text, in.Context, source, in.AvatarFeedback)
 	if err != nil {
-		if a.mixSoulEnabled() || errors.Is(err, errMixSoulActive) {
+		if a.mixSoulEnabled() || errors.Is(err, errMixSoulActive) || a.hasAssistantAgent() || errors.Is(err, errAssistantAgentActive) {
 			fail(w, 503, errors.New("assistant agent failed; no fallback executed"))
 			return
 		}
-		// 键盘输入绝不回落到语音 analyze 过滤器；模型不可用时按明确文字指令兜底转交。
+		// A failed decision is not authorization to dispatch the raw input.
+		// Preserve the caller draft and leave all work/approvals untouched.
 		detail := strings.ReplaceAll(err.Error(), cfg.BaseURL, "<model-endpoint>")
 		log.Printf("小秘文字决策失败 session=%s model=%s: %s", s.ID, cfg.Model, detail)
-		runFallback("小秘模型调用失败，原文已转交 aide")
+		fail(w, 503, errors.New("助理模型调用失败，未执行或转交任务；请检查助理模型配置后重试"))
 		return
 	}
 
@@ -510,6 +529,7 @@ func (a *App) assistantMessageHandler(w http.ResponseWriter, r *http.Request) {
 		"action": dec.Action, "text": dec.DispatchText, "ask": dec.Ask,
 		"mode": dec.Mode, "reason": dec.Reason, "reply": replyOut,
 		"dispatched": disp, "toolsUsed": dec.ToolsUsed, "avatarCue": dec.AvatarCue,
+		"approvalQueryRecovery": dec.approvalQueryRecovery,
 	})
 }
 
@@ -532,7 +552,10 @@ func (a *App) dispatchToAideLocked(intent string) map[string]any {
 	}
 	a.assignSessionNumber(target)
 	a.sessions[target.ID] = target
-	_ = a.save(target)
+	if err := a.save(target); err != nil {
+		delete(a.sessions, target.ID)
+		return nil
+	}
 	a.broadcastSessionsChanged(target.ID)
 	return map[string]any{
 		"sessionId": target.ID,

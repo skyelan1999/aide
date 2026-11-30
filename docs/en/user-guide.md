@@ -1,6 +1,6 @@
 # User guide
 
-> Operating guidance updated against the current source workline on 8 November 2026. Entry screenshots and their original scope remain from the isolated 17 October instance: [actual screenshots and limits](../ui-evidence.md) · [step-by-step demo](../demo-guide.md). Source behavior, browser observation and release acceptance are separate states.
+> Operating guidance updated against main source `be525318` on 28 November 2026. Screenshots retain their original capture dates and [evidence scope](../ui-evidence.md); see the [step-by-step demo](../demo-guide.md). Source behavior, browser observation and release acceptance are separate states.
 
 ## Current operation and screenshot reference
 
@@ -48,11 +48,13 @@ English mode covers product-owned labels, settings, source/viewer errors, knowle
 
 The login screen and standalone file view also provide a language selector. UI language does not convert currencies. Official OpenAI Supporter snapshots remain USD and DeepSeek snapshots remain CNY; totals are shown separately without exchange-rate conversion.
 
-Under **Appearance**, select Professional, Comfort or Classic, independently of Light, Dark or System mode. System appearance and browser-default language are independent settings. **About** shows the running build version and the GitHub repository.
+Under **General → Appearance**, select a palette independently of Light, Dark or System mode. System appearance and browser-default language are independent settings. **System → About** shows the running version, repository, license and major bundled components.
 
 ### Settings overview
 
-The settings panel is organized into sections: Usage stats (§8), Appearance, Language, Model parameters (custom profiles, §3), Archives (session export), System logs (filter by inferred level and optional local start/end date-time, then download the same filtered results as redacted JSONL; up to 5,000 recent entries), Permissions, Account, Persona, Voice assistant, Accessibility, Configuration backup, and About. The default reasoning effort is saved in **Model settings**; available options depend on the selected model. GPT-6.1 Sol and Astra also expose xhigh and max. The strategy popup near the task input can override it per conversation.
+Select a category, then a tab. You can also search by setting or control name, press Down to choose a result and Enter to open it. When a tab has focus, the Left and Right arrows switch tabs. Home and End select the first and last tabs. On narrow screens, both navigation rows scroll horizontally.
+
+Settings include Usage stats (§8), Appearance, Language, Model parameters (custom profiles, §3), Archives (session export), System logs (filter by inferred level and optional local start/end date-time, then download the same filtered results as redacted JSONL; up to 5,000 recent entries), Permissions, Account, Persona, Voice assistant, AI management permissions, Messages, Accessibility, Configuration backup, and About. The default reasoning effort is saved in **Model settings**; available options depend on the selected model. GPT-6.1 Sol and Astra also expose xhigh and max. The strategy popup near the task input can override it per conversation.
 
 - **Permissions**: three sandbox modes — read-only (read-only commands such as `ls`/`cat`/`git status` only), workspace-write (default; writes still go through proposal approval and dangerous commands are blocked), and danger-full-access (not recommended for daily use). Tool rounds default to 60, range 5–200; when the limit is reached, already streamed output is kept and you can continue.
 - **Account**: username and lock-screen password, stored as an **Argon2id** slow hash (OWASP-recommended: 64 MB memory, 3 iterations, 4 threads); no password means no lock. The password also derives an AES-256 key that encrypts persona custom personalities and the voice-assistant conversation history. Users upgrading from older versions are migrated automatically on first login: the legacy SHA-256 hash is upgraded to Argon2id and existing ciphertexts are transparently re-wrapped with the new key. **Transport**: since 0.1.11 the main port speaks HTTPS/TLS (TLS 1.2 minimum, AEAD forward-secret ciphers); a loopback-only self-signed certificate is generated on first start, so tokens and conversation content no longer travel in clear text. See [Security: password hashing & key derivation](../security/password-hashing.md) and [Security: HTTPS/TLS entry hardening](../security/tls.md).
@@ -189,6 +191,8 @@ Use **Strategy** near the task input to select automatic routing or a manual par
 
 **Execution capacity** is available for ordinary chat at 1X–5X or 10X. X includes the active main runtime and up to X−1 private workers. Workers can use tools, plugins and tests on scratch copies; the main runtime continues useful work, collects ready results and registers candidates through normal version checks and approval. 1X creates no workers, and SSH/captured-root limitations retain the ordinary executor. Old tool-free `ParallelProgress` analysis remains a compatibility path. Capacity does not guarantee speed or require filling all slots. See the [environment design (Chinese)](../designs/execution-environments-20261101.md).
 
+**Goals and project knowledge**: open **Trajectory → Tasks and planning** to maintain deliverables, acceptance conditions and individual operator reviews. Project memory can retain attributed facts, constraints, decisions and open questions across sessions. For first use of change-impact analysis or staged workflows, follow the [guided instructions](project-impact-workflows.md); see [goals and knowledge](project-goals-knowledge.md) for record and authorization boundaries.
+
 ### Approval column
 
 Ordinary conversations show four columns: Strategy, Model, Reasoning effort (including the parallel analysis limit) and Approval. The selected approval mode also appears in the Strategy button summary. Assistant conversations do not show parallel analysis.
@@ -254,7 +258,7 @@ Regions represent the current local workspace, reference directory, enabled loca
 | Search mode | Use and boundary |
 | --- | --- |
 | Nodes / names | Match names, paths, indexed text excerpts, or file `F…`, code `C…`, and session `S…` IDs. File IDs remain stable while workspace, source, and path stay the same |
-| Code hierarchy | Parse Go, ordinary JavaScript, and Python declarations, imports, and call candidates; inspect callers, callees, source lines, and outward hops. This does not execute code or perform full type checking. No incoming edge does not prove unused code; TypeScript/TSX/JSX and other cases remain unsupported |
+| Code hierarchy | Parse Go, JavaScript, TypeScript/TSX/JSX, and Python declarations, imports, and call candidates. TypeScript/TSX/JSX use Babel static parsing without compiler type checking. Inspect callers, callees, source lines, and outward hops. Static analysis does not execute project code, and no incoming edge does not prove unused code |
 | Original document text | Case-sensitive exact matching over extracted text with page, paragraph, or table-row locators; no model call. It does not search the visual layout or unextracted content |
 | Document RAG | Rank excerpts locally with TF-IDF. Clicking AI sends at most eight excerpts for an answer with IDs, locators, and file hashes. This is not vector retrieval, OCR, or a persistent knowledge database. AI answers from original-text mode also use this RAG path |
 
@@ -292,7 +296,11 @@ Open **Trajectory** for tasks, steps, tools, proposals, suggested commands, erro
 
 For a task, switch Trajectory to **Input and output** to review submitted prompts, attachments, the mode-specific final reply, and recorded file changes. Open a task's **Execution timeline** to inspect persisted event times, phases, tool dispatch/results, call IDs, and digests. The timeline loads on demand and in sequence-numbered pages; a dispatch event means the tool was handed off, not that it succeeded. Tool arguments and results remain in the separate evidence view.
 
-Compaction summarizes older history into structured context for later requests. It runs automatically as history approaches the model budget, and an over-budget request attempts compaction before rejection. It may also be triggered manually. It is not ZIP compression and does not guarantee less disk usage or lossless recall. Reopen source files and task history for precise facts.
+The sidebar shows one ring per environment based on its recorded request usage. At 10× capacity the first ring represents the main environment and the other nine represent worker slots. Draft estimates are used only for pre-send safety checks: if the current input fits on its own, sending an over-budget draft attempts to compact earlier history; if the current input alone exceeds the window, reduce the text or attachments. Open the context details to see the previous request, cumulative session usage, independent worker windows and the latest compaction record.
+
+If the model ends a reply with the Aide tool-progress label and tool names without issuing a call, Aide asks it to retry using the tool protocol. A repeated announcement pauses the task at a checkpoint. Select **Continue** to retry. The execution timeline shows the tools that actually ran.
+
+Start a manual compaction in the context details or trajectory to summarize older history using the session’s selected model. Aide can also compact automatically as history grows. Completed tool calls and their results are folded together. An outstanding tool exchange stays intact. The most recent saved compaction shows the messages folded and retained and the estimated active-history tokens before and after. Older sessions display the records they have. Reopen source files and task history for exact code or figures.
 
 **Archive actions**: The project file menu offers a direct “Compress to ZIP” action. Other formats are grouped under “Compress as…”: TAR, TAR.GZ, TAR.BZ2, and TAR.XZ. Archives are created beside the selected item, and an existing destination is never overwritten. ZIP, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, and standalone GZ/BZ2/XZ streams can be extracted to a sibling folder, with a numbered name chosen when needed. Extraction is limited to 1,000 archive entries and 64 MiB of expanded data and rejects absolute/traversal paths, links, and special files. Writable references support the same actions; read-only references cannot be modified. The built-in **Archive Tools** plugin exposes the same bounded workspace compression and extraction to the assistant.
 
@@ -306,9 +314,23 @@ Every regular session (including child sessions) gets an incrementing number `#N
 - Numbers persist across restarts. On startup, missing numbers are assigned to older sessions and duplicates are repaired while preserving the original number for the earliest session.
 - Global search (⌘K) results also show the `#N` prefix for quick lookup.
 
+Session titles describe the task you asked for. Follow-ups such as “continue” or “any updates?” keep the current topic. To keep a name of your own, rename the session from its **⋯** menu. The sidebar and the open session show the same title.
+
 ### Real-time session-list refresh (#60)
 
 The session list no longer needs manual refresh. The frontend opens one `GET /api/events` SSE stream; the backend broadcasts a `sessions-changed` event on session create/archive/pin/title/state changes and run start (15 s heartbeat). The frontend reloads at most every 300 ms, **preserves your collapsed groups**, and defers the refresh while you are typing in the focused input box. The stream auto-reconnects on drop.
+
+### Connect a Motorola SIP handset
+
+Dial **1000** for the local assistant. Dial an **eight-digit member number** for an accepted contact in Messages. Find the number under Contacts, including any leading zero. The six-character discovery code is used to add contacts. The other party accepts the voice invitation before audio starts. See the [step-by-step guide in Chinese](../../internal/server/web/motorola-voip-guide.md).
+
+Open **Settings → Assistant and voice → VoIP handset** for the actual local gateway status, server address, port, phone account and assistant extension. Enable the host gateway first, and connect the computer and phone to the same LAN. Calls share the workbench call model, voice and assistant permissions.
+
+Enable SIP1 on the phone. Use the LAN server address shown in the guide (without `https://`), UDP and the displayed port (default 5060). The local single-phone account defaults to 1001; leave authentication credentials blank for this local mode. Model API keys belong only in Aide. Prefer G.711U/PCMU, with G.711A/PCMA as fallback, 20 ms packets and RFC2833 DTMF. Answer manually and adjust handset or speaker volume.
+
+Keep Aide running, unlock the assistant, dial **1000** (or the displayed extension) and press `#` or Call. Speak naturally and replace the handset to hang up, or explicitly say “hang up” / “挂了吧”. The assistant ends the call after a brief farewell. A new user utterance can revoke a pending hangup before teardown; “do not hang up” and stopping a task do not end the phone call. An approval-status query does not submit an approval decision; decisions still require reviewing the corresponding item and explicit confirmation.
+
+For registration failures, refresh gateway status and check LAN addresses, UDP and the port. Recheck the SIP server after a network change. For failed calls, check assistant unlock, model availability and existing calls. For missing audio, check mute, volume, G.711 and bidirectional RTP reachability. Motorola IP9910-2W was physically tested; menu names on other phones can differ.
 
 ### Assistant system session
 
@@ -505,17 +527,23 @@ Open Messages → Reminders from the main toolbar. Each reminder can include a t
 
 Settings → General → Appearance → Workbench background → Studio. Lightweight architectural light adapts to the theme without bundled video. Legacy whale preferences migrate to Studio; uploaded local media remains intact. Motion pauses in the background, while locked, or with reduced motion.
 
+Panels, menus and tabs use short transitions. With the system’s Reduce Motion preference enabled, navigation and jumps to a chat message or document heading are immediate. The workbench also shortens or skips effects on constrained devices. Call, task and loading states remain visible through labels or icons.
+
 
 ## Current topic guides
 
 See [workspace/source paths](workspace-paths.md), [knowledge search and history](knowledge-map.md), [native realtime voice calls](assistant-voice-call.md), [plugin lifecycle](plugin-protocol.md), and [maintenance/recovery](operations.md). These English guides describe current workflows; historical screenshots above retain their original dates.
 
 
-[0.1.19 usage and migration](release-guide-0.1.19.md).
+[0.1.19 usage and migration](release-guide-0.1.19.md) · [Plugin entry points and first use](plugin-usage.md).
 
 
-Source additions (2026-11-13): [goals, acceptance and project decision records](project-goals-knowledge.md) extend the existing task board and project memory. Operator acceptance is separate from execution; records persist across sessions without granting authorization. These additions are not in RC2.
+### Assistant delegation and Weather
 
-For first use of impact analysis/workflows, open Trajectory → Tasks and planning and follow the [guided instructions](project-impact-workflows.md).
+An explicit request to look up live weather or read a workspace document authorizes delegation. When the assistant needs executor capabilities, it creates and starts an Aide session without repeatedly asking whether to forward the request. Results appear in the assistant conversation; existing approval rules still apply. Missing essential details, identity lock and tool failures are reported honestly.
 
-See [plugin entry points and first use](plugin-usage.md).
+When installed and enabled, the assistant calls the Weather tools directly and answers without creating an executor session. The separate MIT Weather plugin offers city/coordinate forecasts, explicit network-egress lookup and user-approved device location. A VPN/proxy or remote Aide host can make network location inaccurate. Device location requires a separate host-button click and system permission, with no continuous tracking. The source-code license is separate from third-party API/data terms. For phone callbacks, enable **Call this phone when a task finishes** in Settings → Assistant and voice → VoIP handset. Only Aide tasks newly delegated in the current phone call qualify. Hang up first; once the task actually completes with no pending approval or undelivered output, the assistant calls the original phone and reports its verified result. Failures also receive an honest status report. Retries of the same prompt and explicit continuations in that newly created task are followed to their final result; unrelated work is excluded. Direct weather queries and ordinary chat do not create background tasks, and historical tasks are never added retroactively.
+
+Callback calls read the verified result and end after playback, with no task or approval tools. Missed, busy or failed calls are not automatically retried. Pending entries expire after 24 hours; cancel during the originating call or disable callbacks in settings. Keep Aide and the gateway running, the same workspace selected, and the workbench and assistant unlocked. Restarting does not replay an attempted call. “Voice report sent” confirms transmission to the phone, not that the user heard it clearly.
+
+A completion callback reads the verified short result with the selected speech engine and ends after playback. It does not open another realtime model conversation. Ordinary incoming calls retain two-way assistant conversation.

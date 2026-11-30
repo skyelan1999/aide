@@ -1,7 +1,6 @@
 package server
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -12,7 +11,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"io"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -33,6 +31,85 @@ type releasePublicPlugin struct {
 	Bytes   int    `json:"bytes"`
 }
 
+const releasePublicPriorEvidenceEnv = "AIDE_PUBLIC_PLUGIN_PRIOR_EVIDENCE"
+
+func releasePublicPriorEvidence(t *testing.T) map[string]string {
+	t.Helper()
+	prior := map[string]string{}
+	if raw := os.Getenv(releasePublicPriorEvidenceEnv); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &prior); err != nil {
+			t.Fatal("invalid specialist evidence mapping", err)
+		}
+	}
+	return prior
+}
+
+// Check the actual Python runner's environment assignment against the Go
+// receiving path without running Docker or installing the whole marketplace.
+func TestReleasePublicPluginEvidenceHandoff(t *testing.T) {
+	const source = "https://github.com/skyelan1999/aide-pkg-shop/pull/76"
+	cmd := exec.Command("python3", "-B", "-c", "from public_plugins import plugin_evidence_env; print(plugin_evidence_env({'compare': '"+source+"'}))")
+	cmd.Dir = "../../scripts/ci"
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("obtain release runner evidence environment: %v\n%s", err, output)
+	}
+	name, value, ok := strings.Cut(strings.TrimSpace(string(output)), "=")
+	if !ok || name != releasePublicPriorEvidenceEnv {
+		t.Fatalf("release runner did not emit the evidence environment variable consumed by Go: %q", name)
+	}
+	t.Setenv(name, value)
+	if prior := releasePublicPriorEvidence(t); len(prior) != 1 || prior["compare"] != source {
+		t.Fatalf("release runner's specialist evidence did not reach Go: %v", prior)
+	}
+	t.Setenv(name, "")
+	if prior := releasePublicPriorEvidence(t); len(prior) != 0 {
+		t.Fatal("unexpected specialist evidence for an ordinary release")
+	}
+}
+
+func releaseInstallCompareFromMarket(t *testing.T, a *App, revision string, raw []byte) {
+	t.Helper()
+	var s marketSnapshot
+	if err := json.Unmarshal(shippedMarket, &s); err != nil || s.Revision != revision {
+		t.Fatal("embedded catalog does not match frozen public inventory", err)
+	}
+	for _, p := range s.Catalog.Plugins {
+		if p.ID != "compare" {
+			continue
+		}
+		a.buildVersion = p.MinAideVersion
+		s.Fetched = time.Now().Unix()
+		s.Catalog.Plugins = []marketPlugin{p}
+		s.Catalog.PrivateListings = nil
+		cacheMarket(t, a, s)
+		root, err := a.marketRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		if err := skillCacheWrite(root, p.SHA256+".zip", raw); err != nil {
+			t.Fatal(err)
+		}
+		response := request(a, "GET", "/api/plugin-market", nil)
+		requireStatus(t, response, 200)
+		var result struct {
+			Plugins []struct {
+				ID              string
+				Compatible      bool
+				Incompatibility string
+			}
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil ||
+			len(result.Plugins) != 1 || result.Plugins[0].ID != p.ID || !result.Plugins[0].Compatible {
+			t.Fatalf("installed catalog must advertise compatibility at minimum host version: %v, %+v", err, result)
+		}
+		requireStatus(t, request(a, "POST", "/api/plugin-market/compare/install", marketInput(a, s)), http.StatusCreated)
+		return
+	}
+	t.Fatal("Compare missing from shipped catalog")
+}
+
 // Opt-in: only published public ZIPs, synthetic workspace/data and loopback
 // fixtures. Package bytes are installed unchanged through the real upload API.
 func TestReleasePublicPackageFunctions(t *testing.T) {
@@ -51,6 +128,7 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 	if json.Unmarshal(lock, &inventory) != nil || len(inventory.Plugins) == 0 {
 		t.Fatal("invalid public inventory")
 	}
+	prior := releasePublicPriorEvidence(t)
 	report := map[string]any{"status": "fail", "marketRevision": inventory.Revision, "plugins": []map[string]any{}}
 	var rows []map[string]any
 	defer func() {
@@ -97,24 +175,29 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 			}
 			row["inspection"] = "pass"
 			a := testApp(t)
-			var body bytes.Buffer
-			form := multipart.NewWriter(&body)
-			part, err := form.CreateFormFile("bundle", p.ID+".zip")
-			if err != nil {
-				t.Fatal(err)
+			if p.ID == "compare" {
+				// Exercise the shipped catalog and trusted market install, not just ZIP upload.
+				releaseInstallCompareFromMarket(t, a, inventory.Revision, raw)
+			} else {
+				var body bytes.Buffer
+				form := multipart.NewWriter(&body)
+				part, err := form.CreateFormFile("bundle", p.ID+".zip")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = part.Write(raw); err != nil {
+					t.Fatal(err)
+				}
+				if err = form.Close(); err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest(http.MethodPost, "/api/plugins/bundle", &body)
+				req.Header.Set("Content-Type", form.FormDataContentType())
+				req.Header.Set("Authorization", "Bearer "+a.token)
+				w := httptest.NewRecorder()
+				a.Handler().ServeHTTP(w, req)
+				requireStatus(t, w, 201)
 			}
-			if _, err = part.Write(raw); err != nil {
-				t.Fatal(err)
-			}
-			if err = form.Close(); err != nil {
-				t.Fatal(err)
-			}
-			req := httptest.NewRequest(http.MethodPost, "/api/plugins/bundle", &body)
-			req.Header.Set("Content-Type", form.FormDataContentType())
-			req.Header.Set("Authorization", "Bearer "+a.token)
-			w := httptest.NewRecorder()
-			a.Handler().ServeHTTP(w, req)
-			requireStatus(t, w, 201)
 			a.runPluginHost(context.Background())
 			var found bool
 			for _, installed := range a.pluginRegistry.Plugins {
@@ -126,6 +209,11 @@ func TestReleasePublicPackageFunctions(t *testing.T) {
 				t.Fatal("installed package not enabled")
 			}
 			row["installation"] = "pass"
+			if source := prior[p.ID]; source != "" {
+				// The Python gate checks the dispatch scope and exact package digest independently.
+				row["function"], row["priorEvidence"], row["cases"] = "prior-specialist", source, []string{}
+				return
+			}
 			cases := releasePublicFunction(t, a, p.ID)
 			if p.ID == "terminal" && !marketVersionOlder(p.Version, "1.6.0") {
 				t.Setenv("AIDE_TERMINAL_FEATURE_BUNDLE_PATH", filepath.Join(root, filepath.FromSlash(p.Package)))
@@ -256,13 +344,19 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal(got)
 		}
 		return []string{"installed offline almanac returns the requested exact date"}
-	case "deepseek-supporter", "ali-bailian-supporter", "openai-supporter":
+	case "deepseek-supporter", "ali-bailian-supporter", "openai-supporter", "kimi-supporter", "mimo-supporter":
 		endpoint, model := "https://api.deepseek.com/v1", "deepseek-flash"
 		if id == "ali-bailian-supporter" {
 			endpoint, model = "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"
 		}
 		if id == "openai-supporter" {
 			endpoint, model = "https://api.openai.com/v1", "gpt-6-luna"
+		}
+		if id == "kimi-supporter" {
+			endpoint, model = "https://api.moonshot.cn/v1", "kimi-k3.1-pro"
+		}
+		if id == "mimo-supporter" {
+			endpoint, model = "https://api.xiaomimimo.com/v1", "mimo-v2.6-pro"
 		}
 		quote := a.providerQuote(endpoint, model, 100, supporterAt(t, "2026-10-31T09:00:00+08:00"))
 		if quote == nil || quote.Source != id {
@@ -272,6 +366,19 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal("foreign endpoint matched")
 		}
 		return []string{"real installed pricing catalog quotes a supported model", "foreign provider endpoint rejected; no live account balance claim"}
+	case "strategy-generator":
+		const sample = "ABCDEFGHI中文"
+		got := releasePublicCall(t, a, id, "strategy_estimate_tokens", map[string]any{"text": sample})
+		var result struct {
+			Tokens     int
+			Characters int
+			Method     string
+		}
+		if err := json.Unmarshal([]byte(got), &result); err != nil || result.Tokens != 6 ||
+			result.Characters != 11 || result.Method == "" || strings.Contains(got, sample) {
+			t.Fatalf("unexpected installed strategy estimate: %s (%v)", got, err)
+		}
+		return []string{"installed estimator returns exact mixed-script counts without echoing input"}
 	case "auto-ai-model-router":
 		got := releasePublicCall(t, a, id, "auto_model_router_catalog", map[string]any{})
 		if !strings.Contains(got, "models") {
@@ -290,31 +397,6 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal("actual plugin authoring guide missing", got)
 		}
 		return []string{"installed authoring tool dispatches native protocol guide without changing registry"}
-	case "office":
-		useSourceOfficeScripts(t)
-		got := releasePublicNative(t, a, "office_create", map[string]any{"path": "public-release.docx", "format": "docx", "content": map[string]any{"blocks": []any{map[string]any{"type": "paragraph", "text": "published plugin office verification"}}}})
-		if !strings.Contains(got, "已生成") {
-			t.Fatal(got)
-		}
-		raw, err := a.workspace.ReadFile("public-release.docx")
-		if err != nil || len(raw) < 4 || string(raw[:2]) != "PK" {
-			t.Fatal("real DOCX artifact not written", err)
-		}
-		bundle, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		document, err := bundle.Open("word/document.xml")
-		if err != nil {
-			t.Fatal(err)
-		}
-		xml, err := io.ReadAll(document)
-		document.Close()
-		if err != nil || !strings.Contains(string(xml), "published plugin office verification") {
-			t.Fatal("DOCX content did not match requested paragraph", err)
-		}
-		return []string{"actual installed native Office creates a real DOCX in the isolated workspace"}
-
 	case "archive-tools":
 		if err := a.workspace.WriteFile("fixture.txt", []byte("public archive round trip"), 0600); err != nil {
 			t.Fatal(err)

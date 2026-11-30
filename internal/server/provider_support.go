@@ -54,16 +54,17 @@ type supportBalance struct {
 	RefreshSeconds     int    `json:"refreshSeconds,omitempty"`
 }
 type supportCatalog struct {
-	Protocol  int               `json:"protocol"`
-	ID        string            `json:"id"`
-	Name      string            `json:"name"`
-	Revision  string            `json:"revision"`
-	Currency  string            `json:"currency"`
-	Sources   []string          `json:"sources"`
-	Providers []supportProvider `json:"providers"`
-	Models    []supportModel    `json:"models"`
-	Peak      *supportPeak      `json:"peak,omitempty"`
-	Balance   *supportBalance   `json:"balance,omitempty"`
+	Protocol       int               `json:"protocol"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Revision       string            `json:"revision"`
+	Currency       string            `json:"currency"`
+	Sources        []string          `json:"sources"`
+	Providers      []supportProvider `json:"providers"`
+	Models         []supportModel    `json:"models"`
+	Peak           *supportPeak      `json:"peak,omitempty"`
+	Balance        *supportBalance   `json:"balance,omitempty"`
+	AccountBalance string            `json:"accountBalance,omitempty"`
 }
 type supportQuote struct {
 	Tier      supportTier
@@ -132,6 +133,11 @@ func validateSupportCatalog(raw []byte) (*supportCatalog, error) {
 			}
 		}
 	}
+	if c.AccountBalance != "" {
+		if err := validatePlatformAccount(&c); err != nil {
+			return nil, err
+		}
+	}
 	if b := c.Balance; b != nil {
 		if b.Auth == "browser-page" || b.Format == "page-balance" {
 			if err := validatePageBalance(b); err != nil {
@@ -169,6 +175,13 @@ func validateSupportCatalog(raw []byte) (*supportCatalog, error) {
 	}
 	return &c, nil
 }
+
+const bailianWorkspaceSuffix = ".cn-beijing.maas.aliyuncs.com"
+
+func isBailianPlanHost(host string) bool {
+	return host == "coding.dashscope.aliyuncs.com" || host == "token-plan"+bailianWorkspaceSuffix
+}
+
 func supportMatches(c *supportCatalog, base string) bool {
 	u, e := url.Parse(base)
 	if e != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -181,9 +194,8 @@ func supportMatches(c *supportCatalog, base string) bool {
 		matched := strings.EqualFold(u.Hostname(), p.Host)
 		if p.WorkspaceRegion == "cn-beijing" {
 			host := strings.ToLower(u.Hostname())
-			suffix := ".cn-beijing.maas.aliyuncs.com"
-			label := strings.TrimSuffix(host, suffix)
-			matched = strings.HasSuffix(host, suffix) && label != "" && !strings.ContainsAny(label, ".:")
+			label := strings.TrimSuffix(host, bailianWorkspaceSuffix)
+			matched = !isBailianPlanHost(host) && strings.HasSuffix(host, bailianWorkspaceSuffix) && label != "" && !strings.ContainsAny(label, ".:")
 		}
 		if !matched {
 			continue
@@ -277,7 +289,11 @@ func (a *App) providerSupportLocked(base string) (*supportCatalog, *PluginManife
 			continue
 		}
 		c, e := validateSupportCatalog(raw)
-		if e != nil || !supportMatches(c, base) {
+		if e != nil {
+			continue
+		}
+		c = platformSupportForBase(c, base)
+		if c == nil {
 			continue
 		}
 		if owner != nil {

@@ -7,9 +7,9 @@ const schema=JSON.parse(fs.readFileSync('internal/server/web/settings-schema.jso
 const context=vm.createContext({window:{}});
 vm.runInContext(fs.readFileSync('internal/server/web/settings-navigation.js','utf8'),context);
 const navigation=context.window.AideSettingsNavigation;
-test('all settings remain reachable exactly once in seven ordered groups',()=>{
+test('all settings remain reachable exactly once in eight ordered groups',()=>{
  const model=navigation.build(schema),ids=model.groups.flatMap(group=>group.pages.map(page=>page.id));
- assert.deepEqual(model.groups.map(group=>group.id),['general','files','ai','assistant','communication','data','system']);
+ assert.deepEqual(model.groups.map(group=>group.id),['general','files','ai','assistant','communication','data','system','data-analysis']);
  assert.equal(ids.length,model.pages.length);assert.equal(new Set(ids).size,ids.length);
  for(const section of schema.sections){
   const page=navigation.resolve(model,section.id,'');assert.equal(page.sectionId,section.id);
@@ -18,6 +18,7 @@ test('all settings remain reachable exactly once in seven ordered groups',()=>{
  assert.equal(model.groups.find(group=>group.id==='system').pages.find(page=>page.id==='interface-tests').sectionId,'accessibility');
  assert.equal(model.groups.find(group=>group.id==='general').pages.some(page=>page.id==='interface-tests'),false);
  assert.deepEqual(model.groups.find(group=>group.id==='ai').pages.map(page=>page.id),['model-profiles','execution-policy','permissions','agent-management','computer-control']);
+ assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['network-usage','storage-usage']);
 });
 test('search finds pages by title and control while retaining group mapping',()=>{
  const model=navigation.build(schema);
@@ -28,7 +29,7 @@ test('search finds pages by title and control while retaining group mapping',()=
  assert.equal(navigation.search(model,'  ').length,0);
 });
 test('every schema control has a renderer and key API routes exist',()=>{
- const app=fs.readFileSync('internal/server/web/app.js','utf8');
+ const app=require('./fixtures/app-source.cjs').readAppSource();
  const server=fs.readFileSync('internal/server/server.go','utf8');
  for(const section of schema.sections)for(const page of section.children||[section])for(const control of page.controls||[]){
   const type=control.type;
@@ -47,7 +48,7 @@ test('new sections and unknown legacy links have a safe reachable destination',(
  assert.equal(navigation.resolve(model,'permissions','').id,'permissions');
 });
 test('advanced controls initialize once only after expansion and keep original renderer',()=>{
- const source=fs.readFileSync('internal/server/web/app.js','utf8');let renders=0;
+ const source=require('./fixtures/app-source.cjs').readAppSource();let renders=0;
  function el(tag,className,text){return {tag,className,text,children:[],events:{},append(...nodes){this.children.push(...nodes)},addEventListener(name,fn){this.events[name]=fn}};}
  const ctx=vm.createContext({el,t:x=>x,console,window:{},settingsPanel:{refreshers:[]},requestAnimationFrame:fn=>fn(),controlRenderers:{fixture:control=>{renders++;assert.equal(control.id,'kept');return el('input')}}});
  vm.runInContext(source.slice(source.indexOf('function renderControlsInto('),source.indexOf('function renderSettingsSheet()')),ctx);
@@ -59,7 +60,7 @@ test('appearance uses independent palette and mode with unchanged stored values'
  assert.deepEqual(controls.filter(c=>['palette','theme'].includes(c.id)).map(c=>c.id),['palette','theme']);
  assert.deepEqual(controls.find(c=>c.id==='palette').options.map(x=>x.value),['comfort','green','professional','modern']);
  assert.deepEqual(controls.find(c=>c.id==='theme').options.map(x=>x.value),['light','dark','system']);
- const app=fs.readFileSync('internal/server/web/app.js','utf8');
+ const app=require('./fixtures/app-source.cjs').readAppSource();
  assert(!app.includes('前往模型设置配置厂商与密钥'));
 });
 test('modern palette persists and immediately changes the document theme attribute',()=>{
@@ -76,8 +77,34 @@ test('modern palette persists and immediately changes the document theme attribu
  vm.runInNewContext(fs.readFileSync('internal/server/web/settings-init.js','utf8'),{window:legacyBrowser,document:{documentElement:{setAttribute:(k,v)=>legacyAttributes[k]=v}},Event:class{}});
  assert.equal(legacyAttributes['data-palette'],'modern');assert.equal(legacyBrowser.aideUI.get('palette'),'modern');
 });
+test('motion profile adapts to device capacity and Save-Data without overriding reduced motion',()=>{
+ const run=({memory=8,cores=8,saveData=false}={})=>{
+  const attributes={},values={};
+  const connection={saveData,addEventListener(type,fn){this[`on${type}`]=fn;}};
+  const navigator={deviceMemory:memory,hardwareConcurrency:cores,language:'en-US',connection};
+  const motion={matches:false,addEventListener(type,fn){this.onchange=fn;}};
+  const browser={navigator,localStorage:{getItem:k=>values[k]??null,setItem:(k,v)=>values[k]=v,removeItem:k=>delete values[k]},dispatchEvent(){},matchMedia:q=>q.includes('reduced-motion')?motion:({matches:false,addEventListener(){}}),addEventListener(){}};
+  vm.runInNewContext(fs.readFileSync('internal/server/web/settings-init.js','utf8'),{window:browser,navigator,document:{documentElement:{setAttribute:(k,v)=>attributes[k]=v,getAttribute:k=>attributes[k]}},Event:class{}});
+  return {attributes,connection,motion,ui:browser.aideUI};
+ };
+ assert.equal(run().attributes['data-motion-profile'],'full');
+ assert.equal(run({cores:4}).attributes['data-motion-profile'],'balanced');
+ assert.equal(run({memory:2}).attributes['data-motion-profile'],'minimal');
+ const constrained=run({saveData:true});assert.equal(constrained.attributes['data-motion-profile'],'minimal');
+ constrained.connection.saveData=false;constrained.connection.onchange();
+ assert.equal(constrained.attributes['data-motion-profile'],'full','disabling Save-Data restores the device profile');
+ assert.equal(constrained.ui.scrollBehavior(),'smooth');
+ constrained.attributes['data-motion-profile']='minimal';
+ constrained.ui.set('palette','green');
+ assert.equal(constrained.ui.scrollBehavior(),'instant','palette changes preserve a performance downgrade');
+ constrained.attributes['data-motion-profile']='full';
+ constrained.motion.matches=true;constrained.motion.onchange();
+ assert.equal(constrained.ui.scrollBehavior(),'instant','system reduced motion applies immediately');
+ constrained.motion.matches=false;constrained.motion.onchange();
+ assert.equal(constrained.ui.scrollBehavior(),'smooth');
+});
 test('opening voice settings never requests microphone permission; explicit refresh stops its temporary track',async()=>{
- const source=fs.readFileSync('internal/server/web/app.js','utf8');let permissions=0,stopped=0;
+ const source=require('./fixtures/app-source.cjs').readAppSource();let permissions=0,stopped=0;
  function el(tag,className,text){return {tag,className,text,children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}};}
  const ctx=vm.createContext({el,t:x=>x,state:{config:{}},action:fn=>fn,navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:'audioinput',deviceId:'mic',label:permissions?'Microphone':''}],getUserMedia:async()=>{permissions++;return {getTracks:()=>[{stop(){stopped++}}]}}}}});
  vm.runInContext(source.slice(source.indexOf('function renderVoiceInputSourceControl()'),source.indexOf("controlRenderers['voice-input-source']")),ctx);

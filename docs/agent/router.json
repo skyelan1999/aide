@@ -95,6 +95,7 @@
         ],
         "verification": [
           "bash -n 检查涉及的 shell 脚本",
+          "每次启动全量 Release（含无 tag 候选）前按 WORKFLOW.md 核查全部文档，更新受影响内容，通过 python3 scripts/check_docs.py，将更新纳入候选并记录结果",
           "仅按用户授权执行构建、发布或推送"
         ]
       },
@@ -281,6 +282,11 @@
       ],
       [
         "node",
+        "--test",
+        "scripts/i18n-lazy.test.cjs"
+      ],
+      [
+        "node",
         "scripts/test_i18n_coverage.cjs"
       ],
       [
@@ -310,6 +316,10 @@
       [
         "node",
         "scripts/ui-response-latency.test.cjs"
+      ],
+      [
+        "node",
+        "scripts/session-history-window.test.cjs"
       ],
       [
         "node",
@@ -354,6 +364,10 @@
       [
         "node",
         "scripts/attachment-source-label.test.cjs"
+      ],
+      [
+        "node",
+        "scripts/composer-attachment.test.cjs"
       ],
       [
         "node",
@@ -468,6 +482,15 @@
       [
         "node",
         "scripts/markdown-code.test.cjs"
+      ],
+      [
+        "node",
+        "--test",
+        "scripts/markdown-lazy-languages.test.cjs"
+      ],
+      [
+        "node",
+        "scripts/cmake-render.test.cjs"
       ],
       [
         "node",
@@ -1603,6 +1626,10 @@
       ],
       [
         "python3",
+        "scripts/test_startup_readiness.py"
+      ],
+      [
+        "python3",
         "scripts/test_macos_desktop.py"
       ],
       [
@@ -1630,6 +1657,11 @@
       [
         "node",
         "scripts/experience-runtime.test.cjs"
+      ],
+      [
+        "node",
+        "--test",
+        "scripts/settings-navigation.test.cjs"
       ],
       [
         "node",
@@ -1731,8 +1763,37 @@
         "scripts/browser-usability-audit.cjs"
       ],
       [
+        "node",
+        "scripts/file-click-open-window.test.cjs"
+      ],
+      [
         "python3",
-        "scripts/test_office_engine_install.py"
+        "scripts/test_python_static_check.py"
+      ],
+      [
+        "python3",
+        "scripts/test_cad_sdk_python.py"
+      ],
+      [
+        "python3",
+        "scripts/test_cad_dxf_dimensions.py"
+      ],
+      [
+        "python3",
+        "scripts/test_cad_step_curve_check.py"
+      ],
+      [
+        "node",
+        "--test",
+        "scripts/codex-host-control.test.cjs"
+      ],
+      [
+        "python3",
+        "scripts/test_build_network.py"
+      ],
+      [
+        "python3",
+        "scripts/test_license_component_control.py"
       ]
     ],
     "full": [

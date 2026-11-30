@@ -30,6 +30,18 @@ Aide「插件」侧栏增加「已安装 / 市场」。保留上传、设置、�
 
 2026-11-12 发行准备将宿主离线目录与冻结清单同步到市场 `7a7aa3d8912471ee53391d307b8c88ac74146726`：32 个公开包条目（含已迁移的 computer-control 历史包）及 3 个私有展示条目。SQLite 1.0.3、StarLink 0.1.6 的市场最低宿主为 0.1.19.0 RC1；Terminal 为 1.8.1、Professional Resume 为 0.1.1。旧包保留，私有展示不含公开安装包。完整 Delivery 必须按确切版本重新安装和验收，旧 31 包收据不能替代本轮结果。下文“首批”是原始目录设计记录。
 
+RC6 候选的离线目录和冻结清单锁定至市场 `5d8971fdadb58a0e7b5704470aea865bedb064e8`。38 个公开下载包的实际发布 ZIP 已通过字节数、SHA-256、manifest 及入口检查；PjPlan 仍是私有展示而非公开包。Compare、PPCustomer、PPLeaderShip、ProfessionalProject 的下载公开不等于授权公开。维护者确认 RC6 复用四款插件已有专项测试，不重复其激活回归；已核对历史市场合并快照与当前冻结清单的插件 ID、版本、包路径、字节数和 SHA-256 全部一致：
+
+| 插件 | 可复用的专项证据 | 证据边界 |
+| --- | --- | --- |
+| Compare 0.5.0 | [市场发布 PR](https://github.com/skyelan1999/aide-pkg-shop/pull/76)、[目录 CI](https://github.com/skyelan1999/aide-pkg-shop/actions/runs/45859685995) | 证明新版薄包和发行资产已核对；不以 0.4.x 的激活记录替代 0.5.0。 |
+| PPCustomer 0.3.7 | [发行与验收记录](https://github.com/skyelan1999/aide-pkg-shop/pull/51) | 覆盖浏览器下载、新旧申请格式和授权校验；不等同于全部受保护的项目操作回归。 |
+| ProfessionalProject 0.4.20、PPLeaderShip 0.1.3 | [发行与验收记录](https://github.com/skyelan1999/aide-pkg-shop/pull/53) | 覆盖正式客户端包、原生 Aide、设备申请命名与授权组件；不等同于两套架构的全部激活业务操作。 |
+
+本轮安装记录不标记为激活功能通过。发布门禁、商业授权边界和旧标签均不变。 带发行标签的任务在开始构建前、创建发行草稿前以及公开发行前分别核对线上市场 main 与冻结清单；无标签验证不会发布。RC6 的无标签全量演练在只读作业中汇总双架构包、宿主和浏览器证据并校验实际发行资产；不会创建标签、草稿或 Release。
+
+常规推送/PR 和全量 Delivery 的源码预检会核对内置目录、冻结安装清单和市场 API 返回的条目。Compare、ProfessionalProject 等可公开下载的商业客户端不等于无需激活；PjPlan 的私有展示不提供安装包。已退役或转为内置的插件不在市场展示，也不能从市场下载或安装。源码预检先于双架构构建，不替代后续原生和插件验收。 [Compare 市场修复](https://github.com/skyelan1999/aide-pkg-shop/pull/77) 将功能介绍与宿主能力要求分开，插件包、最低版本与离线授权不变；完整验收使用同一发布 ZIP 走商城兼容性与安装接口。 RC5 的双架构日志显示 38 个包全部验包并安装，但发行脚本与验收程序使用了不同的专项证据变量名，导致四款商业插件的功能项被误判为缺失，发行未公开。修正后的源码预检检查 Python 脚本到 Go 验收程序的实际参数交接；可复用证据仍由发行范围、市场修订和包摘要单独约束。
+
 官方受控仓库保存目录与不可变命名的 ZIP：`packages/<id>/<version>-<digest-prefix>.zip`。首批23个插件共120983字节，来自审阅过的 Aide 源码 `4dc9a7b0b01fef6ac3550b0b0fcf97db42d45f94`。此版用仓库和 Pages 直接分发小包，未创建或声称存在 Releases 附件。
 
 市场仓库 `scripts/build_catalog.py --aide ../aide --ref <sha>` 只读取该提交的受控插件文件，补充根 LICENSE，按固定排序/时间戳打包，执行宿主的独立入口校验，生成目录与摘要。不得从本地插件注册表、设置或缓存打包。`verify_catalog.py` 核对每个包及 manifest，并只将网站、目录和被引用的包复制到 `public/`。Pages workflow 发布该目录。
@@ -39,14 +51,14 @@ Aide「插件」侧栏增加「已安装 / 市场」。保留上传、设置、�
 ## 服务端流程
 
 - `GET /api/plugin-market[?refresh=1]`：获取目录、已安装状态、兼容性、目录修订号和工作空间修订号。10分钟目录缓存；首次/过期浏览先返回已验证缓存或随宿主打包的固定目录，显式 `stale=true`，客户端在卡片展示后再请求刷新；远端失败时仍可浏览。
-- `GET /api/plugin-market/{id}/download?revision=<sha>`：下载被审阅的目录版本中的包，返回 ZIP 与 `X-Content-SHA256`。
+- `GET /api/plugin-market/{id}/download?revision=<sha>&version=<version>&sha256=<digest>` 下载时返回 ZIP 与 `X-Content-SHA256`。目录刷新后，当前官方目录的插件 ID、版本和包摘要均与已核对的包一致时，仍可下载。仅提供目录修订号的客户端沿用原有的严格修订号匹配。
 - `POST /api/plugin-market/{id}/install`：请求包含 `revision/version/sha256/workspace/workspaceRevision`，不接受外部下载 URL。服务端重新匹配目录及工作空间，执行下载、校验与安装/更新。
 
 目录来源固定为 `skyelan1999/aide-pkg-shop`。服务端先取得 main 的提交 SHA，再从同一 SHA 读取目录和包；不会逐文件跟随移动的 main。目录最多200项/2MiB；包最多24MiB，继续沿用现有 ZIP 路径、文件数、展开大小、manifest/入口校验。
 
 首次市场安装在临时目录运行宿主加载探测，检查新增能力与现有插件的兼容；确认通过才登记到现有安装流程。安装收据记住包摘要及市场升级来源。更新复用 `upgradePlugin` 的候选目录、依赖探测、设置/启用/数据保留、备份和恢复日志；市场来源的已安装插件也可从原「升级」按钮检查目录。
 
-`AIDE_DATA/cache/plugin-market/` 保存目录和已核对 ZIP；默认 Docker 对应持久数据卷。每次重用 ZIP 仍核对摘要和大小。缓存最多64包/256MiB，满后明确报错，不自动删除已存在文件。`os.Root` 限定缓存写入范围。
+`AIDE_DATA/cache/plugin-market/` 保存目录和已核对 ZIP；默认 Docker 对应持久数据卷。每次重用 ZIP 仍核对摘要和大小。缓存最多64包/256MiB。已满时直接返回核对通过的包并保留现有缓存。`os.Root` 限定缓存写入范围。
 
 ## 权限与边界
 

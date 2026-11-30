@@ -8,14 +8,71 @@ function fixture(response={protocol:1,url:'/plugin-workbench/'+'a'.repeat(64)}){
  class MessageChannel{constructor(){const make=()=>({received:[],closed:false,start(){},close(){this.closed=true;},postMessage(value){this.other.received.push(value);return this.other.onmessage?.({data:value});}});this.port1=make();this.port2=make();this.port1.other=this.port2;this.port2.other=this.port1;}}
  const urls=new Set();const urlAPI={createObjectURL(){const u='blob:test-'+urls.size;urls.add(u);return u;},revokeObjectURL(u){urls.delete(u);}};
  class MutationObserver{constructor(fn){themeChange=fn;}observe(){}disconnect(){themeChange=null;}}
- const window={confirm:()=>confirmResult,open:(...args)=>opened.push(args),addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]},ctx={window,document,MutationObserver,getComputedStyle:()=>({getPropertyValue:()=>root.dataset.theme==='light'?'#f2f3f5':'#202328'}),requestAnimationFrame:fn=>(fn(),1),cancelAnimationFrame:()=>{},AbortController,MessageChannel,ArrayBuffer,Blob,URLSearchParams,encodeURIComponent,URL:urlAPI,crypto:{randomUUID:()=>"speech-session"},setTimeout:()=>1,clearTimeout:()=>{},setInterval:f=>(interval=f,1),clearInterval:()=>{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../internal/server/web/plugin-workbench.js'),'utf8'),ctx);
- return{modal:value=>modal=value,confirm:value=>confirmResult=value,opened,window,root,themeChange:()=>themeChange?.(),controller:window.AidePluginWorkbench,urls,nodes,events,focus,errors,services:{api:async()=>response,t:x=>x,toast:x=>errors.push(x),blocked:()=>blocked,scope:()=>scope,enabled:()=>enabled},tick:()=>interval(),block:()=>blocked=true,changeScope:()=>scope='two',disable:()=>enabled=false};
+ const window={confirm:()=>confirmResult,open:(...args)=>opened.push(args),addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]},navigator={userActivation:{isActive:false}},ctx={window,navigator,document,MutationObserver,getComputedStyle:()=>({getPropertyValue:()=>root.dataset.theme==='light'?'#f2f3f5':'#202328'}),requestAnimationFrame:fn=>(fn(),1),cancelAnimationFrame:()=>{},AbortController,MessageChannel,ArrayBuffer,Blob,TextDecoder,URLSearchParams,encodeURIComponent,URL:urlAPI,crypto:{randomUUID:()=>"speech-session"},setTimeout:()=>1,clearTimeout:()=>{},setInterval:f=>(interval=f,1),clearInterval:()=>{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../internal/server/web/plugin-workbench.js'),'utf8'),ctx);
+ return{activate:()=>navigator.userActivation.isActive=true,modal:value=>modal=value,confirm:value=>confirmResult=value,opened,window,root,themeChange:()=>themeChange?.(),controller:window.AidePluginWorkbench,urls,nodes,events,focus,errors,services:{api:async()=>response,t:x=>x,toast:x=>errors.push(x),blocked:()=>blocked,scope:()=>scope,enabled:()=>enabled},tick:()=>interval(),block:()=>blocked=true,changeScope:()=>scope='two',disable:()=>enabled=false};
 }
 const plugin={id:'test',enabled:true,workbench:{protocol:1,title:'Test'}};
 test('workbench uses sandbox without same-origin or credentials and close unloads the frame',async()=>{const f=fixture();await f.controller.open(plugin,f.services);const frame=f.nodes.find(n=>n.tag==='iframe');assert.equal(frame.attributes.sandbox,'allow-scripts allow-downloads');assert.equal(frame.attributes.allow,'fullscreen *');assert.equal(frame.attributes.allowfullscreen,'');assert.equal(frame.src,'/plugin-workbench/'+'a'.repeat(64));f.controller.close();assert.equal(frame.src,'about:blank');assert.equal(f.focus.count,1);});
 test('lock, scope changes, disabled plugins and Escape close the active workbench',async()=>{for(const action of ['block','changeScope','disable']){const f=fixture();await f.controller.open(plugin,f.services);f[action]();f.tick();assert.equal(f.nodes.find(n=>n.tag==='iframe').src,'about:blank');}const f=fixture();await f.controller.open(plugin,f.services);f.events.keydown({key:'Escape',preventDefault(){}});assert.equal(f.nodes.find(n=>n.tag==='iframe').src,'about:blank');});
 test('Escape dismissing a native help dialog cannot unload its workbench',async()=>{const f=fixture();await f.controller.open(plugin,f.services);const frame=f.nodes.find(n=>n.tag==='iframe'),src=frame.src;f.modal(true);f.events.keydown({key:'Escape',preventDefault(){}});assert.equal(frame.src,src);f.modal(false);f.events.keydown({key:'Escape',preventDefault(){}});assert.equal(frame.src,'about:blank');});
 test('workbench refuses arbitrary routes returned by a broken API',async()=>{for(const url of ['https://evil.invalid/','/api/config','/plugin-workbench/short']){const f=fixture({protocol:1,url});await f.controller.open(plugin,f.services);assert.equal(f.errors.length,1);assert.equal(f.nodes.find(n=>n.tag==='iframe').src,'about:blank');}});
+
+test('declared static views open in an owned browser popup only after user activation',async()=>{
+ const f=fixture({...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'report',kind:'static'}]}});
+ await f.controller.open(bridgePlugin,f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');
+ f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
+ const handshake=frame.contentWindow.messages[0],port=handshake.ports[0];
+ assert(handshake.data.capabilities.includes('window.open'));
+ const route='/plugin-window/'+'c'.repeat(64);
+ let requested=0,popup=null;
+ f.services.api=async(url,options)=>{
+  if(options.method==='DELETE')return {};
+  requested++;
+  const req=JSON.parse(options.body);assert.equal(req.arguments.view,'report');
+  return {requestId:req.requestId,status:'result',result:{protocol:1,url:route}};
+ };
+ f.window.open=()=>popup={opener:f.window,closed:false,location:{replace(value){popup.route=value;}},close(){this.closed=true;}};
+ const send=(id,args)=>port.postMessage({protocol:1,requestId:id,method:'window.open',arguments:args});
+ await send('no_gesture',{view:'report'});
+ assert.equal(port.received.at(-1).result.windowOpened,false);assert.equal(requested,0);
+ f.activate();
+ await send('unknown',{view:'unregistered'});
+ await send('port',{view:'report',viewerPort:5700});
+ assert.equal(requested,0);assert(!popup);
+ await send('allowed',{view:'report'});
+ assert.equal(requested,1);assert.equal(popup.opener,null);assert.equal(popup.route,route);
+ assert.equal(port.received.at(-1).result.windowOpened,true);
+ assert(!JSON.stringify(port.received.at(-1)).includes(route));
+ f.changeScope();f.tick();
+ assert(popup.closed);
+});
+
+test('native detached viewer accepts only the scoped route and closes with the workbench',async()=>{
+ const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'graphics',kind:'viewer'}]}};
+ const f=fixture(response);f.activate();
+ const handles=[],closed=[];
+ f.window.AideNativeWorkbenchWindow={async open(url){handles.push(url);return {id:'native-handle'};},async close(id){closed.push(id);}};
+ await f.controller.open({...bridgePlugin,id:'terminal'},f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');
+ f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
+ const port=frame.contentWindow.messages[0].ports[0];
+ const prefix='/plugin-viewer/'+'c'.repeat(64);
+ let valid=false;
+ f.services.api=async(url,options)=>{
+  if(options.method==='DELETE')return {};
+  const req=JSON.parse(options.body);
+  return {requestId:req.requestId,status:'result',result:{protocol:1,url:prefix+'/window',fallbackUrl:valid?prefix+'/websockify':'/api/config'}};
+ };
+ const send=id=>port.postMessage({protocol:1,requestId:id,method:'window.open',arguments:{view:'graphics',viewerPort:5700}});
+ await send('invalid');
+ assert.deepEqual(handles,[]);
+ valid=true;await send('valid');
+ assert.deepEqual(handles,[prefix+'/window']);
+ assert.equal(port.received.at(-1).result.windowOpened,true);
+ assert.equal(port.received.at(-1).result.fallbackUrl,undefined);
+ f.controller.close();assert.deepEqual(closed,['native-handle']);
+});
 
 const bridgePlugin={...plugin,workbench:{...plugin.workbench,tools:['own_tool']}};
 const bridgeResponse={protocol:1,url:'/plugin-workbench/'+'a'.repeat(64),bridge:{protocol:1,instanceId:'a'.repeat(64),tools:['own_tool']}};
@@ -91,6 +148,17 @@ test('daemon detach closes the view immediately and drains one dispatched call; 
 test('page exit revokes its own bridge and unloads the sandbox',async()=>{const f=fixture(bridgeResponse);const calls=[];const api=f.services.api;f.services.api=async(url,options)=>{calls.push({url,options});return api(url,options);};await f.controller.open(bridgePlugin,f.services);f.events.pagehide();assert.equal(f.nodes.find(n=>n.tag==='iframe').src,'about:blank');const deleted=calls.find(c=>c.url.endsWith('/'+ 'a'.repeat(64)));assert.equal(deleted.options.method,'DELETE');assert.equal(deleted.options.keepalive,true);});
 
 test('workbench stays embedded without new-tab controller',async()=>{const f=fixture();assert.equal(f.controller.openTab,undefined);await f.controller.open(plugin,f.services);assert(f.nodes.some(n=>n.tag==='iframe'));f.controller.close();});
+test('preload stays hidden, opens no page and the next click reveals the same sandbox',async()=>{
+ const f=fixture(),opened=[];let calls=0;const api=f.services.api;f.services.api=async(...args)=>{calls++;return api(...args);};f.services.openPage=(...args)=>opened.push(args);
+ assert.equal(await f.controller.preload(plugin,f.services),true);
+ const host=f.nodes.find(n=>n.tag==='section'&&n.className==='plugin-workbench'),frame=f.nodes.find(n=>n.tag==='iframe');
+ assert.equal(host.hidden,true);assert.equal(frame.src,'/plugin-workbench/'+'a'.repeat(64));assert.equal(opened.length,0);assert.equal(calls,1);
+ assert.equal(await f.controller.open(plugin,f.services),true);assert.equal(host.hidden,false);assert.equal(opened.length,0);assert.equal(calls,1);f.controller.close();assert.equal(frame.src,'about:blank');
+});
+test('preload never replaces a visible workbench or reveals a different plugin',async()=>{
+ const f=fixture();await f.controller.open(plugin,f.services);const host=f.nodes.find(n=>n.tag==='section'&&n.className==='plugin-workbench'),frame=f.nodes.find(n=>n.tag==='iframe'),src=frame.src;
+ assert.equal(await f.controller.preload({...plugin,id:'other'},f.services),false);assert.equal(host.hidden,false);assert.equal(frame.src,src);assert.equal(f.controller.reveal('other'),false);f.controller.close();
+});
 
 test('file selection hints contain only validated source paths and no credentials',async()=>{
  const f=fixture(bridgeResponse);f.services.selection={left:{source:'workspace',path:'docs/a.txt',directory:false,token:'secret'},right:{source:'source:ref',path:'b.txt',directory:false},settings:{password:'secret'}};
@@ -182,4 +250,76 @@ test('manual source selection requires the host grant and keeps commit on truste
   if(grant){await port.postMessage({protocol:1,requestId:'stage',method:'document.save.request',arguments:{}});const save=f.nodes.find(n=>n.textContent==='保存到所选文件');assert(save&&!save.hidden);const count=calls.length;await port.postMessage({protocol:1,requestId:'forged',method:'document.save.commit',arguments:{}});assert.equal(calls.length,count);await save.onclick({isTrusted:false});assert.equal(calls.length,count);await save.onclick({isTrusted:true});assert.equal(calls.at(-1).method,'document.save.commit');assert.equal(port.received.at(-1).event,'document.saved');}
   f.controller.close(true);
  }
+});
+
+test('Terminal output reaches the frame while the regular input call is pending',async()=>{
+ const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,terminalOutput:true}};
+ const f=fixture(response),terminal={...bridgePlugin,id:'terminal'};
+ await f.controller.open(terminal,f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');
+ f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1,requestIds:'monotonic'}});
+ const handshake=frame.contentWindow.messages[0],port=handshake.ports[0],session='a'.repeat(24);
+ assert(handshake.data.capabilities.includes('terminal.output'));
+ assert(!JSON.stringify(handshake.data).includes(response.bridge.instanceId));
+ let streamOptions,finishInput;
+ const wire=new TextEncoder().encode(JSON.stringify({output:{id:session,start:1,data:'YQ==',offset:2,reset:false,more:false}})+'\n');
+ const chunks=[wire.slice(0,19),wire.slice(19)];
+ f.services.api=(url,options)=>{
+  if(url.endsWith('/call'))return new Promise(resolve=>finishInput=resolve);
+  if(options.method==='DELETE')return Promise.resolve();
+  assert.equal(url,'/plugins/terminal/workbench/'+response.bridge.instanceId+'/terminal-output?session='+session+'&offset=1');
+  assert.equal(options.raw,true);assert.equal(options.redirect,'error');streamOptions=options;
+  return Promise.resolve({headers:{get:()=> 'application/x-ndjson; charset=utf-8'},body:{getReader:()=>({
+   read:()=>chunks.length?Promise.resolve({value:chunks.shift()}):new Promise(resolve=>options.signal.addEventListener('abort',()=>resolve({done:true}),{once:true})),
+   cancel:()=>Promise.resolve(),
+  })}});
+ };
+ const pending=port.postMessage({protocol:1,requestId:'r_1',method:'tool.call',tool:'own_tool'});
+ await port.postMessage({protocol:1,requestId:'r_2',method:'terminal.output.start',arguments:{id:session,offset:1,subscription:5}});
+ await new Promise(resolve=>setImmediate(resolve));
+ const output=port.received.find(value=>value.event==='terminal.output');
+ assert.equal(output.subscription,5);assert.equal(output.output.data,'YQ==');
+ assert(!port.received.some(value=>value.requestId==='r_1'));
+ await port.postMessage({protocol:1,requestId:'r_3',method:'terminal.output.stop',arguments:{subscription:5}});
+ assert(streamOptions.signal.aborted);assert(!port.received.some(value=>value.event==='terminal.output.end'));
+ finishInput({requestId:'r_1',status:'result',result:{}});await pending;
+ f.controller.close();
+});
+
+test('Terminal output resumes at the forwarded offset when the previous reader ends during renewal',async()=>{
+ const first='a'.repeat(64),second='b'.repeat(64),session='d'.repeat(24);
+ const f=fixture({...bridgeResponse,bridge:{...bridgeResponse.bridge,instanceId:first,terminalOutput:true}});
+ await f.controller.open({...bridgePlugin,id:'terminal'},f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');
+ f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1,requestIds:'monotonic'}});
+ const port=frame.contentWindow.messages[0].ports[0],streams=[];
+ let finishRenewal;
+ f.services.api=(url,options)=>{
+  if(url.endsWith('/renew'))return new Promise(resolve=>finishRenewal=resolve);
+  if(url.endsWith('/call'))return Promise.resolve({requestId:JSON.parse(options.body).requestId,status:'result',result:{}});
+  if(options.method==='DELETE')return Promise.resolve();
+  streams.push({url,signal:options.signal});
+  const start=streams.length===1?0:1;
+  const line={output:{id:session,start,data:start?'Yg==':'YQ==',offset:start+1,reset:false,more:false}};
+  let chunk=new TextEncoder().encode(JSON.stringify(line)+'\n');
+  return Promise.resolve({headers:{get:()=> 'application/x-ndjson'},body:{getReader:()=>({
+   read(){if(chunk){const value=chunk;chunk=null;return Promise.resolve({value});}return new Promise(resolve=>options.signal.addEventListener('abort',()=>resolve({done:true}),{once:true}));},
+   cancel:()=>Promise.resolve(),
+  })}});
+ };
+ await port.postMessage({protocol:1,requestId:'r_1',method:'terminal.output.start',arguments:{id:session,offset:0,subscription:3}});
+ for(let i=2;i<102;i++)await port.postMessage({protocol:1,requestId:'r_'+i,method:'tool.call',tool:'own_tool'});
+ const pending=port.postMessage({protocol:1,requestId:'r_102',method:'tool.call',tool:'own_tool'});
+ assert(streams[0].signal.aborted);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(!port.received.some(value=>value.event==='terminal.output.end'));
+ finishRenewal({protocol:1,instanceId:second});await pending;
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(streams.map(stream=>stream.url),[
+  '/plugins/terminal/workbench/'+first+'/terminal-output?session='+session+'&offset=0',
+  '/plugins/terminal/workbench/'+second+'/terminal-output?session='+session+'&offset=1',
+ ]);
+ assert.deepEqual(port.received.filter(value=>value.event==='terminal.output').map(value=>[value.subscription,value.output.data]),[[3,'YQ=='],[3,'Yg==']]);
+ assert(!port.received.some(value=>value.event==='terminal.output.end'));
+ f.controller.close();
 });
