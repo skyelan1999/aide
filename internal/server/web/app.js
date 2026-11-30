@@ -2716,12 +2716,121 @@ function renderClarification(run, box, inTaskHub = false) {
     disable(clarificationSubmissions.has(key));
     box.append(card);
 }
+// Quote metadata rides in the editable prompt, using the existing draft, queue
+// and history paths. Only rendered sources in the active session are addressable.
+function sessionQuoteSource(node, sessionId, runId, kind, id, content) {
+    const quotes = window.AideSessionQuotes;
+    if (!quotes || typeof content !== 'string' || !content.trim())
+        return;
+    const token = quotes.key(sessionId, runId, kind, id);
+    if (!token)
+        return;
+    node.dataset.quoteSource = token;
+    const scope = recoveryScope();
+    const label = t(kind === 'stage' || kind === 'step' ? '引用阶段输出（仅作为上下文）' : '引用用户输入（仅作为上下文）');
+    const button = el('button', 'quiet session-quote-action', t('引用此条'));
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.onclick = () => {
+        if (lockScreen.locked || state.pendingSessionId || state.session?.id !== sessionId || recoveryScope() !== scope || !button.isConnected)
+            return;
+        const prompt = $('prompt');
+        if (!prompt || prompt.disabled || prompt.readOnly)
+            return;
+        const excerpt = quotes.insert(token, label, content);
+        if (!excerpt)
+            return;
+        const draft = prompt.value.replace(/\s+$/u, '');
+        const next = draft ? draft + '\n\n' + excerpt : excerpt;
+        if (composerByteLength(next) > PROMPT_MAX_BYTES) {
+            toast(t('引用未添加：任务描述超过长度限制'));
+            return;
+        }
+        prompt.value = next;
+        prompt.focus();
+        prompt.setSelectionRange(next.length, next.length);
+        prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    return button;
+}
+async function revealSessionQuote(token, sessionId) {
+    const quotes = window.AideSessionQuotes;
+    const scope = recoveryScope();
+    if (lockScreen.locked || state.pendingSessionId || state.session?.id !== sessionId || !quotes?.belongs(token, sessionId))
+        return;
+    const find = () => Array.from($('timeline').querySelectorAll('[data-quote-source]')).find(node => node.dataset.quoteSource === token);
+    let source = find();
+    if (!source && state.session?.hasOlder && state.historyLimit < 2000 && !sessionHistoryLoading) {
+        sessionHistoryLoading = true;
+        state.historyLimit = 2000;
+        state.historyScroll = true;
+        try {
+            await selectSession(sessionId);
+        }
+        catch (error) {
+            if (!lockScreen.locked && state.session?.id === sessionId)
+                toast(error.message);
+            return;
+        }
+        finally {
+            sessionHistoryLoading = false;
+        }
+        if (lockScreen.locked || state.pendingSessionId || state.session?.id !== sessionId || recoveryScope() !== scope)
+            return;
+        source = find();
+    }
+    if (!source) {
+        toast(t('原文未找到，引用摘录仍可阅读'));
+        return;
+    }
+    for (let ancestor = source.parentElement; ancestor && ancestor !== $('timeline'); ancestor = ancestor.parentElement) {
+        if (ancestor instanceof HTMLDetailsElement)
+            ancestor.open = true;
+    }
+    source.setAttribute('tabindex', '-1');
+    source.focus({ preventScroll: true });
+    source.scrollIntoView({ block: 'center', behavior: 'auto' });
+}
+function renderSessionQuoteInput(node, text, sessionId) {
+    const quotes = window.AideSessionQuotes;
+    if (!quotes || !text?.includes('[aide-quote:')) {
+        node.textContent = text || '';
+        return;
+    }
+    for (const part of quotes.parts(text)) {
+        if (part.type === 'text') {
+            if (part.text.trim())
+                node.append(el('div', 'session-quote-user-copy', part.text));
+            continue;
+        }
+        const quote = el('blockquote', 'session-quote-card');
+        const title = t(part.kind === 'stage' || part.kind === 'step' ? '引用阶段输出' : '引用用户输入');
+        const top = el('div', 'session-quote-card-header');
+        top.append(el('strong', '', title));
+        if (quotes.belongs(part.token, sessionId)) {
+            const jump = el('button', 'quiet', t('返回原文'));
+            jump.type = 'button';
+            jump.onclick = () => void revealSessionQuote(part.token, sessionId);
+            top.append(jump);
+        }
+        quote.append(top, el('div', 'session-quote-excerpt', part.text));
+        node.append(quote);
+    }
+}
 // Accepted interjections render as the same user bubble as the original prompt;
 // chat mode places them by timestamp (see AideSessionTimeline), other modes keep
 // them right after the prompt. Queued items stay in the queue UI.
 function timelineClock(value) { return window.AideSessionTimeline?.clock?.(value) || ''; }
-function timelineBubble(entry, el, t) {
-    const bubble = el('div', 'user-message steer-message', entry.content);
+function timelineBubble(entry, el, t, run) {
+    const bubble = el('div', 'user-message steer-message');
+    const sid = state.session?.id;
+    renderSessionQuoteInput(bubble, entry.content, sid);
+    const at = run?.steers?.[entry.index]?.at || '';
+    const ref = window.AideSessionQuotes?.fingerprint(String(at) + '\n' + entry.content);
+    const quote = ref ? sessionQuoteSource(bubble, sid, run?.id, 'steer', ref, entry.content) : undefined;
+    if (quote)
+        bubble.append(quote);
     bubble.dataset.steerIndex = String(entry.index);
     if (entry.assistantManaged)
         bubble.prepend(el('span', 'run-origin-label', t('助理代发')));
@@ -2730,7 +2839,7 @@ function timelineBubble(entry, el, t) {
         bubble.append(el('span', 'entry-clock', clock));
     return bubble;
 }
-function timelineAnswer(entry, index, { el, t, renderMarkdown }) {
+function timelineAnswer(entry, index, { el, t, renderMarkdown }, run) {
     const group = el('div', 'stage-outputs');
     const section = el('section', 'stage-output');
     section.dataset.segment = entry.id || '';
@@ -2738,6 +2847,9 @@ function timelineAnswer(entry, index, { el, t, renderMarkdown }) {
     const clock = timelineClock(entry.at);
     if (clock)
         label.append(el('span', 'stage-time', clock));
+    const quote = sessionQuoteSource(section, state.session?.id, run.id, 'stage', entry.id, entry.content);
+    if (quote)
+        label.append(quote);
     const body = el('div', 'stage-answer md-body');
     body.innerHTML = renderMarkdown(entry.content);
     section.append(label, body);
@@ -2748,7 +2860,7 @@ function renderSteerMessages(run, box) {
     for (const [index, steer] of (run.steers || []).entries()) {
         if (steer.queued)
             continue;
-        box.append(timelineBubble({ index, content: steer.content, at: steer.at, assistantManaged: steer.assistantManaged }, el, t));
+        box.append(timelineBubble({ index, content: steer.content, at: steer.at, assistantManaged: steer.assistantManaged }, el, t, run));
     }
 }
 function proposalFileLabel(file) {
@@ -2926,7 +3038,13 @@ function buildGroupedFileAudit(run, sessionId, openDetails) {
     return section;
 }
 function renderTaskPrompt(run) {
-    const bubble = el('div', 'user-message', run.prompt);
+    const bubble = el('div', 'user-message');
+    const sid = state.session?.id;
+    renderSessionQuoteInput(bubble, run.prompt, sid);
+    const ref = window.AideSessionQuotes?.fingerprint(run.prompt || '');
+    const quote = ref ? sessionQuoteSource(bubble, sid, run.id, 'prompt', ref, run.prompt) : undefined;
+    if (quote)
+        bubble.append(quote);
     if (run.assistantManaged)
         bubble.prepend(el('span', 'run-origin-label', t('助理代发')));
     const clock = timelineClock(run.created);
@@ -2935,7 +3053,7 @@ function renderTaskPrompt(run) {
     return bubble;
 }
 function assistantMessageRenderSignature(msg, view = {}) {
-    return sessionValueFingerprint([msg.type, msg.role, msg.content, msg.text, msg.reply,
+    return sessionValueFingerprint([msg.type, msg.role, msg.content, msg.text, msg.reply, msg.createdAt,
         msg.dispatched ? [msg.dispatched.number, msg.dispatched.title, msg.dispatched.sessionId] : null,
         view.language, view.markdownReady]);
 }
@@ -2955,8 +3073,17 @@ function renderAssistantMessage(msg) {
     if (content) {
         if (msg.role === 'assistant')
             appendReply(content);
-        else
-            body.append(el('div', 'am-text', content));
+        else {
+            const input = el('div', 'am-text');
+            const sid = state.session?.id;
+            renderSessionQuoteInput(input, content, sid);
+            const ref = window.AideSessionQuotes?.fingerprint(String(msg.createdAt || '') + '\n' + type + '\n' + content);
+            const quote = ref && (msg.role === 'user' || type === 'text-in' || type === 'voice-in')
+                ? sessionQuoteSource(input, sid, 'assistant', 'assistant-input', ref, content) : undefined;
+            body.append(input);
+            if (quote)
+                body.append(quote);
+        }
     }
     if (msg.reply)
         appendReply(msg.reply);
@@ -3116,10 +3243,10 @@ function renderSession() {
                 for (const entry of timeline) {
                     if (entry.kind === 'answer') {
                         answerIndex += 1;
-                        box.append(timelineAnswer(entry, answerIndex, { el, t, renderMarkdown }));
+                        box.append(timelineAnswer(entry, answerIndex, { el, t, renderMarkdown }, run));
                     }
                     else if (entry.kind === 'steer') {
-                        box.append(timelineBubble(entry, el, t));
+                        box.append(timelineBubble(entry, el, t, run));
                     }
                 }
                 const hasSegments = answerIndex > 0;
@@ -3168,6 +3295,10 @@ function renderSession() {
                 // 让用户在“做了一堆工具却没结论”时能直接续接；复制/好/坏仅在有正文时可用
                 if (!running) {
                     const actions = el('div', 'msg-actions');
+                    const ref = window.AideSessionQuotes?.fingerprint('chat-tail\n' + tail);
+                    const quote = ref ? sessionQuoteSource(ans, state.session?.id, run.id, 'step', ref, tail) : undefined;
+                    if (quote)
+                        actions.append(quote);
                     const mk = (kind, label, fn) => {
                         const b = el('button', 'msg-btn msg-btn-icon');
                         setMessageActionIcon(b, kind, label);
@@ -3222,13 +3353,23 @@ function renderSession() {
             details.open = openDetails.has(details.dataset.key) || (index === steps.length - 1 && step.name !== 'propose');
             const summary = el('summary', '', t(labels[step.name]));
             summary.append(el('span', '', t(statuses[step.status])));
-            if (step.name === 'propose') {
-                details.append(summary, el('pre', 'step-content', step.content || t("正在调用模型…")));
-            }
-            else {
-                const md = el('div', 'step-content md-body');
-                md.innerHTML = renderMarkdown(step.content || t("正在调用模型…"));
-                details.append(summary, md);
+            details.append(summary);
+            const parts = window.AideStagedOutput?.segments(step) || [];
+            if (parts.length)
+                parts.forEach((part, idx) => details.append(timelineAnswer(part, idx + 1, { el, t, renderMarkdown }, run)));
+            const tail = window.AideStagedOutput?.pending(step, step.content) || '';
+            if (tail || !parts.length) {
+                const body = el(step.name === 'propose' ? 'pre' : 'div', step.name === 'propose' ? 'step-content' : 'step-content md-body');
+                const display = tail || t('正在调用模型…');
+                if (step.name === 'propose')
+                    body.textContent = display;
+                else
+                    body.innerHTML = renderMarkdown(display);
+                details.append(body);
+                const ref = window.AideSessionQuotes?.fingerprint(String(index) + '\n' + step.name + '\n' + tail);
+                const quote = ref && !['running', 'pending'].includes(step.status) ? sessionQuoteSource(body, state.session?.id, run.id, 'step', ref, tail) : undefined;
+                if (quote)
+                    details.append(quote);
             }
             box.append(details);
         });
