@@ -237,6 +237,7 @@ type Task struct {
 	Steps                []Step               `json:"steps"`
 	Files                []Change             `json:"files"`
 	WithdrawnProposals   []proposalWithdrawal `json:"withdrawnProposals,omitempty"`
+	FileAudit            *groupedFileAudit    `json:"fileAudit,omitempty"`
 	Commands             []string             `json:"commands"`
 	Error                string               `json:"error,omitempty"`
 	Failures             int                  `json:"failures,omitempty"` // 工具失败累计次数（失败反馈循环）
@@ -1887,8 +1888,10 @@ func (a *App) applyTask(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) applyTaskWithGuard(w http.ResponseWriter, r *http.Request, guard func(*Task) error) {
 	var in struct {
-		Remember  bool   `json:"remember"`
-		ExpiresAt string `json:"expiresAt"`
+		Remember      bool   `json:"remember"`
+		ExpiresAt     string `json:"expiresAt"`
+		AuditSnapshot string `json:"auditSnapshot"`
+		AuditRevision int    `json:"auditRevision"`
 	}
 	if r.ContentLength != 0 {
 		if err := decode(w, r, &in); err != nil {
@@ -1896,7 +1899,10 @@ func (a *App) applyTaskWithGuard(w http.ResponseWriter, r *http.Request, guard f
 			return
 		}
 	}
-	a.applyTaskGuarded(w, r, func(task *Task) error {
+	a.applyTaskAudited(w, r, in.AuditSnapshot, in.AuditRevision, func(task *Task) error {
+		if task.FileAudit != nil && in.Remember {
+			return errors.New("分块审计只批准本次版本，不可保存为自动批准")
+		}
 		if guard != nil {
 			if err := guard(task); err != nil {
 				return err
@@ -1935,6 +1941,10 @@ func (a *App) applyTaskWithGuard(w http.ResponseWriter, r *http.Request, guard f
 }
 
 func (a *App) applyTaskGuarded(w http.ResponseWriter, r *http.Request, guard func(*Task) error) {
+	a.applyTaskAudited(w, r, "", 0, guard)
+}
+
+func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot string, revision int, guard func(*Task) error) {
 	// File writers can acquire a.mu while establishing SSH. Do not wait for
 	// filesMu with the application lock held.
 	a.filesMu.Lock()
@@ -1960,6 +1970,10 @@ func (a *App) applyTaskGuarded(w http.ResponseWriter, r *http.Request, guard fun
 	}
 	if task.Status != "awaiting_approval" {
 		fail(w, 409, errors.New("任务当前不可应用"))
+		return
+	}
+	if err := fileAuditApplyError(task, snapshot, revision); err != nil {
+		fail(w, 409, err)
 		return
 	}
 	if guard != nil {

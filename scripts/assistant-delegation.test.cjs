@@ -1,9 +1,9 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=require('./fixtures/app-source.cjs').readAppSource();
-const el=(tag,cls,text)=>({tag,cls,text,dataset:{},children:[],setAttribute(){},prepend(node){this.children.unshift(node)},append(node){this.children.push(node)}});
-const ctx={el,t:x=>x,timelineClock:()=>''};vm.createContext(ctx);
-vm.runInContext(src.slice(src.indexOf('function timelineBubble('),src.indexOf('function renderSession()')),ctx);
+const el=(tag,cls,text)=>({tag,cls,text,get textContent(){return this.text},set textContent(value){this.text=value},dataset:{},children:[],setAttribute(){},prepend(node){this.children.unshift(node)},append(node){this.children.push(node)}});
+const ctx={el,t:x=>x,timelineClock:()=>'',state:{session:{id:'fixture'}},window:{}};vm.createContext(ctx);
+vm.runInContext(src.slice(src.indexOf('function sessionQuoteSource('),src.indexOf('function renderSession()')),ctx);
 const assisted=ctx.renderTaskPrompt({prompt:'Preserve task text',assistantManaged:true});assert.equal(assisted.text,'Preserve task text');assert.equal(assisted.children[0].text,'助理代发');
 assert.equal(ctx.renderTaskPrompt({prompt:'Human task'}).children.length,0);
 const box=el('div');ctx.renderSteerMessages({steers:[{content:'From assistant',assistantManaged:true},{content:'From user'},{content:'Queued',assistantManaged:true,queued:true}]},box);

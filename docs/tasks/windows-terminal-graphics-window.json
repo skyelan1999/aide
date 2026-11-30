@@ -1,0 +1,76 @@
+{
+  "id": "windows-terminal-graphics-window",
+  "request": "那个图形窗口我想让他可以在terminal里面左右分屏也可以单独出来一个aide全窗口处理",
+  "baseline": "c360d11b5e714590a336a65af1ac2f11474fb097",
+  "initial_status": "",
+  "acceptance": [
+    "终端工具栏可选择分屏或独立图形窗口，沿用同一 SSH/X11 会话。",
+    "Windows 实现单独可最大化的 Aide 窗口，不增加主窗口标签页。",
+    "窗口仅接受受管图形票据路径；关闭窗口不会关闭工作台标签或 SSH。"
+  ],
+  "scope": [
+    "Aide Windows 原生宿主及工作台窗口路由的最小变更",
+    "隔离的 Windows WebView2 夹具及文档",
+    "Terminal 插件交互在插件仓库 PR #53"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "终端分屏和独立 Aide 全窗口是可主动选择的两种视图。",
+      "evidence": [
+        "用户原始请求与验收项"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有签发窗口票据和 X11 会话；Windows 配套独立 HWND 和隔离 WebView2，仅 viewer 类型使用 Windows 原生接口。非图形插件继续原路由。",
+      "evidence": [
+        "internal/server/plugin_viewer.go",
+        "internal/server/web/plugin-workbench.ts",
+        "native/windows-launcher/desktop_viewer.hpp"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "图形窗口复用 TLS 校验证书，限制浏览上下文和导航，不新增 daemon 或会话，保留旧宿主分屏。",
+      "evidence": [
+        "native/windows-launcher/desktop_viewer.hpp",
+        "https://github.com/skyelan1999/aide-pkg-terminal/pull/53"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "macOS 已运行 TS 完整构建、31 项桥接测试、3 项 Windows 可移植策略测试，以及 Go 循环地址测试程序编译。真实 Windows WebView2 和双架构 Windows 编译由本 PR CI 验证，尚未确认通过。",
+      "evidence": [
+        "npm run build:ts",
+        "node --test scripts/plugin-workbench.test.cjs",
+        "python3 scripts/test_windows_desktop.py",
+        "go build scripts/ci/windows-desktop-fixture.go",
+        "scripts/windows_desktop_smoke.cpp"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充原生宿主说明和本次任务记录。",
+      "evidence": [
+        "native/windows-launcher/README.md",
+        "python3 scripts/check_docs.py: 593 Markdown files, 2594 local links"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只提交本任务源码、测试及说明。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅提交 PR，用户要求晚间集中合并；未发布或安装。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "不改变会话存储、插件权限和安装数据；可回退宿主 PR，Terminal 分屏仍可用。",
+  "handoff": "Windows 真机同会话切换及最终合入待 CI 和晚间集中确认；未连接用户设备或远程 SSH。"
+}

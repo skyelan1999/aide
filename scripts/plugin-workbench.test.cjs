@@ -24,6 +24,7 @@ test('declared static views open in an owned browser popup only after user activ
  f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
  const handshake=frame.contentWindow.messages[0],port=handshake.ports[0];
  assert(handshake.data.capabilities.includes('window.open'));
+ f.window.AideNativeWorkbenchWindow={viewerOnly:true,open:()=>assert.fail('viewer-only shell must leave static workbenches on popup path')};
  const route='/plugin-window/'+'c'.repeat(64);
  let requested=0,popup=null;
  f.services.api=async(url,options)=>{
@@ -52,7 +53,7 @@ test('native detached viewer accepts only the scoped route and closes with the w
  const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'graphics',kind:'viewer'}]}};
  const f=fixture(response);f.activate();
  const handles=[],closed=[];
- f.window.AideNativeWorkbenchWindow={async open(url){handles.push(url);return {id:'native-handle'};},async close(id){closed.push(id);}};
+ f.window.AideNativeWorkbenchWindow={viewerOnly:true,async open(url){handles.push(url);return {id:'native-handle'};},async close(id){closed.push(id);}};
  await f.controller.open({...bridgePlugin,id:'terminal'},f.services);
  const frame=f.nodes.find(n=>n.tag==='iframe');
  f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
