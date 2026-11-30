@@ -5052,6 +5052,7 @@ window.aideEnglish = {
     "成功": "Succeeded",
     "跳过": "Skipped",
     "情感与记忆": "Feelings & memory",
+    "正在读取…": "Loading…",
     "情感": "Feelings",
     "查看助理存下的情感记录与长期记忆": "Review saved emotional context and long-term memories",
     "当前助理未启用长期记忆。": "Long-term memory is not enabled for this assistant.",
