@@ -433,6 +433,12 @@
       ]
     },
     {
+      "id": "active-usage",
+      "title": "使用时长",
+      "description": "查看此浏览器或桌面端的前台使用时长。",
+      "controls": [{ "id": "active-usage", "type": "active-usage", "label": "使用时长" }]
+    },
+    {
       "id": "network-usage",
       "title": "流量消耗分析",
       "description": "按日查看 Aide 服务实际上传与下载的网络字节，不使用 Token 估算。",
@@ -617,20 +623,21 @@
     {
       "id": "system",
       "title": "系统",
-      "description": "更新、诊断、日志与用量",
+      "description": "更新、诊断与日志",
       "pages": [
         "software-updates",
         "interface-tests",
         "system-logs",
-        "stats",
         "about"
       ]
     },
     {
       "id": "data-analysis",
       "title": "数据分析",
-      "description": "网络流量与存储占用",
+      "description": "模型消耗、使用时长、网络流量与存储占用",
       "pages": [
+        "stats",
+        "active-usage",
         "network-usage",
         "storage-usage"
       ]
