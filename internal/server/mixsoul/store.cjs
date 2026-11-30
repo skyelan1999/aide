@@ -199,8 +199,9 @@ class Store {
         if (input.operation === 'status')
             return { storage: this.storageInfo() };
         if (input.operation === 'list') {
-            const rows = this.data.records.filter(r => r.kind !== 'episode'), offset = Math.max(0, Math.floor(Number(input.offset) || 0));
-            return { storage: this.storageInfo(), total: Math.max(rows.length, this.data.mentionRules.length), recordTotal: rows.length, ruleTotal: this.data.mentionRules.length, pageSize: 10, offset, records: rows.slice(offset, offset + 10).map(r => ({ id: r.id, kind: r.kind, text: r.text.slice(0, 120), truncated: r.text.length > 120, status: r.status, importance: r.importance, confidence: r.confidence, stability: r.stability, retention: this.retention(r, now), source: r.source || 'local', sourceCount: r.sourceIds.length, recordedAt: r.recordedAt, lastConfirmedAt: r.lastConfirmedAt, validTo: r.validTo, dueAt: r.dueAt || null, suppressed: this.suppressed(r), mergedInto: r.mergedInto || null, supersededBy: r.supersededBy || null })), mentionRules: this.data.mentionRules.slice(offset, offset + 10).map(r => r.term) };
+            const emotionOnly = input.kind === 'emotion', rows = this.data.records.filter(r => emotionOnly ? r.kind === 'emotion' : r.kind !== 'episode'), offset = Math.max(0, Math.floor(Number(input.offset) || 0));
+            const rules = emotionOnly ? [] : this.data.mentionRules;
+            return { storage: this.storageInfo(), total: Math.max(rows.length, rules.length), recordTotal: rows.length, ruleTotal: rules.length, pageSize: 10, offset, records: rows.slice(offset, offset + 10).map(r => ({ id: r.id, kind: r.kind, text: r.text.slice(0, 120), truncated: r.text.length > 120, status: r.status, importance: r.importance, confidence: r.confidence, stability: r.stability, retention: this.retention(r, now), source: r.source || 'local', sourceCount: r.sourceIds.length, recordedAt: r.recordedAt, lastConfirmedAt: r.lastConfirmedAt, validTo: r.validTo, dueAt: r.dueAt || null, suppressed: this.suppressed(r), mergedInto: r.mergedInto || null, supersededBy: r.supersededBy || null })), mentionRules: rules.slice(offset, offset + 10).map(r => r.term) };
         }
         if (input.operation === 'allow-topic') {
             this.data.mentionRules = this.data.mentionRules.filter(r => r.term !== input.text);

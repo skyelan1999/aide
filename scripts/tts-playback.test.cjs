@@ -41,7 +41,7 @@ const tick=async()=>{for(let i=0;i<5;i++)await Promise.resolve();};
  const route=source.slice(routeStart,routeEnd);
  for(const live of [false,true]){
   const order=[];const target={id:'assistant'};
-  const routeContext={resp:{reply:'Test reply'},target,submittedScope:'scope',submittedDraft:{},recoveryScope:()=> 'scope',clearSubmittedDraft:async()=>{},state:{session:target,attachments:[]},chatContent:()=>'',renderAttachments(){},$:()=>({value:''}),window:{aideAssistantLive:{snapshot:()=>({enabled:live}),reply:text=>order.push('queued:'+text)}},selectSession:async()=>{order.push('refresh/cancel');},speakReply:text=>order.push('speak:'+text)};
+  const routeContext={composerPromptValue:()=>'',resp:{reply:'Test reply'},target,submittedScope:'scope',submittedDraft:{},recoveryScope:()=> 'scope',clearSubmittedDraft:async()=>{},state:{session:target,attachments:[]},chatContent:()=>'',renderAttachments(){},$:()=>({value:''}),window:{aideAssistantLive:{snapshot:()=>({enabled:live}),reply:text=>order.push('queued:'+text)}},selectSession:async()=>{order.push('refresh/cancel');},speakReply:text=>order.push('speak:'+text)};
   vm.createContext(routeContext);await vm.runInContext('(async()=>{'+route+'})()',routeContext);
   assert.deepEqual(order,['refresh/cancel',(live?'queued:':'speak:')+'Test reply']);
  }
