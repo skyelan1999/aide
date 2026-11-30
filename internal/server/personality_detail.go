@@ -27,6 +27,15 @@ func (a *App) enrichPersonality(requestCtx context.Context, id string, cur Perso
 	if budget < 24 {
 		return evolveResult{Personality: cur, Status: "unchanged", Note: "已接近字符上限，原性格未变；可以手动删减真正重复的内容后再优化"}
 	}
+	// The workspace Settings snapshot does not persist the selected provider's
+	// wire protocol. Resolve it just as chat does before loading its key.
+	if len(cfg.Models) > 0 {
+		selected, err := settingsForSelectedModel(cfg, cfg.Model)
+		if err != nil {
+			return evolveResult{Personality: cur, Status: "failed", Note: "当前模型配置不可用，原性格未变：" + err.Error()}
+		}
+		cfg = selected
+	}
 	cfg, err := a.modelSettingsWithAPIKey(cfg)
 	if err != nil {
 		return evolveResult{Personality: cur, Status: "failed", Note: "当前模型配置不可用，原性格未变：" + err.Error()}

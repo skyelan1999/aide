@@ -289,7 +289,12 @@ func TestPersonalityDetailUsesSupportedGemini38ThinkingForBothPersonas(t *testin
 		}}})
 	}))
 	defer srv.Close()
-	a.settings.BaseURL, a.settings.Model, a.settings.Protocol = srv.URL, "gemini-3.8-flash", providerProtocolGemini
+	// Mirror persisted workspace settings: protocol belongs to the provider,
+	// not the workspace snapshot, and must be resolved for either persona.
+	a.settings.BaseURL, a.settings.Model = srv.URL, "gemini-3.8-flash"
+	a.settings.Models = []ModelRef{{ID: a.settings.Model, ProviderID: "google"}}
+	a.settings.ModelProviders = []ModelProvider{{ID: "google", BaseURL: srv.URL, Protocol: providerProtocolGemini}}
+	a.settings.Protocol = ""
 	for _, id := range []string{personaAide, personaXiaomi} {
 		t.Run(id, func(t *testing.T) {
 			requireStatus(t, request(a, "PUT", "/api/personality", map[string]any{"id": id, "prompt": personaDetailOriginal, "enabled": true}), 200)
