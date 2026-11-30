@@ -7,7 +7,7 @@ const start = source.indexOf('function renderAttachments() {');
 const end = source.indexOf('\nasync function loadFiles', start);
 assert.ok(start >= 0 && end > start, 'renderAttachments definition must remain extractable');
 
-const host = {children: [], replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); }};
+const host = {children: [], replaceChildren(...children) { this.children = children; }, append(...children) { this.children.push(...children); }};
 const elements = new Map([['attachment-chips', host]]);
 const state = {promptQuotes:[], sources: [{id: 'docs-a', name: 'Design docs'}], attachments: [
   {root: 'source', source: 'docs-a', path: '/shared/readme.md'},
@@ -16,20 +16,24 @@ const state = {promptQuotes:[], sources: [{id: 'docs-a', name: 'Design docs'}], 
 ]};
 function el(tag, className, text) {
   return {tag, className, textContent: String(text || ''), attrs: {}, children: [], title: '',
-    append(child) { this.children.push(child); },
+    append(...children) { this.children.push(...children); },
     setAttribute(name, value) { this.attrs[name] = value; }};
 }
+const fileTile = source.slice(source.indexOf('function fileAttachmentTile('), source.indexOf('function renderSessionQuoteInput('));
 const context = {
+  document:{createElementNS:(_ns,tag)=>({...el(tag),classList:{add(){}}})},
   state, el, $: id => elements.get(id), scheduleChatRecovery() {}, scheduleContextPreview() {},
   t: (key, ...args) => key.replace(/\{(\d+)\}/g, (_match, index) => args[Number(index)] ?? _match),
 };
-vm.runInNewContext(source.slice(start, end) + '\nrenderAttachments();', context);
+vm.runInNewContext(fileTile + source.slice(start, end) + '\nrenderAttachments();', context);
 
 assert.equal(host.children.length, 3);
-assert.equal(host.children[0].textContent, '引用源 · Design docs · /shared/readme.md');
-assert.equal(host.children[0].title, host.children[0].textContent);
-assert.equal(host.children[0].children[0].attrs['aria-label'], '移除附件 引用源 · Design docs · /shared/readme.md');
-assert.equal(host.children[1].textContent, '▱ 引用源 · missing-source · /shared/readme.md');
-assert.equal(host.children[1].children[0].attrs['aria-label'], '移除附件 引用源 · missing-source · /shared/readme.md');
-assert.equal(host.children[2].textContent, 'readme.md', 'workspace attachments retain their compact label');
-console.log('Recovered attachment labels retain source identity, distinguish same-path sources, and remain accessible PASS');
+const [known, missing, workspace] = host.children;
+assert.equal(known.children[0].title,'引用源 · Design docs · /shared/readme.md');
+assert.equal(known.children[0].children[0].children[1].children[0].textContent,'readme.md');
+assert.equal(known.children[1].attrs['aria-label'],'移除附件 引用源 · Design docs · /shared/readme.md');
+assert.equal(missing.children[0].title,'引用源 · missing-source · /shared/readme.md');
+assert.equal(missing.children[0].children[0].children[1].children[1].textContent,'目录 · missing-source');
+assert.equal(missing.children[1].attrs['aria-label'],'移除附件 引用源 · missing-source · /shared/readme.md');
+assert.equal(workspace.children[0].title,'readme.md');
+console.log('PASS shared attachment tiles retain source identity, names and accessible remove buttons');

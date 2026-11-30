@@ -1052,7 +1052,7 @@ async function stopRunById(runId?: any) {
           <label><span data-i18n="提醒方式">提醒方式</span><select id="reminder-notify"><option value="both" data-i18n="弹窗 + 小秘">弹窗 + 小秘</option><option value="popup" data-i18n="仅弹窗">仅弹窗</option><option value="xiaomi" data-i18n="仅小秘">仅小秘</option><option value="none" data-i18n="不主动通知">不主动通知</option></select></label>
           <div class="reminder-form-actions"><button class="quiet hidden" type="button" id="reminder-edit-cancel" data-i18n="取消编辑">取消编辑</button><button class="primary" type="submit" id="reminder-save" data-i18n="保存提醒">保存提醒</button></div>
         </form>
-        <section class="reminder-list"><div class="reminder-section-head"><h3 data-i18n="提醒事项">提醒事项</h3><button type="button" class="quiet" id="reminder-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg><span data-i18n="刷新">刷新</span></button></div>
+        <section class="reminder-list"><div class="reminder-section-head"><h3 data-i18n="提醒事项">提醒事项</h3><div class="reminder-view-actions"><button type="button" class="quiet reminder-calendar-toggle" id="reminder-calendar-toggle" aria-pressed="false" aria-controls="reminder-items"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 11h16M8 15h2m4 0h2"/></svg><span data-i18n="日历视图">日历视图</span></button><button type="button" class="quiet" id="reminder-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg><span data-i18n="刷新">刷新</span></button></div></div>
           <input id="reminder-search" class="reminder-search" type="search" placeholder="搜索提醒…" aria-label="搜索提醒" data-i18n-placeholder="搜索提醒…" data-i18n-aria-label="搜索提醒">
           <div class="reminder-filters"><button type="button" class="reminder-filter active" data-reminder-area="all" data-i18n="全部区域">全部区域</button><button type="button" class="reminder-filter" data-reminder-area="global" data-i18n="全局">全局</button><button type="button" class="reminder-filter" data-reminder-area="workspace" data-i18n="工作区">工作区</button><button type="button" class="reminder-filter" data-reminder-status="completed" data-i18n="已完成">已完成</button></div>
           <div id="reminder-items" class="reminder-items" aria-live="polite"></div>
@@ -1102,7 +1102,79 @@ async function stopRunById(runId?: any) {
   const hideCreateForm = () => { leaveUISurface(form, () => form.classList.remove('open')); setReminderCreateIcon(false); $('reminder-create-toggle').setAttribute('aria-expanded', 'false'); };
   const fmt = (value?: any) => { if (!value) return ''; const d = new Date(value); return Number.isNaN(d.valueOf()) ? value : d.toLocaleString(); };
   const tag = (text?: any, cls = '') => { const node = el('span', 'reminder-tag ' + cls, text); return node; };
+  type CalendarReminder = {title: string; description?: string; dueAt?: string; status: string};
+  let calendarMode = false, calendarDate = new Date(), listRequest = 0;
+  const calendarToggle = $('reminder-calendar-toggle');
+  calendarToggle.onclick = () => {
+    calendarMode = !calendarMode;
+    if (calendarMode) calendarDate = new Date();
+    calendarToggle.setAttribute('aria-pressed', String(calendarMode));
+    void loadList();
+  };
+  function renderReminderCalendar(items: CalendarReminder[], focusKey?: string) {
+    const month = calendarDate.getMonth(), year = calendarDate.getFullYear();
+    const locale = document.documentElement.lang || 'zh-CN';
+    const dateKey = (d: Date) => [d.getFullYear(), d.getMonth(), d.getDate()].join('/');
+    const grouped = new Map<string, {item: CalendarReminder; date: Date}[]>();
+    for (const item of items) {
+      if (!item.dueAt) continue;
+      const date = new Date(item.dueAt);
+      if (Number.isNaN(+date)) continue;
+      const key = dateKey(date);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key)!.push({item, date});
+    }
+    const grid = el('div','reminder-calendar-grid'), detail = el('section','reminder-calendar-detail');
+    detail.setAttribute('aria-live','polite');
+    const toolbar = el('div','reminder-calendar-toolbar');
+    const monthName = new Intl.DateTimeFormat(locale,{year:'numeric',month:'long'});
+    const fullDate = new Intl.DateTimeFormat(locale,{dateStyle:'full'});
+    const time = new Intl.DateTimeFormat(locale,{hour:'numeric',minute:'2-digit'});
+    const selected = dateKey(calendarDate), today = dateKey(new Date());
+    const nav = (id: string, text: string, label: string, callback: () => void) => {
+      const b = el('button','quiet',text);
+      b.id = id; b.type = 'button'; b.title = t(label); b.setAttribute('aria-label',t(label));
+      b.onclick = () => { callback(); renderReminderCalendar(items,id); };
+      return b;
+    };
+    toolbar.append(nav('reminder-calendar-prev','‹','上一月',() => {calendarDate = new Date(year,month-1,1);}),
+      el('strong','',monthName.format(calendarDate)),
+      nav('reminder-calendar-next','›','下一月',() => {calendarDate = new Date(year,month+1,1);}),
+      nav('reminder-calendar-today',t('回到今天'),'回到今天',() => {calendarDate = new Date();}));
+    const weekName = new Intl.DateTimeFormat(locale,{weekday:'short'});
+    for (let i=0;i<7;i++) grid.append(el('span','reminder-calendar-weekday',weekName.format(new Date(2024,0,1+i))));
+    const offset = (new Date(year,month,1).getDay()+6)%7;
+    for (let i=0;i<offset;i++) grid.append(el('span','reminder-calendar-spacer'));
+    for (let day=1, count=new Date(year,month+1,0).getDate();day<=count;day++) {
+      const date = new Date(year,month,day), key = dateKey(date), total = grouped.get(key)?.length || 0;
+      const b = el('button','quiet reminder-calendar-day',String(day));
+      b.id = 'reminder-calendar-day-'+day;
+      b.type = 'button';
+      b.setAttribute('aria-pressed',String(key===selected));
+      if (key===today) b.setAttribute('aria-current','date');
+      b.setAttribute('aria-label',fullDate.format(date)+ (total ? ' · '+t('{0} 条提醒',total) : ''));
+      if (total) b.append(el('span','reminder-calendar-count',String(total)));
+      b.onclick = () => { calendarDate=date; renderReminderCalendar(items,b.id); };
+      grid.append(b);
+    }
+    detail.append(el('h4','',fullDate.format(calendarDate)));
+    const appointments = (grouped.get(selected) || []).sort((a,b)=>+a.date - +b.date);
+    if (!appointments.length) detail.append(el('p','reminder-empty',t('当天没有匹配的提醒')));
+    for (const {item,date} of appointments) {
+      const card=el('article','reminder-calendar-event');
+      card.append(el('time','',time.format(date)),el('strong','',item.title));
+      (card.firstElementChild as HTMLTimeElement).dateTime = item.dueAt!;
+      if (item.status==='completed') card.append(el('span','reminder-tag',t('已完成')));
+      if (item.description) card.append(el('p','reminder-description',item.description));
+      detail.append(card);
+    }
+    list.replaceChildren(toolbar,grid,detail,el('small','reminder-calendar-help',t('仅预览有时间的提醒，未安排时间的待办请在列表查看。')));
+    if (focusKey) (list.querySelector('#'+focusKey) as HTMLElement | null)?.focus({preventScroll:true});
+  }
   async function loadList() {
+    const request = ++listRequest;
+    const restoreFocus = calendarMode && list.contains(document.activeElement)
+      ? document.activeElement?.id : undefined;
     list.replaceChildren(el('div', 'reminder-empty', t('加载中…')));
     const params = new URLSearchParams();
     if (filterArea !== 'all') params.set('area', filterArea);
@@ -1110,6 +1182,8 @@ async function stopRunById(runId?: any) {
     const q = $('reminder-search').value.trim(); if (q) params.set('q', q);
     try {
       const result = await api('/reminders?' + params.toString());
+      if (request !== listRequest) return;
+      if (calendarMode) { renderReminderCalendar(result.items || [],restoreFocus); return; }
       list.replaceChildren();
       if (!result.items?.length) {
         const emptyMessage = q
@@ -1152,7 +1226,7 @@ async function stopRunById(runId?: any) {
         }
         card.append(tags); list.append(card);
       }
-    } catch (e: any) { list.replaceChildren(el('div', 'reminder-empty', t('加载失败：{0}', e.message || ''))); }
+    } catch (e: any) { if (request === listRequest) list.replaceChildren(el('div', 'reminder-empty', t('加载失败：{0}', e.message || ''))); }
   }
   async function refreshBadge() {
     try {
@@ -1987,8 +2061,9 @@ function sessionQuoteSource(node: HTMLElement, sessionId: string, runId: string,
   const scope = recoveryScope();
   const label = sessionQuoteLabel(kind, true);
   const button = el('button', 'quiet session-quote-action');
-  button.append(sessionQuoteIcon());
-  button.type = 'button'; button.title = label; button.setAttribute('aria-label', label);
+  const actionLabel = t('在会话中引用');
+  button.append(sessionQuoteIcon(),el('span','session-quote-action-label',actionLabel));
+  button.type = 'button'; button.title = actionLabel; button.setAttribute('aria-label', actionLabel);
   button.onclick = () => {
     if (lockScreen.locked || state.pendingSessionId || state.session?.id !== sessionId || recoveryScope() !== scope || !button.isConnected) return;
     const prompt = $('prompt');
@@ -2008,22 +2083,31 @@ function sessionQuoteSource(node: HTMLElement, sessionId: string, runId: string,
 function quoteAttachmentContent(quote: ComposerQuote) {
   const tile = el('span','quote-tile-content');
   const copy = el('span','quote-tile-copy');
-  copy.append(el('strong','quote-tile-label',sessionQuoteLabel(quote.kind)), el('span','quote-tile-preview',quote.text.replace(/\s+/g,' ')));
+  const normalized = Array.from(quote.text.replace(/\s+/g,' ').trim());
+  const preview = normalized.slice(0, 72).join('') + (normalized.length > 72 ? '…' : '');
+  copy.append(el('strong','quote-tile-label',sessionQuoteLabel(quote.kind)), el('span','quote-tile-preview',preview));
   tile.append(sessionQuoteIcon(),copy);
   return tile;
 }
 function quoteAttachmentDetails(quote: ComposerQuote, sessionId: string) {
   const detail = el('details','quote-tile-details') as HTMLDetailsElement;
   const summary = el('summary','quote-tile-summary');
-  summary.append(quoteAttachmentContent(quote));
-  const body = el('div','quote-tile-body');
-  body.append(el('div','session-quote-excerpt',quote.text));
-  if (window.AideSessionQuotes?.belongs(quote.token, sessionId)) {
-    const jump = el('button','quiet',t('返回原文')); jump.type='button';
-    jump.onclick=()=>void revealSessionQuote(quote.token,sessionId);
-    body.append(jump);
-  }
-  detail.append(summary, body);
+  const arrow = el('span','quote-tile-chevron','›');
+  arrow.setAttribute('aria-hidden','true');
+  summary.append(quoteAttachmentContent(quote),arrow);
+  detail.append(summary);
+  detail.addEventListener('toggle',() => {
+    detail.querySelector('.quote-tile-body')?.remove();
+    if (!detail.open) return;
+    const body = el('div','quote-tile-body');
+    body.append(el('div','session-quote-excerpt',quote.text));
+    if (window.AideSessionQuotes?.belongs(quote.token, sessionId)) {
+      const jump = el('button','quiet',t('返回原文')); jump.type='button';
+      jump.onclick=()=>void revealSessionQuote(quote.token,sessionId);
+      body.append(jump);
+    }
+    detail.append(body);
+  });
   return detail;
 }
 async function revealSessionQuote(token: string, sessionId: string) {
@@ -2049,14 +2133,52 @@ async function revealSessionQuote(token: string, sessionId: string) {
   source.focus({preventScroll:true});
   source.scrollIntoView({block:'center', behavior:'auto'});
 }
-function renderSessionQuoteInput(node: HTMLElement, text: string, sessionId: string) {
+type SessionFileAttachment = {root: string; path: string; source?: string; directory?: boolean};
+function fileAttachmentTile(a: SessionFileAttachment) {
+  const source = a.source ? state.sources.find((item: any)=>item.id===a.source)?.name || a.source : '';
+  const label = source ? t('引用源 · {0} · {1}',source,a.path)
+    : (a.root==='context' || a.root==='source' ? t('参考 · {0}',a.path) : a.path);
+  const image = !a.directory && /\.(?:png|jpe?g|gif|webp|bmp|avif|svg|tiff?)$/i.test(a.path);
+  const kind = a.directory ? '目录' : image ? '图片' : (a.root==='context'||a.root==='source'||source ? '引用文件' : '文件');
+  const name = a.path.split(/[\\/]/).filter(Boolean).at(-1) || a.path;
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(ns,'svg');
+  icon.setAttribute('viewBox','0 0 24 24');
+  icon.setAttribute('aria-hidden','true');
+  icon.classList.add('session-file-attachment-icon');
+  const path = document.createElementNS(ns,'path');
+  path.setAttribute('d',a.directory ? 'M3 7h7l2 2h9v10H3z'
+    : image ? 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8h.01'
+      : 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6');
+  icon.append(path);
+  const tile = el('span','quote-tile-summary session-file-attachment');
+  const content=el('span','quote-tile-content'), copy=el('span','quote-tile-copy');
+  copy.append(el('strong','quote-tile-label',name),el('span','quote-tile-preview',source ? t(kind)+' · '+source : t(kind)));
+  content.append(icon,copy); tile.append(content); tile.title=label;
+  return {tile,label};
+}
+function renderSessionQuoteInput(node: HTMLElement, text: string, sessionId: string, files: SessionFileAttachment[] = []) {
   const quotes = window.AideSessionQuotes;
-  if (!quotes || !text?.includes('[aide-quote:')) { node.textContent = text || ''; return; }
-  for (const part of quotes.parts(text)) {
-    if (part.type === 'text') { if(part.text.trim()) node.append(el('div','session-quote-user-copy',part.text)); continue; }
-    const quote = el('div','session-quote-card');
-    quote.append(quoteAttachmentDetails(part,sessionId));
-    node.append(quote);
+  const parts: SessionQuotePart[] = quotes && text?.includes('[aide-quote:') ? quotes.parts(text) : [{type:'text',text:text || ''}];
+  const refs = parts.filter((part): part is ComposerQuote => part.type === 'quote');
+  if (!refs.length && !files.length) { node.textContent = text || ''; return; }
+  const attachments = el('div','session-quote-attachments');
+  attachments.setAttribute('role','group');
+  attachments.setAttribute('aria-label',t('会话附件'));
+  attachments.append(el('div','session-quote-attachments-label',t('会话附件 · {0}',refs.length+files.length)));
+  for (const ref of refs) {
+    const card = el('div','session-quote-card');
+    card.append(quoteAttachmentDetails(ref,sessionId));
+    attachments.append(card);
+  }
+  for (const file of files) {
+    const card = el('div','session-quote-card');
+    card.append(fileAttachmentTile(file).tile);
+    attachments.append(card);
+  }
+  node.append(attachments);
+  for (const part of parts) {
+    if (part.type === 'text' && part.text.trim()) node.append(el('div','session-quote-user-copy',part.text));
   }
 }
 // Accepted interjections render as the same user bubble as the original prompt;
@@ -2252,7 +2374,7 @@ function buildGroupedFileAudit(run: any, sessionId: string, openDetails: Set<str
 function renderTaskPrompt(run?: any){
   const bubble=el('div','user-message');
   const sid=state.session?.id;
-  renderSessionQuoteInput(bubble,run.prompt,sid);
+  renderSessionQuoteInput(bubble,run.prompt,sid,run.attachments || []);
   const ref=window.AideSessionQuotes?.fingerprint(run.prompt || '');
   const quote=ref ? sessionQuoteSource(bubble,sid,run.id,'prompt',ref,run.prompt) : undefined;
   if(quote)bubble.append(quote);
@@ -2381,7 +2503,6 @@ function renderSession() {
     box.append(meta);
     renderApprovalReviews(run, box);
     if (['running','awaiting_clarification'].includes(run.status) && state.runPhase[run.id]) renderRunStatusInto(box, run.id);
-    if (run.attachments?.length) box.append(el('p', 'muted', t("已附加：") + run.attachments.map((a?: any) => a.root + '/' + a.path).join('、')));
     renderClarification(run, box);
     const parallelPanel = window.AideParallelChat?.render(run, {el, t, open: openDetails, initial: !previousRuns.get(run.id)?.node.querySelector('.parallel-progress')});
     if (parallelPanel) box.append(parallelPanel);
@@ -2696,16 +2817,15 @@ function renderAttachments() {
   }
   if (typeof scheduleContextPreview === 'function') scheduleContextPreview();
   state.attachments.forEach((a?: any, index?: any) => {
-    const sourceName = a.source ? (state.sources.find((source?: any) => source.id === a.source)?.name || a.source) : '';
-    const label = sourceName
-      ? t('引用源 · {0} · {1}', sourceName, a.path)
-      : (a.root === 'context' || a.root === 'source' ? t('参考 · {0}', a.path) : a.path);
-    const chip = el('span', 'chip', (a.directory ? '▱ ' : '') + label);
-    chip.title = label;
-    const b = el('button', '', '×');
-    b.setAttribute('aria-label', t("移除附件 {0}", label));
-    b.onclick = () => { state.attachments.splice(index, 1); renderAttachments(); };
-    chip.append(b); $('attachment-chips').append(chip);
+    const {tile,label} = fileAttachmentTile(a);
+    const chip = el('div','composer-quote-chip composer-file-chip');
+    const b = el('button','quiet quote-chip-remove','×'); b.type = 'button';
+    b.setAttribute('aria-label', t('移除附件 {0}',label));
+    b.onclick = () => {
+      if (lockScreen.locked || state.pendingSessionId) return;
+      state.attachments.splice(index,1); renderAttachments(); updateSendEnabled(); $('prompt').focus();
+    };
+    chip.append(tile,b); $('attachment-chips').append(chip);
   });
 }
 function fileListRequestKey() {
