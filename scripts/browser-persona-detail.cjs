@@ -33,6 +33,22 @@ const { chromium } = require(process.env.AIDE_PLAYWRIGHT_MODULE || './browser-ru
     assert(after.includes('排障交付时按已确认、未确认和下一步报告'));
     assert(await panel.getByRole('checkbox').isChecked());
     assert(await editor.evaluate(node=>node.getBoundingClientRect().right<=innerWidth));
-    console.log('PASS: actual Aide persona setting, disclosure, manual refinement, exact original, status and narrow view');
+    await page.locator('.settings-subnav').getByRole('tab',{name:'语音助理',exact:true}).click();
+    await page.getByText('助理性格系统',{exact:true}).first().click();
+    const voice=page.locator('.personality-panel');
+    await voice.getByText(/助理性格不会随交互自动改写/).waitFor();
+    await voice.getByText(/已优化 0 次 · .*4000 字符/).waitFor();
+    const voiceEditor=voice.getByRole('textbox');
+    const voiceBefore=await voiceEditor.inputValue();
+    assert(voiceBefore.includes('【统筹与交接】'));
+    await voice.getByRole('button',{name:'立即优化'}).click();
+    await voice.getByText(/已优化 1 次 · .*4000 字符/).waitFor();
+    const voiceAfter=await voiceEditor.inputValue();
+    assert(voiceAfter.startsWith(voiceBefore+'\n\n'));
+    assert(await voice.getByRole('checkbox').isChecked());
+    await page.locator('.settings-subnav').getByRole('tab',{name:'aide 性格',exact:true}).click();
+    await panel.getByText(/已优化 1 次 · .*4000 字符/).waitFor();
+    assert.equal(await editor.inputValue(),after);
+    console.log('PASS: Aide and assistant settings, disclosure, exact originals, independent refinements and narrow view');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

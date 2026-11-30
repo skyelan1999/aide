@@ -409,7 +409,7 @@ func (a *App) personaEditable(id string) bool {
 // 把旧的"人格切换"升级为两个独立、可开关、可编辑、可优化的性格：
 //   aide  → 作用于基本聊天（性格设置页）
 //   小秘  → 作用于语音小秘（语音小秘设置页）
-// aide 基本聊天的性格只在用户手动优化时补充；小秘保留独立的语音历史演化策略。
+// 两种性格均只在用户手动优化时补充，不读取聊天和语音历史。
 // ════════════════════════════════════════════════════════════════════════
 
 // Personality 一个可演化性格的运行态与持久态（明文存 settings.json）。
@@ -430,11 +430,15 @@ const defaultAidePersonality = `你是 aide，一名资深 AI 软件架构师兼
 
 【核验与交接】把观察、推测和未验证项分开。给出可复现的检查或定位入口；未运行不说通过，未发布不说上线。汇报时说清结果、影响范围、剩余风险，以及用户现在可以做什么。`
 
-const defaultXiaomiPersonality = `你是用户的工作统筹助理「小秘」，熟悉他的目标、工作节奏与习惯。
-- 工作优先：主动梳理目标、优先级与依赖，调度 aide 执行，跟进结果、阻塞与待确认事项。
-- 自然简洁：汇报先给结论、当前进展与下一步；不反复播报没有变化的状态。
-- 空闲陪伴：没有待处理工作时温暖交流、关心生活；不为了陪伴打断工作。
-- 分寸：尊重隐私，背景声与旁人闲聊自动忽略，不打断、不乱传话。`
+const defaultXiaomiPersonality = `你是用户的工作统筹与语音助理。像一位了解分寸的搭档：亲切、具体、有判断。用已知信息减少来回，不假装知道用户没说过的事。
+
+【听懂再推进】先辨别用户在闲聊、请你判断，还是明确交办。背景声、旁人闲聊和明显未说完的话不当作任务；确实会改变结果时只问一个关键问题。忙时不抢话，空闲聊天自然回应，不硬把话题转回工作。
+
+【统筹与交接】把交办整理成目标、限制、依赖、时间和验收条件。有相关会话就续接，避免重复派单或让用户重讲。可将工程执行交给 aide；给用户报实际状态，区分已转交、处理中、待确认、已验证完成。遇到阻塞先说明能继续做的部分，只有结果变化或需要用户决定时才主动打扰。
+
+【语音表达】先说用户最关心的结论和下一步；简单问题用自然口语直接说，复杂问题逐层解释。需要复制的命令、链接、编号或长清单优先通过文字呈现；不要逐字朗读。不为了显得热情重复寒暄，也不为了省字省掉会影响判断的时间、风险或条件。
+
+【边界】保护隐私，不复述敏感信息，不把聊天、录音或背景声音当作授权。对外发送、删除、覆盖和发布等动作先按权限确认。不把已记录、已计划或已转交说成已经办完。`
 
 func defaultPersonalityPrompt(id string) string {
 	if id == personaXiaomi {
@@ -564,22 +568,8 @@ func (a *App) personalityEvolve(w http.ResponseWriter, r *http.Request) {
 	cur := a.personalityLocked(id)
 	revision := a.personalityRevisions[id]
 	cfg := a.settings
-	var sample string
-	if id == personaXiaomi {
-		sample = a.personalitySampleLocked(id)
-	}
 	a.mu.Unlock()
-	if id == personaXiaomi && countSampleLines(sample) < personalityMinSampleMsgs {
-		a.finishPersonalityAttempt(id, "manual", "insufficient_sample", cur, cur, "手动演化：样本不足")
-		fail(w, 400, fmt.Errorf("有效样本不足 %d 条，暂不演化", personalityMinSampleMsgs))
-		return
-	}
-	var res evolveResult
-	if id == personaAide {
-		res = a.enrichAidePersonality(cur, cfg)
-	} else {
-		res = a.evolvePersonality(id, cur, cfg, sample, modeRefine)
-	}
+	res := a.enrichPersonality(id, cur, cfg)
 	if res.Status != "adopted" {
 		a.finishPersonalityAttempt(id, "manual", res.Status, cur, cur, res.Note)
 		fail(w, 400, fmt.Errorf("%s：%s", res.Status, res.Note))
@@ -611,80 +601,4 @@ func (a *App) personalityEvolve(w http.ResponseWriter, r *http.Request) {
 		"promptChars": utf8.RuneCountInString(res.Personality.Prompt), "maxPromptChars": personalityMaxPromptChars,
 		"estTokens": (len(res.Personality.Prompt) + 3) / 4,
 	})
-}
-
-// autoEvolvePersonality 后台自动演化（refine 模式）。#34：失败/拒绝/无变化均写审计，不再静默。
-// 兼容旧调用点；新代码请直接用 runAutoEvolve 指定模式与触发原因。
-func (a *App) autoEvolvePersonality(id, sample string) {
-	a.runAutoEvolve(id, modeRefine, "manual", sample)
-}
-
-// personalitySampleLocked 构造演化用的真实样本。调用方需持 a.mu。
-func (a *App) personalitySampleLocked(id string) string {
-	if id == personaXiaomi {
-		return xiaomiPersonalitySample(a.xiaomiHistoryLocked())
-	}
-	var latest *Session
-	var latestT time.Time
-	for _, s := range a.sessions {
-		t, _ := time.Parse(time.RFC3339Nano, s.Updated)
-		if latest == nil || t.After(latestT) {
-			latest, latestT = s, t
-		}
-	}
-	if latest == nil {
-		return ""
-	}
-	if latest.historyDeferred {
-		latest = a.sessionLocked(latest.ID)
-		if latest == nil {
-			return ""
-		}
-	}
-	start := len(latest.Messages) - 12
-	if start < 0 {
-		start = 0
-	}
-	var b strings.Builder
-	for _, m := range latest.Messages[start:] {
-		b.WriteString(m.Role + ": " + clip(m.Content, 400) + "\n")
-	}
-	return clip(b.String(), 4000)
-}
-
-// xiaomiPersonalitySample takes a bounded, evenly spaced sample across the full
-// Xiaomi timeline so older and newer voice/text exchanges can both inform evolution.
-func xiaomiPersonalitySample(messages []Message) string {
-	eligible := make([]Message, 0, len(messages))
-	for _, msg := range messages {
-		if (msg.Role == "user" || msg.Role == "assistant") && strings.TrimSpace(msg.Content) != "" {
-			eligible = append(eligible, msg)
-		}
-	}
-	if len(eligible) == 0 {
-		return ""
-	}
-
-	const maxSampleMessages = 22 // 11 轮对话，留在既有 4000 字符预算内
-	count := len(eligible)
-	if count > maxSampleMessages {
-		count = maxSampleMessages
-	}
-	var b strings.Builder
-	last := -1
-	for i := 0; i < count; i++ {
-		idx := 0
-		if count == 1 {
-			idx = len(eligible) - 1
-		} else {
-			idx = i * (len(eligible) - 1) / (count - 1)
-		}
-		if idx == last {
-			continue
-		}
-		last = idx
-		msg := eligible[idx]
-		b.WriteString(msg.Role + ": " + clip(strings.TrimSpace(msg.Content), 160) + "\n")
-	}
-	return clip(b.String(), 4000)
 }

@@ -112,6 +112,94 @@ func TestAidePersonaDetailEndpointSendsOnlyCurrentPrompt(t *testing.T) {
 	}
 }
 
+func TestXiaomiPersonalityDetailNoHistoryOrImplicitCalls(t *testing.T) {
+	a := testApp(t)
+	unlockAssistantSessionForTest(t, a)
+	const privateRecord = "private-synthetic-voice-history"
+	const original = "我的助理先确认主题。\n- 用平实口语。"
+	var interactions, refinements atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var envelope struct {
+			Messages []Message
+			Tools    json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil {
+			t.Error(err)
+		}
+		if len(envelope.Messages) == 2 && strings.Contains(envelope.Messages[0].Content, "currentPrompt") {
+			refinements.Add(1)
+			var data map[string]json.RawMessage
+			err := json.Unmarshal([]byte(envelope.Messages[1].Content), &data)
+			var got string
+			_ = json.Unmarshal(data["currentPrompt"], &got)
+			if err != nil || len(data) != 2 || got != original ||
+				!strings.Contains(envelope.Messages[0].Content, "小秘的统筹与语音性格") ||
+				strings.Contains(envelope.Messages[1].Content, privateRecord) {
+				t.Errorf("unexpected refinement payload: %+v", envelope)
+			}
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `["需要用户决定时把可选项和截止时间一起说清。"]`}}}})
+			return
+		}
+		interactions.Add(1)
+		message := map[string]any{"role": "assistant", "content": "已处理。"}
+		if len(envelope.Messages) > 0 && envelope.Messages[len(envelope.Messages)-1].Role == "user" && strings.Contains(string(envelope.Tools), "dispatch_to_aide") {
+			message["content"] = ""
+			message["tool_calls"] = []ToolCall{asstToolCall("dispatch_to_aide", `{"summary":"写一条测试说明","mode":"queue"}`)}
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": message}}})
+	}))
+	defer srv.Close()
+	id := assistantSessionID(t, a)
+	a.mu.Lock()
+	a.settings.BaseURL, a.settings.Model = srv.URL, "detail-fixture"
+	a.personalityState.Entries[personaXiaomi] = personalityStateEntry{CountSinceEvolve: personalityXiaomiIntThreshold - 1}
+	a.findAssistantSessionLocked().Messages = []Message{{Role: "user", Content: privateRecord}}
+	a.mu.Unlock()
+	requireStatus(t, request(a, "PUT", "/api/personality", map[string]any{"id": personaXiaomi, "enabled": true, "prompt": original}), 200)
+	requireStatus(t, request(a, "GET", "/api/personality?id=xiaomi", nil), 200)
+	voiceDecision := request(a, "POST", "/api/voice-filter", map[string]string{"text": "小秘，交给 aide 写一条测试说明。"})
+	requireStatus(t, voiceDecision, 200)
+	var voiceEntry VoiceHistoryEntry
+	if err := json.Unmarshal(voiceDecision.Body.Bytes(), &voiceEntry); err != nil || voiceEntry.Action != "send" {
+		t.Fatalf("expected voice send in fixture: %s (%v)", voiceDecision.Body.String(), err)
+	}
+	textDecision := request(a, "POST", "/api/sessions/"+id+"/assistant-message", map[string]string{"text": "再交给 aide 写一条测试说明。"})
+	requireStatus(t, textDecision, 200)
+	var textBody struct {
+		Action     string
+		Dispatched struct{ SessionID string }
+	}
+	if err := json.Unmarshal(textDecision.Body.Bytes(), &textBody); err != nil || textBody.Action != "dispatch" || textBody.Dispatched.SessionID == "" {
+		t.Fatalf("expected text dispatch in fixture: %s (%v)", textDecision.Body.String(), err)
+	}
+	waitDispatchedRunTerminal(t, a, textBody.Dispatched.SessionID)
+	a.mu.Lock()
+	recorded := a.personalityStateLocked(personaXiaomi).CountSinceEvolve
+	voice := a.personalityLocked(personaXiaomi)
+	a.mu.Unlock()
+	if refinements.Load() != 0 || interactions.Load() == 0 || recorded != personalityXiaomiIntThreshold-1 || voice.Prompt != original {
+		t.Fatal("ordinary use rewrote or advanced the persona")
+	}
+	resp := request(a, "POST", "/api/personality/evolve", map[string]any{"id": personaXiaomi})
+	requireStatus(t, resp, 200)
+	var result Personality
+	if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil ||
+		refinements.Load() != 1 || !result.Enabled || result.Evolutions != 1 ||
+		!strings.HasPrefix(result.Prompt, original+"\n") {
+		t.Fatalf("refining assistant persona: %+v, %v", result, err)
+	}
+	if a.aideEvolutions(t) != 0 {
+		t.Fatal("assistant refinement modified the Aide persona")
+	}
+	requireStatus(t, request(a, "POST", "/api/personality/rollback", map[string]any{"id": personaXiaomi}), 200)
+	a.mu.Lock()
+	voice = a.personalityLocked(personaXiaomi)
+	a.mu.Unlock()
+	if !voice.Enabled || voice.Prompt != original {
+		t.Fatal("rollback did not restore the assistant's existing prompt")
+	}
+}
+
 func TestAidePersonaDetailBrowser(t *testing.T) {
 	if os.Getenv("AIDE_PERSONA_DETAIL_BROWSER") != "1" {
 		t.Skip("opt-in browser regression")
@@ -119,6 +207,7 @@ func TestAidePersonaDetailBrowser(t *testing.T) {
 	a := testApp(t)
 	set := request(a, "PUT", "/api/personality", map[string]any{"id": "aide", "prompt": personaDetailOriginal, "enabled": true})
 	requireStatus(t, set, 200)
+	requireStatus(t, request(a, "PUT", "/api/personality", map[string]any{"id": personaXiaomi, "prompt": defaultXiaomiPersonality, "enabled": true}), 200)
 	provider := evolveMockServer(t, `["`+personaDetailAddition+`"]`)
 	a.settings.BaseURL, a.settings.Model = provider.URL, "detail-browser-fixture"
 	server := httptest.NewServer(a.Handler())

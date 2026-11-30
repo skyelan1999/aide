@@ -6,10 +6,11 @@
   "acceptance": [
     "默认风格鲜明，明确表达、协作、交付核验和授权边界。",
     "聊天、压缩和常规保存不改写现有性格。显式优化仅发送当前提示词及字符预算，不读取会话或统计。",
-    "有效补充追加，原文保留；重复、格式错误、超限和过期结果不覆盖性格。"
+    "有效补充追加，原文保留；重复、格式错误、超限和过期结果不覆盖性格。",
+    "小秘语音与文字交互不触发后台优化，不读取声音资料，设置彼此隔离。"
   ],
   "scope": [
-    "仅 aide 基本聊天性格；保留小秘独立语音规则。",
+    "aide 基本聊天与小秘统筹/语音性格保留独立配置，共享显式优化原则；不改声音画像。",
     "保留已有自定义性格与启用状态；更新默认值、显式优化行为和中英文设置说明。"
   ],
   "stages": {
@@ -46,7 +47,8 @@
         "TestAidePersonaDetailRejectsInvalidAndOversized",
         "node scripts/test_i18n.cjs",
         "node scripts/test_i18n_coverage.cjs",
-        "python3 scripts/check_docs.py"
+        "python3 scripts/check_docs.py",
+        "TestXiaomiPersonalityDetailNoHistoryOrImplicitCalls"
       ]
     },
     "documentation": {

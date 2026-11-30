@@ -3010,6 +3010,7 @@ window.aideEnglish = {
   "优化中…": "Refining…",
   "已保留原性格并补充工作习惯": "Kept the original persona and added practical working habits",
   "已优化 {0} 次 · {1} / {2} 字符": "{0} refinements · {1} / {2} characters",
+  "助理性格不会随交互自动改写。立即优化只把当前提示词发送给已配置的工作区模型，保留原设定，不读取聊天、语音记录或声音样本。": "Interactions do not automatically rewrite the assistant persona. Refine now sends only the current prompt to the configured workspace model, preserves your settings, and does not read chats, voice history, or audio samples.",
   "aide 不再随聊天或上下文压缩自动改写性格。立即优化只将当前提示词交给已配置的模型，保留原有设定，只补充具体工作习惯，不读取会话历史。": "Chat and context compaction no longer rewrite the aide persona. Refine now sends only the current prompt to the configured model and can add concrete working habits without replacing your text or reading conversation history.",
   "语音助理": "Voice Assistant",
   "输入框旁的麦克风可边说边转写，AI 自动过滤背景声与闲聊。": "The microphone next to the input box transcribes speech live; AI filters out background noise and small talk.",

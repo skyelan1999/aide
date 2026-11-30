@@ -13,16 +13,9 @@ import (
 )
 
 // ════════════════════════════════════════════════════════════════════════
-// 可演化性格：触发持久化 + 演化/压缩解耦 + 可观测审计 + 统一取样 + 回滚上限（#34）
-//
-// 根因修复：
-//   1. 旧触发太窄且不持久——aide 只在压缩后演化、小秘计数只在内存（重启清零）。
-//      现在"自上次演化以来的交互计数/时间"落盘 config/personality-state.json，重启不清零。
-//   2. 旧演化被等同于"必须严格更短"，默认提示词已精炼后微调几乎必然被拒。
-//      现在区分两种模式：常规演化（精炼 + 偏好微调，允许小幅变长 ≤1.1×）与
-//      压缩事件（只减不增）。
-//   3. 旧 autoEvolve 失败/被拒完全静默。现在每次尝试都写审计 + log.Printf。
-//   4. 小秘触发曾传空 sample。小秘继续使用语音历史和助理会话。现行 aide 优化独立实现在 personality_detail.go，仅手动触发，不读取对话。
+// 性格状态持久化、尝试审计和回滚（#34）。
+// 当前 aide / 小秘仅使用 personality_detail.go 中显式、追加式优化；不从真实会话取样。
+// 下方保留的旧式重写逻辑仅覆盖历史持久化兼容回归，未接入运行时请求。
 // ════════════════════════════════════════════════════════════════════════
 
 // ── 阈值常量 ──────────────────────────────────────────────────────────────
@@ -349,7 +342,7 @@ func (a *App) evolvePersonality(id string, cur Personality, cfg Settings, sample
 
 // ── 后台自动演化编排（取样 → 决策 → 采纳/拒绝 → 审计）───────────────────────
 
-// runAutoEvolve 后台执行一次性格演化，不阻塞响应。失败/拒绝/无变化/样本不足均写审计。
+// runAutoEvolve 保留旧式采用/拒绝的回归路径，只接受调用方传入的样本，不读取真实会话。
 func (a *App) runAutoEvolve(id string, mode personalityMode, trigger string, sample string) {
 	defer func() { _ = recover() }()
 	a.mu.Lock()
@@ -358,9 +351,6 @@ func (a *App) runAutoEvolve(id string, mode personalityMode, trigger string, sam
 	if !cur.Enabled {
 		a.mu.Unlock()
 		return
-	}
-	if sample == "" {
-		sample = a.personalitySampleLocked(id)
 	}
 	cfg := a.settings
 	a.mu.Unlock()
