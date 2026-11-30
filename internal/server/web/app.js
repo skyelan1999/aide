@@ -6758,9 +6758,10 @@ $('login-form').onsubmit = async (event) => { event.preventDefault(); state.toke
     localStorage.setItem('aide-token', state.token);
     $('access-token').value = '';
     $('login-dialog').close();
-    await openRoutedPluginWorkbench();
+    await finishStartup();
 }
 catch (error) {
+    window.AideStartupProgress?.finish();
     $('login-error').textContent = error.message;
 } };
 /* ── 设置面板（FR-58~FR-60）：品牌 logo 入口；结构由 /settings-schema.json 数据驱动；
@@ -15819,8 +15820,10 @@ $('context-compaction-retry').onclick = () => {
         $('compact-button').click();
 };
 async function initialize() {
+    window.AideStartupProgress?.begin();
     syncPanelButtons();
     await refreshConfig();
+    window.AideStartupProgress?.advance(1);
     if (state.config?.hasPassword && window.LockCluster) {
         showJoiningVeil();
         await LockCluster.onReady();
@@ -15831,18 +15834,22 @@ async function initialize() {
     }
     if (window.syncVirtualAvatarSettings)
         await window.syncVirtualAvatarSettings();
+    window.AideStartupProgress?.advance(2);
     if (window.AideFileRoute?.read()) {
         await Promise.all([loadWorkspaceConfig(), loadSourcesList()]);
+        window.AideStartupProgress?.advance(3);
         if (!fileView.spec)
             await openFileViewMode();
         return;
     }
     if (window.AidePluginWorkbenchTabs?.read()) {
         await Promise.all([loadProfiles(), loadWorkspaceConfig(), loadSourcesList()]);
+        window.AideStartupProgress?.advance(3);
         setupGlobalEvents();
         return;
     }
     await Promise.all([loadSessions(), loadProfiles(), loadWorkspaceConfig(), loadSourcesList()]);
+    window.AideStartupProgress?.advance(3);
     const recovered = window.AideContinuity ? await AideContinuity.readTab(recoveryScope(), 'scene', 'workbench').catch(() => null) : null;
     if (recovered) {
         state.fileDirs = recovered.fileDirs || {};
@@ -15883,10 +15890,23 @@ async function initialize() {
     refreshChatDraftChoices();
     setupGlobalEvents(); // #60
 }
+async function finishStartup() {
+    resetIdleTimer();
+    await openRoutedPluginWorkbench();
+    window.AideStartupProgress?.finish();
+}
 initialize()
-    .then(() => { resetIdleTimer(); return openRoutedPluginWorkbench(); })
-    .catch((error) => { if (!$('login-dialog').open)
-    $('login-dialog').showModal(); $('login-error').textContent = state.token ? error.message : ''; });
+    .then(finishStartup)
+    .catch((error) => {
+    if (error.status !== 401 && !$('login-dialog').open) {
+        window.AideStartupProgress?.fail();
+        return;
+    }
+    window.AideStartupProgress?.finish();
+    if (!$('login-dialog').open)
+        $('login-dialog').showModal();
+    $('login-error').textContent = state.token ? error.message : '';
+});
 /* Compact-window navigation. Keeps session navigation reachable on iPhone/iPad. */
 function closeSidebarNavigation() {
     document.body.classList.remove('sidebar-open');
