@@ -2022,6 +2022,10 @@ function renderClarification(run?: any, box?: any, inTaskHub = false) {
 // Keep references in the existing wire/draft format, but not in the textarea.
 type ComposerQuote = Extract<SessionQuotePart, {type:'quote'}>;
 function sessionQuoteLabel(kind: SessionQuoteKind, action = false) {
+  if (kind === 'map-document') return t('星图文档片段');
+  if (kind === 'map-session') return t('星图会话片段');
+  if (kind === 'map-symbol') return t('星图代码引用');
+  if (kind === 'map-file') return t('星图文件引用');
   const output = kind === 'stage' || kind === 'step';
   return t(action ? (output ? '引用阶段输出（仅作为上下文）' : '引用用户输入（仅作为上下文）')
     : (output ? '引用阶段输出' : '引用用户输入'));
@@ -14927,6 +14931,20 @@ async function setupSqliteViewer(container?: any, path?: any, root?: any) {
   }
 }
 
+// Star Map provenance and excerpts travel as prompt context but stay out of the
+// editable user text. The synthetic locator must never become a message jump.
+function starMapComposerReference(node: {id:string; kind:string; path:string; line:number; endLine:number; name:string; number:number; sourceName?:string; sourceType?:string; source?:string; text?:string},
+  hit: {id:string; locator:string; hash:string; text:string} | null): ComposerQuote | undefined {
+  const quotes = window.AideSessionQuotes;
+  if (!quotes || !['file', 'symbol', 'session'].includes(node.kind)) return;
+  const kind: StarMapQuoteKind = hit ? 'map-document' : node.kind === 'session' ? 'map-session' : node.kind === 'symbol' ? 'map-symbol' : 'map-file';
+  const provenance = node.sourceName ? ' · 来源：' + node.sourceName + (node.sourceType ? '（' + node.sourceType + '）' : '') + (node.source ? ' [' + node.source + ']' : '') : '';
+  const reference = (node.kind === 'symbol' ? '[代码 ' + node.id + '] ' + node.path + ':' + node.line + '–' + node.endLine + ' · ' + node.name : node.kind === 'session' ? '[会话 ' + node.id + ' / #' + node.number + '] ' + node.name : '[文件 ' + node.id + '] ' + node.path) + provenance;
+  const text = reference + (hit ? '\n[文档片段 ' + hit.id + '] ' + hit.locator + ' · SHA-256 ' + hit.hash + '\n' + hit.text : '')
+    + (node.kind === 'session' && node.text ? '\n会话片段（索引摘录）：\n' + Array.from(node.text).slice(0, 1500).join('') : '');
+  return {type:'quote', kind, token:quotes.key('starmap', 'reference', kind, quotes.fingerprint(text)), text};
+}
+
 // Each star-map window has a scoped callback channel and an explicit destination.
 
 $('open-starmap').onclick = () => {
@@ -14972,15 +14990,21 @@ $('open-starmap').onclick = () => {
         await selectSession(destination);
         if (lockScreen.locked || state.pendingSessionId || state.session?.id !== destination || sessionSeq.value !== initialSequence + 1) throw Error(t('目标会话已变化，请重新插入'));
       }
+      const prompt = $('prompt');
+      if (!prompt || prompt.disabled || prompt.readOnly) throw Error(t('当前会话无法接收引用'));
+      const ref = starMapComposerReference(n, documentQuote);
+      if (!ref) throw Error(t('请选择文件或会话节点'));
+      if (!state.promptQuotes.some((quote: ComposerQuote) => quote.token === ref.token)) {
+        const next = [...state.promptQuotes, ref];
+        if (composerByteLength(composerPromptValue(prompt.value, next)) > PROMPT_MAX_BYTES) throw Error(t('引用未添加：任务描述超过长度限制'));
+        state.promptQuotes = next;
+      }
       if (n.kind === 'file' || n.kind === 'symbol') {
         const att: any = {root:n.root, path:n.path}; if (n.source) att.source=n.source;
         const exists = state.attachments.some((a?: any)=>a.root===att.root && a.path===att.path && (a.source||'')===(att.source||''));
-        if (!exists) { state.attachments.push(att); renderAttachments(); }
-      } else if (n.kind !== 'session') { throw Error(t('请选择文件或会话节点')); }
-      const provenance = n.sourceName ? ' · 来源：' + n.sourceName + (n.sourceType ? '（' + n.sourceType + '）' : '') + (n.source ? ' [' + n.source + ']' : '') : '';
-      const reference = (n.kind === 'symbol' ? '[代码 ' + n.id + '] ' + n.path + ':' + n.line + '–' + n.endLine + ' · ' + n.name : n.kind === 'session' ? '[会话 ' + n.id + ' / #' + n.number + '] ' + n.name : '[文件 ' + n.id + '] ' + n.path) + provenance;
-      $('prompt').value += ($('prompt').value ? '\n' : '') + reference + (documentQuote ? '\n[文档片段 ' + documentQuote.id + '] ' + documentQuote.locator + ' · SHA-256 ' + documentQuote.hash + '\n' + documentQuote.text : '') + (n.kind === 'session' && n.text ? '\n会话片段（索引摘录）：\n' + n.text.slice(0, 1500) : '');
-      $('prompt').dispatchEvent(new Event('input', {bubbles:true}));
+        if (!exists) state.attachments.push(att);
+      }
+      renderAttachments(); updateSendEnabled();
       $('prompt').focus(); reply(t('已插入会话草稿，尚未发送') + (state.session?.number ? ' · #' + state.session.number : ''));
     } catch (e: any) { reply(e.message); }
     finally { inserting = false; }
