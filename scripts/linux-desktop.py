@@ -2,16 +2,19 @@
 """Native GTK/WebKitGTK window for a verified local Aide installation."""
 
 import hashlib
+from html import escape
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+from time import monotonic
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,16 +89,154 @@ def read_preferences(path):
 
 
 def save_preferences(path, value):
+    write_private_state(path, json.dumps(clean_preferences(value), ensure_ascii=True, allow_nan=False))
+
+
+def write_private_state(path, value):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as f:
             tmp = Path(f.name)
-            json.dump(clean_preferences(value), f, ensure_ascii=True, allow_nan=False)
+            f.write(value)
         tmp.replace(path)
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
+
+
+def notification_granted(path, origin):
+    try:
+        with path.open('r', encoding='ascii') as source:
+            return source.read(256) == origin + '\n'
+    except (OSError, ValueError):
+        return False
+
+
+def ask_notifications(Gtk, window, callback):
+    dialog = Gtk.MessageDialog(transient_for=window, modal=True, destroy_with_parent=True,
+                               message_type=Gtk.MessageType.QUESTION,
+                               buttons=Gtk.ButtonsType.NONE,
+                               text='Allow desktop notifications? / 允许桌面通知？')
+    dialog.format_secondary_text('Aide notifications may display conversation names on this desktop. / Aide 通知可能在桌面显示会话名称。')
+    dialog.add_button('Not now / 暂不', Gtk.ResponseType.CANCEL)
+    dialog.add_button('Allow / 允许', Gtk.ResponseType.ACCEPT)
+    dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+    def response(widget, result):
+        widget.destroy()
+        callback(result == Gtk.ResponseType.ACCEPT)
+
+    dialog.connect('response', response)
+    dialog.show()
+
+
+def show_system_notification(Gio, GLib, body):
+    # No shell, icons, actions or markup from the page. The desktop owns
+    # placement, sounds, DND and retention.
+    body = escape(body[:320], quote=False)
+    fields = GLib.Variant('(susssasa{sv}i)', ('Aide', 0, '', 'Aide', body,
+                         [], {'transient': GLib.Variant('b', True)}, 5000))
+
+    def sent(bus, result):
+        try:
+            bus.call_finish(result)
+        except GLib.Error:
+            pass  # No notification service (e.g. headless session).
+
+    def connected(_, result):
+        try:
+            bus = Gio.bus_get_finish(result)
+            bus.call('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
+                     'org.freedesktop.Notifications', 'Notify', fields,
+                     GLib.VariantType.new('(u)'), Gio.DBusCallFlags.NONE, 2000, None, sent)
+        except GLib.Error:
+            pass
+
+    Gio.bus_get(Gio.BusType.SESSION, None, connected)
+
+
+def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin, path, is_closed):
+    manager = view.get_user_content_manager()
+    register = getattr(manager, 'register_script_message_handler_with_reply', None)
+    if register is None or not register('aideLinuxNotify', None):
+        return
+    allowed = notification_granted(path, origin)
+    nonce = secrets.token_hex(24)
+    pending = False
+    recent = []
+
+    def dispatch(_, value, reply):
+        nonlocal pending
+        uri = view.get_uri() or ''
+        js_context = value.get_context()
+
+        def result(ok):
+            reply.return_value(JavaScriptCore.Value.new_boolean(js_context, ok))
+
+        if is_closed() or not local_uri(uri, origin) or not value.is_string():
+            result(False)
+            return True
+        try:
+            raw = value.to_string()
+            data = json.loads(raw) if len(raw) <= 3072 else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or data.get('nonce') != nonce:
+            result(False)
+            return True
+        if data.get('action') == 'request':
+            if allowed or pending:
+                result(allowed)
+                return True
+            pending = True
+
+            def finish(confirmed):
+                nonlocal allowed, pending
+                pending = False
+                if not confirmed or is_closed() or uri != view.get_uri():
+                    result(False)
+                    return
+                allowed = True
+                try:
+                    write_private_state(path, origin + '\n')
+                except OSError:
+                    pass  # Keep permission for this window, not the next launch.
+                result(True)
+
+            ask_notifications(Gtk, window, finish)
+            return True
+        body = data.get('body')
+        if allowed and data.get('action') == 'show' and isinstance(body, str) and body.strip():
+            now = monotonic()
+            recent[:] = [previous for previous in recent if now - previous < 10]
+            if len(recent) < 5:
+                recent.append(now)
+                # GLib strings cannot contain NUL or surrogate characters.
+                clean = body[:320].replace('\x00', '').encode('utf-8', 'replace').decode('utf-8')
+                show_system_notification(Gio, GLib, clean)
+                result(True)
+                return True
+        result(False)
+        return True
+
+    manager.connect('script-message-with-reply-received::aideLinuxNotify', dispatch)
+    script = """
+      (() => {
+        if (location.origin !== %s) return;
+        const channel = window.webkit.messageHandlers.aideLinuxNotify;
+        const nonce = %s;
+        let allowed = %s;
+        const send = data => channel.postMessage(JSON.stringify({nonce, ...data}));
+        Object.defineProperty(window, 'aideLinuxNotifications', {value: Object.freeze({
+          get granted() { return allowed; },
+          async request() { return allowed || (allowed = (await send({action:'request'})) === true); },
+          show(body) { return allowed ? send({action:'show',body:String(body).slice(0,320)}) : Promise.resolve(false); }
+        })});
+      })();
+    """ % (json.dumps(origin), json.dumps(nonce), json.dumps(allowed))
+    manager.add_script(WebKit2.UserScript.new(
+        script, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
 
 
 def preference_script(origin, saved):
@@ -200,7 +341,8 @@ def main():
         import gi
         gi.require_version('Gtk', '3.0')
         gi.require_version('WebKit2', '4.1')
-        from gi.repository import Gio, GLib, Gtk, WebKit2
+        gi.require_version('JavaScriptCore', '4.1')
+        from gi.repository import Gio, GLib, Gtk, JavaScriptCore, WebKit2
     except (ImportError, ValueError):
         print('Aide requires PyGObject, GTK 3 and WebKitGTK 4.1. Use bash start.sh for the browser.', file=sys.stderr)
         return 2
@@ -244,6 +386,8 @@ def main():
         context = WebKit2.WebContext.new_ephemeral()
         view = WebKit2.WebView.new_with_context(context)
         pref_path = preferences_path()
+        configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin,
+                                pref_path.with_name('notification-origin'), lambda: closed or failed)
         persisted = read_preferences(pref_path)
         manager = view.get_user_content_manager()
         if manager.register_script_message_handler_in_world('aideSaveLinuxUI', PREF_WORLD):

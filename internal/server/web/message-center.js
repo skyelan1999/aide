@@ -221,9 +221,14 @@
                 if (delivered < 5) {
                     if (event.allow.popup && document.visibilityState === 'visible')
                         toast(text);
-                    if (event.allow.desktop && window.Notification?.permission === 'granted') {
+                    if (event.allow.desktop) {
                         try {
-                            new window.Notification('aide', { body: text, tag: 'aide-message:' + event.key });
+                            if (window.aideLinuxNotifications) {
+                                if (window.aideLinuxNotifications.granted)
+                                    void window.aideLinuxNotifications.show(text).catch(() => { });
+                            }
+                            else if (window.Notification?.permission === 'granted')
+                                new window.Notification('aide', { body: text, tag: 'aide-message:' + event.key });
                         }
                         catch (_) { }
                     }
