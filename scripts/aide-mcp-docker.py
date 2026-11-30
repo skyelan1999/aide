@@ -11,6 +11,7 @@ import sys
 RELAY = r"""
 'use strict';
 const fs=require('node:fs'), https=require('node:https'), readline=require('node:readline');
+// Trust only the instance's self-signed leaf; Node still validates hostname, expiry and signature.
 const ca=fs.readFileSync('/data/certs/cert.pem');
 const lines=readline.createInterface({input:process.stdin,crlfDelay:Infinity,terminal:false});
 async function start(){
@@ -28,7 +29,7 @@ async function start(){
   try{
    const body=await new Promise((resolve,reject)=>{
     const req=https.request({hostname:'127.0.0.1',servername:'localhost',port:8080,path:'/mcp',
-     method:'POST',ca,timeout:5000,
+     method:'POST',ca,allowPartialTrustChain:true,timeout:5000,
      headers:{Authorization:'Bearer '+token, 'Content-Type':'application/json',
      'Content-Length':Buffer.byteLength(line),Accept:'application/json, text/event-stream',
      'MCP-Protocol-Version':version}},res=>{
