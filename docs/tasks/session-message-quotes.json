@@ -1,0 +1,71 @@
+{
+  "id": "session-message-quotes",
+  "request": "每个阶段输出或者用户输入均可以被引用",
+  "baseline": "c360d11b5e714590a336a65af1ac2f11474fb097",
+  "initial_status": "",
+  "acceptance": [
+    "同一会话中可引用初始用户输入、已发送插话和已保存阶段输出；插入摘录不自动发送。",
+    "现有草稿和历史持久化保存摘录；刷新后从纯文本卡片返回原文，即使原文需要加载较早历史。",
+    "摘录限制长度、不渲染 HTML；引用不跨会话查询，不改变原权限。"
+  ],
+  "scope": [
+    "会话前端、现有任务草稿发送路径、用户指南、隔离浏览器测试"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "引用请求按当前会话的可见记录实现，不涉及分块审计。",
+      "evidence": [
+        "用户提出每个阶段输出或者用户输入可引用。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "用既有任务文本保留引用摘录和局部定位标识，不增加服务器接口或存储模式。",
+      "evidence": [
+        "internal/server/web/session-quotes.ts",
+        "docs/architecture.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现上下文摘录、历史卡片、同会话跳原文；覆盖持久化的最终回复和工作流阶段。",
+      "evidence": [
+        "internal/server/web/app.ts",
+        "internal/server/web/session-quotes.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "TypeScript 构建、引用与用户气泡回归、实际 Chromium + 隔离 Go Aide + 本地假模型验收。验证三类引用源、会话草稿隔离、发送后持久化、重载后跳转较早原文、HTML 纯文本、390 px 暗色引用卡片宽度。",
+      "evidence": [
+        "npm run build:ts",
+        "node --test scripts/session-quotes.test.cjs scripts/steer-user-bubbles.test.cjs scripts/assistant-delegation.test.cjs",
+        "AIDE_SESSION_QUOTES_BROWSER=1 go test ./internal/server -run ^TestSessionQuotesBrowser$ -count=1 -v"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "文档明确只读摘录、上限、不包含附件和原文缺失行为。",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未改生产目录或用户数据；仅提交代码、生成产物、测试和说明。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅提交候选 PR，等晚间集中合并，无发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退 PR 后将按普通任务文本展示已发送摘录；无数据迁移。",
+  "handoff": "未运行 Windows 实机及全量 Release；会话功能已用 macOS Chromium 及隔离 Aide 验收。"
+}
