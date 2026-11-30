@@ -1,88 +1,34 @@
 # Evolvable Personality: Persisted Triggers & Safe Fine-tuning
 
 > Version: 0.11.0-RC1 · Branch: feature/permission-panel · Refs: #29 encryption / #31 data layering / #33 identity core
-> Code: `internal/server/personality_evolution.go`, `persona.go`, `workflow.go`, `server.go`, `debug.go`
+> Code: `internal/server/personality_evolution.go`, `personality_detail.go`, `persona.go`, `workflow.go`, `server.go`, `debug.go`
 
-Fixes "the personality never adapts after repeated use". The old design treated evolution as "must be strictly shorter", and triggers were too narrow (aide only after compaction; xiaomi's counter lived only in memory), so once the default prompt was already concise, later preference fine-tuning was almost always rejected or never fired.
+## 1. Explicit refinement preserves the existing prompt
 
-## 1. Trigger Mechanism (four dimensions + persistence)
+Aide's persona affects regular chat only. Existing prompts and enabled states survive upgrades. Only initial default setup or an explicit reset uses the new default. The voice assistant has an independent persona. Chat count, voice input, time, and context compaction do not rewrite either persona, and ordinary edits do not call a model.
 
-| Dimension | aide | xiaomi (小秘) | Notes |
-|---|---|---|---|
-| Message / interaction count | every **20** user messages | every **15** valid interactions (send/analyze ok) | fires at threshold, resets counter |
-| Time fallback | >**72h** since last evolve AND ≥**5** interactions | same | avoids waiting only on count |
-| Compaction / archive event | after compaction | — | uses "pure compression mode" |
-| Manual | "Evolve now" in settings | same | returns result synchronously |
+**Refine now** sends only the current prompt and its remaining character budget to the configured workspace model. No chat, memory, analytics, voice history, audio samples, or tools are included. The server accepts up to four single-line additions of at most 180 characters each. It keeps the original text and appends useful habits under an explicit section that cannot override the original, the current user request, or permissions. Missing, malformed, duplicate, or oversized results leave the original untouched and do not increment the refinement count. Manual saves and applied refinements share a 4,000-Unicode-character cap; older settings are not silently clipped.
 
-**Persistence**: the counter-since-last-evolve, last-evolved time, last-attempt result and rollback history are all written to
-`config/personality-state.json` (loaded by `loadPersonalityState()` at startup), surviving restarts — replacing the old in-memory-only `voiceSendSinceEvolve`.
+## 2. Assistant persona and voice profiling are separate
 
-## 2. Evolution vs. Compaction Decoupled
+The assistant default emphasizes listening, clarification, handoffs, useful nudges, and natural speech. Only the user's explicit **Refine now** click can trigger additive refinement. This is separate from the existing explicitly initiated voice profiling feature, which keeps its unlock/sample requirements and returns a draft for user review.
 
-Two separate modes, no longer gated by a single "must be shorter" rule:
+## 3. Audit and persistence
 
-- **Refine `refine`** (count / time / manual): condense the prompt and **fine-tune wording/emphasis from recent stable, recurring preferences**. May grow slightly.
-- **Compress `compress`** (compaction events only): shrink-only, to reclaim tokens after context folding.
+Attempt metadata and rollback history use `config/personality-state.json`. When writable, the `audit/personality-audit.jsonl` append log records timing, triggers, lengths and results.
 
-## 3. Adoption Criteria (refine mode)
-
-After the model returns a new prompt, checks run in order; any failure rejects it (reason recorded):
-
-1. Non-empty;
-2. **Hard cap**: length ≤ **4000** chars (prevents long-term bloat);
-3. **Core consistency**: identity anchors (aide→"aide", xiaomi→"小秘" or its custom name) must still appear (containment checklist), else the core is judged lost;
-4. **Similarity gate**: char-bigram Jaccard ≥ **0.9** vs. old prompt counts as "no substantive change" — **neither adopted nor counted**;
-5. **Length ratio**: `len(new) ≤ len(old) × 1.1`.
-
-`compress` mode additionally requires `len(new) < len(old)` (strictly shorter).
-
-## 4. Observability & Audit
-
-Every attempt (success / rejected / failed / unchanged / insufficient-sample) is:
-
-- appended to `audit/personality-audit.jsonl`: time, id, trigger, old/new length, evolutions, note;
-- logged via `log.Printf`; failures are never silent again;
-- surfaced on `/api/debug/overview` under `personality` (evolutions / updatedAt / countSinceEvolve / lastAttemptResult).
-
-## 5. Unified Sampling
-
-- **aide**: last 12 real messages of the most recent session;
-- **xiaomi**: voice history `snapshotHistory()` (Summarized/Heard) + assistant-session messages;
-- minimum **5** sample lines; below that we skip and record `insufficient_sample` rather than force an evolution;
-- only recurring, stable preferences are distilled; one-off trivia is excluded.
-
-## 6. Rollback & Caps
+## 4. Rollback & Caps
 
 - before adopting, the old prompt is pushed onto a rollback stack keeping the latest **5** versions;
 - endpoints: `POST /api/personality/rollback` (restore previous), `POST /api/personality/reset` (restore default and clear history);
-- both evolutions count and prompt length have hard caps to prevent long-term drift.
+- prompt length has a hard cap; only adopted additions increment the refinement count.
 
-## 7. Security Ownership
+## 5. Security Ownership
 
-- **aide personality**: plaintext in `config/settings.json` `personalities` (work-oriented, no password);
-- **xiaomi personality**: encrypted in `data/assistant/` (voice-history envelope, per #29/#31);
-- the trigger state file `config/personality-state.json` is plaintext runtime state and contains no sensitive conversation content.
+- The two editable personality prompts use the existing `personalities` settings in `config/settings.json`; do not include sensitive personal information, credentials, or secrets. Manual refinement sends the current prompt to the workspace model.
+- This does not read or change the separate encrypted persona-customization layer, voice history, or audio sample storage.
+- `config/personality-state.json` stores attempt metadata and rollback history, not conversation history.
 
-## 8. Evolution Decision Flow
+## 6. Adoption and concurrency
 
-Model requests must load the API key from the encrypted vault into the per-request settings snapshot. Manual evolution, background evolution, and Xiaomi voice profiling follow this rule; a locked vault returns an explicit unlock error. If voice profiling fails, the editable draft remains available and the model error is shown to the user.
-
-```mermaid
-flowchart TD
-    A[Interaction event] --> B{Trigger reached?}
-    B -- No --> Z[Count++ & persist]
-    B -- Yes --> C[Sample in background]
-    C --> D{Sample >= 5 lines?}
-    D -- No --> E[Audit: insufficient_sample]
-    D -- Yes --> F[Model rewrites prompt]
-    F --> G{Non-empty & <=4000?}
-    G -- No --> H[Audit: rejected]
-    G -- Yes --> I{Identity anchors kept?}
-    I -- No --> H
-    I -- Yes --> J{Similarity < 0.9?}
-    J -- No --> K[Audit: unchanged, not counted]
-    J -- Yes --> L{Length ok for mode?}
-    L -- No --> H
-    L -- Yes --> M[Adopt: push old to rollback, evolutions++]
-    M --> N[Audit: success & persist]
-```
+Configured model keys are read from the credential vault; a locked vault fails the request. Status and rollback history update only after validation and successful persistence. A draft whose underlying persona was updated during the model request is rejected as stale, without replacing the newer settings.
