@@ -4,12 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../internal/server/web/app.js'), 'utf8');
+const {readAppSource,sourceIndex}=require('./fixtures/app-source.cjs');
+const source=readAppSource();
 function excerpt(start, end) {
-  const a = source.indexOf(start);
-  const b = source.indexOf(end, a);
-  assert.ok(a >= 0 && b > a, `missing ${start}`);
-  return source.slice(a, b);
+  const a=sourceIndex(source,start);
+  const b=sourceIndex(source,end,a);
+  return source.slice(a,b);
 }
 function deferred() {
   let resolve, reject;
@@ -37,7 +37,7 @@ async function testSessionSelection() {
   const requests = [], gets = new Map();
   const state = {session: {id:'s1',title:'s1'}, sessionJSON:'', pendingSessionId:'', live:{}, liveStable:{}, liveRound:{}, liveTool:{}, liveReasoning:{}, runPhase:{}, attachments:[]};
   const context = {
-    state, $: id => nodes[id], window: {},
+    state, $: id => nodes[id], window: {addEventListener() {}},
     persistChatDraft() {}, refreshChatDraftChoices() {}, renderAttachments() {}, restoreChatSelection() {}, scheduleChatRecovery() {},
     document: {querySelectorAll: selector => {
       assert.equal(selector, '.session-item[data-session-id]'); return [s1,s2,s3];
@@ -60,10 +60,10 @@ async function testSessionSelection() {
   assert.equal(s2.classList.contains('active'), true, 'selection must paint before GET');
   assert.equal(s2.classList.contains('loading'), true);
   assert.equal(nodes.conversation.attributes['aria-busy'], 'true');
-  assert.deepEqual(requests, [['/sessions/s2?limit=30','GET']], 'checked write must not precede GET');
+  assert.deepEqual(requests, [['/sessions/s2?limit=12','GET']], 'checked write must not precede GET');
   s2.classList.add('status-completed');
   s2.querySelector = selector => selector === '.session-dot.dot-done' ? {remove() { s2.dotRemoved = true; }} : null;
-  gets.get('/sessions/s2?limit=30').resolve({id:'s2',title:'s2',runs:[]});
+  gets.get('/sessions/s2?limit=12').resolve({id:'s2',title:'s2',runs:[]});
   await first;
   assert.equal(state.session.id, 's2');
   assert.equal(nodes.prompt.focused, true);
@@ -75,14 +75,14 @@ async function testSessionSelection() {
 
   const old = context.selectSession('s1');
   const latest = context.selectSession('s3');
-  gets.get('/sessions/s3?limit=30').resolve({id:'s3',title:'s3',runs:[]});
+  gets.get('/sessions/s3?limit=12').resolve({id:'s3',title:'s3',runs:[]});
   await latest;
-  gets.get('/sessions/s1?limit=30').resolve({id:'s1',title:'s1',runs:[]});
+  gets.get('/sessions/s1?limit=12').resolve({id:'s1',title:'s1',runs:[]});
   await old;
   assert.equal(state.session.id, 's3', 'stale response must not overwrite newest selection');
 
   const failed = context.selectSession('s1');
-  gets.get('/sessions/s1?limit=30').reject(new Error('offline'));
+  gets.get('/sessions/s1?limit=12').reject(new Error('offline'));
   await assert.rejects(failed, /offline/);
   assert.equal(state.session.id, 's3');
   assert.equal(s3.classList.contains('active'), true, 'failed GET must restore prior selection');
@@ -96,17 +96,17 @@ async function testSessionSelection() {
   context.recoveryScope = () => 'workspace-fixture';
   const recovering = context.selectSession('s1');
   assert.equal(s1.classList.contains('active'), true);
-  assert.ok(gets.has('/sessions/s1?limit=30'), 'session GET must start while draft recovery is pending');
+  assert.ok(gets.has('/sessions/s1?limit=12'), 'session GET must start while draft recovery is pending');
   const priorPosts = requests.filter(([,method]) => method === 'POST').length;
   recovery.resolve({text:'Recovered draft', attachments:[{name:'note.md'}],start:3,end:3,scroll:20});
   await new Promise(resolve => setImmediate(resolve));
-  gets.get('/sessions/s1?limit=30').resolve({id:'s1',title:'s1',runs:[]});
+  gets.get('/sessions/s1?limit=12').resolve({id:'s1',title:'s1',runs:[]});
   await recovering;
   // This session already has an in-memory draft, which takes precedence.
   assert.equal(requests.filter(([,method]) => method === 'POST').length, priorPosts);
   const fresh = context.selectSession('restored');
   await new Promise(resolve => setImmediate(resolve));
-  gets.get('/sessions/restored?limit=30').resolve({id:'restored',title:'restored',runs:[]});
+  gets.get('/sessions/restored?limit=12').resolve({id:'restored',title:'restored',runs:[]});
   await fresh;
   assert.equal(nodes.prompt.value, 'Recovered draft');
   assert.equal(state.attachments[0].name, 'note.md');
@@ -114,7 +114,7 @@ async function testSessionSelection() {
 
   const checksBefore = requests.filter(([,method]) => method === 'PATCH').length;
   const alreadyRead = context.selectSession('s2');
-  gets.get('/sessions/s2?limit=30').resolve({id:'s2',title:'s2',runs:[],checked:true});
+  gets.get('/sessions/s2?limit=12').resolve({id:'s2',title:'s2',runs:[],checked:true});
   await alreadyRead;
   assert.equal(requests.filter(([,method]) => method === 'PATCH').length, checksBefore,
     'returning to an already-read session must not rewrite it');
@@ -146,7 +146,7 @@ async function testNavigationDraftPersistence() {
   };
   const context = {state, $:id=>nodes[id], recoveryScope:()=>scope, recoveryReady:true,
     chatRecoveryEpoch:0, lockScreen:{locked:false}, workspaceSceneRestoring:false,
-    window:{AideContinuity:recovery}, AideContinuity:recovery,
+    window:{addEventListener() {}, AideContinuity:recovery}, AideContinuity:recovery,
     recoveryFailure:e=>failures.push(e.message), document:{querySelectorAll:()=>[]},
     clearTimeout(){}, closeStream(){}, ttsCancel(){}, cancelContextPreview(){},
     renderAttachments(){context.scheduleChatRecovery();}, restoreChatSelection(){},
@@ -213,7 +213,7 @@ async function testSendSubmission() {
   let run = deferred();
   const context = {
     recoveryScope:()=> 'workspace', chatDraftKey:id=>id, sessionDrafts:new Map(), chatContent:d=>JSON.stringify([d?.text||'',d?.attachments||[]]), recoveryFailure(){},
-    state, $: id => nodes[id], window: {}, composerAutoReview: () => false, reconcileAvatarRun() {}, t: key => key, xiaomiDictation:{active:false,starting:false},
+    state, $: id => nodes[id], window: {addEventListener() {}}, composerAutoReview: () => false, reconcileAvatarRun() {}, t: key => key, xiaomiDictation:{active:false,starting:false},
     voice:{queuedOverride:null}, action: fn => fn, toast() {}, openSettings() {}, renderAttachments() {},
     cancelContextPreview() { cancels++; }, setSendMode() {},
     ensureContextCompactionWatch(sessionID) {

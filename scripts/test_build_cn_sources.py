@@ -55,6 +55,17 @@ class SourcePlanTests(unittest.TestCase):
                     capture_output=True, text=True, check=True)
                 self.assertEqual(json.loads(result.stdout), expected)
 
+    def test_windows_public_index_rejects_inline_credentials(self):
+        for url,allowed in (
+            ('https://private.invalid/simple/',True),
+            ('https://fixture:sentinel@private.invalid/simple/',False),
+            ('https://private.invalid/simple/?token=sentinel',False),
+        ):
+            result=subprocess.run([str(self.binary),'public-pip-index'],input=json.dumps(url),
+                                  capture_output=True,text=True,check=True)
+            self.assertEqual(json.loads(result.stdout),allowed)
+            self.assertNotIn('sentinel',result.stderr)
+
     def test_streamed_diagnostics_and_timeout(self):
         with tempfile.TemporaryDirectory() as directory:
             launcher = module.Launcher(Path(directory))
@@ -131,7 +142,7 @@ class DependencyWrapperTests(unittest.TestCase):
         for key in ('PIP_NO_INDEX', 'PIP_EXTRA_INDEX_URL', 'AIDE_CN_SOURCE_FALLBACK'):
             self.env.pop(key, None)
         command = self.root / 'fixture'
-        command.write_text('#!' + sys.executable + '\n' + '''import json,os,pathlib,sys
+        command.write_text('#!/bin/sh\n""":"\nexec "' + sys.executable + '" "$0" "$@"\n":"""\n' + '''import json,os,pathlib,sys
 p=pathlib.Path(os.environ['ATTEMPT_LOG']);entries=json.loads(p.read_text()) if p.exists() else []
 entries.append(sys.argv[1:]);p.write_text(json.dumps(entries))
 failed=len(entries)<=int(os.environ['FAILURES'])
@@ -205,6 +216,25 @@ sys.exit(23 if failed else 0)
         self.assertEqual(len(calls), 3)
         self.assertIn('https://mirrors.aliyun.com/debian', modified)
 
+    def test_preselected_china_is_used_by_first_apt_request(self):
+        self.env['AIDE_APT_SOURCE'] = 'china'
+        apt = self.root/'apt-get'
+        apt.write_text('#!/bin/sh\ncat "$AIDE_APT_SOURCES_DIR/sources.list.d/debian.sources" >> "$ATTEMPT_LOG.first"\nexit 0\n')
+        apt.chmod(0o700)
+        # The fake package manager records sources at the instant it is called.
+        directory = self.root/'apt/sources.list.d'
+        directory.mkdir(parents=True)
+        source = directory/'debian.sources'
+        source.write_text('URIs: http://deb.debian.org/debian\nSuites: bookworm\nSigned-By: /keys/debian.gpg\n')
+        self.env['AIDE_APT_SOURCES_DIR'] = str(directory.parent)
+        result = subprocess.run(['sh', str(ROOT/'scripts/apt-install-retry.sh'), 'curl=1.0'],
+                                env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        actual = Path(str(self.log)+'.first').read_text()
+        self.assertIn('URIs: https://mirrors.tuna.tsinghua.edu.cn/debian', actual)
+        self.assertNotIn('deb.debian.org', actual)
+        self.assertIn('Signed-By: /keys/debian.gpg', actual)
+
     def test_apt_custom_source_package_error_and_optout_never_switch(self):
         for source, failure, disabled in [('deb https://private.example/debian bookworm main\n', 'Failed to fetch: timeout', False),
             ('deb http://deb.debian.org/debian bookworm main\n', 'Unable to locate package', False),
@@ -224,7 +254,7 @@ sys.exit(23 if failed else 0)
                 metadata = base / 'source.json'
                 metadata.write_text(json.dumps(dict(version='0.14', url='https://ftp.gnu.org/gnu/libredwg/libredwg-0.14.tar.xz', sha256=hashlib.sha256(payload).hexdigest())))
                 curl = base / 'curl'
-                curl.write_text('#!' + sys.executable + '\n' + r'''import os,pathlib,sys
+                curl.write_text('#!/bin/sh\n""":"\nexec "' + sys.executable + '" "$0" "$@"\n":"""\n' + r'''import os,pathlib,sys
 p=pathlib.Path(os.environ['URL_LOG']);urls=p.read_text().splitlines() if p.exists() else []
 url=next(a for a in sys.argv if a.startswith('https://'));p.write_text('\n'.join(urls+[url]))
 if len(urls)==0:sys.exit(28)

@@ -21,6 +21,12 @@ aide 插件系统采用 DSH（Cordis）的插件**形态约定**：一个插件�
 
 **本协议明确不支持**：完整 Cordis 服务注册表与依赖注入、任意 DSH 内部服务（Session/Agent/Model 路由等）、UI Slot 渲染、通用宿主网络或桌面控制。Aide 的电脑控制现为 Aide 内置能力，允许列表保存在 Aide 全局设置中，截图通过受限的视觉证据管线送入支持视觉的模型；点击、输入和有限按键仍由工作流逐次确认。它不向一般插件授予桌面权限。浏览器控制仍通过独立的受限桥接授权。详见 [浏览器与电脑控制状态](plugins/computer-browser-control.md)。
 
+### 1.1 文档写入来源
+
+`write_file` 可选传入 `source`。新交付的 Markdown、文本和 Office 文档默认进入 `system-docs`（自动系统文档）来源，路径相对于工作空间配置的自动系统文档目录；代码和工程文件继续进入工作区。修改已有工作区文件或可写来源文档前，先完整读取或附加原文，应用时校验读取版本。所有 `write_file` 均为审批提案。
+
+启用 PjPlan 插件后，新建文档必须先通过 `pjplan_class_lookup` 确定文档类别，再用 `pjplan_build_filename` 按插件项目设置生成文件名；服务器在需求建档和 office_create 时校验命名，插件未启用时沿用原有命名规则。插件包与命名字段见 [PjPlan 文档规则](plugins/pjplan.md)。
+
 ## 2. 插件形态（DSH / Cordis 兼容子集）
 
 一个合法插件文件（CommonJS，默认导出）：
@@ -367,6 +373,20 @@ if (reply.status === 'proposal_pending') {
 父页面“查看待审批提案”会关闭工作台并打开已有会话审批UI；批准后可重新打开插件，读取自己的原生桥回执。新实例不能通过旧proposalId查询旧实例提案。此候选没有桌面流、原生实时选择、任意WebSocket，也不放宽全局CSP。源代码/模型测试不等于已部署或真实浏览器/原生工程验收。
 
 
+### 独立工作台窗口
+
+插件可在 `workbench.windows` 声明包内的自包含 HTML 视图。下例将报表注册为 `report`。
+
+```json
+{"workbench":{"protocol":1,"entry":"workbench.html","title":"工程工作台","windows":{"report":{"entry":"report.html"}}}}
+```
+
+工作台桥接握手返回 `window.open` 能力时，插件可在用户点击的事件中调用 `client.openWindow({view:'report'})`。宿主验证当前工作台、已声明视图和安装包内容。浏览器返回 `result.windowOpened`，macOS 桌面宿主使用独立的 WebView 窗口。调用方可在浏览器拦截时显示工作台内视图。
+
+独立页面在窗口内隔离运行。它使用包内内联脚本和资源，继承宿主的窗口生命周期，工作台关闭、锁屏或工作区切换时回收。页面没有主工作台的 MessagePort、访问令牌或模型权限。
+
+Terminal 的 `graphics` 使用宿主识别的 `kind:"viewer"` 适配器。它沿用已授权的图形连接和关闭行为。当浏览器拦截弹窗时，适配器返回同一会话的 `fallbackUrl` 供工作台内显示。通用 HTML 视图只接收已声明的 `view` ID。
+
 ### 当前项目目录与插件安装目录
 
 handler第二参提供只读值api.workspaceRoot，由宿主捕获当前授权工作区，并随call/daemon请求传递；不是模型arguments可覆盖的参数。readFile/listFiles和runPython使用此根。普通短命Node进程CWD也绑定当前本地项目。常驻进程不全局chdir，避免多调用串区；daemon需要使用本次api.workspaceRoot或helper，不能把启动时process.cwd当作当前项目。插件包脚本仍从安装目录解析，插件设置/缓存不因切换工作目录搬迁。
@@ -452,7 +472,7 @@ workbench.fileExtensions 可声明最多 8 个不重复的小写扩展名，例�
 
 ## 模型自动选型声明 · protocol 1 候选扩展（2026-10-22）
 
-manifest 可声明 `"modelRouter":{"protocol":1,"catalog":"capabilities.json"}`。档案为包内单个 JSON 文件（不允许路径、符号链接逃逸；最多128KiB、64个模型、16个角色规则）。宿主导入时验证结构，执行时在工作区启用插件中重新读取；仅一个有效声明可生效。该扩展当前为新源码候选，v0.1.17.5-RC2 尚未包含。
+manifest 可声明 `"modelRouter":{"protocol":1,"catalog":"capabilities.json"}`。档案为包内单个 JSON 文件（不允许路径、符号链接逃逸；最多128KiB、64个模型、16个角色规则）。宿主导入时验证结构，执行时在工作区启用插件中重新读取；仅一个有效声明可生效。该扩展于 2026-10-22 作为源码候选加入，当时 v0.1.17.5-RC2 尚未包含；当前 main 与 v0.1.19.0-RC2 均已包含 `auto_model_router.go` 实现。
 
 档案包含 protocol/revision/checkedAt、sources[{id,url,assessment}]、models[{id,aliases,wireFormat,contextWindow,vision,tools,structured,weights,source}] 和 rules[{role,keywords}]。weights 的 coding/reasoning/writing/general/fast 为1–5维护者权重，不冒充官方评测得分；source 引用档案内 HTTPS 来源，不进行运行期请求。插件设置可提供 aliases（实际API名到档案ID显式映射）、preference=quality/balanced/fast。
 
@@ -474,11 +494,13 @@ A no-tool plugin can declare `providerSupport: {"protocol":1,"catalog":"provider
 
 The host keeps per-call rate and key-identity snapshots. Manual provider/key/model overrides take priority, with provider/model inheritance, then plugin pricing, legacy model pricing and the global estimate. Balances are account values, not key-specific wallets. The balance adapters support same-host model Bearer queries and the fixed read-only China-site Alibaba QueryAccountBalance RPC with separately encrypted RAM credentials. Full boundaries, migration and API details: [provider supporter design](prd/2026-10-22-provider-supporter.md).
 
+A pricing catalog may also declare the optional `accountBalance` adapter `xiaomi-mimo` or `moonshot`. Aide accepts each adapter only for its official HTTPS `/v1` provider and queries a fixed, read-only endpoint using the selected key. MiMo personal Token Plan support matches the official regional endpoints and reports credits without metered pricing. Older hosts can keep using the pricing catalog.
+
 ### TTS Tools 原生桥接（2026-10-23）
 
 独立安装的 `tts-tools` 插件可以声明 `tts_voices`、`tts_generate`，由宿主固定桥接实现。仅工具归属为该启用插件时允许调用。插件不读取或设置密钥；宿主使用所选语音生成模型的提供商保险库凭证。此桥接与助理的默认朗读提供商、音色、API Key 完全独立。`tts_generate` 接收 `text`（1–600 字）、可选 `model`、`voice`、`format`（mp3/wav），当前仅非实时 Qwen-Audio-TTS 3.0/3.1 flash/plus。省略模型时需要支持 speech 评分的 Auto 路由档案。
 
-生成记录在付费提交前保存，同一任务仅生成一个脚本/音色/格式组合；已提交且结果不明确时禁止自动重建。下载会验证服务商存储域、真实格式与文件大小，再写入绑定的本地工作区 `generated/speech/`。read-only 沙箱禁止生成写入，语音查询仍可用。旧宿主执行插件 handler 时明确报不支持，不伪装成功。该工具不实现声音复刻或实时麦克风；默认朗读继续使用既有 TTS 设置。
+生成记录在付费提交前保存，同一任务仅生成一个脚本/音色/格式组合；已提交且结果不明确时禁止自动重建。下载会验证服务商存储域、真实格式与文件大小，再在绑定的本地工作区按需创建 `generated/speech/` 并保存文件，无需预建目录。read-only 沙箱禁止生成写入，语音查询仍可用。旧宿主执行插件 handler 时明确报不支持，不伪装成功。该工具不实现声音复刻或实时麦克风；默认朗读继续使用既有 TTS 设置。
 
 ## 插件工作台本机语音转写
 
@@ -505,3 +527,24 @@ The public `mapcanvas` workbench may call `map.document.bind` with exactly `sour
 
 
 [0.1.19 配套宿主与插件要求](release-guide-0.1.19.md)。
+
+
+## 用户点击授权的单次定位
+
+工作台可声明 `workbench.geolocation: true`。隔离 iframe 仍无 geolocation 权限及网络访问；通过已绑定 MessagePort 发送 `{protocol:1,requestId:"r_1",method:"location.prepare"}` 只显示宿主的「获取当前位置」按钮，不触发权限弹窗。只有用户点击宿主按钮后，才调用本机浏览器 `getCurrentPosition`（不启用高精度、不 watch）。用户仍需允许系统/网站定位。返回 `location.device` 事件含 `latitude/longitude/accuracyMeters`，坐标取三位小数；失败返回可显示错误。能力握手包含 `location.device`，旧宿主缺少时应提供城市/坐标输入。作用域失效时丢弃晚到结果；不持久化、不中继其他站点的位置。插件作者必须解释坐标用途与接收方。macOS 壳提供 `NSLocationUsageDescription`，不自动授权系统定位。
+
+## Optional assistant-agent provider (protocol 1, candidate)
+
+A package may declare `assistantAgent: {protocol: 1}` and export `assistantAgent(input, api)` alongside its existing `apply(ctx)`. Exactly one enabled declaration replaces the built-in assistant decision loop. Multiple declarations, unsupported versions or an active provider error fail explicitly; they do not silently dispatch through the built-in agent. Disabling restores the built-in path on subsequent interactions.
+
+The host invokes the export through bounded stdin/stdout IPC, separate from model-callable plugin tools. `api` contains non-secret plugin settings and an assistant-private storage directory plus a scoped data key from the existing unlocked vault. It contains no model API key. Packages are trusted same-user code, not an OS sandbox; callers must not claim that this contract prevents a malicious installed plugin from accessing other same-user resources.
+
+Inputs include `phase`, a host-generated `turnId`, the current user's `heard` text, `source`, UTC `now`, selected identity, bounded recent history and available host tool names. `begin` starts a turn; `step` delivers model output/tool results and provider-owned `state`; `complete` closes a dispatch/silent turn; `model.error` lets the provider preserve a completed reply when optional follow-up generation fails. Responses are `generate` (messages, tools, maxTokens, state) or `finish` (reply). Maximum 8 rounds; requested tools must be a subset of the host's existing assistant tools, subject to disabled-tool and permission checks. The provider cannot change its own host lifecycle or use legacy private-memory writers.
+
+Native audio phases (`native.begin`/`native.recall`/`native.observe`) are reserved for a future protocol revision: in the current host, an enabled generic plugin provider covers only the text/voice decision loop and native realtime calls are explicitly refused (503) rather than silently falling back to the built-in agent. Recall uses the server's current transcript, never model-supplied query arguments. Native audio transport and work authorization remain host responsibilities. Each minute, an unlocked active provider receives `pulse`; the host performs no model call for this phase. Providers must not infer new experiences from elapsed idle time.
+
+IPC is scoped to assistant unlock, vault unlock, plugin configuration/package and workspace generation. Locking, disabling or changing scope cancels the child process; no stale output is accepted. Private storage lives under the protected assistant data subtree, outside ordinary workspace tools. On-disk protection, schema, retention and migrations are the provider's responsibility. This candidate extension is not present in older released hosts. No provider implementation or private design belongs in this public repository.
+
+### 官方市场代理
+
+默认直连官方市场。若服务所在网络要求经受信任的 HTTPS 代理，可在 Aide 服务进程设置 `AIDE_OFFICIAL_MARKET_USE_ENV_PROXY=1` 以及 `HTTPS_PROXY`、`NO_PROXY`。只有官方市场目录和固定版本安装包的 HTTPS GET 可使用该代理；第三方更新地址不读取此开关，安装包摘要和来源校验不变。

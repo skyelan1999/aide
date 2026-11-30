@@ -11,10 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PATTERN = (r'^Test(DWGPreview.*|PluginGuide.*|ChangeImpact.*|BusinessFlow.*|Goal.*|ProjectKnowledge.*|Plan.*|MemoryTokens.*|Issue801.*|TypeScript.*|Issue695And697.*|Issue796.*|Issue762.*|StalePID.*|HelperSingleInstance.*|MapWorkbench.*|MapDocument.*|AuthenticationAndOrigin|FileBoundariesAndConflicts|SettingsNeverReturnKey|'
            r'ExecutionDiffLargeArtifactsUseBoundedMemory|ExecutionTextArtifactMatchesProposalTextContract|'
            r'ExecutionCollectPartialFailureRetainsIdempotentReceipts|StaticAuditFixture|'
+           r'PrepareArtifacts.*|FilenameLookup.*|ReadProposal.*|ImageView.*|ShellMemory.*|ApplyHistory.*|RunBounded.*|ProcessMemory.*|SessionCandidate.*|'
            r'TerminalCopyContextCanonicalIdentityAndVisibility|TerminalContextPinnedMasterNeverRetargets|'
            r'ReferenceRelayDeadlineOrdering|ReferenceRelayUntrustedPayloadAndCancellation|'
            r'VoiceModelBindings.*|SettingsAutoSavePermissionsPersistence|ExecutionScheduler.*|Incidents.*|ContextRecoverySummaryExtractsWrappedJSON|'
-           r'ParallelReadOnlyToolBatchEligibility|OpenAI.*|AssistantOpenAI(Native.*|RealtimeRelayAndLock)|QwenTTSSettings|QwenCatalogReadOnly|ShellPathGuard.*)$')
+           r'ParallelReadOnlyToolBatchEligibility|OpenAI.*|AssistantOpenAI(Native.*|RealtimeRelayAndLock)|QwenTTSSettings|QwenCatalogReadOnly|OfficialMarketEnvironmentProxyScope|PluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl|ReleasePublicPluginEvidenceHandoff|NativeMediaSaveFirstVideoInFreshWorkspace|ShellPathGuard.*)$')
 COMMANDS = [
     ['go', 'test', '-mod=vendor', '-count=1', '-timeout=5m', '-run=' + PATTERN, './...'],
     ['go', 'vet', '-mod=vendor', './...'],

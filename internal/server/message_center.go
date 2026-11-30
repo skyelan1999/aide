@@ -35,6 +35,7 @@ type messageCenter struct {
 	voiceMu      sync.Mutex
 	voiceOwner   string
 	voiceCall    string
+	voiceGroup   string
 	voiceExpires time.Time
 	service      *messaging.Service
 	network      *messaging.Network
@@ -204,6 +205,11 @@ func (a *App) configureMessages(w http.ResponseWriter, r *http.Request) {
 	a.messageMu.Lock()
 	defer a.messageMu.Unlock()
 	oldConfig, err := a.messageConfig()
+	if malformedStoredJSON(err) {
+		// A valid PUT is the recovery path for a malformed config. Other read
+		// errors still fail closed so an I/O problem cannot overwrite good data.
+		err = nil
+	}
 	if err != nil {
 		fail(w, 500, err)
 		return
@@ -306,7 +312,8 @@ func (a *App) messageAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	a.messageMu.Lock()
 	config, err := a.messageConfig()
-	if err != nil {
+	configState := path == "state" && r.Method == http.MethodGet
+	if err != nil && !(configState && malformedStoredJSON(err)) {
 		a.messageMu.Unlock()
 		fail(w, 500, err)
 		return
@@ -322,6 +329,9 @@ func (a *App) messageAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	messageErr := a.messageError
+	if configState && malformedStoredJSON(err) {
+		messageErr = "消息配置 JSON 已损坏；原文件仍保留，请在消息设置中重新保存以修复"
+	}
 	if m != nil {
 		m.lease.RLock()
 	}
@@ -353,6 +363,47 @@ func (a *App) messageAPI(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	s := m.service
 	switch {
+	case path == "dial" && r.Method == http.MethodPost:
+		var input struct {
+			Number string `json:"number"`
+		}
+		if err = decode(w, r, &input); err != nil {
+			break
+		}
+		peer, lookupErr := s.ResolveDialNumber(input.Number)
+		if lookupErr != nil {
+			fail(w, 404, lookupErr)
+			return
+		}
+		// A dial is live. Revoke an undelivered invitation rather than leaving
+		// a future incoming call after the handset has already hung up.
+		card, cardErr := s.Card()
+		if cardErr != nil {
+			fail(w, 503, cardErr)
+			return
+		}
+		dialCtx, done := context.WithTimeout(ctx, 5*time.Second)
+		inv, dialErr := s.Request(dialCtx, peer, messaging.Voice, "", nil)
+		done()
+		if dialErr != nil || ctx.Err() != nil {
+			if inv.ID != "" {
+				cleanup, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+				_ = s.Cancel(cleanup, inv.ID)
+				finish()
+			}
+			fail(w, 503, errors.New("成员当前无法接听"))
+			return
+		}
+		jsonOut(w, 200, map[string]any{"invitation": inv, "self": card.Device.Fingerprint})
+		return
+	case path == "dial-state" && r.Method == http.MethodGet:
+		status, signals, stateErr := s.PhoneCallState(r.URL.Query().Get("id"))
+		if stateErr != nil {
+			fail(w, 403, stateErr)
+			return
+		}
+		jsonOut(w, 200, map[string]any{"status": status, "signals": signals})
+		return
 	case path == "discover" && r.Method == http.MethodPost:
 		var input struct {
 			Code string `json:"code"`
@@ -508,9 +559,10 @@ func (a *App) messageAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		m.voiceMu.Lock()
 		if path == "voice-release" {
-			if m.voiceOwner == input.Owner {
+			if m.voiceOwner == input.Owner && m.voiceCall == input.Call {
 				m.voiceOwner = ""
 				m.voiceCall = ""
+				m.voiceGroup = ""
 				m.voiceExpires = time.Time{}
 			}
 		} else if m.voiceOwner != "" && m.voiceOwner != input.Owner && time.Now().Before(m.voiceExpires) {
@@ -520,6 +572,7 @@ func (a *App) messageAPI(w http.ResponseWriter, r *http.Request) {
 		} else {
 			m.voiceOwner = input.Owner
 			m.voiceCall = input.Call
+			m.voiceGroup = input.Group
 			m.voiceExpires = time.Now().Add(15 * time.Second)
 		}
 		m.voiceMu.Unlock()

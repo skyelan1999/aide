@@ -11,20 +11,22 @@ import (
 
 // ApprovalReview records a decision for one exact command, never a reusable grant.
 type ApprovalReview struct {
-	Command        string    `json:"command"`
-	Status         string    `json:"status"`
-	Recommendation string    `json:"recommendation,omitempty"` // approve | reject
-	Risk           string    `json:"risk,omitempty"`
-	Deadline       string    `json:"deadline,omitempty"` // 推荐方案的自动执行时限
-	Reason         string    `json:"reason"`
-	At             string    `json:"at"`
-	Source         string    `json:"source,omitempty"`
-	Kind           string    `json:"kind,omitempty"`
-	Workspace      string    `json:"workspace,omitempty"`
-	Root           AgentRoot `json:"root,omitempty"`
-	Fingerprint    string    `json:"fingerprint,omitempty"`
-	RuleID         string    `json:"ruleId,omitempty"`
-	ExpiresAt      string    `json:"expiresAt,omitempty"`
+	Purpose        *approvalPurpose      `json:"approvalPurpose,omitempty"`
+	FilePurposes   []approvalFilePurpose `json:"filePurposes,omitempty"`
+	Command        string                `json:"command"`
+	Status         string                `json:"status"`
+	Recommendation string                `json:"recommendation,omitempty"` // approve | reject
+	Risk           string                `json:"risk,omitempty"`
+	Deadline       string                `json:"deadline,omitempty"` // 推荐方案的自动执行时限
+	Reason         string                `json:"reason"`
+	At             string                `json:"at"`
+	Source         string                `json:"source,omitempty"`
+	Kind           string                `json:"kind,omitempty"`
+	Workspace      string                `json:"workspace,omitempty"`
+	Root           AgentRoot             `json:"root,omitempty"`
+	Fingerprint    string                `json:"fingerprint,omitempty"`
+	RuleID         string                `json:"ruleId,omitempty"`
+	ExpiresAt      string                `json:"expiresAt,omitempty"`
 }
 
 func (a *App) approvalSessionLocked(task *Task) *Session {
@@ -49,7 +51,7 @@ func (a *App) setApprovalMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	s := a.sessions[r.PathValue("id")]
+	s := a.sessionLocked(r.PathValue("id"))
 	var task *Task
 	if s != nil {
 		for _, t := range s.Runs {
@@ -93,8 +95,9 @@ const assistedApprovalPolicy = `你是独立的操作审批员。仅判断 JSON 
 func (a *App) reviewPendingCommand(task *Task) {
 	a.mu.Lock()
 	var q struct {
-		Kind    string `json:"approvalKind"`
-		Command string `json:"command"`
+		Kind    string           `json:"approvalKind"`
+		Command string           `json:"command"`
+		Purpose *approvalPurpose `json:"approvalPurpose,omitempty"`
 	}
 	_ = json.Unmarshal(task.PendingQuestion, &q)
 	if !task.AutoReview || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || q.Kind != "shell" || task.approvalCtx == nil {
@@ -125,7 +128,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	sandbox, workspaceMode := sandboxMode(a.settings.SandboxMode), a.workspaceMode()
 	workspaceID, workspaceRevision := a.wsID(), a.wsRevision
-	record := ApprovalReview{Command: q.Command, Status: "reviewing", Reason: "正在独立审核具体命令", At: time.Now().UTC().Format(time.RFC3339Nano), Source: "model", Kind: "shell", Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(q.Command)}
+	record := ApprovalReview{Command: q.Command, Status: "reviewing", Reason: "正在独立审核具体命令", At: time.Now().UTC().Format(time.RFC3339Nano), Source: "model", Kind: "shell", Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(q.Command), Purpose: cleanApprovalPurpose(q.Purpose)}
 	if task.AssistantManaged && a.settings.AssistantAutoReview {
 		record.Source = "assistant"
 	}
@@ -172,7 +175,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
-	current := s != nil && !s.Deleted && a.sessions[s.ID] == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == sandbox && a.workspaceMode() == workspaceMode
+	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == sandbox && a.workspaceMode() == workspaceMode
 	status := "manual"
 	if !current {
 		status = "aborted"
@@ -204,6 +207,14 @@ func (a *App) reviewPendingCommand(task *Task) {
 	} else {
 		approved = false
 	}
+	if approved && s != nil && s.ApprovalMode == sessionApprovalAssistedAuto {
+		if err := a.approvalAudit.append(approvalAuditEntry{Action: "session_assisted_auto_confirmed", SessionID: s.ID, RunID: task.ID, Mode: sessionApprovalAssistedAuto, Kind: "shell", Fingerprint: record.Fingerprint}); err != nil {
+			approved = false
+			task.ApprovalState = "declined"
+			task.Error = "辅助通过审批的审计日志写入失败，操作未执行: " + err.Error()
+			_ = a.save(s)
+		}
+	}
 	if approved {
 		select {
 		case task.AnswerCh <- "确认":
@@ -212,6 +223,9 @@ func (a *App) reviewPendingCommand(task *Task) {
 		}
 	}
 	a.mu.Unlock()
+	if !approved {
+		a.rejectAssistedAutoApproval(task, round, gen)
+	}
 	if s != nil {
 		a.broadcastSessionsChanged(s.ID)
 	}
@@ -232,7 +246,7 @@ func (a *App) approvalAuthorizationLocked(task *Task) (string, bool) {
 			return "", false
 		}
 		seen[s.ID] = true
-		parent := a.sessions[s.ParentID]
+		parent := a.sessionLocked(s.ParentID)
 		if parent == nil || parent.Deleted {
 			return "", false
 		}

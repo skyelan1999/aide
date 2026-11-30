@@ -58,7 +58,8 @@ func hasParallelBriefing(input []Message) bool {
 }
 
 type ContextUsageAnchor struct {
-	Scope string `json:"scope,omitempty"` // transient parallel/active summaries are absent from later baseline
+	ContextWindow int    `json:"contextWindow,omitempty"` // Window configured when this request was sent.
+	Scope         string `json:"scope,omitempty"`         // transient parallel/active summaries are absent from later baseline
 
 	Usage              TokenUsage `json:"usage"`
 	PromptEstimate     int        `json:"promptEstimate"`
@@ -176,37 +177,45 @@ func (b *ContextBreakdown) price() int {
 
 // ContextPreview 一次任务首轮请求的构建预览（R08-04）。
 type ContextPreview struct {
-	Model          string           `json:"model"`
-	ContextWindow  int              `json:"contextWindow"`
-	OutputReserve  int              `json:"outputReserve"`
-	InputEstimate  int              `json:"inputEstimate"`
-	TotalEstimate  int              `json:"totalEstimate"`
-	OverLimit      bool             `json:"overLimit"`
-	EstimationNote string           `json:"estimationNote"`
-	Instruction    string           `json:"instruction"`
-	Breakdown      ContextBreakdown `json:"breakdown"`
-	Messages       []Message        `json:"messages,omitempty"`
-	Tools          []any            `json:"tools,omitempty"`
-	Fingerprint    string           `json:"fingerprint"`
-	WorkspaceID    string           `json:"workspaceId"`
-	SessionID      string           `json:"sessionId,omitempty"`
-	GeneratedAt    string           `json:"generatedAt"`
+	Model             string           `json:"model"`
+	ContextWindow     int              `json:"contextWindow"`
+	OutputReserve     int              `json:"outputReserve"`
+	InputEstimate     int              `json:"inputEstimate"`
+	TotalEstimate     int              `json:"totalEstimate"`
+	OverLimit         bool             `json:"overLimit"`
+	CanCompactHistory bool             `json:"canCompactHistory,omitempty"`
+	EstimationNote    string           `json:"estimationNote"`
+	Instruction       string           `json:"instruction"`
+	Breakdown         ContextBreakdown `json:"breakdown"`
+	Messages          []Message        `json:"messages,omitempty"`
+	Tools             []any            `json:"tools,omitempty"`
+	Fingerprint       string           `json:"fingerprint"`
+	WorkspaceID       string           `json:"workspaceId"`
+	SessionID         string           `json:"sessionId,omitempty"`
+	GeneratedAt       string           `json:"generatedAt"`
 }
 
 // RequestSnapshot 实际发出的 Provider 请求快照（含工具续跑轮次）。
 type RequestSnapshot struct {
-	Purpose       string          `json:"purpose"`
-	Model         string          `json:"model"`
-	MaxTokens     int             `json:"maxTokens,omitempty"`
-	Messages      []Message       `json:"messages"`
-	Tools         []any           `json:"tools,omitempty"`
-	Body          json.RawMessage `json:"body"`
-	SHA256        string          `json:"sha256"`
-	Outcome       string          `json:"outcome,omitempty"`
-	FailureCode   string          `json:"failureCode,omitempty"`
-	At            string          `json:"at"`
-	CompletedAt   string          `json:"completedAt,omitempty"`
-	ElapsedMillis int64           `json:"elapsedMillis,omitempty"`
+	Purpose               string          `json:"purpose"`
+	Model                 string          `json:"model"`
+	MaxTokens             int             `json:"maxTokens,omitempty"`
+	Messages              []Message       `json:"messages"`
+	Tools                 []any           `json:"tools,omitempty"`
+	Body                  json.RawMessage `json:"body"`
+	SHA256                string          `json:"sha256"`
+	Outcome               string          `json:"outcome,omitempty"`
+	FailureCode           string          `json:"failureCode,omitempty"`
+	FinishReason          string          `json:"finishReason,omitempty"`
+	At                    string          `json:"at"`
+	FirstTokenAt          string          `json:"firstTokenAt,omitempty"`
+	CompletedAt           string          `json:"completedAt,omitempty"`
+	ElapsedMillis         int64           `json:"elapsedMillis,omitempty"`
+	TTFTMillis            int64           `json:"ttftMillis,omitempty"`
+	TPOTMillis            float64         `json:"tpotMillis,omitempty"`
+	DecodeTokensPerSecond float64         `json:"decodeTokensPerSecond,omitempty"`
+	bodyChunks            []*snapshotBodyChunk
+	bodySize              int
 }
 
 // contextTools 任务可用工具（与 toolLoop 使用的完全一致）；按设置过滤被禁用的工具。
@@ -341,6 +350,12 @@ func (a *App) attachmentContext(atts []Attachment) (string, []MessageImage, map[
 		// 1) 图片 → 多模态，原样交由模型接口处理。
 		if _, isImg := imageAttachmentTypes[ext]; isImg {
 			img, err := a.readLocalImage(att)
+			if errors.Is(err, errUnsupportedImageAttachment) {
+				if refErr := addReference(att.Root, att.Path, "unsupported-image"); refErr != nil {
+					return "", nil, nil, refErr
+				}
+				continue
+			}
 			if err != nil {
 				return "", nil, nil, err
 			}
@@ -471,6 +486,9 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	if enabled, embedded := a.markdownHistoryConfig(); enabled {
 		history[0].Content += fmt.Sprintf("\nMarkdown 历史追踪已启用（嵌入资源追踪=%t）。先读取现有 MD，再通过 write_file 提案修改原文件，不为备份另建副本；除非用户明确要求复制。实际保存才归档，未保存不算历史。可用 markdown_history 核实状态及版本。shell 或外部编辑不经过保存钩子，不能宣称已记录历史。", embedded)
 	}
+	if a.pjplanEnabledLocked() {
+		history[0].Content += "\nPjPlan 文档规则：主动新建 Markdown、文本、表格和 Office 等文档前，先用 pjplan_class_lookup 确认分类，再用 pjplan_build_filename 生成完整文件名；PjPlan 项目标识和版本设置缺失时向用户询问/提示配置，不猜分类或文件名。新建文档通过 write_file 默认进入独立的自动系统文档来源；若目标是其他引用来源，显式传入 source，且仅能写入当前工作区对 AI 可见并已配置为读写的来源。编辑引用文件前先附加原文件并使用其来源 ID。代码及工程文件继续写入工作区。所有 write_file 都是审批提案，未收到应用回执前不声称已保存。"
+	}
 	if guide := a.environmentGuide(); guide != "" {
 		history[0].Content += "\n" + guide
 	}
@@ -515,7 +533,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	historyStart := len(history)
 	historyCount := 0
 	if s != nil {
-		conversation := conversationHistory(s)
+		conversation := historyForModel(conversationHistory(s), s.Runs)
 		for i := range conversation {
 			conversation[i].SourceRunID = ""
 			conversation[i].CreatedAt = ""
@@ -845,6 +863,9 @@ func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("请输入 1–20000 字节的任务或添加附件"))
 		return
 	}
+	if !in.Baseline && in.Prompt == "" && len(in.Attachments) > 0 {
+		in.Prompt = defaultAttachmentPrompt
+	}
 	if in.Mode != "chat" && in.Mode != "workflow" {
 		fail(w, 400, errors.New("未知工作模式"))
 		return
@@ -866,9 +887,13 @@ func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	var s *Session
 	if in.SessionID != "" {
-		s = a.sessions[in.SessionID]
+		s = a.sessionLocked(in.SessionID)
 		if s == nil {
 			fail(w, 404, errors.New("会话不存在"))
+			return
+		}
+		if s.Kind == assistantSessionKind && !a.isAssistantUnlocked(s.ID) {
+			fail(w, 403, errors.New("请先解锁小秘会话"))
 			return
 		}
 	}
@@ -918,8 +943,17 @@ func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	harness, _ := a.loadHarnessConfig()
 	previewTask := &Task{Mode: in.Mode, Parallelism: in.Parallelism, WorkspaceMode: a.workspaceMode(), HarnessConfig: &harness}
-	preview := a.buildContextPreviewWithTask(s, in.Prompt, in.Mode, contextText, images, cfg, params, !in.Baseline, a.currentExecutionPolicy(), harness, previewTask, in.AvatarFeedback)
-	a.applyWorkflowContext(preview, in.Mode, in.WorkflowPhase)
+	policy := a.currentExecutionPolicy()
+	preview := a.buildContextPreviewWithTask(s, in.Prompt, in.Mode, contextText, images, cfg, params, !in.Baseline, policy, harness, previewTask, in.AvatarFeedback)
+	a.applyWorkflowContextWithPolicy(preview, in.Mode, in.WorkflowPhase, policy)
+	if preview.OverLimit && s != nil && preview.Breakdown.HistoryMessages > 0 {
+		// Match the send preflight: folding old history can only help if the
+		// current user input, attachments, tool schemas and output reserve fit.
+		empty := &Session{ID: s.ID, Kind: s.Kind}
+		current := a.buildContextPreviewWithTask(empty, in.Prompt, in.Mode, contextText, images, cfg, params, false, policy, harness, previewTask, in.AvatarFeedback)
+		a.applyWorkflowContextWithPolicy(current, in.Mode, in.WorkflowPhase, policy)
+		preview.CanCompactHistory = !current.OverLimit
+	}
 	jsonOut(w, 200, preview)
 }
 
@@ -927,7 +961,7 @@ func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 func (a *App) runRequestsHandler(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := a.sessions[r.PathValue("id")]
+	s := a.sessionLocked(r.PathValue("id"))
 	if s == nil {
 		fail(w, 404, errors.New("会话不存在"))
 		return

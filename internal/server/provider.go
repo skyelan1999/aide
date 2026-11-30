@@ -73,6 +73,8 @@ func (w *streamIdleWatch) stop() {
 // TokenUsage 一次模型调用的用量（FR-90）；Estimated 表示上游未返回 usage 时的估算值。
 type TokenUsage struct {
 	responseOutput *openAIResponse
+	firstOutputAt  time.Time
+	lastOutputAt   time.Time
 	ProviderID     string `json:"providerId,omitempty"`
 	KeyID          string `json:"keyId,omitempty"`
 	KeyLabel       string `json:"keyLabel,omitempty"`
@@ -87,6 +89,24 @@ type TokenUsage struct {
 	Estimated      bool   `json:"estimated,omitempty"`
 	Model          string `json:"model,omitempty"`
 	Provider       string `json:"provider,omitempty"` // R08：调用归属的 provider（baseURL 快照）
+}
+
+func applyProviderRequestTiming(snapshot *RequestSnapshot, started time.Time, usage TokenUsage) {
+	if snapshot == nil || usage.firstOutputAt.IsZero() {
+		return
+	}
+	first := usage.firstOutputAt
+	snapshot.FirstTokenAt = first.UTC().Format(time.RFC3339Nano)
+	if !first.Before(started) {
+		snapshot.TTFTMillis = first.Sub(started).Milliseconds()
+	}
+	if usage.Completion <= 1 || !usage.lastOutputAt.After(first) {
+		return
+	}
+	seconds := usage.lastOutputAt.Sub(first).Seconds()
+	tokens := float64(usage.Completion - 1)
+	snapshot.TPOTMillis = seconds * 1000 / tokens
+	snapshot.DecodeTokensPerSecond = tokens / seconds
 }
 
 // providerUsage carries both DeepSeek's explicit cache counters and the
@@ -157,6 +177,21 @@ func (e *emptyCompletionError) Error() string {
 func isEmptyCompletionErr(err error) bool {
 	var e *emptyCompletionError
 	return errors.As(err, &e)
+}
+
+// providerHTTPError preserves the provider status without changing the safe,
+// user-facing error text. Context compaction uses it to retry only transient
+// statuses; ordinary task execution keeps its existing single-request policy.
+type providerHTTPError struct {
+	status int
+	err    error
+}
+
+func (e *providerHTTPError) Error() string { return e.err.Error() }
+func (e *providerHTTPError) Unwrap() error { return e.err }
+
+func newProviderHTTPError(status int, err error) error {
+	return &providerHTTPError{status: status, err: err}
 }
 
 // The provider boundary is intentionally small: any Chat Completions compatible
@@ -297,12 +332,22 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	if params.ResponseFormat != "" && modelCapabilityStatus(cfg, "structured_output") == "unsupported" {
 		return "", nil, TokenUsage{}, fmt.Errorf("模型 %q 已标记为不支持结构化输出；请切换模型，或先核验并更新能力设置", cfg.Model)
 	}
+	rateMeter := newSessionRequestOutputMeter(ctx)
 	body := buildChatBody(cfg, messages, params, tools, false)
 	endpoint := "/chat/completions"
-	if usesOpenAIResponses(cfg) {
+	if usesGemini(cfg) {
+		body = buildGeminiBody(cfg, messages, params, tools)
+		endpoint = geminiEndpoint(cfg, false)
+	} else if usesOpenAIResponses(cfg) {
 		body = buildResponsesBody(cfg, messages, params, tools, false)
 		endpoint = "/responses"
 	}
+	cacheLease, err := prepareKVCacheRequest(ctx, cfg, messages, body)
+	if err != nil {
+		return "", nil, TokenUsage{}, err
+	}
+	cacheText, cacheCalls, cacheSuccess := "", []ToolCall(nil), false
+	defer func() { cacheLease.finish(cacheSuccess, cacheText, cacheCalls) }()
 	promptEstimate := estimateProviderPromptTokens(messages, tools)
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -317,7 +362,11 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		if usesGemini(cfg) {
+			req.Header.Set("X-goog-api-key", cfg.APIKey)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		}
 	}
 	client := &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
@@ -330,7 +379,15 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 			return "", nil, TokenUsage{}, err
 		}
 	}
+	if usesGemini(cfg) && resp.StatusCode == http.StatusOK {
+		if err := normalizeGeminiResponse(resp, false); err != nil {
+			return "", nil, TokenUsage{}, err
+		}
+	}
 	if resp.StatusCode != 200 {
+		if err := mimoAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
+			return "", nil, TokenUsage{}, err
+		}
 		// Keep a short provider message in the error for the caller's redacted diagnostic
 		// log. Do not include response headers or the request body (which may contain secrets).
 		var providerErr struct {
@@ -350,9 +407,9 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 			detail = detail[:500]
 		}
 		if detail == "" {
-			return "", nil, TokenUsage{}, fmt.Errorf("模型 API 返回 HTTP %d；请检查地址、模型、密钥和额度", resp.StatusCode)
+			return "", nil, TokenUsage{}, newProviderHTTPError(resp.StatusCode, fmt.Errorf("模型 API 返回 HTTP %d；请检查地址、模型、密钥和额度", resp.StatusCode))
 		}
-		return "", nil, TokenUsage{}, fmt.Errorf("模型 API 返回 HTTP %d: %s", resp.StatusCode, detail)
+		return "", nil, TokenUsage{}, newProviderHTTPError(resp.StatusCode, fmt.Errorf("模型 API 返回 HTTP %d: %s", resp.StatusCode, detail))
 	}
 	b, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
@@ -385,12 +442,17 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 		usage.Estimated = true
 	}
 	applyBillingIdentity(&usage, cfg)
+	completedAt := time.Now()
+	usage.firstOutputAt, usage.lastOutputAt = completedAt, completedAt
 	if rec := tokenUsageRecorder.Load(); rec != nil {
 		rec.(func(TokenUsage))(usage)
 	}
+	rateMeter.addMessage(msg.Content, msg.ToolCalls)
+	rateMeter.finish(usage.Completion)
 	if strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) == 0 {
 		return "", nil, usage, &emptyCompletionError{finish: out.Choices[0].FinishReason}
 	}
+	cacheText, cacheCalls, cacheSuccess = msg.Content, msg.ToolCalls, true
 	return msg.Content, msg.ToolCalls, usage, nil
 }
 
@@ -401,10 +463,11 @@ type streamChunk struct {
 			Content          string `json:"content"`
 			ReasoningContent string `json:"reasoning_content"` // DeepSeek 等模型的思考链：独立于正文，不进最终回答
 			ToolCalls        []struct {
-				Index    int    `json:"index"`
-				ID       string `json:"id"`
-				Type     string `json:"type"`
-				Function struct {
+				Index          int    `json:"index"`
+				ID             string `json:"id"`
+				ProviderCallID string `json:"providerCallId"`
+				Type           string `json:"type"`
+				Function       struct {
 					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
 				} `json:"function"`
@@ -438,12 +501,33 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if cfg.BaseURL == "" || cfg.Model == "" {
 		return "", nil, TokenUsage{}, "", errors.New("请先在模型设置中配置 API 地址和模型")
 	}
+	rateMeter := newSessionRequestOutputMeter(ctx)
+	var firstOutputAt, lastOutputAt time.Time
+	markOutput := func(delta string) {
+		if delta == "" {
+			return
+		}
+		now := time.Now()
+		if firstOutputAt.IsZero() {
+			firstOutputAt = now
+		}
+		lastOutputAt = now
+	}
 	body := buildChatBody(cfg, messages, params, tools, true)
 	endpoint := "/chat/completions"
-	if usesOpenAIResponses(cfg) {
+	if usesGemini(cfg) {
+		body = buildGeminiBody(cfg, messages, params, tools)
+		endpoint = geminiEndpoint(cfg, true)
+	} else if usesOpenAIResponses(cfg) {
 		body = buildResponsesBody(cfg, messages, params, tools, true)
 		endpoint = "/responses"
 	}
+	cacheLease, err := prepareKVCacheRequest(ctx, cfg, messages, body)
+	if err != nil {
+		return "", nil, TokenUsage{}, "", err
+	}
+	cacheText, cacheCalls, cacheSuccess := "", []ToolCall(nil), false
+	defer func() { cacheLease.finish(cacheSuccess, cacheText, cacheCalls) }()
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
 	promptEstimate := estimateProviderPromptTokens(messages, tools)
@@ -455,7 +539,11 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "text/event-stream")
 		if cfg.APIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+			if usesGemini(cfg) {
+				req.Header.Set("X-goog-api-key", cfg.APIKey)
+			} else {
+				req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+			}
 		}
 		client := &http.Client{Timeout: providerStreamTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
 		return client.Do(req)
@@ -471,7 +559,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if err != nil {
 		return "", nil, TokenUsage{}, "", fmt.Errorf("模型连接失败: %w", err)
 	}
-	if resp.StatusCode == 400 && !usesOpenAIResponses(cfg) {
+	if resp.StatusCode == 400 && !usesOpenAIResponses(cfg) && !usesGemini(cfg) {
 		// 兼容性重试：去掉 stream_options 再试一次（只重试 400，且只此一次）。
 		resp.Body.Close()
 		delete(body, "stream_options")
@@ -493,13 +581,21 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			return "", nil, TokenUsage{}, "", err
 		}
 	}
+	if usesGemini(cfg) && resp.StatusCode == http.StatusOK {
+		if err := normalizeGeminiResponse(resp, true); err != nil {
+			return "", nil, TokenUsage{}, "", err
+		}
+	}
 	if resp.StatusCode != 200 {
+		if err := mimoAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
+			return "", nil, TokenUsage{}, "", err
+		}
 		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 		detail := strings.TrimSpace(string(rb))
 		if len(detail) > 300 {
 			detail = detail[:300] + "…"
 		}
-		return "", nil, TokenUsage{}, "", fmt.Errorf("模型 API 返回 HTTP %d：%s", resp.StatusCode, detail)
+		return "", nil, TokenUsage{}, "", newProviderHTTPError(resp.StatusCode, fmt.Errorf("模型 API 返回 HTTP %d：%s", resp.StatusCode, detail))
 	}
 	// 兼容：上游声称流式但实际返回完整 JSON（少数网关如此）时，回退到非流式解析。
 	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "event-stream") {
@@ -535,11 +631,15 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		if rec := tokenUsageRecorder.Load(); rec != nil {
 			rec.(func(TokenUsage))(usage)
 		}
+		rateMeter.addMessage(msg.Content, msg.ToolCalls)
+		rateMeter.finish(usage.Completion)
+		cacheText, cacheCalls, cacheSuccess = msg.Content, msg.ToolCalls, true
 		return msg.Content, msg.ToolCalls, usage, out.Choices[0].FinishReason, nil
 	}
 
 	var content strings.Builder
 	toolCallsByIndex := map[int]*ToolCall{}
+	toolArgumentsByIndex := map[int]*strings.Builder{}
 	var finishReason string
 	streamEnded := false
 	var usage *providerUsage
@@ -590,6 +690,8 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			finishReason = fr // 记录最后一个非空 finish_reason，空响应时据此给出可解释原因
 		}
 		if delta.ReasoningContent != "" {
+			markOutput(delta.ReasoningContent)
+			rateMeter.add(delta.ReasoningContent)
 			// 思考链：只实时透传给前端折叠区，不并入最终正文 content
 			if onReasoning != nil {
 				onReasoning(delta.ReasoningContent)
@@ -597,6 +699,8 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		}
 		if delta.Content != "" {
 			content.WriteString(delta.Content)
+			markOutput(delta.Content)
+			rateMeter.add(delta.Content)
 			if onDelta != nil {
 				onDelta(delta.Content)
 			}
@@ -606,17 +710,27 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			if !ok {
 				slot = &ToolCall{}
 				toolCallsByIndex[tc.Index] = slot
+				toolArgumentsByIndex[tc.Index] = &strings.Builder{}
 			}
 			if tc.ID != "" {
 				slot.ID = tc.ID
+			}
+			if tc.ProviderCallID != "" {
+				slot.ProviderCallID = tc.ProviderCallID
 			}
 			if tc.Type != "" {
 				slot.Type = tc.Type
 			}
 			if tc.Function.Name != "" {
+				if slot.Function.Name == "" {
+					markOutput(tc.Function.Name)
+					rateMeter.add(tc.Function.Name)
+				}
 				slot.Function.Name = tc.Function.Name
 			}
-			slot.Function.Arguments += tc.Function.Arguments
+			markOutput(tc.Function.Arguments)
+			rateMeter.add(tc.Function.Arguments)
+			toolArgumentsByIndex[tc.Index].WriteString(tc.Function.Arguments)
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -636,13 +750,15 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	sort.Ints(callIndexes)
 	calls := make([]ToolCall, 0, len(callIndexes))
 	for _, i := range callIndexes {
-		calls = append(calls, *toolCallsByIndex[i])
+		call := *toolCallsByIndex[i]
+		call.Function.Arguments = toolArgumentsByIndex[i].String()
+		calls = append(calls, call)
 	}
 	text := content.String()
 	if strings.TrimSpace(text) == "" && len(calls) == 0 {
 		return "", nil, TokenUsage{}, "", &emptyCompletionError{finish: finishReason}
 	}
-	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL}
+	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt}
 	if usage != nil {
 		tu.Prompt = usage.PromptTokens
 		tu.Completion = usage.CompletionTokens
@@ -659,13 +775,34 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if rec := tokenUsageRecorder.Load(); rec != nil {
 		rec.(func(TokenUsage))(tu)
 	}
+	rateMeter.finish(tu.Completion)
 	if streamCtx.Err() != nil {
 		return text, nil, tu, finishReason, streamCtx.Err()
 	}
 	if !streamEnded && finishReason == "" {
 		return text, nil, tu, "", fmt.Errorf("%w: %w，已保留部分正文；请从检查点继续", errIncompleteProviderStream, io.ErrUnexpectedEOF)
 	}
+	cacheText, cacheCalls, cacheSuccess = text, calls, true
 	return text, calls, tu, finishReason, nil
+}
+
+// Xiaomi uses different credentials and endpoints for metered and subscription usage.
+func mimoAuthenticationError(baseURL string, status int) error {
+	if status != http.StatusUnauthorized {
+		return nil
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" {
+		return nil
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "api.xiaomimimo.com":
+		return errors.New("小米 MiMo 认证失败（HTTP 401）。请在模型设置中确认当前密钥。此地址使用按量计费的 sk- 密钥。tp- 或 ttp- 密钥需填写小米 Token Plan 控制台显示的 OpenAI 兼容地址")
+	case "token-plan-cn.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com":
+		return errors.New("小米 MiMo Token Plan 认证失败（HTTP 401）。请在模型设置中确认当前密钥为有效套餐的 tp- 或 ttp- 密钥，并核对小米 Token Plan 控制台显示的 OpenAI 兼容地址与集群")
+	default:
+		return nil
+	}
 }
 
 // listModels 代理 GET {baseURL}/models 拉取可用模型 id 列表（FR-68 / LIM-25）。
@@ -673,6 +810,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	baseURL := a.settings.BaseURL
+	protocol := a.settings.Protocol
 	key, _ := a.modelAPIKeyLocked() // 存储的 key 从加密 vault 取；未配置/未解锁时为空，由显式入参覆盖
 	a.mu.Unlock()
 	if r.Method == http.MethodPost {
@@ -681,12 +819,16 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 			APIKey     string `json:"apiKey"`
 			ClearKey   bool   `json:"clearKey"`
 			ProviderID string `json:"providerId"`
+			Protocol   string `json:"protocol"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			fail(w, 400, err)
 			return
 		}
 		requested := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+		if strings.TrimSpace(in.Protocol) != "" {
+			protocol = strings.TrimSpace(in.Protocol)
+		}
 		if in.ProviderID != "" {
 			a.mu.Lock()
 			providerFound := false
@@ -697,6 +839,9 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				providerFound = true
+				if strings.TrimSpace(in.Protocol) == "" {
+					protocol = provider.Protocol
+				}
 				if requested == "" {
 					requested = provider.BaseURL
 				}
@@ -739,6 +884,15 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	if strings.EqualFold(strings.TrimSpace(protocol), providerProtocolGemini) {
+		ids, err := fetchGeminiModels(ctx, baseURL, key)
+		if err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("获取模型列表失败: %w", err))
+			return
+		}
+		jsonOut(w, http.StatusOK, map[string]any{"models": ids})
+		return
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(baseURL, "/")+"/models", nil)
 	if err != nil {
 		fail(w, 500, err)
@@ -755,6 +909,10 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if err := mimoAuthenticationError(baseURL, resp.StatusCode); err != nil {
+			fail(w, 400, err)
+			return
+		}
 		fail(w, 400, fmt.Errorf("模型列表接口返回 HTTP %d（该服务可能不支持模型列表）", resp.StatusCode))
 		return
 	}
@@ -763,6 +921,7 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	ids := []string{}
 	var out struct {
 		Data []struct {
 			ID string `json:"id"`
@@ -772,10 +931,9 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("模型列表返回格式无法解析"))
 		return
 	}
-	ids := make([]string, 0, len(out.Data))
-	for _, m := range out.Data {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
+	for _, model := range out.Data {
+		if model.ID != "" {
+			ids = append(ids, model.ID)
 		}
 	}
 	if len(ids) == 0 {

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync('internal/server/web/app.js','utf8');
+const source=require('./fixtures/app-source.cjs').readAppSource();
 const start=source.indexOf('const ttsPlayer ='),end=source.indexOf('function ttsWantsEdge(',start);
 const play=source.slice(source.indexOf('function ttsPlayOne('),source.indexOf('// 朗读入口：'));
 let created=0,blocked=false,retry=null,phases=[],revoked=[],intervals=new Map(),serial=0;
@@ -49,7 +49,8 @@ const tick=async()=>{for(let i=0;i<5;i++)await Promise.resolve();};
  let replies=0;
  const voiceSettings={window:{},state:{config:{voiceReplyEnabled:false}},document:{visibilityState:'visible'},stripMarkdownForSpeech:text=>text,ttsSpeak:async()=>{replies++;}};
  vm.createContext(voiceSettings);
- const speakHook=source.split('\n').find(line=>line.trim().startsWith('speak:text=>'));
+ const {sourceProperty}=require('./fixtures/app-source.cjs');
+ const speakHook=sourceProperty(source,'speak');
  const speakFromSettings=vm.runInContext('({'+speakHook+'}).speak',voiceSettings);
  await speakFromSettings('Silent setting');assert.equal(replies,0);
  voiceSettings.state.config.voiceReplyEnabled=true;await speakFromSettings('Enabled setting');assert.equal(replies,1);

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,10 +15,34 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
+
+type pluginUpgradeCopyDestination struct{ bytes.Buffer }
+
+func (*pluginUpgradeCopyDestination) ReadFrom(io.Reader) (int64, error) {
+	return 0, errors.New("copy_file_range: resource deadlock avoided")
+}
+
+func TestPluginUpgradeFileCopyIsBufferedAndBounded(t *testing.T) {
+	var dst pluginUpgradeCopyDestination
+	buffer := make([]byte, 3)
+	if err := copyPluginUpgradeFile(&dst, strings.NewReader("contents beyond the size"), 8, buffer); err != nil || dst.String() != "contents" {
+		t.Fatalf("buffered copy = %q, %v", dst.String(), err)
+	}
+	dst.Reset()
+	if err := copyPluginUpgradeFile(&dst, strings.NewReader("short"), 6, buffer); err != io.EOF {
+		t.Fatalf("short copy must fail, got %v", err)
+	}
+	readErr := errors.New("source I/O failure")
+	if err := copyPluginUpgradeFile(&dst, iotest.ErrReader(readErr), 1, buffer); !errors.Is(err, readErr) {
+		t.Fatalf("source failure must be preserved, got %v", err)
+	}
+}
 
 type pluginUpgradeTransport func(*http.Request) (*http.Response, error)
 
@@ -72,6 +97,8 @@ func TestPluginUpgradePreservesStateAndRunsNewResources(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, ".data/records.json"), record, 0600)
 	raw := upgradePackage(t, id, `module.exports={apply(ctx){ctx.tool({name:'upgrade_fixture_tool',description:'fixture',parameters:{type:'object'},handler:()=>({text:require('./helper.js').value+ctx.settings.marker})});}};`, map[string]string{"helper.js": "exports.value='new-';"})
 	setUpgradeBytes(a, raw)
+	autoStart := false
+	a.pluginRegistry.Plugins[0].AutoStart = &autoStart
 	sum := sha256.Sum256(raw)
 	w := postUpgrade(a, id, map[string]any{"url": "https://updates.example.test/latest.zip", "sha256": hex.EncodeToString(sum[:])})
 	requireStatus(t, w, 200)
@@ -99,7 +126,7 @@ func TestPluginUpgradePreservesStateAndRunsNewResources(t *testing.T) {
 	}
 	requireStatus(t, postUpgrade(a, id, map[string]any{}), 200)
 	registry := a.pluginRegistry.Plugins[0]
-	if registry.Version != "2.0.0" || registry.Settings["marker"] != "keep" || !registry.Enabled || registry.UpdateURL != "https://updates.example.test/latest.zip" {
+	if registry.Version != "2.0.0" || registry.Settings["marker"] != "keep" || !registry.Enabled || registry.UpdateURL != "https://updates.example.test/latest.zip" || registry.AutoStart == nil || *registry.AutoStart {
 		t.Fatalf("registry: %+v", registry)
 	}
 	requireStatus(t, postUpgrade(a, id, map[string]any{}), 200)
@@ -110,6 +137,46 @@ func TestPluginUpgradePreservesStateAndRunsNewResources(t *testing.T) {
 		t.Fatal("upgrade not persistent")
 	}
 }
+func TestPluginSourceSyncChecksWithoutInstalling(t *testing.T) {
+	a, id := upgradeFixture(t)
+	a.pluginRegistry.Plugins[0].UpdateURL = "https://updates.example.test/latest.zip"
+	before := a.pluginRegistry.Plugins[0]
+	setUpgradeBytes(a, upgradePackage(t, id, `module.exports={apply(ctx){}};`, nil))
+	w := request(a, "POST", "/api/plugins/"+id+"/source/sync", map[string]any{})
+	requireStatus(t, w, 200)
+	if !strings.Contains(w.Body.String(), `"updateAvailable":true`) || !strings.Contains(w.Body.String(), `"version":"2.0.0"`) {
+		t.Fatalf("source sync response: %s", w.Body.String())
+	}
+	if !reflect.DeepEqual(before, a.pluginRegistry.Plugins[0]) {
+		t.Fatalf("read-only source check changed registry: %+v", a.pluginRegistry.Plugins[0])
+	}
+	code, err := os.ReadFile(filepath.Join(a.pluginsPath, id, "index.js"))
+	if err != nil || string(code) != upgradeOldCode {
+		t.Fatalf("read-only source check changed plugin files: %q, %v", code, err)
+	}
+}
+
+func TestPluginSourceSyncReusesFreshMarketCatalog(t *testing.T) {
+	a, snapshot, _ := marketFixture(t, "2.0.0")
+	id := snapshot.Catalog.Plugins[0].ID
+	a.pluginRegistry.Plugins = []PluginManifest{{ID: id, Name: "Market fixture", Version: "1.0.0", Enabled: true, UpdateURL: marketUpdatePrefix + id}}
+	requests := 0
+	a.pluginUpdateClient = &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+		requests++
+		return nil, errors.New("fresh market cache must not trigger network")
+	})}
+	for range 2 {
+		w := request(a, "POST", "/api/plugins/"+id+"/source/sync", map[string]any{})
+		requireStatus(t, w, 200)
+		if !strings.Contains(w.Body.String(), `"updateAvailable":true`) {
+			t.Fatalf("cached source sync response: %s", w.Body.String())
+		}
+	}
+	if requests != 0 {
+		t.Fatalf("source checks downloaded the market catalog %d times instead of sharing its fresh snapshot", requests)
+	}
+}
+
 func TestPluginUpgradePreservesDisabledState(t *testing.T) {
 	a, id := upgradeFixture(t)
 	requireStatus(t, request(a, "PUT", "/api/plugins/"+id, map[string]any{"enabled": false}), 200)

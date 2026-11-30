@@ -22,6 +22,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
    if (!await page.locator('#trajectory-sheet').evaluate(n => n.classList.contains('open'))) await page.locator('#trajectory-toggle').click();
    await page.locator('.traj-main-seg [data-view="outcome"]').click();
    const picker = page.locator('#traj-outcome-run'); if (await picker.count()) await picker.selectOption('');
+   const addBox = page.locator('.plan-add-box'); if (!await addBox.evaluate(n => n.open)) await addBox.locator('> summary').click();
+   const advanced = page.locator('.plan-advanced'); if (!await advanced.evaluate(n => n.open)) await advanced.locator('> summary').click();
    await page.locator('.plan-add').waitFor();
   }
   try {
@@ -76,6 +78,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await goal.getByText('历史复核记录', { exact: true }).click(); await goal.getByText(/Needs additional review/).first().waitFor();
     row.checks.push('revised conditions reset acceptance; blocked/pass reviews and prior contract are retained');
    }
+   assert.equal(await page.locator('.plan-advanced').evaluate(node => node.open), true, 'project controls stay expanded after plan updates');
    let knowledge = page.locator('.project-knowledge'); await knowledge.locator('> summary').click();
    let form = knowledge.locator('.project-knowledge-add'); await form.locator('select').selectOption('decision');
    await form.locator('[name="subject"]').fill(`Storage ${n} ${marker}`); await form.locator('[name="content"]').fill(`Use storage A ${n} ${marker}`); await form.locator('[name="source"]').fill('Synthetic design review v1'); await form.locator('button[type="submit"]').click();

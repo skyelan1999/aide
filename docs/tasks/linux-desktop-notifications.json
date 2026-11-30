@@ -1,0 +1,69 @@
+{
+  "id": "linux-desktop-notifications",
+  "request": "补齐 Linux 桌面系统通知",
+  "baseline": "c3b10b69",
+  "initial_status": "Isolated clean worktree before edits; #1028 merged before integrating this change.",
+  "acceptance": [
+    "Linux native workspace shows a separate local permission dialog; denying cannot enable delivery.",
+    "Opt-in survives restart for this installation and exact origin; a mismatched origin re-prompts.",
+    "Aide mute/lock and browser paths remain unchanged; send via a Linux session notification daemon only."
+  ],
+  "scope": [
+    "Linux GTK host notification bridge",
+    "message desktop notifications settings integration, targeted fixture and architecture docs"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Continue platform-settings parity with desktop notifications only.",
+      "evidence": [
+        "No OS badge, Wayland control, biometrics, or release."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Explicit consent retained per verified local origin; no shell and message routing stays in existing UI.",
+      "evidence": [
+        "WebKitGTK HTTPS fixture rejected web notification permission even with the standard browser workflow; use a separately named Linux host bridge."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Linux system notifications and local approval for already-enabled shared settings.",
+      "evidence": [
+        "GTK consent; rate-limited text-only org.freedesktop.Notifications dispatch."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Real WebKitGTK in Debian 12 ARM64 under Xvfb with xdotool, GTK dialog and fake D-Bus service.",
+      "evidence": [
+        "TLS accept/reject, preferences and downloads, notice deny/allow/restore/origin mismatch; 6 Python and 22 JS tests, TS and i18n. Desktop shell rendering not tested."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Updated Linux desktop and settings parity docs.",
+      "evidence": [
+        "docs/architecture/linux-desktop.md; docs/architecture/linux-settings-parity.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Diff scoped to Linux notifications and necessary web entry.",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Unreleased feature branch.",
+      "evidence": [
+        "No merge or release performed."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert this change independently of #1028; browser entry and application data are unchanged.",
+  "handoff": "Desktop shell rendering and packaged installation are unverified; no OS badge and no notifications after app closes."
+}

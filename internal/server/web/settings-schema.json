@@ -4,7 +4,7 @@
     {
       "id": "appearance",
       "title": "外观",
-      "description": "分别选择配色和明暗，修改后立即生效。",
+      "description": "外观偏好仅在当前设备生效。",
       "controls": [
         {
           "id": "palette",
@@ -201,15 +201,16 @@
               "label": "模型连接与密钥"
             },
             {
-              "id": "voice-providers",
-              "type": "voice-providers",
-              "label": "原有语音连接与密钥",
-              "advanced": true
-            },
-            {
               "id": "model-profiles",
               "type": "profiles-manager",
               "label": "参数配置"
+            },
+            {
+              "id": "kv-cache",
+              "type": "kv-cache",
+              "label": "实验性 KV Cache",
+              "description": "固定内存或磁盘预算、云端前缀缓存与本地引擎真实 KV 生命周期管理",
+              "advanced": true
             }
           ]
         }
@@ -353,6 +354,23 @@
           "type": "voice-clone",
           "label": "个性化音色（声音克隆）",
           "advanced": true
+        },
+        {
+          "id": "open-voip",
+          "type": "open-voip",
+          "label": "打开 VoIP 话机设置"
+        }
+      ]
+    },
+    {
+      "id": "voip-phone",
+      "title": "VoIP 话机",
+      "description": "Motorola IP9910-2W · SIP1 局域网直连",
+      "controls": [
+        {
+          "id": "sip-phone-guide",
+          "type": "sip-phone-guide",
+          "label": "SIP 电话配置指南"
         }
       ]
     },
@@ -413,6 +431,18 @@
           "label": "Token 消耗"
         }
       ]
+    },
+    {
+      "id": "network-usage",
+      "title": "流量消耗分析",
+      "description": "按日查看 Aide 服务实际上传与下载的网络字节，不使用 Token 估算。",
+      "controls": [{ "id": "network-usage", "type": "network-usage", "label": "网络流量" }]
+    },
+    {
+      "id": "storage-usage",
+      "title": "存储使用分析",
+      "description": "查看 Aide 数据分类、当前工作区占用与磁盘可用空间。",
+      "controls": [{ "id": "storage-usage", "type": "storage-usage", "label": "存储占用" }]
     },
     {
       "id": "sessions-data",
@@ -560,6 +590,7 @@
       "pages": [
         "persona",
         "voice",
+        "voip-phone",
         "virtual-avatars"
       ]
     },
@@ -593,6 +624,15 @@
         "system-logs",
         "stats",
         "about"
+      ]
+    },
+    {
+      "id": "data-analysis",
+      "title": "数据分析",
+      "description": "网络流量与存储占用",
+      "pages": [
+        "network-usage",
+        "storage-usage"
       ]
     }
   ]

@@ -36,7 +36,7 @@ The working directory is separate from Docker's accessible mount boundary. The c
 
 ## 自动生成文档跟随绑定路径（源码候选，2026-10-09）
 
-工作空间设置中的“自动系统文档”路径是自动建档的目标根目录。绑定非空路径后，需求、设计、实现记录、验证记录及问题报告分别写入该根下的 `requirements/`、`designs/`、`implementations/`、`verifications/`、`problem-reports/`，索引与文档存放在同一子目录。Office 插件创建 DOCX/XLSX/PPTX 时，`path` 也相对该绑定根。读取产物可用 `read_file(source="system-docs", path="相对路径")`。
+工作空间设置中的“自动系统文档”路径是自动建档的目标根目录。绑定非空路径后，需求、设计、实现记录、验证记录及问题报告分别写入该根下的 `requirements/`、`designs/`、`implementations/`、`verifications/`、`problem-reports/`，索引与文档存放在同一子目录。Office 插件创建 DOCX/XLSX/PPTX 时，`path` 也相对该绑定根。读取产物可用 `read_file(source="system-docs", path="相对路径")`。 更新已有 Markdown 时，在同一任务用相同的 `source` 和相对路径完整读取后再生成写入提案。较大的文件从工具返回的 `byteEnd` 继续读取，所有分段须来自同一版本。应用仍需审批，并按最新文件的 SHA-256 校验，防止覆盖其他修改。
 
 本地绑定使用本地来源根；SSH 工作空间选择“工作空间 (SFTP)”时沿用该工作空间连接写入远端文档路径。绑定不可访问时返回错误，不静默写入其他位置。绑定为空时维持既有行为：阶段文档使用项目缓存，Office 文件使用工作目录。问题报告列表根据绑定选择来源。
 
@@ -79,7 +79,7 @@ CSV / TSV 在文件侧栏和独立文件页默认打开为可编辑表格，采�
 
 文件编辑器的预览模式与独立文件标签页共享标题目录，索引渲染后的 H1–H6 标题，包含中文与同名标题；不索引代码块。预览模式的目录位于正文左侧；左右编辑分栏使用紧贴中线中部的“标题目录”吸附页签，默认收起，点击后在中线旁浮动展开，不挤占正文宽度。点击标题、点击外部或按 Escape 收起。预览区不足 420px 时收为右侧浮动目录入口，展开列表覆盖正文，不在正文顶部占据一整块空间。点击目录滚动到对应章节，当前章节随正文滚动高亮；支持键盘访问，并遵守系统减少动态效果设置。无标题文档不显示空目录。修改 Markdown、恢复草稿或历史版本后，可见预览及目录会自动更新；导航不修改文件内容。
 
-实现：`web/markdown-outline.js` 与 `app.js` 的 `setupMarkdownPreview`，布局在 `macos.css`。2026-10-09 已在系统 Safari 的 18211 隔离实例验证实际打开 Markdown、编辑分栏中线页签、展开/收起、Escape/点击外部关闭、页面放大时贴线布局及章节定位；同时完成草稿恢复直接更新预览、保存及历史正文恢复。Windows 系统浏览器验收仍待进行。
+实现：`web/markdown-outline.ts` 与 `app.ts` 的 `setupMarkdownPreview`（对应 `.js` 为构建产物），布局在 `macos.css`。2026-10-09 已在系统 Safari 的 18211 隔离实例验证实际打开 Markdown、编辑分栏中线页签、展开/收起、Escape/点击外部关闭、页面放大时贴线布局及章节定位；同时完成草稿恢复直接更新预览、保存及历史正文恢复。该次未覆盖 Windows 系统浏览器；后续环境需单独验收。
 
 
 ### Markdown 文件、图片与 draw.io 插入（2026-10-09）

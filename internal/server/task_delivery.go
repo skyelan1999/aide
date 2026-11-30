@@ -19,7 +19,7 @@ import (
 var errDeliveryIncomplete = errors.New("交付未完成")
 
 type TaskDelivery struct {
-	State     string   `json:"state"` // delivered, pending_approval, missing
+	State     string   `json:"state"` // delivered, pending_approval, pending_execution, missing
 	Kind      string   `json:"kind"`
 	Artifacts []string `json:"artifacts,omitempty"`
 	Reason    string   `json:"reason,omitempty"`
@@ -29,6 +29,31 @@ type TaskDelivery struct {
 var artifactLink = regexp.MustCompile(`!?\[[^\]\n]*\]\(<?([^\s<>\)]+)>?\)`)
 var artifactExtension = regexp.MustCompile(`(?i)\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip)\b`)
 var fileDeliveryAction = regexp.MustCompile(`(?i)(生成|制作|创建|导出|保存|输出|交付|generate|create|export|save|deliver).{0,60}\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip)\b`)
+
+func proposalMatchesRequestedArtifact(prompt, filePath string) bool {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filePath)), ".")
+	if ext == "" {
+		return false
+	}
+	if ext == "jpg" {
+		ext = "jpeg"
+	}
+	if ext == "stp" {
+		ext = "step"
+	}
+	for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
+		if requested == "jpg" {
+			requested = "jpeg"
+		}
+		if requested == "stp" {
+			requested = "step"
+		}
+		if requested == ext {
+			return true
+		}
+	}
+	return false
+}
 
 func requiredDeliveryKind(prompt string) string {
 	for _, prefix := range []string{"不要", "不用", "停止", "取消", "别生成", "do not", "don't", "stop", "cancel"} {
@@ -137,13 +162,45 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 		return d
 	}
 	for _, f := range task.Files {
-		if !f.Applied && strings.Contains(strings.ToLower(prompt), strings.TrimPrefix(strings.ToLower(filepath.Ext(f.Path)), ".")) && filepath.Ext(f.Path) != "" {
+		// A source proposal (for example a STEP generator) must reach the
+		// ordinary approval flow before checking for the final artifact. Its
+		// extension does not need to match the requested output format.
+		if !f.Applied {
 			d.State = "pending_approval"
 			d.Reason = "文件修改仍是待审批提案"
 			return d
 		}
 	}
+	// #969: preparation files need normal approval before they can produce a
+	// final-format artifact. This handoff is not proof of artifact delivery.
+	// Native media keeps its separate generation/provenance rules.
+	if kind == "file" {
+		for _, f := range task.Files {
+			if !f.Applied && !f.HistoryPending && strings.TrimSpace(f.Content) != "" {
+				d.State = "pending_approval"
+				d.Reason = "前置文件修改仍待正常审批；目标格式的制品尚未生成或核验"
+				return d
+			}
+		}
+	}
 	return d
+}
+
+func proposalMatchesDeliveryFormat(task *Task, kind, p string) bool {
+	if kind != "file" {
+		return true // Preserve existing native media proposal finalization.
+	}
+	prompt := task.Prompt
+	if task.MediaPrompt != "" {
+		prompt = task.MediaPrompt
+	}
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
+	for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
+		if requested == ext {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) checkTaskDelivery(task *Task, out string) error {
@@ -185,7 +242,23 @@ func (a *App) checkTaskDelivery(task *Task, out string) error {
 		return fmt.Errorf("%w：工作区或任务证据已变化，请重新检查交付", errDeliveryIncomplete)
 	}
 	task.Delivery = d
-	if d != nil && d.State == "missing" {
+	if d != nil && d.State != "delivered" {
+		if d.State == "pending_approval" {
+			hasContent := false
+			for _, f := range snapshot.Files {
+				if !f.Applied && strings.TrimSpace(f.Content) != "" {
+					hasContent = true
+					break
+				}
+			}
+			// file: a real content proposal is a normal approval handoff, but
+			// an empty placeholder must not bypass the final-artifact gate.
+			// Native media: empty proposals keep the original approval handoff,
+			// while a real proposal never substitutes generation/provenance.
+			if hasContent == (d.Kind == "file") {
+				return nil
+			}
+		}
 		return fmt.Errorf("%w：%s；已有记录保留，请检查产物或继续当前任务，不能把执行承诺作为完成", errDeliveryIncomplete, d.Reason)
 	}
 	return nil
@@ -198,6 +271,11 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 	}
 	d := &TaskDelivery{State: "missing", Kind: task.Delivery.Kind, Reason: "提案已应用，尚未验证交付文件", CheckedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	for _, f := range task.Files {
+		if !proposalMatchesDeliveryFormat(task, d.Kind, f.Path) {
+			d.State = "pending_execution"
+			d.Reason = "前置文件已保存；目标制品尚未生成或核验，需要继续实际执行与验收"
+			continue
+		}
 		b, err := a.readAppliedProposalLocked(task, f)
 		if err == nil && len(b) > 0 && string(b) == f.Content {
 			d.Artifacts = append(d.Artifacts, proposalDisplayPath(f))
@@ -206,6 +284,8 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 	if len(d.Artifacts) > 0 {
 		d.State = "delivered"
 		d.Reason = ""
+	} else {
+		d.Reason = "前置源码提案已应用，目标制品尚未执行或验证"
 	}
 	task.Delivery = d
 	if d.State == "delivered" {

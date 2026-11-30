@@ -40,7 +40,10 @@ import (
 	"time"
 )
 
-//go:embed web/*
+// Embed runtime assets only. TypeScript sources, tsconfig files and migration
+// notes remain build-time inputs and must not inflate the shipped binary.
+//
+//go:embed web/*.js web/*.css web/*.html web/*.svg web/settings-schema.json web/motorola-voip-guide.md web/locales/*.js web/themes web/avatars web/vendor
 var assets embed.FS
 
 type ModelRef struct {
@@ -64,6 +67,7 @@ type ModelProvider struct {
 	BaseURL               string             `json:"baseURL"`
 	Protocol              string             `json:"protocol,omitempty"`
 	ReasoningEffortFormat string             `json:"reasoningEffortFormat,omitempty"`
+	KVCacheEngine         string             `json:"kvCacheEngine,omitempty"` // auto/off/openai/llamacpp/vllm；真实 KV 必须显式选择引擎。
 	Keys                  []ModelProviderKey `json:"keys,omitempty"`
 	ActiveKeyID           string             `json:"activeKeyId,omitempty"`
 }
@@ -90,12 +94,14 @@ type Settings struct {
 	generationIntent string // Request-local output modality; never persisted as a setting.
 	generationError  string
 
-	billingIsolated bool           // A separate credential must never inherit the global provider key identity.
-	routedProfile   *routerProfile // Request-local plugin declaration; never serialized or saved.
+	billingIsolated bool            // A separate credential must never inherit the global provider key identity.
+	routedProfile   *routerProfile  // Request-local plugin declaration; never serialized or saved.
+	kvCache         *kvCacheManager // Request-local unified cache runtime; never serialized or saved.
 
 	AgentManagement        AgentManagementPermissions `json:"agentManagement"`
 	AssistantAutoReview    bool                       `json:"assistantAutoReview,omitempty"`
 	BaseURL                string                     `json:"baseURL"`
+	Protocol               string                     `json:"protocol,omitempty"`          // Request-local selected provider wire protocol; provider settings own persistence.
 	XiaomiModelSource      string                     `json:"xiaomiModelSource,omitempty"` // inherit | configured | custom
 	XiaomiBaseURL          string                     `json:"xiaomiBaseURL,omitempty"`
 	XiaomiModel            string                     `json:"xiaomiModel,omitempty"`
@@ -103,6 +109,7 @@ type Settings struct {
 	APIKey                 string                     `json:"apiKey,omitempty"`
 	Models                 []ModelRef                 `json:"models,omitempty"`
 	ModelProviders         []ModelProvider            `json:"modelProviders,omitempty"`
+	KVCache                KVCacheSettings            `json:"kvCache,omitempty"`
 	ActiveModel            string                     `json:"activeModel,omitempty"`
 	SandboxMode            string                     `json:"sandboxMode,omitempty"`   // read-only | workspace-write | danger-full-access
 	ToolMaxRounds          int                        `json:"toolMaxRounds,omitempty"` // 工具循环最大轮次，默认 60
@@ -140,6 +147,10 @@ type Settings struct {
 	OpenAITTSBaseURL      string  `json:"openaiTTSBaseURL,omitempty"`
 	OpenAITTSAPIKey       string  `json:"openaiTTSAPIKey,omitempty"` // Independent narration key; never echoed by /api/config.
 	TTSModel              string  `json:"ttsModel,omitempty"`
+	VoiceModelProviderID  *string `json:"voiceModelProviderId,omitempty"` // nil retains legacy voice settings.
+	TTSModelProviderID    string  `json:"ttsModelProviderId,omitempty"`
+	TTSModelKeyID         string  `json:"ttsModelKeyId,omitempty"`
+	TTSRoleStyle          string  `json:"ttsRoleStyle,omitempty"`
 	TTSRegion             string  `json:"ttsRegion,omitempty"`
 	TTSModelRef           string  `json:"ttsModelRef,omitempty"`
 	AssistantCallModelRef string  `json:"assistantCallModelRef,omitempty"`
@@ -178,7 +189,7 @@ func normalizeModels(models []ModelRef) ([]ModelRef, error) {
 	for _, m := range models {
 		m.ID = strings.TrimSpace(m.ID)
 		switch m.VoiceAPI {
-		case "", "openai-realtime", "openai-speech", "qwen-tts", "qwen-realtime":
+		case "", "openai-realtime", "openai-speech", "qwen-tts", "qwen-realtime", "mimo-tts":
 		default:
 			return nil, errors.New("不支持的语音接口类型")
 		}
@@ -260,14 +271,20 @@ func normalizeModelProviders(providers []ModelProvider) ([]ModelProvider, error)
 		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, fmt.Errorf("提供商 %s 的 API 地址无效", p.Name)
 		}
+		p.Protocol = strings.ToLower(strings.TrimSpace(p.Protocol))
 		if p.Protocol == "" {
 			p.Protocol = "openai-compatible"
 		}
-		if p.Protocol != "openai-compatible" {
+		if p.Protocol != "openai-compatible" && p.Protocol != providerProtocolGemini {
 			return nil, fmt.Errorf("提供商 %s 使用了不支持的 API 协议", p.Name)
 		}
 		if p.ReasoningEffortFormat != "" && p.ReasoningEffortFormat != "openai" && p.ReasoningEffortFormat != "codex-bridge" {
 			return nil, fmt.Errorf("提供商 %s 使用了不支持的推理强度格式", p.Name)
+		}
+		switch p.KVCacheEngine {
+		case "", "off", "openai", "llamacpp", "vllm":
+		default:
+			return nil, fmt.Errorf("提供商 %s 使用了不支持的 KV Cache 适配器", p.Name)
 		}
 		if len(p.Keys) > maxProviderKeys {
 			return nil, fmt.Errorf("提供商 %s 最多保存 %d 个密钥", p.Name, maxProviderKeys)
@@ -314,6 +331,7 @@ func defaultSettings() Settings {
 		TTSProvider:        "auto",
 		TTSRate:            1.0,
 		DebugAccessEnabled: false,
+		KVCache:            defaultKVCacheSettings(),
 	}
 }
 
@@ -357,6 +375,7 @@ func validateSettings(s *Settings) {
 	default:
 		s.VoiceInsertSensitivity = "conservative"
 	}
+	normalizeKVCacheDefaults(&s.KVCache)
 }
 
 // normalizeLoadedSettings 把从磁盘或备份读入的 Settings 收敛到运行态一致：
@@ -426,9 +445,10 @@ func normalizeLoadedSettings(s *Settings) error {
 }
 
 type ToolCall struct {
-	ID       string `json:"id,omitempty"`
-	Type     string `json:"type,omitempty"`
-	Function struct {
+	ID             string `json:"id,omitempty"`
+	Type           string `json:"type,omitempty"`
+	ProviderCallID string `json:"providerCallId,omitempty"`
+	Function       struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	} `json:"function"`
@@ -447,12 +467,15 @@ type Message struct {
 	ToolCallID    string            `json:"tool_call_id,omitempty"`
 }
 type Session struct {
+	historyDeferred        bool                   // catalogue only: never persist this partial object
 	Impacts                []ChangeImpact         `json:"impacts,omitempty"`
 	AssistantResultNotices map[string]string      `json:"assistantResultNotices,omitempty"` // Persisted executor-event receipts, local only.
 	ModelSelectionRevision uint64                 `json:"modelSelectionRevision,omitempty"`
 	ModelSelection         *SessionModelSelection `json:"modelSelection,omitempty"`
 	ID                     string                 `json:"id"`
 	Title                  string                 `json:"title"`
+	TitleSource            string                 `json:"titleSource,omitempty"`
+	Preview                string                 `json:"preview,omitempty"` // List-only recent user prompt; populated on catalogue/list views.
 	Created                string                 `json:"created"`
 	Messages               []Message              `json:"messages"`
 	Runs                   []*Task                `json:"runs"`
@@ -460,6 +483,7 @@ type Session struct {
 	Compact                string                 `json:"compact,omitempty"`           // 压缩摘要（compaction）
 	CompactedMessages      int                    `json:"compactedMessages,omitempty"` // 已折叠消息数
 	CompactedAt            string                 `json:"compactedAt,omitempty"`
+	LastCompaction         *CompactionReceipt     `json:"lastCompaction,omitempty"`
 	Pinned                 bool                   `json:"pinned,omitempty"`              // 置顶：列表排序优先（活动排序不会把置顶顶下去）
 	Archived               bool                   `json:"archived,omitempty"`            // 归档：默认列表隐藏
 	Deleted                bool                   `json:"deleted,omitempty"`             // 删除墓碑：save/加载跳过，防写盘复活
@@ -473,6 +497,7 @@ type Session struct {
 	FollowNote             string                 `json:"followNote,omitempty"`          // 小秘跟进备注
 	Plan                   []PlanItem             `json:"plan,omitempty"`                // 会话级任务与规划：用户自然语言任务 + aide 拆解步骤
 	PlanClosed             []string               `json:"planClosed,omitempty"`          // 已关闭的 aide 步骤键（runId:step），不删除记录
+	ApprovalMode           string                 `json:"approvalMode,omitempty"`        // 仅当前会话：assisted_auto=辅助审核后自动处理；full_auto=全部自动通过
 }
 
 // sessionHistoryView adds pagination metadata to the regular Session JSON shape.
@@ -518,19 +543,19 @@ func makeSessionHistoryView(s *Session, limit int) sessionHistoryView {
 const assistantSessionKind = "assistant"
 
 type App struct {
-	lan lanAccess
+	officePreviews officePreviewCache
+	lan            lanAccess
 
 	incidents                 incidentJournal
 	executionEnvironment      *executionEnvironment
 	assistantEngine           string // operator-selected startup choice; never a plugin capability
+	assistantEngineExplicit   bool   // explicit AIDE_ASSISTANT_ENGINE=builtin must not yield to plugins
 	mixSoulCalls              pluginCallQueues
 	mu                        sync.Mutex
 	approvalGrace             time.Duration // 辅助审批返回推荐方案后的自动执行等待时间
 	workspaceConfigMu         sync.RWMutex  // serializes workspace defaults/commits with workspace-bound operations
 	historyMu                 sync.Mutex
 	filesMu                   sync.Mutex
-	collabora                 collaboraState
-	officeRuntime             officeRuntime
 	transferMu                sync.Mutex
 	transferManager           *transferManager
 	skillLibraryMu            sync.Mutex
@@ -538,7 +563,10 @@ type App struct {
 	workspace, reference      *os.Root
 	workPath, dataPath, token string
 	settings                  Settings
+	kvCache                   *kvCacheManager
 	approvalPolicy            ApprovalPolicy
+	approvalGrants            map[string]sessionApprovalGrant
+	approvalAudit             *approvalAuditLog
 	capabilityChecks          map[string]CapabilityCheck
 	capabilityChecking        bool
 	sessions                  map[string]*Session
@@ -564,6 +592,7 @@ type App struct {
 	pluginWorkbenchTickets    map[string]pluginWorkbenchTicket
 	pluginWorkbenchBridges    map[string]*pluginWorkbenchBridge
 	pluginViewerTickets       map[string]pluginViewerTicket
+	pluginWindowTickets       map[string]pluginWindowTicket
 	pluginLifecycle           sync.Mutex
 	pluginUpgradeMu           sync.Mutex
 	pluginUpdateClient        *http.Client
@@ -609,10 +638,12 @@ type App struct {
 	sourceSecrets             sourcesSecrets
 	tokenStats                map[string]TokenDay
 	tokenStatsMu              sync.Mutex
+	networkUsage              *networkUsageMonitor
 	mediaHealth               map[string]mediaHealth
 	wsRevision                uint64
 	compactingSessions        map[string]bool
 	contextCompactionProgress map[string]contextCompactionProgress
+	contextCompactionCircuits map[compactionCircuitKey]compactionCircuitState
 	retiredRoots              []*os.Root
 	worktreeMu                sync.Mutex
 	wsRoots                   map[string]*os.Root // 工作区身份 → 打开中的根（R02 运行中任务的工具绑定）
@@ -623,19 +654,20 @@ type App struct {
 	updateHTTPClient          *http.Client
 	updateAPIBase             string
 	updatesMu                 sync.Mutex
-	eventMu                   sync.Mutex
+	eventMu                   sync.RWMutex
 	runtimeStopping           atomic.Bool
 	eventSubs                 map[string]map[chan streamEvent]struct{} // SSE 订阅：taskID → subscriber set
 	globalSubs                map[chan string]struct{}                 // #60 全局 SSE 订阅者（sessions-changed）
 	knowledgeUpdates          knowledgeUpdateState                     // bounded live star-map snapshots
 	liveBroker                *StreamBroker                            // #35：aide 主会话实时输出 → 小秘拉取
-	liveTaskMu                sync.Mutex
+	liveTaskMu                sync.RWMutex
 	liveTaskSess              map[string]string    // #35：taskID → sessionID（把 SSE 增量桥到会话维度）
 	personaKey                string               // 内存中的性格解密密码（= 账户密码），不持久化
 	personaCustom             map[string]string    // 解锁后：personaID -> 解密出的自定义性格明文
 	voiceAgent                *VoiceAgent          // 语音小秘 agent（记忆+历史）
 	personalityState          personalityStateFile // 性格演化触发计数/回滚历史（#34，持久化 config/personality-state.json）
 	assistantResultsWake      chan struct{}
+	assistantSIPCalls         map[string]*assistantSIPCall
 	bgCtx                     context.Context
 	bgCancel                  context.CancelFunc
 	bgWg                      sync.WaitGroup // fire-and-forget 后台 goroutine（标题总结等）追踪，Close 时等待
@@ -660,12 +692,17 @@ type App struct {
 	// ── 小秘系统会话密码门（#30）：内存解锁态，锁屏后失效，不持久化 ──
 	assistantUnlockMu       sync.Mutex
 	assistantRealtimeActive map[string]bool
+	voip                    voipRuntime
 	assistantUnlocked       map[string]bool
 	masterPasswordAttempts  masterPasswordAttempts
 	// ── 数据完整性（启动校验 + 周期巡检结果）──
-	integrityMu      sync.Mutex
-	integrityRep     IntegrityReport
-	integrityUpgrade *integrityUpgrade
+	integrityMu          sync.Mutex
+	integrityRep         IntegrityReport
+	integrityUpgrade     *integrityUpgrade
+	startupSessions      *startupSessionCache          // constructor, then integrityMu until first ready health response
+	lazySessions         map[string]*lazySessionRecord // guarded by mu
+	lazySessionMode      bool
+	sessionHistoryReader func(string, string) (*Session, error) // per-instance test I/O seam
 }
 
 // setIntegrity 记录最近一次完整性校验/自愈报告（healthz 与 /api/debug 读取）。
@@ -861,6 +898,10 @@ func atomicJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	return atomicJSONBytes(path, b)
+}
+
+func atomicJSONBytes(path string, b []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".aide-*")
 	if err != nil {
 		return err
@@ -880,6 +921,11 @@ func atomicJSON(path string, v any) error {
 	return os.Rename(name, path)
 }
 func New(work, reference, data string) (*App, error) {
+	stage := startupStageTimer()
+	startupSessions := &startupSessionCache{}
+	if os.Getenv("AIDE_LAZY_SESSIONS") == "1" {
+		startupSessions.catalogue = &lazySessionStore{data: data}
+	}
 	assistantEngine := strings.TrimSpace(os.Getenv("AIDE_ASSISTANT_ENGINE"))
 	if assistantEngine == "" {
 		assistantEngine = "builtin"
@@ -907,9 +953,10 @@ func New(work, reference, data string) (*App, error) {
 	}
 	// 会话桶归位：旧 save() 曾把归档/小秘会话全部写进 sessions/active/，archived|assistant 长期为空。
 	// 启动时把错位/重复/平铺残留的会话文件归位到唯一正确的桶（幂等、可回滚、零丢失），再开始加载。
-	if err := rebalanceSessionBuckets(data); err != nil {
+	if err := rebalanceSessionBucketsCached(data, startupSessions); err != nil {
 		return nil, fmt.Errorf("会话桶归位迁移失败: %w", err)
 	}
+	stage("session-rebalance")
 	w, err := os.OpenRoot(work)
 	if err != nil {
 		return nil, err
@@ -919,18 +966,24 @@ func New(work, reference, data string) (*App, error) {
 		w.Close()
 		return nil, err
 	}
-	a := &App{workspace: w, reference: r, workPath: work, dataPath: data, refPath: reference, sessions: map[string]*Session{}, cancels: map[string]context.CancelFunc{}, commands: make(chan struct{}, 4), compactingSessions: map[string]bool{}, contextCompactionProgress: map[string]contextCompactionProgress{}, wsRoots: map[string]*os.Root{defaultWorkspaceID: w}, eventSubs: map[string]map[chan streamEvent]struct{}{}, globalSubs: map[chan string]struct{}{}, liveBroker: NewStreamBroker(), liveTaskSess: map[string]string{}, approvalGrace: 30 * time.Second}
+	a := &App{workspace: w, reference: r, workPath: work, dataPath: data, refPath: reference, sessions: map[string]*Session{}, cancels: map[string]context.CancelFunc{}, commands: make(chan struct{}, 4), compactingSessions: map[string]bool{}, contextCompactionProgress: map[string]contextCompactionProgress{}, wsRoots: map[string]*os.Root{defaultWorkspaceID: w}, eventSubs: map[string]map[chan streamEvent]struct{}{}, globalSubs: map[chan string]struct{}{}, liveBroker: NewStreamBroker(), liveTaskSess: map[string]string{}, approvalGrants: map[string]sessionApprovalGrant{}, approvalGrace: 30 * time.Second}
 	if err := a.loadReminders(); err != nil {
 		a.Close()
 		return nil, err
 	}
 	a.startedAt = time.Now().UTC()
+	a.startupSessions = startupSessions
+	a.lazySessionMode = startupSessions.catalogue != nil
+	a.lazySessions = make(map[string]*lazySessionRecord)
 	a.bgCtx, a.bgCancel = context.WithCancel(context.Background())
+	a.networkUsage = newNetworkUsageMonitor(NetworkTrafficPath(data))
+	a.background(func() { a.networkUsage.run(a.bgCtx) })
 	a.assistantResultsWake = make(chan struct{}, 1)
 	// 完整性：首次生成程序基线（已存在则跳过），启动校验并自愈，结果供 healthz 上报；后台周期巡检。
 	_ = BuildBaseline(data)
-	a.setIntegrity(SelfHeal(data, VerifyIntegrity(data)))
+	a.setIntegrity(SelfHeal(data, verifyIntegrityCached(data, os.ReadFile, startupSessions)))
 	a.prepareImageIntegrityUpgrade()
+	stage("initial-integrity")
 	a.background(a.runIntegrityChecks)
 	b, err := os.ReadFile(AccessTokenPath(data))
 	if errors.Is(err, os.ErrNotExist) {
@@ -972,9 +1025,19 @@ func New(work, reference, data string) (*App, error) {
 		a.Close()
 		return nil, fmt.Errorf("settings.json: %w", err)
 	}
+	a.kvCache = newKVCacheManager(data, a.settings.KVCache)
+	a.settings.kvCache = a.kvCache
+	if err := a.kvCache.Start(); err != nil {
+		a.Close()
+		return nil, fmt.Errorf("kv-cache: %w", err)
+	}
 	if err := a.loadApprovalPolicy(); err != nil {
 		a.Close()
 		return nil, err
+	}
+	if a.approvalAudit, err = openApprovalAudit(data); err != nil {
+		a.Close()
+		return nil, fmt.Errorf("approval-audit: %w", err)
 	}
 	// #34：加载性格演化触发计数/回滚历史（config/personality-state.json），重启不清零。
 	a.loadPersonalityState()
@@ -1134,6 +1197,7 @@ func New(work, reference, data string) (*App, error) {
 		}
 	}
 	tokenUsageRecorder.Store(func(u TokenUsage) { a.recordTokenUsage(u) })
+	stage("configuration-and-plugins")
 	var entries []string
 	for _, d := range sessionBucketDirs(data) {
 		got, gerr := filepath.Glob(filepath.Join(d, "session-*.json"))
@@ -1143,17 +1207,26 @@ func New(work, reference, data string) (*App, error) {
 		}
 		entries = append(entries, got...)
 	}
+	recoveredSessions := 0
 	for _, path := range entries {
+		if meta, _, ok := startupSessions.catalogue.metadata(path); ok && meta.Kind != assistantSessionKind {
+			if !meta.Deleted {
+				a.sessions[meta.ID] = meta
+				a.lazySessions[meta.ID] = &lazySessionRecord{path: path}
+			}
+			continue
+		}
 		b, err := os.ReadFile(path)
 		if err != nil {
 			a.Close()
 			return nil, err
 		}
-		var s Session
-		if err := json.Unmarshal(b, &s); err != nil {
-			log.Printf("跳过损坏会话文件 %s: %v", filepath.Base(path), err) // R09：坏文件不阻断启动
+		s, decodeErr := startupSessions.decode(path, b)
+		if decodeErr != nil {
+			log.Printf("跳过损坏会话文件 %s: %v", filepath.Base(path), decodeErr) // R09：坏文件不阻断启动
 			continue
 		}
+		startupSessions.catalogue.record(path, b, s)
 		if !validSessionID(s.ID) {
 			log.Printf("跳过无效会话ID文件 %s", filepath.Base(path))
 			continue
@@ -1161,40 +1234,24 @@ func New(work, reference, data string) (*App, error) {
 		if s.Deleted {
 			continue // 删除墓碑残留：不载入
 		}
-		a.sessions[s.ID] = &s
-		for _, task := range s.Runs {
-			if task.ApprovalState != "" {
-				task.ApprovalState = "manual"
-			} // no reviewer survives a service restart
-			if task.Status == "running" || task.Status == "awaiting_clarification" {
-				recoverExecutionCheckpoint(task)
-				task.Status = "interrupted"
-				task.PendingQuestion = nil
-				task.ApprovalState = ""
-				task.PauseRequested = false
-				if task.StopRequested {
-					task.Status = "cancelled"
-					task.CanResume = false
-					task.CheckpointMessages = nil
-					task.CheckpointStep = ""
-					task.Error = "任务已停止"
-					continue
-				}
-				if len(task.CheckpointMessages) > 0 {
-					task.CanResume = true
-				}
-				if task.CanResume {
-					task.Error = "服务重启，任务已中断。可以从已保存检查点继续。"
-				} else {
-					task.Error = "服务重启，任务已中断。可重新提交。"
-				}
+		a.sessions[s.ID] = s
+		changed := recoverSessionAtStartup(s)
+		if changed {
+			if err := a.save(s); err != nil {
+				a.Close()
+				return nil, err
+			}
+			recoveredSessions++
+		}
+		if s.FollowedByAssistant && s.Kind != assistantSessionKind {
+			select {
+			case a.assistantResultsWake <- struct{}{}:
+			default:
 			}
 		}
-		if err := a.save(&s); err != nil {
-			a.Close()
-			return nil, err
-		}
 	}
+	stage("session-load-and-recovery")
+	log.Printf("startup: sessions=%d deferred=%d recovered=%d decoded=%d reused=%d", len(a.sessions), len(a.lazySessions), recoveredSessions, startupSessions.decoded, startupSessions.reused)
 	// Preserve only a higher sequence left by the former flat-path counter
 	// writer. Canonical preferences and credentials retain migration priority.
 	if legacySessionSequence > a.settings.NextSessionSeq {
@@ -1209,25 +1266,33 @@ func New(work, reference, data string) (*App, error) {
 		return nil, fmt.Errorf("修复会话编号失败: %w", err)
 	}
 	a.assistantEngine = assistantEngine
+	a.assistantEngineExplicit = strings.TrimSpace(os.Getenv("AIDE_ASSISTANT_ENGINE")) != ""
 	// #30：启动幂等确保恰好一个小秘系统会话（永久置顶、密码进入）。
 	a.ensureAssistantSession()
 	a.background(func() { a.reminderLoop(a.bgCtx) })
 	a.background(func() { a.mixSoulPulseLoop(a.bgCtx) })
 	a.background(func() { a.assistantResultLoop(a.bgCtx) })
 	a.background(func() { a.pageBalanceLoop(a.bgCtx) })
+	a.background(func() { a.assistantAgentPulseLoop(a.bgCtx) })
 	a.startMessagesIfEnabled()
+	stage("ready")
 	return a, nil
 }
 func (a *App) Close() {
 	a.closeOnce.Do(func() {
 		a.beginRuntimeShutdown()
+		a.voip.mu.Lock()
+		if a.voip.host != nil {
+			_ = a.voip.host.Close()
+		}
+		a.voip.mu.Unlock()
+		a.officePreviews.close()
 		a.bgMu.Lock()
 		a.bgClosing = true
 		if a.bgCancel != nil {
 			a.bgCancel() // 通知后台 goroutine 停止（中断其 HTTP 请求）
 		}
 		a.bgMu.Unlock()
-		a.stopOfficeEngine()
 		a.terminalPins.mu.Lock()
 		a.terminalPins.closed = true
 		a.terminalPins.mu.Unlock()
@@ -1263,6 +1328,9 @@ func (a *App) Close() {
 			a.daemons.StopAll() // Release in-flight plugin IPC before joining callers.
 		}
 		a.bgWg.Wait()
+		if a.kvCache != nil {
+			a.kvCache.Close()
+		}
 		a.mu.Lock()
 		for key, b := range a.pluginWorkbenchBridges {
 			disposePluginDocument(b.Document)
@@ -1325,10 +1393,18 @@ func (a *App) save(s *Session) error {
 	if s.Deleted {
 		return nil
 	}
+	if s.historyDeferred {
+		return errors.New("session history is not loaded; refusing partial overwrite")
+	}
 	path := SessionPath(a.dataPath, s.ID, sessionBucketFor(s))
-	if err := atomicJSON(path, s); err != nil {
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
 		return err
 	}
+	if err := atomicJSONBytes(path, b); err != nil {
+		return err
+	}
+	(&lazySessionStore{data: a.dataPath}).record(path, b, s)
 	for _, dir := range sessionBucketDirs(a.dataPath) {
 		stale := filepath.Join(dir, "session-"+s.ID+".json")
 		if stale == path {
@@ -1354,6 +1430,7 @@ func (a *App) save(s *Session) error {
 func (a *App) removeSessionFiles(id string) {
 	for _, dir := range sessionBucketDirs(a.dataPath) {
 		p := filepath.Join(dir, "session-"+id+".json")
+		_ = os.Remove((&lazySessionStore{data: a.dataPath}).cataloguePath(p))
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			log.Printf("删除会话文件失败 %s: %v", p, err)
 		}
@@ -1424,6 +1501,9 @@ func (a *App) repairSessionNumbers() error {
 			seen[s.Number] = true
 			continue
 		}
+		if s.historyDeferred && a.sessionLocked(s.ID) == nil {
+			return errors.New("cannot repair numbering without complete history")
+		}
 		maxNumber++
 		s.Number = maxNumber
 		seen[s.Number] = true
@@ -1471,6 +1551,9 @@ func (a *App) ensureAssistantSession() {
 	defer a.mu.Unlock()
 	for _, s := range a.sessions {
 		if s.Kind == assistantSessionKind {
+			if s.historyDeferred && a.sessionLocked(s.ID) == nil {
+				return
+			}
 			s.Pinned = true // 永久置顶
 			syncName := s.Title
 			if want := a.assistantNameLocked(); syncName != want {
@@ -1534,12 +1617,26 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /mobile-capture/api", a.mobileCapturePhone)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		a.confirmImageIntegrityUpgrade()
-		jsonOut(w, 200, map[string]any{"status": "ok", "service": "aide", "instanceId": a.startedAt.UTC().Format(time.RFC3339Nano), "capabilities": map[string]int{"messageBridgeProtocol": messaging.LANBridgeProtocolVersion, "remoteAccessProtocol": messaging.LANRemoteAccessProtocolVersion}, "integrity": a.integrityStatus()})
+		a.voip.mu.Lock()
+		voipReady := a.voip.host != nil
+		a.voip.mu.Unlock()
+		jsonOut(w, 200, map[string]any{"status": "ok", "service": "aide", "instanceId": a.startedAt.UTC().Format(time.RFC3339Nano), "capabilities": map[string]int{"messageBridgeProtocol": messaging.LANBridgeProtocolVersion, "remoteAccessProtocol": messaging.LANRemoteAccessProtocolVersion, "voipHostProtocol": 1}, "voipReady": voipReady, "integrity": a.integrityStatus()})
 	})
 	mux.HandleFunc("GET /api/config", a.config)
+	mux.HandleFunc("GET /api/voip/settings", a.voipSettingsAPI)
+	mux.HandleFunc("PUT /api/voip/settings", a.voipSettingsAPI)
+	mux.HandleFunc("GET /api/voip/socket", a.voipCallSocket)
+	mux.HandleFunc("GET /api/voip/host", a.voipHostSocket)
 	mux.HandleFunc("GET /api/computer-control/status", a.computerControlStatus)
 	mux.HandleFunc("POST /api/computer-control/permissions/{permission}", a.computerControlPermission)
 	mux.HandleFunc("GET /api/sessions/{id}/assistant-call/socket", a.assistantRealtimeSocket)
+	mux.HandleFunc("GET /api/assistant-sip/status", a.assistantSIPStatus)
+	mux.HandleFunc("POST /api/assistant-sip/callback-settings", a.sipCallbackSettings)
+	mux.HandleFunc("POST /api/assistant-sip/calls", a.sipCallControl)
+	mux.HandleFunc("POST /api/assistant-sip/opening", a.sipIncomingOpening)
+	mux.HandleFunc("POST /api/assistant-sip/callbacks/claim", a.claimSIPCallback)
+	mux.HandleFunc("POST /api/assistant-sip/callbacks/report", a.sipCallbackReport)
+	mux.HandleFunc("POST /api/assistant-sip/callbacks/release", a.releaseSIPCallback)
 	mux.HandleFunc("GET /api/sessions/{id}/assistant-call", a.assistantRealtimeStatus)
 	mux.HandleFunc("GET /api/knowledge-map/index-policy", a.getKnowledgeIndexPolicy)
 	mux.HandleFunc("PUT /api/knowledge-map/index-policy", a.putKnowledgeIndexPolicy)
@@ -1585,6 +1682,7 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("GET /api/system-logs", a.systemLogsHandler)
 	mux.HandleFunc("GET /api/diagnostics/incidents", a.incidentsHandler)
 	mux.HandleFunc("PUT /api/settings", a.updateSettings)
+	mux.HandleFunc("/api/kv-cache", a.kvCacheAPI)
 	mux.HandleFunc("GET /api/xiaomi/model", a.xiaomiModelSettings)
 	mux.HandleFunc("PUT /api/xiaomi/model", a.updateXiaomiModelSettings)
 	mux.HandleFunc("GET /api/models", a.listModels)
@@ -1614,15 +1712,20 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("GET /api/plugins/{id}/guide", a.pluginGuide)
 	mux.HandleFunc("POST /api/plugins/{id}/workbench/open", a.openPluginWorkbench)
 	mux.HandleFunc("POST /api/plugins/{id}/workbench/{instance}/call", a.callWorkbenchBridge)
+	mux.HandleFunc("GET /api/plugins/terminal/workbench/{instance}/terminal-output", a.streamTerminalOutput)
 	mux.HandleFunc("POST /api/plugins/{id}/workbench/{instance}/renew", a.renewWorkbenchBridge)
 	mux.HandleFunc("DELETE /api/plugins/{id}/workbench/{instance}", a.closeWorkbenchBridge)
 	mux.HandleFunc("GET /plugin-workbench/{ticket}", a.servePluginWorkbench)
+	mux.HandleFunc("GET /plugin-window/{ticket}", a.servePluginWindow)
 	mux.HandleFunc("GET /plugin-viewer/{ticket}/websockify", a.servePluginViewer)
+	mux.HandleFunc("GET /plugin-viewer/{ticket}/window", a.servePluginViewerWindow)
 	mux.HandleFunc("POST /api/plugins/{id}/editor/open", a.openNativeEditor)
 	mux.HandleFunc("DELETE /api/plugins/brdplan/editor/{ticket}", a.closeNativeEditor)
 	mux.HandleFunc("GET /plugin-editor/{ticket}/{asset...}", a.serveNativeEditor)
 	mux.HandleFunc("POST /plugin-editor/{ticket}/{asset...}", a.serveNativeEditor)
 	mux.HandleFunc("PUT /api/plugins/{id}/settings", a.updatePluginSettings)
+	mux.HandleFunc("PUT /api/plugins/{id}/autostart", a.updatePluginAutoStart)
+	mux.HandleFunc("POST /api/plugins/{id}/source/sync", a.syncPluginUpdateSource)
 	mux.HandleFunc("POST /api/plugins/{id}/upgrade", a.upgradePlugin)
 	mux.HandleFunc("GET /api/file/history", a.markdownHistoryAPI)
 	mux.HandleFunc("GET /api/file/git-history", a.fileGitHistoryAPI)
@@ -1656,6 +1759,8 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /api/sources/{id}/test", a.testMCPSource)
 	mux.HandleFunc("POST /api/sources/browse", a.browseSFTPSource)
 	mux.HandleFunc("GET /api/token-stats", a.tokenStatsHandler)
+	mux.HandleFunc("GET /api/network-usage", a.networkUsageHandler)
+	mux.HandleFunc("GET /api/storage-usage", a.storageUsageHandler)
 	mux.HandleFunc("POST /api/feedback", a.feedbackHandler)
 	mux.HandleFunc("POST /api/persona/unlock", a.personaUnlock)
 	mux.HandleFunc("POST /api/persona/save", a.personaSave)
@@ -1678,9 +1783,6 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("PUT /api/profiles", a.updateProfiles)
 	mux.HandleFunc("GET /api/files", a.listFiles)
 	mux.HandleFunc("GET /api/office/preview", a.officePagePreview)
-	mux.HandleFunc("GET /api/office/collabora", a.collaboraStatus)
-	mux.HandleFunc("POST /api/office/collabora/sessions", a.collaboraOpen)
-	mux.HandleFunc("PUT /api/office/collabora/sessions/{id}", a.collaboraHeartbeat)
 	mux.HandleFunc("GET /api/office/xlsx", a.officeXlsxView)
 	mux.HandleFunc("PUT /api/office/xlsx", a.officeXlsxEdit)
 	mux.HandleFunc("GET /api/office/docx/comments", a.officeDocxCommentsGet)
@@ -1717,9 +1819,14 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /api/comments", a.createComment)
 	mux.HandleFunc("PUT /api/comments/{id}", a.updateComment)
 	mux.HandleFunc("DELETE /api/comments/{id}", a.deleteComment)
+	mux.HandleFunc("GET /api/file/markdown-comments", a.markdownComments)
+	mux.HandleFunc("POST /api/file/markdown-comments", a.markdownComments)
+	mux.HandleFunc("PUT /api/file/markdown-comments/{id}", a.markdownComments)
+	mux.HandleFunc("DELETE /api/file/markdown-comments/{id}", a.markdownComments)
 	mux.HandleFunc("GET /api/events", a.globalEvents) // #60 全局 SSE：会话列表变更广播
 	mux.HandleFunc("GET /api/sessions", a.listSessions)
 	mux.HandleFunc("POST /api/sessions", a.createSession)
+	mux.HandleFunc("POST /api/sessions/{id}/derive", a.deriveSession)
 	mux.HandleFunc("GET /api/sessions/{id}", a.getSession)
 	mux.HandleFunc("GET /api/sessions/{id}/compaction-progress", a.contextCompactionProgressHandler)
 	mux.HandleFunc("GET /api/export", a.exportSessions)
@@ -1765,6 +1872,8 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("GET /api/approval-policy/rules", a.listApprovalRules)
 	mux.HandleFunc("PUT /api/approval-policy/rules/{rule}", a.updateApprovalRule)
 	mux.HandleFunc("DELETE /api/approval-policy/rules/{rule}", a.updateApprovalRule)
+	mux.HandleFunc("PUT /api/sessions/{id}/approval-mode", a.setSessionApprovalMode)
+	mux.HandleFunc("GET /api/approval-audit/verify", a.verifySessionApprovalAudit)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/answer", a.answerTask)
 	mux.HandleFunc("PUT /api/sessions/{id}/runs/{run}/approval-mode", a.setApprovalMode)
 	mux.HandleFunc("/api/messages/", a.messageAPI)
@@ -1793,6 +1902,7 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /api/tts/synthesize", a.ttsSynthesize)
 	mux.HandleFunc("GET /api/tts/catalog", a.ttsCatalog)
 	mux.HandleFunc("POST /api/tts/catalog", a.ttsCatalog)
+	mux.HandleFunc("POST /api/tts/models", a.discoverTTSModels)
 	mux.HandleFunc("POST /api/tts/colloquialize", a.ttsColloquialize)
 	// ── 少样本音色克隆 + 性格推断（#36）──
 	mux.HandleFunc("POST /api/voice-sample/upload", a.voiceSampleUpload)
@@ -1861,10 +1971,6 @@ func (a *App) buildHandler() {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
 		}
 		// HSTS：仅在非回环的真实 HTTPS 站点下发；localhost/127.0.0.1 不加，避免浏览器把本机
-		if cfg, err := a.collaboraConfig(); err == nil && cfg.Public.IsAbs() {
-			origin := cfg.Public.Scheme + "://" + cfg.Public.Host
-			w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; frame-src 'self' "+origin+"; form-action 'self' "+origin)
-		}
 		// http://localhost 永久强制改写。max-age 取短值 300s，本地自签场景可快速回收。
 		if hsts := strictTransportSecurity(r); hsts != "" {
 			w.Header().Set("Strict-Transport-Security", hsts)
@@ -1878,10 +1984,6 @@ func (a *App) buildHandler() {
 			http.NotFound(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, officeEnginePrefix+"/") {
-			a.serveOfficeEngine(w, r)
-			return
-		}
 		if strings.HasPrefix(r.URL.Path, "/api/debug/") {
 			a.serveDebug(w, r) // 独立令牌/审计/脱敏；不走下方普通 access-token 校验
 			return
@@ -1890,6 +1992,9 @@ func (a *App) buildHandler() {
 			if origin := r.Header.Get("Origin"); origin != "" {
 				u, err := url.Parse(origin)
 				if err != nil || u.Host != r.Host {
+					if strings.HasSuffix(r.URL.Path, "/assistant-call/socket") {
+						log.Printf("[assistant-call] request=%s stage=origin-rejected status=403", w.Header().Get("X-AIDE-Request-ID"))
+					}
 					fail(w, 403, errors.New("跨站请求被拒绝"))
 					return
 				}
@@ -1904,6 +2009,9 @@ func (a *App) buildHandler() {
 				token = r.URL.Query().Get("access_token")
 			}
 			if !lanAuthorized(r) && subtle.ConstantTimeCompare([]byte(token), []byte(a.token)) != 1 {
+				if strings.HasSuffix(r.URL.Path, "/assistant-call/socket") {
+					log.Printf("[assistant-call] request=%s stage=auth-rejected status=401", w.Header().Get("X-AIDE-Request-ID"))
+				}
 				w.Header().Set("X-Aide-Auth-Required", "token")
 				fail(w, 401, errors.New("请输入访问令牌，或用 start.command 打开"))
 				return
@@ -1911,6 +2019,9 @@ func (a *App) buildHandler() {
 		}
 		if recorder, ok := w.(interface{ markIncidentAuthenticated() }); ok {
 			recorder.markIncidentAuthenticated()
+		}
+		if !a.prepareRequestSessionHistory(w, r) {
+			return
 		}
 		if nativeEditorMutationRoute(r) {
 			ctx, release := a.nativeEditorEnter(r.Context())
@@ -1937,7 +2048,7 @@ func (a *App) config(w http.ResponseWriter, r *http.Request) {
 	if accessibilityPort == 0 {
 		accessibilityPort = 8097
 	}
-	jsonOut(w, 200, map[string]any{"name": "aide", "version": a.version, "buildVersion": a.buildVersion, "buildCommit": a.buildCommit, "revision": a.buildCommit, "baseURL": a.settings.BaseURL, "model": a.settings.Model, "configured": a.settings.Model != "" && a.settings.BaseURL != "", "hasKey": a.hasModelAPIKey(), "vision": modelSupportsVision(a.settings.Model, a.settings.Models), "visionRecommend": recommendedVisionModels(), "models": a.modelConfigOut(), "professionalWorkflow": a.pwAvailableLocked(), "modelRouter": a.modelRouterStatusLocked(), "modelProviders": a.modelProvidersOut(), "activeModel": a.settings.ActiveModel, "workspace": a.statusWorkspaceLabelLocked(), "context": "/context", "hostLocal": a.hostLocal, "workspaceDisplay": a.workspaceDisplay, "workspaceId": a.wsID(), "runtime": "Go · Python · Node.js · Git", "disabledTools": a.settings.DisabledTools, "reasoningEffort": a.settings.ReasoningEffort, "voiceDefaultSendMode": a.settings.VoiceDefaultSendMode, "voiceInsertSensitivity": a.settings.VoiceInsertSensitivity, "voiceAssistantName": a.settings.VoiceAssistantName, "voiceReplyEnabled": a.settings.VoiceReplyEnabled, "assistantAutoReview": a.settings.AssistantAutoReview, "agentManagement": a.settings.AgentManagement, "voiceReplyGender": voiceReplyGender(a.settings.VoiceReplyGender), "voiceReplyVerbosity": a.settings.VoiceReplyVerbosity, "voiceInputDevice": a.settings.VoiceInputDevice, "accessibilityAutoRead": a.settings.AccessibilityAutoRead, "accessibilityHostPort": accessibilityPort, "computerControlEnabled": a.settings.ComputerControlEnabled, "computerControlAllowedApps": a.settings.ComputerControlAllowedApps, "debugAccessEnabled": a.settings.DebugAccessEnabled, "hasDebugToken": a.settings.DebugTokenHash != "", "debugAllowOrigins": a.settings.DebugAllowOrigins, "ttsModelRef": a.settings.TTSModelRef, "assistantCallModelRef": a.settings.AssistantCallModelRef, "assistantCallVoice": a.settings.AssistantCallVoice, "voiceBinding": voiceBindingMetadata(a.settings), "ttsProvider": ttsProviderName(a.settings.TTSProvider), "openaiTTSMode": a.settings.OpenAITTSMode, "openaiTTSModel": a.settings.OpenAITTSModel, "openaiTTSVoice": a.settings.OpenAITTSVoice, "openaiTTSBaseURL": a.settings.OpenAITTSBaseURL, "hasOpenAITTSKey": a.settings.OpenAITTSAPIKey != "", "ttsVoice": a.settings.TTSVoice, "ttsRate": ttsRateVal(a.settings.TTSRate), "ttsExpressiveness": a.settings.TTSExpressiveness, "hasTTSKey": a.settings.TTSAPIKey != "", "ttsBrowserFallback": a.settings.TTSBrowserFallback, "qwenTTSCatalog": tts.DefaultQwenCatalog(), "ttsModel": a.settings.TTSModel, "ttsRegion": a.settings.TTSRegion, "ttsVoices": tts.ChineseVoices(), "edgeAvailable": edgeAvail, "edgeLastError": edgeErr, "azureConfigured": a.settings.TTSAzureKey != "", "cloneConfigured": a.settings.CloneTTSBaseURL != "", "cloneBaseURL": a.settings.CloneTTSBaseURL, "cloneVoiceID": a.settings.CloneVoiceID, "cloneBackend": cloneBackendName(a.settings.CloneTTSBackend), "hasCloneKey": a.settings.CloneTTSAPIKey != "", "sherpaAvailable": sherpaInstalled, "sherpaBinOK": sherpaBinOK, "sherpaVoices": sherpaVoices, "currentTTSEngine": a.ttsEngineSnapshot(), "assistantEngine": a.assistantEngine, "userName": a.settings.UserName, "lockTimeoutSec": a.settings.LockTimeoutSec, "remoteAccessEnabled": a.settings.RemoteAccessEnabled, "remoteSession": lanAuthorized(r), "toolMaxRounds": a.settings.ToolMaxRounds, "shellTimeout": a.settings.ShellTimeout, "sandboxMode": a.settings.SandboxMode, "sandbox": a.sandboxStatusLocked(), "hasPassword": a.settings.UserPasswordHash != "", "vaultUnlocked": a.vaultIsUnlocked(), "webAuthnReady": a.webAuthn.enabled(), "hasPlatformCredential": a.webAuthn.hasPlatformCredential(), "activePersona": a.activePersonaID(), "personas": a.personaListOut(), "workflow": []string{"plan", "propose", "review"}})
+	jsonOut(w, 200, map[string]any{"name": "aide", "version": a.version, "buildVersion": a.buildVersion, "buildCommit": a.buildCommit, "revision": a.buildCommit, "baseURL": a.settings.BaseURL, "model": a.settings.Model, "configured": a.settings.Model != "" && a.settings.BaseURL != "", "hasKey": a.hasModelAPIKey(), "vision": modelSupportsVision(a.settings.Model, a.settings.Models), "visionRecommend": recommendedVisionModels(), "models": a.modelConfigOut(), "professionalWorkflow": a.pwAvailableLocked(), "modelRouter": a.modelRouterStatusLocked(), "modelProviders": a.modelProvidersOut(), "activeModel": a.settings.ActiveModel, "workspace": a.statusWorkspaceLabelLocked(), "context": "/context", "hostLocal": a.hostLocal, "workspaceDisplay": a.workspaceDisplay, "workspaceId": a.wsID(), "runtime": "Go · Python · Node.js · Git", "disabledTools": a.settings.DisabledTools, "reasoningEffort": a.settings.ReasoningEffort, "voiceDefaultSendMode": a.settings.VoiceDefaultSendMode, "voiceInsertSensitivity": a.settings.VoiceInsertSensitivity, "voiceAssistantName": a.settings.VoiceAssistantName, "voiceReplyEnabled": a.settings.VoiceReplyEnabled, "assistantAutoReview": a.settings.AssistantAutoReview, "agentManagement": a.settings.AgentManagement, "voiceReplyGender": voiceReplyGender(a.settings.VoiceReplyGender), "voiceReplyVerbosity": a.settings.VoiceReplyVerbosity, "voiceInputDevice": a.settings.VoiceInputDevice, "accessibilityAutoRead": a.settings.AccessibilityAutoRead, "accessibilityHostPort": accessibilityPort, "computerControlEnabled": a.settings.ComputerControlEnabled, "computerControlAllowedApps": a.settings.ComputerControlAllowedApps, "debugAccessEnabled": a.settings.DebugAccessEnabled, "hasDebugToken": a.settings.DebugTokenHash != "", "debugAllowOrigins": a.settings.DebugAllowOrigins, "ttsModelRef": a.settings.TTSModelRef, "voiceModelProviderId": a.settings.VoiceModelProviderID, "ttsModelProviderId": a.settings.TTSModelProviderID, "ttsModelKeyId": a.settings.TTSModelKeyID, "ttsRoleStyle": a.settings.TTSRoleStyle, "mimoVoices": tts.MiMoVoices(), "assistantCallModelRef": a.settings.AssistantCallModelRef, "assistantCallVoice": a.settings.AssistantCallVoice, "voiceBinding": voiceBindingMetadata(a.settings), "ttsProvider": ttsProviderName(a.settings.TTSProvider), "openaiTTSMode": a.settings.OpenAITTSMode, "openaiTTSModel": a.settings.OpenAITTSModel, "openaiTTSVoice": a.settings.OpenAITTSVoice, "openaiTTSBaseURL": a.settings.OpenAITTSBaseURL, "hasOpenAITTSKey": a.settings.OpenAITTSAPIKey != "", "ttsVoice": a.settings.TTSVoice, "ttsRate": ttsRateVal(a.settings.TTSRate), "ttsExpressiveness": a.settings.TTSExpressiveness, "hasTTSKey": a.settings.TTSAPIKey != "", "ttsBrowserFallback": a.settings.TTSBrowserFallback, "qwenTTSCatalog": tts.DefaultQwenCatalog(), "ttsModel": a.settings.TTSModel, "ttsRegion": a.settings.TTSRegion, "ttsVoices": tts.ChineseVoices(), "edgeAvailable": edgeAvail, "edgeLastError": edgeErr, "azureConfigured": a.settings.TTSAzureKey != "", "cloneConfigured": a.settings.CloneTTSBaseURL != "", "cloneBaseURL": a.settings.CloneTTSBaseURL, "cloneVoiceID": a.settings.CloneVoiceID, "cloneBackend": cloneBackendName(a.settings.CloneTTSBackend), "hasCloneKey": a.settings.CloneTTSAPIKey != "", "sherpaAvailable": sherpaInstalled, "sherpaBinOK": sherpaBinOK, "sherpaVoices": sherpaVoices, "currentTTSEngine": a.ttsEngineSnapshot(), "assistantEngine": a.assistantEngine, "userName": a.settings.UserName, "lockTimeoutSec": a.settings.LockTimeoutSec, "remoteAccessEnabled": a.settings.RemoteAccessEnabled, "remoteSession": lanAuthorized(r), "toolMaxRounds": a.settings.ToolMaxRounds, "shellTimeout": a.settings.ShellTimeout, "sandboxMode": a.settings.SandboxMode, "sandbox": a.sandboxStatusLocked(), "hasPassword": a.settings.UserPasswordHash != "", "vaultUnlocked": a.vaultIsUnlocked(), "webAuthnReady": a.webAuthn.enabled(), "hasPlatformCredential": a.webAuthn.hasPlatformCredential(), "activePersona": a.activePersonaID(), "personas": a.personaListOut(), "workflow": []string{"plan", "propose", "review"}})
 }
 
 // Virtual avatar preferences live in the data volume so changing the browser
@@ -1994,6 +2105,10 @@ func (a *App) updateSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Settings
 		TTSModelRefInput           *string                     `json:"ttsModelRef,omitempty"`
+		VoiceModelProviderIDInput  *string                     `json:"voiceModelProviderId,omitempty"`
+		TTSModelProviderIDInput    *string                     `json:"ttsModelProviderId,omitempty"`
+		TTSModelKeyIDInput         *string                     `json:"ttsModelKeyId,omitempty"`
+		TTSRoleStyleInput          *string                     `json:"ttsRoleStyle,omitempty"`
 		AssistantCallModelRefInput *string                     `json:"assistantCallModelRef,omitempty"`
 		AssistantCallVoiceInput    *string                     `json:"assistantCallVoice,omitempty"`
 		AgentManagementInput       *AgentManagementPermissions `json:"agentManagement,omitempty"`
@@ -2055,6 +2170,8 @@ func (a *App) updateSettings(w http.ResponseWriter, r *http.Request) {
 	// 前端部分更新（如仅切换 activeModel）时，用已存值补全后再校验
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	in.Settings.KVCache = a.settings.KVCache
+	in.Settings.kvCache = a.kvCache
 	if in.BaseURL == "" {
 		in.BaseURL = a.settings.BaseURL
 	}
@@ -2262,11 +2379,32 @@ func (a *App) updateSettings(w http.ResponseWriter, r *http.Request) {
 	} else {
 		in.Settings.VoiceInputDevice = a.settings.VoiceInputDevice
 	}
+	in.Settings.VoiceModelProviderID = a.settings.VoiceModelProviderID
+	if in.VoiceModelProviderIDInput != nil {
+		providerID := strings.TrimSpace(*in.VoiceModelProviderIDInput)
+		in.Settings.VoiceModelProviderID = &providerID
+	}
 	in.Settings.TTSModelRef = a.settings.TTSModelRef
+	in.Settings.TTSModelProviderID = a.settings.TTSModelProviderID
+	in.Settings.TTSModelKeyID = a.settings.TTSModelKeyID
+	in.Settings.TTSRoleStyle = a.settings.TTSRoleStyle
 	in.Settings.AssistantCallModelRef = a.settings.AssistantCallModelRef
 	in.Settings.AssistantCallVoice = a.settings.AssistantCallVoice
 	if in.TTSModelRefInput != nil {
 		in.Settings.TTSModelRef = strings.TrimSpace(*in.TTSModelRefInput)
+	}
+	if in.TTSModelProviderIDInput != nil {
+		in.Settings.TTSModelProviderID = strings.TrimSpace(*in.TTSModelProviderIDInput)
+	}
+	if in.TTSModelKeyIDInput != nil {
+		in.Settings.TTSModelKeyID = strings.TrimSpace(*in.TTSModelKeyIDInput)
+	}
+	if in.TTSRoleStyleInput != nil {
+		in.Settings.TTSRoleStyle = strings.TrimSpace(*in.TTSRoleStyleInput)
+		if len([]rune(in.Settings.TTSRoleStyle)) > 1000 {
+			fail(w, 400, errors.New("音色角色描述不能超过 1000 个字符"))
+			return
+		}
 	}
 	if in.AssistantCallModelRefInput != nil {
 		in.Settings.AssistantCallModelRef = strings.TrimSpace(*in.AssistantCallModelRefInput)
@@ -2377,16 +2515,25 @@ func (a *App) updateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if in.TTSModelRefInput != nil && in.Settings.TTSModelRef != "" {
-		if _, err := voiceModel(in.Settings, in.Settings.TTSModelRef, false); err != nil {
-			fail(w, 400, err)
-			return
+	if in.VoiceModelProviderIDInput != nil && *in.Settings.VoiceModelProviderID != "" && !providerIDs[*in.Settings.VoiceModelProviderID] {
+		fail(w, 400, errors.New("所选语音模型提供商已不可用"))
+		return
+	}
+	providerChanged := in.VoiceModelProviderIDInput != nil && (a.settings.VoiceModelProviderID == nil || *in.Settings.VoiceModelProviderID != *a.settings.VoiceModelProviderID)
+	if providerChanged || in.TTSModelRefInput != nil {
+		if in.Settings.TTSModelRef != "" {
+			if _, err := voiceModel(in.Settings, in.Settings.TTSModelRef, false); err != nil {
+				fail(w, 400, err)
+				return
+			}
 		}
 	}
-	if in.AssistantCallModelRefInput != nil && in.Settings.AssistantCallModelRef != "" {
-		if _, err := voiceModel(in.Settings, in.Settings.AssistantCallModelRef, true); err != nil {
-			fail(w, 400, err)
-			return
+	if providerChanged || in.AssistantCallModelRefInput != nil {
+		if in.Settings.AssistantCallModelRef != "" {
+			if _, err := voiceModel(in.Settings, in.Settings.AssistantCallModelRef, true); err != nil {
+				fail(w, 400, err)
+				return
+			}
 		}
 	}
 	if in.ActiveModel == "" && len(in.Models) > 0 {
@@ -2504,6 +2651,13 @@ func (a *App) updateSettings(w http.ResponseWriter, r *http.Request) {
 			a.personaKey = in.NewPassword
 		}
 	}
+	if kvCacheAdapterSignature(a.settings.ModelProviders) != kvCacheAdapterSignature(in.Settings.ModelProviders) {
+		engines := append(a.kvCacheEngineConfigsLocked(), a.kvCacheEngineConfigsForSettingsLocked(in.Settings)...)
+		if err := a.kvCache.Configure(r.Context(), a.settings.KVCache, engines); err != nil {
+			fail(w, 409, fmt.Errorf("KV Cache 适配器变更未能安全生效: %w", err))
+			return
+		}
+	}
 	if err := atomicJSON(SettingsPath(a.dataPath), in.Settings); err != nil {
 		fail(w, 500, err)
 		return
@@ -2572,6 +2726,8 @@ func ttsProviderName(p string) string {
 		return "openai"
 	case "qwen":
 		return "qwen"
+	case "mimo", "mimo-tts":
+		return "mimo"
 	case "edge", "edge-tts", "edgetts":
 		return "edge"
 	case "sherpa", "local", "offline", "sherpa-onnx":
@@ -2613,7 +2769,7 @@ func cloneBackendName(b string) string {
 
 // voiceFilter 语音小秘：把浏览器 Web Speech API 的转写文本交给小秘 agent 分析决策。
 // 小秘结合记忆与上下文判断 send（对 aide 的指令，直接发到当前会话）/ ignore（背景声）/ standby（与人闲聊退下）。
-// 任何失败都降级为 send 原文，保证语音录入在模型不可用时仍可用。
+// Model failures return an error; transcription is never implicit dispatch authority.
 func (a *App) voiceFilter(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text           string `json:"text"`
@@ -2645,60 +2801,24 @@ func (a *App) voiceFilter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cfg.BaseURL == "" || cfg.Model == "" || va == nil {
-		if a.mixSoulEnabled() {
-			fail(w, 503, errors.New("assistant agent model unavailable"))
-			return
-		}
-		if va != nil {
-			entry := va.recordFallback(text, "未配置模型，直接发送")
-			// #62：语音往来归位到 assistant 会话时间线
-			a.mu.Lock()
-			a.recordAssistantExchangeLocked(text, entry, "voice")
-			a.mu.Unlock()
-			jsonOut(w, 200, entry)
-		} else {
-			jsonOut(w, 200, map[string]any{"action": "send", "text": text, "reason": "未配置模型，直接发送"})
-		}
+		fail(w, 503, errors.New("助理模型尚未配置，未执行或转交任务"))
 		return
 	}
+	// #62 修复：语音输入与文字消息走同一把密码门（assistantUnlocked），与 unlockAssistantSession 一致。
+	// voice-history 的加密锁定（va.encStatus）仅用于设置页历史查看，与此处独立。
+	if as == nil || !a.isAssistantUnlocked(as.ID) {
+		jsonOut(w, 200, map[string]any{"action": "locked", "text": "", "reason": "小秘已锁定，请在小秘会话中解锁"})
+		return
+	}
+
 	// #62 升级：语音也走小秘 agentic 自主决策管线（与文字同一循环）。
-	// 注入模型 API Key 后跑循环；失败则回落到既有 analyze 甄别（保留能力不删）。
+	// Inject the selected model credential; failed decisions never dispatch raw speech.
 	dec, aerr := a.runAssistantAgenticLoop(r.Context(), cfg, text, in.Context, "voice", in.AvatarFeedback)
 	if aerr != nil {
-		if a.mixSoulEnabled() || errors.Is(aerr, errMixSoulActive) {
-			fail(w, 503, errors.New("assistant agent failed; no fallback executed"))
-			return
-		}
-		entry, err := va.analyze(r.Context(), cfg, text, in.Context)
-		if err != nil {
-			fb := va.recordFallback(text, "小秘分析失败，直接发送: "+err.Error())
-			a.mu.Lock()
-			a.recordAssistantExchangeLocked(text, fb, "voice")
-			a.mu.Unlock()
-			jsonOut(w, 200, fb)
-			return
-		}
-		if entry.Action == "send" && strings.TrimSpace(entry.Text) == "" {
-			entry.Text = text
-		}
-		a.mu.Lock()
-		a.recordAssistantExchangeLocked(text, entry, "voice")
-		if entry.Action == "send" {
-			fire, trigger := a.onPersonalityInteractLocked(personaXiaomi)
-			var sample string
-			if fire {
-				sample = a.personalitySampleLocked(personaXiaomi)
-			}
-			a.mu.Unlock()
-			if fire {
-				go a.runAutoEvolve(personaXiaomi, modeRefine, trigger, sample)
-			}
-		} else {
-			a.mu.Unlock()
-		}
-		jsonOut(w, 200, entry)
+		fail(w, 503, errors.New("助理模型调用失败，未执行或转交任务"))
 		return
 	}
+
 	// agentic 决策映射回既有 voice-filter 前端契约（send/ask/standby/ignore）
 	entry := decisionToVoiceEntry(dec, text)
 	if entry.Action == "send" && strings.TrimSpace(entry.Text) == "" {
@@ -2922,7 +3042,7 @@ func (a *App) unlockAssistantSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	s := a.sessions[r.PathValue("id")]
+	s := a.sessionLocked(r.PathValue("id"))
 	hash := a.settings.UserPasswordHash
 	a.mu.Unlock()
 	if s == nil {
@@ -3014,7 +3134,7 @@ func (a *App) migratePasswordHash(password string) bool {
 func (a *App) exportSessions(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	sessions := make([]*Session, 0, len(a.sessions))
-	for _, s := range a.sessions {
+	for _, s := range a.sessionBodiesLocked() {
 		sessions = append(sessions, s)
 	}
 	a.mu.Unlock()
@@ -3039,6 +3159,64 @@ func (a *App) exportSessions(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+func sessionDisplayStatus(s *Session) string {
+	if s == nil {
+		return ""
+	}
+	// A session can contain several runs. Show work that still needs attention
+	// before the latest historical terminal state; within one level, the newest
+	// run wins so simultaneous clarification and approval requests stay stable.
+	for i := len(s.Runs) - 1; i >= 0; i-- {
+		if s.Runs[i] == nil {
+			continue
+		}
+		switch s.Runs[i].Status {
+		case "awaiting_clarification", "awaiting_approval":
+			return s.Runs[i].Status
+		}
+	}
+	for _, active := range []string{"running", "queued", "paused"} {
+		for i := len(s.Runs) - 1; i >= 0; i-- {
+			if s.Runs[i] != nil && s.Runs[i].Status == active {
+				return active
+			}
+		}
+	}
+	for i := len(s.Runs) - 1; i >= 0; i-- {
+		if s.Runs[i] != nil && s.Runs[i].Status != "" {
+			return s.Runs[i].Status
+		}
+	}
+	return ""
+}
+
+// sessionListPreview returns only the latest user-authored conversation text.
+// Assistant private messages stay behind their existing unlock gate.
+func sessionListPreview(s *Session) string {
+	if s == nil || s.Kind == assistantSessionKind {
+		return ""
+	}
+	text := ""
+	for i := len(s.Runs) - 1; i >= 0; i-- {
+		if s.Runs[i] != nil && strings.TrimSpace(s.Runs[i].Prompt) != "" {
+			text = s.Runs[i].Prompt
+			break
+		}
+	}
+	if text == "" {
+		for i := len(s.Messages) - 1; i >= 0; i-- {
+			if s.Messages[i].Role == "user" && strings.TrimSpace(s.Messages[i].Content) != "" {
+				text = s.Messages[i].Content
+				break
+			}
+		}
+	}
+	if text == "" {
+		text = s.Preview
+	}
+	return clip(strings.Join(strings.Fields(text), " "), 160)
+}
+
 func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -3048,20 +3226,15 @@ func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 		Number                                        int
 		Kind                                          string
 		Pinned, Archived, Checked, AutoArchived       bool
+		Preview                                       string
 	}
 	items := []item{}
 	for _, sess := range a.sessions {
 		if sess.Archived != showArchived {
 			continue
 		}
-		status := ""
-		for i := len(sess.Runs) - 1; i >= 0; i-- {
-			if sess.Runs[i].Status != "" {
-				status = sess.Runs[i].Status
-				break
-			}
-		}
-		items = append(items, item{sess.ID, sess.Title, sess.Created, status, sess.Updated, sess.ParentID, sess.Number, sess.Kind, sess.Pinned, sess.Archived, sess.Checked, sess.AutoArchived})
+		status := sessionDisplayStatus(sess)
+		items = append(items, item{sess.ID, displaySessionTitle(sess), sess.Created, status, sess.Updated, sess.ParentID, sess.Number, sess.Kind, sess.Pinned, sess.Archived, sess.Checked, sess.AutoArchived, sessionListPreview(sess)})
 	}
 	// #30：小秘系统会话永远最顶（先于普通置顶）；然后普通置顶；再按最近活动时间倒序
 	sort.Slice(items, func(i, j int) bool {
@@ -3083,7 +3256,7 @@ func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 	})
 	out := make([]map[string]any, len(items))
 	for i, it := range items {
-		out[i] = map[string]any{"id": it.ID, "title": it.Title, "created": it.Created, "status": it.Status, "updated": it.Updated, "pinned": it.Pinned, "archived": it.Archived, "checked": it.Checked, "parentId": it.ParentID, "autoArchived": it.AutoArchived, "number": it.Number, "kind": it.Kind}
+		out[i] = map[string]any{"id": it.ID, "title": it.Title, "preview": it.Preview, "created": it.Created, "status": it.Status, "updated": it.Updated, "pinned": it.Pinned, "archived": it.Archived, "checked": it.Checked, "parentId": it.ParentID, "autoArchived": it.AutoArchived, "number": it.Number, "kind": it.Kind}
 	}
 	jsonOut(w, 200, out)
 }
@@ -3100,6 +3273,11 @@ func (a *App) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	s := &Session{ID: newID(), Title: in.Title, Created: now, Updated: now, Messages: []Message{}, Runs: []*Task{}}
+	if defaultTopicTitle(in.Title) {
+		s.TitleSource = "auto"
+	} else {
+		s.TitleSource = "manual"
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	choice := a.defaultModelSelectionLocked()
@@ -3117,10 +3295,11 @@ func (a *App) createSession(w http.ResponseWriter, r *http.Request) {
 // patchSession 会话属性更新：pinned / archived（指针字段，缺省不动）。
 func (a *App) patchSession(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Pinned   *bool `json:"pinned"`
-		Archived *bool `json:"archived"`
-		Touch    bool  `json:"touch"`
-		Check    bool  `json:"check"`
+		Title    *string `json:"title"`
+		Pinned   *bool   `json:"pinned"`
+		Archived *bool   `json:"archived"`
+		Touch    bool    `json:"touch"`
+		Check    bool    `json:"check"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		fail(w, 400, err)
@@ -3128,10 +3307,18 @@ func (a *App) patchSession(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := a.sessions[r.PathValue("id")]
+	s := a.sessionLocked(r.PathValue("id"))
 	if s == nil {
 		fail(w, 404, errors.New("会话不存在"))
 		return
+	}
+	var title string
+	if in.Title != nil {
+		title = strings.TrimSpace(*in.Title)
+		if s.Kind == assistantSessionKind || title == "" || len([]rune(title)) > 120 || strings.ContainsAny(title, "\r\n") {
+			fail(w, 400, errors.New("请为普通会话填写 1–120 个字符的单行标题"))
+			return
+		}
 	}
 	// #30：小秘系统会话永久置顶、不可归档
 	if s.Kind == assistantSessionKind {
@@ -3152,7 +3339,12 @@ func (a *App) patchSession(w http.ResponseWriter, r *http.Request) {
 	if in.Check {
 		s.Checked = true
 	}
+	oldTitle, oldSource := s.Title, s.TitleSource
+	if in.Title != nil {
+		s.Title, s.TitleSource = title, "manual"
+	}
 	if err := a.save(s); err != nil {
+		s.Title, s.TitleSource = oldTitle, oldSource
 		fail(w, 500, err)
 		return
 	}
@@ -3165,7 +3357,7 @@ func (a *App) patchSession(w http.ResponseWriter, r *http.Request) {
 func (a *App) deleteSession(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	id := r.PathValue("id")
-	s := a.sessions[id]
+	s := a.sessionLocked(id)
 	if s == nil {
 		a.mu.Unlock()
 		fail(w, 404, errors.New("会话不存在"))
@@ -3187,6 +3379,7 @@ func (a *App) deleteSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	delete(a.sessions, id)
+	delete(a.lazySessions, id)
 	a.mu.Unlock()
 	// 会话可能落在 active/archived/assistant 任一桶（见 sessionBucketFor），三桶全清，防残留复活。
 	a.removeSessionFiles(id)
@@ -3216,6 +3409,7 @@ func (a *App) deleteAllArchived(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		delete(a.sessions, id)
+		delete(a.lazySessions, id)
 		// 归档会话按规范落在 sessions/archived/（见 sessionBucketFor），三桶全清防残留。
 		a.removeSessionFiles(id)
 		a.removeExecutionJournals(s)
@@ -3239,10 +3433,15 @@ func (a *App) getSession(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := a.sessions[r.PathValue("id")]
+	s := a.sessionLocked(r.PathValue("id"))
 	if s == nil {
 		fail(w, 404, errors.New("会话不存在"))
 		return
+	}
+	if title := displaySessionTitle(s); title != s.Title {
+		view := *s
+		view.Title = title
+		s = &view
 	}
 	if s.Kind != assistantSessionKind && s.ModelSelection == nil {
 		view := *s
@@ -3255,8 +3454,11 @@ func (a *App) getSession(w http.ResponseWriter, r *http.Request) {
 		// 未解锁时只回元数据（清空 Messages），不得合并 xiaomiHistoryLocked()，
 		// 否则持有 access-token 的请求可绕过密码门拉走小秘全部私聊/历史。
 		if !a.isAssistantUnlocked(s.ID) {
-			view := *s
-			view.Messages = []Message{}
+			view := Session{
+				ID: s.ID, Kind: s.Kind, Number: s.Number, Title: s.Title,
+				Created: s.Created, Updated: s.Updated, Pinned: s.Pinned, Checked: s.Checked,
+				Archived: s.Archived, Messages: []Message{}, Runs: []*Task{},
+			}
 			if limit > 0 {
 				jsonOut(w, 200, makeSessionHistoryView(&view, limit))
 			} else {
@@ -3469,7 +3671,7 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	tlsLn, plainLn := splitProto(rawLn)
+	tlsLn, plainLn := splitProto(a.networkUsage.wrapServiceListener(rawLn))
 	redirectSrv := &http.Server{Handler: httpsRedirectHandler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 15 * time.Second}
 
 	serveErr := make(chan error, 2)
@@ -3501,6 +3703,9 @@ func Run() error {
 
 // recordTokenUsage 累计当日 Token 消耗并持久化到 /data/token-stats.json（FR-90）。
 func (a *App) recordTokenUsage(u TokenUsage) {
+	if a.kvCache != nil {
+		a.kvCache.ObserveUsage(u)
+	}
 	now := time.Now()
 	quote := a.providerQuote(u.Provider, u.Model, u.Prompt, now)
 	a.tokenStatsMu.Lock()
@@ -3884,6 +4089,7 @@ func (a *App) voiceNarrate(w http.ResponseWriter, r *http.Request) {
 func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text     string  `json:"text"`
+		Language string  `json:"language"`
 		Voice    string  `json:"voice"`
 		Rate     float64 `json:"rate"`
 		Style    string  `json:"style"`
@@ -3891,6 +4097,12 @@ func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 		Provider string  `json:"provider"`
 	}
 	if err := decode(w, r, &in); err != nil {
+		return
+	}
+	switch in.Language {
+	case "", "Auto", "Chinese", "English", "Japanese", "Korean", "German", "Italian", "Portuguese", "Spanish", "French", "Russian":
+	default:
+		fail(w, 400, errors.New("unsupported speech language"))
 		return
 	}
 	text := strings.TrimSpace(in.Text)
@@ -3903,6 +4115,8 @@ func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 	var bindingErr error
 	if cfg.TTSModelRef != "" {
 		cfg, bindingErr = a.voiceModelConfigLocked(cfg.TTSModelRef, false)
+	} else if cfg.VoiceModelProviderID == nil && ttsProviderName(cfg.TTSProvider) == "mimo" {
+		cfg, bindingErr = a.mimoTTSConfigLocked(cfg)
 	}
 	a.mu.Unlock()
 	if bindingErr != nil {
@@ -3920,6 +4134,10 @@ func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 	providerName := strings.TrimSpace(in.Provider)
 	if providerName == "" {
 		providerName = cfg.TTSProvider
+	}
+	if ttsProviderName(providerName) == "mimo" && ttsProviderName(cfg.TTSProvider) != "mimo" {
+		fail(w, 400, errors.New("请先在设置中选择 MiMo TTS 并绑定模型连接与密钥"))
+		return
 	}
 	if strings.ToLower(providerName) == "webspeech" {
 		fail(w, 400, tts.ErrBrowserOnly)
@@ -3953,6 +4171,10 @@ func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 		SherpaBin:      "", // 空=默认 /usr/local/bin；可用 SHERPA_BIN 环境变量覆盖
 		SherpaDir:      "", // 空=默认 /data/tts；可用 SHERPA_TTS_DIR 环境变量覆盖
 	}
+	// Only bound Qwen models carry a validated provider endpoint.
+	if ttsProviderName(providerName) == "qwen" && (cfg.VoiceModelProviderID == nil || cfg.TTSModelRef == "") {
+		pcfg.Endpoint = ""
+	}
 	if ttsProviderName(providerName) == "openai" {
 		pcfg.Mode, pcfg.Model = cfg.OpenAITTSMode, cfg.OpenAITTSModel
 		pcfg.Endpoint, pcfg.APIKey = cfg.OpenAITTSBaseURL, cfg.OpenAITTSAPIKey
@@ -3962,10 +4184,15 @@ func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 	} else if pcfg.Voice == "" {
 		pcfg.Voice = cfg.TTSVoice
 	}
+	style := in.Style
+	if ttsProviderName(providerName) == "mimo" && strings.TrimSpace(cfg.TTSRoleStyle) != "" {
+		style = cfg.TTSRoleStyle
+	}
 	opts := tts.SynthOpts{
+		Language:       in.Language,
 		Voice:          pcfg.Voice,
 		Rate:           rate,
-		Style:          in.Style,
+		Style:          style,
 		Gender:         gender,
 		Expressiveness: cfg.TTSExpressiveness,
 	}
@@ -3998,7 +4225,7 @@ func (a *App) ttsSynthesize(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-TTS-Engine", engineUsed)
 	// sherpa 本地离线输出 WAV；edge/azure 输出 MP3。前端经 blob 播放，按此 Content-Type 正确解码。
 	ct := "audio/mpeg"
-	if engineUsed == "sherpa" || engineUsed == "qwen" || (engineUsed == "openai" && pcfg.Mode != "speech") {
+	if engineUsed == "sherpa" || engineUsed == "qwen" || engineUsed == "mimo" || (engineUsed == "openai" && pcfg.Mode != "speech") {
 		ct = "audio/wav"
 	}
 	w.Header().Set("Content-Type", ct)
