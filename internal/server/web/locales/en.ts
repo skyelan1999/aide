@@ -5578,6 +5578,7 @@ window.aideEnglish = {
   "插件已停用": "Plugin disabled",
   "已开启": "Enabled",
   "{0} 后台自启动": "Background autostart for {0}",
+  "移除引用：{0}": "Remove quote: {0}",
   "引用此条": "Quote",
   "引用阶段输出": "Quoted stage output",
   "引用用户输入": "Quoted user input",

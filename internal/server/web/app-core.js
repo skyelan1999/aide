@@ -17,7 +17,7 @@ updateFavicon();
 if (window.aideUI?.subscribe)
     window.aideUI.subscribe(updateFavicon);
 // @ts-expect-error -- app state is global to the classic scripts loaded after this file.
-const state = { token: localStorage.getItem('aide-token') || '', session: null, sessionJSON: '', historyLimit: 12, historyScroll: false, pendingSessionId: '', submitting: false, mode: 'chat', root: 'workspace', dir: '.', fileDirs: {}, fileEntries: [], fileSelection: new Set(), fileSelectionLocation: '', fileSelectionAnchor: -1, fileSearch: '', fileSearchScope: 'folder', fileSearchMatch: 'fuzzy', commandHistory: [], commandHistoryIndex: 0, commandHistoryDraft: '', attachments: [], file: null, busy: false, poll: null, config: null, xiaomiModelSettings: null, commandAbort: null, profiles: null, modelDraft: null, plugins: [], panel: 'files', sources: [], source: '', stream: null, live: {}, liveStable: {}, liveTool: {}, liveReasoning: {}, runPhase: {}, thinkingOpen: new Set(), streamRetryAt: 0, queueMode: true, approvalPolicy: null, approvalModeBusy: false, autoScroll: true, jumpAnimating: false, contextCompactions: new Map() };
+const state = { token: localStorage.getItem('aide-token') || '', session: null, sessionJSON: '', historyLimit: 12, historyScroll: false, pendingSessionId: '', submitting: false, mode: 'chat', root: 'workspace', dir: '.', fileDirs: {}, fileEntries: [], fileSelection: new Set(), fileSelectionLocation: '', fileSelectionAnchor: -1, fileSearch: '', fileSearchScope: 'folder', fileSearchMatch: 'fuzzy', commandHistory: [], commandHistoryIndex: 0, commandHistoryDraft: '', attachments: [], promptQuotes: [], file: null, busy: false, poll: null, config: null, xiaomiModelSettings: null, commandAbort: null, profiles: null, modelDraft: null, plugins: [], panel: 'files', sources: [], source: '', stream: null, live: {}, liveStable: {}, liveTool: {}, liveReasoning: {}, runPhase: {}, thinkingOpen: new Set(), streamRetryAt: 0, queueMode: true, approvalPolicy: null, approvalModeBusy: false, autoScroll: true, jumpAnimating: false, contextCompactions: new Map() };
 // @ts-expect-error -- starmap has an independent page-local timer with the same global name.
 let recoveryReady = false, recoveryTimer = 0, recoveryNotice = false, chatRecoveryEpoch = 0;
 let workspaceSceneRestoring = false;
@@ -47,7 +47,7 @@ function persistChatDraft(strict = false) {
         return;
     const failed = (e) => { recoveryFailure(e); if (strict === true)
         throw e; };
-    const draft = { text: $('prompt').value, attachments: state.attachments.map((a) => ({ ...a })), start: $('prompt').selectionStart, end: $('prompt').selectionEnd, scroll: $('prompt').scrollTop };
+    const draft = { text: composerPromptValue(), attachments: state.attachments.map((a) => ({ ...a })), start: $('prompt').selectionStart, end: $('prompt').selectionEnd, scroll: $('prompt').scrollTop };
     sessionDrafts.set(chatDraftKey(id), draft);
     return Promise.all([
         window.AideContinuity?.writeTab(scope, 'chat', id, draft, { active }).catch(failed),
@@ -62,7 +62,7 @@ function cacheEmergencyChatDraft() {
     const scope = recoveryScope(), id = state.session?.id || '';
     if (!scope || !window.AideContinuity?.enabled())
         return;
-    const draft = { text: $('prompt').value, attachments: state.attachments.map((a) => ({ ...a })), start: $('prompt').selectionStart, end: $('prompt').selectionEnd, scroll: $('prompt').scrollTop };
+    const draft = { text: composerPromptValue(), attachments: state.attachments.map((a) => ({ ...a })), start: $('prompt').selectionStart, end: $('prompt').selectionEnd, scroll: $('prompt').scrollTop };
     try {
         window.AideContinuity.cacheTab(scope, 'chat', id, draft, { active: () => !lockScreen.locked && scope === recoveryScope() && id === (state.session?.id || '') });
         sessionDrafts.set(chatDraftKey(id), draft);
@@ -90,7 +90,7 @@ async function refreshChatDraftChoices() {
     const drafts = await AideContinuity.listChatDrafts(scope, id).catch((e) => { recoveryFailure(e); return []; });
     if (seq !== chatRecoverySeq || scope !== recoveryScope() || id !== (state.session?.id || '') || lockScreen.locked)
         return;
-    const current = () => ({ text: $('prompt').value, attachments: state.attachments });
+    const current = () => ({ text: composerPromptValue(), attachments: state.attachments });
     const choices = drafts.filter((d) => chatContent(d) !== chatContent(current()));
     if (!choices.length)
         return;
@@ -118,7 +118,7 @@ async function refreshChatDraftChoices() {
                 await persistChatDraft(true);
                 return;
             }
-            $('prompt').value = d.text || '';
+            restoreComposerPrompt(d.text || '');
             state.attachments = (d.attachments || []).map((a) => ({ ...a }));
             renderAttachments();
             restoreChatSelection(d);
