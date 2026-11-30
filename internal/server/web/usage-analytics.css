@@ -78,3 +78,8 @@
 @media(prefers-reduced-motion:no-preference){
   .storage-category-track span{transition:width .25s ease}
 }
+
+.active-usage-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.active-usage-table caption{text-align:start;font-weight:600;margin-bottom:8px}
+.active-usage-table th,.active-usage-table td{padding:6px 0;border-bottom:1px solid var(--line);text-align:start}
+.active-usage-table td{text-align:end}

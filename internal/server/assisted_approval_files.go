@@ -65,6 +65,10 @@ func routineNewDocumentBatch(files []Change) bool {
 
 func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	a.mu.Lock()
+	if task.FileAudit != nil {
+		a.mu.Unlock()
+		return
+	}
 	sessionMode := a.taskSessionApprovalModeLocked(task)
 	a.mu.Unlock()
 	if sessionMode == sessionApprovalFullAuto {
@@ -76,7 +80,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	}
 	a.mu.Lock()
 	s := a.approvalSessionLocked(task)
-	if s == nil || !task.AutoReview || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+	if s == nil || task.FileAudit != nil || !task.AutoReview || task.Status != "awaiting_approval" || len(task.Files) == 0 {
 		a.mu.Unlock()
 		return
 	}

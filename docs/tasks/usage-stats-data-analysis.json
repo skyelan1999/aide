@@ -1,0 +1,70 @@
+{
+  "id": "usage-stats-data-analysis",
+  "request": "把系统 消耗统计 放到数据分析里；然后在数据分析里面加一个使用时长的统计",
+  "baseline": "c360d11b5e714590a336a65af1ac2f11474fb097",
+  "initial_status": "",
+  "acceptance": [
+    "系统不再列消耗统计，数据分析首两项为消耗统计和使用时长；旧 stats 页面 ID 保持。",
+    "使用时长按本端日期查看近 7/30/90 天，后台、锁屏与闲置不计时，多标签在同一时段不重复。"
+  ],
+  "scope": [
+    "设置 schema 与本端 web 统计模块",
+    "设置与统计回归、浏览器验收、中英文指南"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "归并相关数据分析入口并新增前台时长。",
+      "evidence": [
+        "用户原话和本任务验收项"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保持既有 stats ID，从 UI 侧按 5 秒窗计算去重，按本地日期展示。仅在本端存储，占用可控，不发起网络请求。",
+      "evidence": [
+        "settings-schema.json",
+        "usage-analytics.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "移动消耗统计且新增使用时长与每日明细，不改模型费用、连接接口或后台任务。",
+      "evidence": [
+        "git diff --stat"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "TypeScript 全量构建、10 项 Node 检查、i18n/文档校验与真实 Aide + Chromium 隔离验收通过：菜单迁移、原消耗统计、前台计时、后台/锁屏排除、390px 窄屏。",
+      "evidence": [
+        "npm run build:ts",
+        "node --test scripts/settings-navigation.test.cjs scripts/usage-analytics.test.cjs",
+        "node scripts/test_i18n_coverage.cjs",
+        "AIDE_ACTIVE_USAGE_BROWSER=1 go test ./internal/server -run ^TestActiveUsageBrowser$ -count=1 -v"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新中英文用户指南的路径和统计口径。",
+      "evidence": [
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "差异不包括用户工作区数据或测试凭证。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅提交 PR，等晚间集中合并，未发版。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退 PR 即可恢复菜单；统计为本端独立键，不迁移既有消耗统计数据。",
+  "handoff": ""
+}

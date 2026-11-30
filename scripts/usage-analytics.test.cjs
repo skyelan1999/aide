@@ -49,3 +49,18 @@ assert.match(source, /data\.workspaceAudit\?\.reason === 'ssh-source'/);
 assert.match(source, /--share-color/);
 assert.doesNotMatch(source, /response\.json\(\)/);
 console.log('usage analytics: PASS (byte formatting, UTC ranges, multi-disk colors, SSH exclusion, API paths)');
+const saved = new Map();
+const storage = {
+  get length() { return saved.size; },
+  key: i => [...saved.keys()][i] ?? null,
+  getItem: k => saved.get(k) ?? null,
+  setItem: (k, v) => saved.set(k, v),
+};
+const midnight = Date.UTC(2026, 10, 30);
+analytics.recordActiveSlots(storage, midnight - 5000, midnight + 15000);
+analytics.recordActiveSlots(storage, midnight + 5000, midnight + 12005);
+analytics.recordActiveSlots(storage, midnight + 15001, midnight + 24999);
+assert.equal(saved.size, 2, 'slots across UTC midnight split storage days');
+assert.equal(analytics.activeDays(storage, '7', midnight + 25000).reduce((sum, row) => sum + row.seconds, 0), 20, 'overlap deduplicates and incomplete slots do not count');
+assert.equal(analytics.activeDays(storage, '30', midnight + 25000).length, 30);
+assert.equal(analytics.activeDays(storage, 'all', midnight + 25000).length, 90);

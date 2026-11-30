@@ -2,6 +2,9 @@ interface Window {
   AideUsageAnalytics?: {
     renderNetwork: (options: any) => any;
     renderStorage: (options: any) => any;
+    renderActive: (options: any) => any;
+    activeDays: (storage: Storage, range: string, now?: number) => {day: string; seconds: number}[];
+    recordActiveSlots: (storage: Storage, from: number, to: number) => void;
     formatBytes: (value: any) => string;
     selectNetworkDays: (days: any, range: string) => any[];
     selectStorageDisks: (data: any) => any[];
@@ -313,5 +316,134 @@ interface Window {
     return control;
   }
 
-  window.AideUsageAnalytics = { renderNetwork, renderStorage, formatBytes, selectNetworkDays, selectStorageDisks };
+  // Fixed five-second slots union overlapping windows without adding their
+  // durations. Persist only occupancy, never actions, text, or workspace IDs.
+  const usagePrefix = 'aide.active-usage.v1.';
+  const slotMs = 5000, idleMs = 300000, dayMs = 86400000;
+  const bitsPerDay = dayMs / slotMs;
+  const octets = '0123456789abcdef';
+  function recordActiveSlots(storage: Storage, from: number, to: number): void {
+    for (let at = Math.ceil(from / slotMs) * slotMs; at + slotMs <= to; at += slotMs) {
+      const utc = new Date(at).toISOString().slice(0, 10), key = usagePrefix + utc;
+      const slot = (at % dayMs) / slotMs, index = Math.floor(slot / 4), bit = 1 << (slot % 4);
+      const raw = storage.getItem(key) || '';
+      const code = parseInt(raw[index] || '0', 16) || 0;
+      if (!(code & bit)) storage.setItem(key, raw.slice(0, index).padEnd(index, '0') + octets[code | bit] + raw.slice(index + 1));
+    }
+  }
+  function localDay(date: Date): string {
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((v, i) => String(v).padStart(i ? 2 : 4, '0')).join('-');
+  }
+  function activeDays(storage: Storage, range: string, now = Date.now()): {day: string; seconds: number}[] {
+    const count = range === 'all' ? 90 : range === '30' ? 30 : 7;
+    const end = new Date(now);
+    const days = new Map<string, number>();
+    for (let i = count - 1; i >= 0; i--) {
+      const date = new Date(end.getFullYear(), end.getMonth(), end.getDate() - i);
+      days.set(localDay(date), 0);
+    }
+    const oldest = [...days.keys()][0];
+    const utcCut = new Date(now - (count + 1) * dayMs).toISOString().slice(0, 10);
+    const utcNow = new Date(now).toISOString().slice(0, 10);
+    for (let k = 0; k < storage.length; k++) {
+      const key = storage.key(k) || '';
+      if (!key.startsWith(usagePrefix)) continue;
+      const utc = key.slice(usagePrefix.length);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(utc) || utc < utcCut || utc > utcNow) continue;
+      const start = Date.parse(utc + 'T00:00:00Z'), raw = storage.getItem(key) || '';
+      if (!Number.isFinite(start)) continue;
+      for (let i = 0; i < Math.min(raw.length, bitsPerDay / 4); i++) {
+        const byte = parseInt(raw[i], 16) || 0;
+        if (!byte) continue;
+        for (let bit = 0; bit < 4; bit++) if (byte & (1 << bit)) {
+          const at = start + (4 * i + bit) * slotMs;
+          if (at + slotMs > now) continue;
+          const day = localDay(new Date(at));
+          if (day >= oldest && days.has(day)) days.set(day, days.get(day)! + slotMs / 1000);
+        }
+      }
+    }
+    return [...days].map(([day, seconds]) => ({day, seconds}));
+  }
+  function trackActiveUsage(): void {
+    let storage: Storage;
+    try { storage = window.localStorage; } catch { return; }
+    let lastActivity = 0, started = 0, lastTick = Date.now(), lastPrune = '';
+    const eligible = () => document.visibilityState === 'visible' && document.hasFocus() &&
+      !document.getElementById('login-dialog')?.hasAttribute('open') &&
+      document.getElementById('lock-screen')?.hidden !== false && window.LockCluster?.snapshot()?.locked !== true;
+    const update = (mayCount: boolean) => {
+      const now = Date.now();
+      if (started && now >= lastTick && now - lastTick <= 2.5 * slotMs) {
+        const from = started, to = Math.min(now, lastActivity + idleMs);
+        if (Math.ceil(from / slotMs) * slotMs + slotMs <= to) {
+          try { recordActiveSlots(storage, from, to); } catch { /* settings storage may be disabled */ }
+          started = Math.floor(to / slotMs) * slotMs;
+        }
+      } else started = 0;
+      lastTick = now;
+      if (!mayCount || !eligible() || now >= lastActivity + idleMs) started = 0;
+      else if (!started) started = now;
+      const utcDay = new Date(now).toISOString().slice(0,10);
+      if (lastPrune !== utcDay) {
+        lastPrune = utcDay;
+        const cut = new Date(now - 90 * dayMs).toISOString().slice(0,10);
+        try {
+          for (let i = storage.length - 1; i >= 0; i--) {
+            const key = storage.key(i);
+            if (key?.startsWith(usagePrefix) && key.slice(usagePrefix.length) < cut) storage.removeItem(key);
+          }
+        } catch { /* local history has no backend */ }
+      }
+    };
+    for (const event of ['keydown','pointerdown','wheel','touchstart']) window.addEventListener(event, e => {
+      if (!e.isTrusted || !eligible()) return;
+      const now = Date.now();
+      update(true);
+      lastActivity = now;
+      if (!started) started = now;
+    }, {capture:true, passive:true});
+    const stateChanged = () => update(eligible());
+    window.addEventListener('focus', stateChanged);
+    window.addEventListener('blur', () => update(false));
+    document.addEventListener('visibilitychange', stateChanged);
+    window.addEventListener('pagehide', () => update(false));
+    const lockObserver = new MutationObserver(stateChanged);
+    for (const id of ['login-dialog', 'lock-screen']) {
+      const node = document.getElementById(id);
+      if (node) lockObserver.observe(node, {attributes: true, attributeFilter: ['open', 'hidden']});
+    }
+    window.setInterval(stateChanged, slotMs);
+  }
+  function durationLabel(total: number): string {
+    return total >= 3600 ? t('{0} 小时 {1} 分钟', Math.floor(total / 3600), Math.floor(total / 60) % 60)
+      : t('{0} 分钟 {1} 秒', Math.floor(total / 60), total % 60);
+  }
+  function renderActive(options: any): HTMLElement {
+    translate = options.t || translate;
+    const root = document.createElement('div'); root.className = 'usage-analytics';
+    const result = document.createElement('div');
+    const hint = statusNode(); hint.textContent = t('前台、解锁且近 5 分钟内有操作才计时。只保留此端近 90 天，不跨设备汇总。');
+    const tools = toolbar(() => refresh(), () => refresh());
+    function refresh() {
+      try {
+        const rows = activeDays(window.localStorage, tools.range());
+        const total = rows.reduce((sum, row) => sum + row.seconds, 0);
+        const metrics = document.createElement('div'); metrics.className = 'analytics-metrics';
+        metrics.append(metric(t('所选时段'), durationLabel(total), t('使用时长')));
+        const data = document.createElement('table'); data.className = 'active-usage-table';
+        const title = document.createElement('caption'); title.textContent = t('每日使用时长'); data.append(title);
+        const tbody = document.createElement('tbody');
+        for (const {day, seconds} of [...rows].reverse()) {
+          const row = tbody.insertRow(); const heading = document.createElement('th'); heading.scope = 'row'; heading.textContent = day; row.append(heading); row.insertCell().textContent = durationLabel(seconds);
+        }
+        data.append(tbody); result.replaceChildren(metrics, data);
+      } catch { result.textContent = t('此端无法保存使用时长。'); }
+    }
+    root.append(tools.element, hint, result); refresh();
+    return root;
+  }
+
+  window.AideUsageAnalytics = { renderNetwork, renderStorage, renderActive, activeDays, recordActiveSlots, formatBytes, selectNetworkDays, selectStorageDisks };
+  if (typeof document !== 'undefined') trackActiveUsage();
 })();

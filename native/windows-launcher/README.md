@@ -36,6 +36,16 @@ ordinary repeated start only reopens a healthy instance. New Release packages
 ship start/stop/docker_clean/verify and the generated EXE, with source-only build,
 clean and release omitted. No native failure silently invokes PS1.
 
+## Terminal graphics
+
+A compatible Terminal plugin offers a split view inside its workbench and an
+independent Aide graphics window. On Windows the independent view has its own
+resizable, maximizable desktop window rather than an extra workbench tab. The
+window is scoped to the active Terminal viewer grant and only displays that
+viewer's ticketed page. Closing the viewer does not end the SSH session. Closing
+its workbench or removing its access closes or revokes the viewer. Older hosts
+can use the plugin's split view.
+
 ## One distributed executable, concurrent tasks
 
 The executable embeds the current compiled directory/LAN components, their

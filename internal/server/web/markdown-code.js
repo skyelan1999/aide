@@ -10,14 +10,25 @@
     let installed = false, translate = (value) => value, onError = () => { };
     const resets = new WeakMap();
     const languageAlias = { clojurescript: 'clojure' };
+    // Keep this in sync with vendor/highlight.js/languages (covered by the lazy-load test).
+    const BUNDLED_LANGUAGES = new Set([
+        'apache', 'bash', 'clojure', 'cmake', 'cpp', 'csharp', 'css', 'dart',
+        'dockerfile', 'elixir', 'erlang', 'fsharp', 'go', 'graphql', 'groovy', 'haskell',
+        'ini', 'java', 'javascript', 'json', 'kotlin', 'less', 'lua', 'makefile',
+        'markdown', 'matlab', 'nginx', 'perl', 'php', 'protobuf', 'python', 'r',
+        'ruby', 'rust', 'scala', 'scss', 'sql', 'swift', 'typescript', 'vim',
+        'xml', 'yaml',
+    ]);
     const languageLoads = new Map();
     const languageFailures = new Set();
     function ensureLanguage(declared) {
         const requested = declared.toLowerCase(), language = languageAlias[requested] || requested;
-        if (!/^[a-z0-9+-]+$/.test(language) || /^(text|txt|plain|plaintext|none|nohighlight)$/.test(language))
+        if (/^(text|txt|plain|plaintext|none|nohighlight)$/.test(language))
             return Promise.resolve(false);
         if (window.hljs?.getLanguage(language))
             return Promise.resolve(true);
+        if (!BUNDLED_LANGUAGES.has(language))
+            return Promise.resolve(false);
         if (languageFailures.has(language))
             return Promise.resolve(false);
         const existing = languageLoads.get(language);

@@ -4,7 +4,7 @@
 #undef wmain
 using aide_desktop::Desktop;
 static Desktop* testApp=nullptr;
-static fs::path reportPath;
+static fs::path reportPath,viewerReceipt;
 static DWORD began=0,phaseStarted=0;
 static int phase=0;
 static bool waiting=false,finished=false;
@@ -12,8 +12,8 @@ static json results=json::object();
 static void finish(bool ok,const std::string& error={}){
  if(finished)return;finished=true;results["ok"]=ok;results["error"]=error;results["hardwareHello"]= "NOT_RUN: availability probe only, no enrollment or signing";write(reportPath,results.dump(2));if(testApp&&testApp->window)PostMessageW(testApp->window,WM_CLOSE,0,1);
 }
-static void capture(const wchar_t* name=L"native-desktop.bmp"){
- HWND hwnd=testApp->window;RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_UPDATENOW|RDW_ALLCHILDREN);RECT bounds{};GetWindowRect(hwnd,&bounds);int width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
+static void capture(const wchar_t* name=L"native-desktop.bmp",HWND hwnd=nullptr){
+ if(!hwnd)hwnd=testApp->window;RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_UPDATENOW|RDW_ALLCHILDREN);RECT bounds{};GetWindowRect(hwnd,&bounds);int width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
  HDC source=GetDC(nullptr),target=CreateCompatibleDC(source);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;void* pixels=nullptr;
  auto bitmap=CreateDIBSection(source,&info,DIB_RGB_COLORS,&pixels,nullptr,0);auto previous=SelectObject(target,bitmap);BitBlt(target,0,0,width,height,source,bounds.left,bounds.top,SRCCOPY|CAPTUREBLT);
  BITMAPFILEHEADER header{};header.bfType=0x4d42;header.bfOffBits=sizeof(header)+sizeof(info.bmiHeader);header.bfSize=header.bfOffBits+width*height*4;
@@ -64,12 +64,33 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  else if(phase==3){HWND dialog=FindWindowW(L"#32770",L"Aide");if(dialog){PostMessageW(dialog,WM_COMMAND,IDNO,0);phase=4;phaseStarted=GetTickCount();}}
  else if(phase==4&&GetTickCount()-phaseStarted>600){if(testApp->tabs.size()!=1||testApp->closingAll)finish(false,"Cancelled dirty close lost main tab");else{results["dirtyCloseCancelPreservesTab"]=true;phase=5;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>false};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['fixture']));a.download='fixture.txt';a.click();true",[](const json&){});}}
  else if(phase==5){HWND dialog=FindWindowW(L"#32770",nullptr);if(dialog){PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);phase=6;phaseStarted=GetTickCount();}}
- else if(phase==6&&GetTickCount()-phaseStarted>800){results["downloadDialogCancel"]=true;finish(true);}
+ else if(phase==6&&GetTickCount()-phaseStarted>800){
+   results["downloadDialogCancel"]=true;phase=7;
+   testApp->active()->web->ExecuteScript(L"window.viewerState=null;AideNativeWorkbenchWindow.open('/api/config').then(bad=>{window.viewerInvalid=!bad.id;return AideNativeWorkbenchWindow.open('/plugin-viewer/'+'a'.repeat(64)+'/window');}).then(value=>window.viewerState=value);",nullptr);
+ }
+ else if(phase==7){
+   pollScript(L"({state:window.viewerState,invalid:window.viewerInvalid===true})",[](const json& v){
+     if(!v.is_object()||!v.contains("state")||v["state"].is_null())return;
+     if(!v.value("invalid",false)||!v["state"].contains("id"))throw std::runtime_error("Native viewer accepted invalid route or rejected scoped route");
+     phase=8;});
+ }
+ else if(phase==8&&fs::exists(viewerReceipt)){
+   HWND view=FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr);
+   if(!view||view==testApp->window||GetWindow(view,GW_OWNER)!=testApp->window||testApp->tabs.size()!=1)throw std::runtime_error("Viewer is not an independent native window");
+   ShowWindow(view,SW_MAXIMIZE);if(!IsZoomed(view))throw std::runtime_error("Viewer is not maximizable");
+   results["viewerNavigatedScopedTLSRoute"]=true;results["viewerNativeWindowMaximizedWithoutNewTab"]=true;
+   capture(L"terminal-viewer-native.bmp",view);phase=9;
+   testApp->active()->web->ExecuteScript(L"AideNativeWorkbenchWindow.close(window.viewerState.id)",nullptr);
+ }
+ else if(phase==9&&!FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr)){
+   if(testApp->tabs.size()!=1||!testApp->active()->web)throw std::runtime_error("Closing viewer removed Terminal host");
+   results["closeViewerPreservesHostTab"]=true;finish(true);
+ }
  }catch(const std::exception& e){capture(L"compact-failure.bmp");finish(false,e.what());}
 }
 int wmain(int argc,wchar_t** argv){
  try{if(argc!=5)throw std::runtime_error("Expected readiness JSON, private profile, loader DLL, result JSON");
   auto ready=parseJson(read(argv[1],65536));auto origin=wide(ready.at("origin").get<std::string>());if(!std::regex_match(origin,std::wregex(L"https://localhost:[0-9]{1,5}")))throw std::runtime_error("Fixture origin invalid");
-  fs::path profile=argv[2];privateDirectory(profile);reportPath=argv[4];Desktop app(origin,origin+L"/",profile,L"fixture_"+wide(sha256(argv[1])),read(wide(ready.at("certificate").get<std::string>()),65536),std::string{});testApp=&app;began=GetTickCount();SetTimer(nullptr,0,200,tick);int code=app.run(argv[3]);if(!finished)finish(false,"Desktop closed before checks completed");std::cout<<results.dump(2)<<'\n';return results.value("ok",false)?code:1;
+  fs::path profile=argv[2];privateDirectory(profile);reportPath=argv[4];viewerReceipt=fs::path(argv[1]).parent_path()/L"viewer-loaded";Desktop app(origin,origin+L"/",profile,L"fixture_"+wide(sha256(argv[1])),read(wide(ready.at("certificate").get<std::string>()),65536),std::string{});testApp=&app;began=GetTickCount();SetTimer(nullptr,0,200,tick);int code=app.run(argv[3]);if(!finished)finish(false,"Desktop closed before checks completed");std::cout<<results.dump(2)<<'\n';return results.value("ok",false)?code:1;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

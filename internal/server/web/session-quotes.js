@@ -1,0 +1,71 @@
+"use strict";
+(function () {
+    'use strict';
+    const field = /^[A-Za-z0-9_-]{1,100}$/;
+    const pattern = /^([A-Za-z0-9_-]{1,100}):([A-Za-z0-9_-]{1,100}):(prompt|steer|stage|step|assistant-input):([A-Za-z0-9_-]{1,100})$/;
+    const header = /^> (.{1,160}) \[aide-quote:([^\]\s]{1,330})\]$/u;
+    // The locator is only for in-session navigation. It is not a security token.
+    function key(session, run, kind, source) {
+        return [session, run, kind, source].every(value => typeof value === 'string' && field.test(value))
+            ? [session, run, kind, source].join(':') : '';
+    }
+    function fingerprint(value) {
+        let a = 0x811c9dc5, b = 0x9e3779b9;
+        for (let i = 0; i < value.length; i++) {
+            const unit = value.charCodeAt(i);
+            a = Math.imul(a ^ unit, 16777619);
+            b = Math.imul(b ^ unit, 1597334677);
+        }
+        return value.length.toString(36) + '-' + (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
+    }
+    function insert(token, label, text) {
+        const excerpt = text.trim().replace(/\r\n?/g, '\n');
+        if (!pattern.test(token) || !excerpt)
+            return '';
+        let bounded = '', count = 0;
+        for (const char of excerpt) {
+            if (count++ === 1600) {
+                bounded += '…';
+                break;
+            }
+            bounded += char;
+        }
+        const rows = bounded.split('\n');
+        return '> ' + label.replace(/[\r\n]+/g, ' ').slice(0, 160) + ' [aide-quote:' + token + ']\n' + rows.map(line => '> ' + line).join('\n');
+    }
+    function parts(value) {
+        const rows = value.replace(/\r\n?/g, '\n').split('\n');
+        const results = [];
+        let plain = [];
+        function flush() { if (plain.length)
+            results.push({ type: 'text', text: plain.join('\n') }); plain = []; }
+        for (let i = 0; i < rows.length; i++) {
+            const match = header.exec(rows[i]);
+            const token = match?.[2] || '';
+            const ref = pattern.exec(token);
+            if (!ref || !rows[i + 1]?.startsWith('> ')) {
+                plain.push(rows[i]);
+                continue;
+            }
+            const body = [];
+            while (rows[i + 1]?.startsWith('> '))
+                body.push(rows[++i].slice(2));
+            if (!body.length) {
+                plain.push(rows[i]);
+                continue;
+            }
+            flush();
+            results.push({ type: 'quote', token, kind: ref[3], text: body.join('\n') });
+        }
+        flush();
+        return results;
+    }
+    function belongs(token, session) {
+        return !!session && pattern.exec(token)?.[1] === session;
+    }
+    const api = Object.freeze({ key, fingerprint, insert, parts, belongs });
+    if (typeof window !== 'undefined')
+        window.AideSessionQuotes = api;
+    if (typeof module !== 'undefined' && module.exports)
+        module.exports = api;
+})();
