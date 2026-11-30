@@ -1,0 +1,76 @@
+{
+  "id": "conversation-insights-top10",
+  "request": "再加一页前10话题度和用户输入前十和aide输出前十用于改进aide的性格分析",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "",
+  "acceptance": [
+    "设置 → 数据分析 → 会话分析展示按计数排序的热门话题、用户输入、Aide 输出三个前 10 列表，有空状态和重新分析入口。",
+    "话题用关键词分组，按每会话每类至多计一次；输入与输出按规范化短预览合并计数；疑似敏感片段隐藏。",
+    "仅读取已解锁的工作台当前工作区明确绑定的普通主会话；跳过小秘、子会话、非用户/助手消息、工具记录、中断输出及无归属旧记录；不调用模型、上传、额外保存、修改性格。",
+    "读盘与文本处理受限，延迟加载读取不提升会话到内存态；说明不完整样本。"
+  ],
+  "scope": [
+    "internal/server/conversation_insights.go",
+    "internal/server/server.go 仅注册只读 API",
+    "internal/server/web 会话分析界面、设置页、英文资源",
+    "独立 Go 与 Chromium 回归、用户指南"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求新增三组排行供手工评估，不启动性格演化。",
+      "evidence": [
+        "任务原话及验收条目"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "每次按需分析既有记录，不产生新数据表或外部请求。按工作区归属筛选，不能确认归属则排除。",
+      "evidence": [
+        "普通会话权限、运行记录归属、延迟加载结构"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现三个排行、双语设置页和工作区只读 API。",
+      "evidence": [
+        "internal/server/conversation_insights.go",
+        "internal/server/web/conversation-insights.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Linux AMD64 隔离 Go 服务通过三个后端用例；Chromium 实际进入设置页，核对三个列表、刷新和 390px 布局。未运行全量 Release CI。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run ^TestConversationInsights -v",
+        "AIDE_CONVERSATION_INSIGHTS_BROWSER=1 go test -mod=vendor ./internal/server -run ^TestConversationInsightsBrowser$ -v",
+        "TypeScript Web 全量编译、git diff --check"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "使用指南写明范围、计数口径和敏感内容隐藏。",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树，未包含其他功能、运行数据或附件。",
+      "evidence": [
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未合并、没有发版；单独候选由协调者处理。",
+      "evidence": [
+        "无发布动作"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退该功能提交即可。未改变会话数据格式或性格设置。",
+  "handoff": "独立工作树内的源码、生成 JS、测试与文档可供审阅。按需统计视图不是完整导出，敏感内容检测不能替代人工核对。"
+}

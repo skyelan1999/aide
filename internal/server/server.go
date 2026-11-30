@@ -545,6 +545,7 @@ const assistantSessionKind = "assistant"
 type App struct {
 	localMCP       localMCPSetting
 	officePreviews officePreviewCache
+	storageScan    storageScanManager
 	lan            lanAccess
 
 	incidents                 incidentJournal
@@ -1763,6 +1764,8 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("GET /api/token-stats", a.tokenStatsHandler)
 	mux.HandleFunc("GET /api/network-usage", a.networkUsageHandler)
 	mux.HandleFunc("GET /api/storage-usage", a.storageUsageHandler)
+	mux.HandleFunc("POST /api/storage-usage", a.storageUsageHandler)
+	mux.HandleFunc("GET /api/conversation-insights", a.conversationInsightsHandler)
 	mux.HandleFunc("POST /api/feedback", a.feedbackHandler)
 	mux.HandleFunc("POST /api/persona/unlock", a.personaUnlock)
 	mux.HandleFunc("POST /api/persona/save", a.personaSave)
@@ -2843,20 +2846,7 @@ func (a *App) voiceFilter(w http.ResponseWriter, r *http.Request) {
 	va.mu.Unlock()
 	a.mu.Lock()
 	a.recordAgenticExchangeLocked(text, dec, "voice")
-	if entry.Action == "send" {
-		// #34：小秘有效交互计数持久化，达到阈值后台演化。
-		fire, trigger := a.onPersonalityInteractLocked(personaXiaomi)
-		var sample string
-		if fire {
-			sample = a.personalitySampleLocked(personaXiaomi)
-		}
-		a.mu.Unlock()
-		if fire {
-			go a.runAutoEvolve(personaXiaomi, modeRefine, trigger, sample)
-		}
-	} else {
-		a.mu.Unlock()
-	}
+	a.mu.Unlock()
 	jsonOut(w, 200, entry)
 }
 
