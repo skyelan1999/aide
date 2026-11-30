@@ -25,6 +25,7 @@ func (a *App) mixSoulMemoryManagement(w http.ResponseWriter, r *http.Request) {
 		RecordID  string `json:"recordId"`
 		Text      string `json:"text"`
 		Offset    int    `json:"offset"`
+		Kind      string `json:"kind"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	if err := decode(w, r, &in); err != nil {
@@ -36,11 +37,12 @@ func (a *App) mixSoulMemoryManagement(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("unsupported memory operation"))
 		return
 	}
-	if len(in.Text) > 6000 || in.Offset < 0 || in.Offset > 20000 {
+	if len(in.Text) > 6000 || in.Offset < 0 || in.Offset > 20000 ||
+		(in.Kind != "" && (in.Operation != "list" || in.Kind != "emotion")) {
 		fail(w, 400, errors.New("invalid memory operation"))
 		return
 	}
-	result, err := a.mixSoulCall(r.Context(), *b, map[string]any{"phase": "management", "operation": in.Operation, "recordId": in.RecordID, "text": in.Text, "offset": in.Offset, "now": time.Now().UTC().Format(time.RFC3339Nano)})
+	result, err := a.mixSoulCall(r.Context(), *b, map[string]any{"phase": "management", "operation": in.Operation, "recordId": in.RecordID, "text": in.Text, "offset": in.Offset, "kind": in.Kind, "now": time.Now().UTC().Format(time.RFC3339Nano)})
 	if err != nil || !a.mixSoulCurrent(*b) {
 		fail(w, 423, errors.New("memory unavailable or scope changed"))
 		return
