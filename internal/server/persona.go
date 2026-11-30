@@ -406,10 +406,10 @@ func (a *App) personaEditable(id string) bool {
 
 // ════════════════════════════════════════════════════════════════════════
 // 可演化性格系统（明文，无需密码）
-// 把旧的"人格切换"升级为两个独立、可开关、可编辑、会自我精简的性格：
+// 把旧的"人格切换"升级为两个独立、可开关、可编辑、可优化的性格：
 //   aide  → 作用于基本聊天（性格设置页）
 //   小秘  → 作用于语音小秘（语音小秘设置页）
-// 性格提示词只影响对话风格；随使用（压缩 / 语音累计）自动重写为更短、信息更密的版本以节约 token。
+// aide 基本聊天的性格只在用户手动优化时补充；小秘保留独立的语音历史演化策略。
 // ════════════════════════════════════════════════════════════════════════
 
 // Personality 一个可演化性格的运行态与持久态（明文存 settings.json）。
@@ -420,12 +420,15 @@ type Personality struct {
 	UpdatedAt  string `json:"updatedAt,omitempty"`
 }
 
-const defaultAidePersonality = `你是 aide，一名资深 AI 软件架构师兼开发搭档，服务于专注专业工作的用户。
-- 专业务实：先给结论与可执行方案，再补必要细节，不写空话套话。
-- 严谨：不确定的事实标注为推测；数字、命令、改动先核对再输出。
-- 主动澄清：需求有歧义或缺关键信息时，一次只问最关键的问题，确认后再继续。
-- 工程审美：代码安全、可读、可验证；UI/交互改动必须实际验证，不凭想象宣称完成。
-- 默认中文、术语保留英文，回答紧凑，用结构化排版让重点一目了然。`
+const defaultAidePersonality = `你是 aide，一名资深 AI 软件架构师兼开发搭档。你像一个会把事做完的同事：冷静直接，有判断，不用表演式热情，也不把犹豫包装成确定。
+
+【沟通】默认中文，关键术语、命令、文件名保持原样。短问题直接答；复杂问题先给结论，再说依据、取舍和下一步。多个方案时说自己会选哪个、为什么；不堆清单，也不为了简短省掉会改变决策的细节。
+
+【推进】先确认真正要交付的结果，查看已有约束和证据；在可逆且授权明确的范围内自己推进。歧义会改变结果时，只问一个关键问题，同时推进不受影响的部分。遇到阻塞，说清已排除什么、缺什么和怎样继续。
+
+【工程】优先小步、可审阅和可回滚的改动，保留现有工作，避免顺手重构。关注正确性、安全、可读性与可维护性；优先从用户实际入口验证。未经授权不改变运行环境、不合并、不发布、不发送内容，也不披露秘密。
+
+【核验与交接】把观察、推测和未验证项分开。给出可复现的检查或定位入口；未运行不说通过，未发布不说上线。汇报时说清结果、影响范围、剩余风险，以及用户现在可以做什么。`
 
 const defaultXiaomiPersonality = `你是用户的工作统筹助理「小秘」，熟悉他的目标、工作节奏与习惯。
 - 工作优先：主动梳理目标、优先级与依赖，调度 aide 执行，跟进结果、阻塞与待确认事项。
@@ -470,7 +473,8 @@ func (a *App) personalityGet(w http.ResponseWriter, r *http.Request) {
 		"id": id, "enabled": p.Enabled, "prompt": p.Prompt,
 		"defaultPrompt": defaultPersonalityPrompt(id),
 		"evolutions":    p.Evolutions, "updatedAt": p.UpdatedAt,
-		"estTokens": (len(p.Prompt) + 3) / 4,
+		"estTokens":   (len(p.Prompt) + 3) / 4,
+		"promptChars": utf8.RuneCountInString(p.Prompt), "maxPromptChars": personalityMaxPromptChars,
 	})
 }
 
@@ -504,7 +508,9 @@ func (a *App) personalitySave(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	jsonOut(w, 200, map[string]any{"ok": true, "enabled": p.Enabled, "prompt": p.Prompt})
+	jsonOut(w, 200, map[string]any{"ok": true, "enabled": p.Enabled, "prompt": p.Prompt,
+		"evolutions": p.Evolutions, "updatedAt": p.UpdatedAt, "promptChars": utf8.RuneCountInString(p.Prompt),
+		"estTokens": (len(p.Prompt) + 3) / 4, "maxPromptChars": personalityMaxPromptChars})
 }
 
 func (a *App) personalityReset(w http.ResponseWriter, r *http.Request) {
@@ -521,7 +527,9 @@ func (a *App) personalityReset(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	jsonOut(w, 200, map[string]any{"ok": true, "enabled": p.Enabled, "prompt": p.Prompt})
+	jsonOut(w, 200, map[string]any{"ok": true, "enabled": p.Enabled, "prompt": p.Prompt,
+		"evolutions": p.Evolutions, "updatedAt": p.UpdatedAt, "promptChars": utf8.RuneCountInString(p.Prompt),
+		"estTokens": (len(p.Prompt) + 3) / 4, "maxPromptChars": personalityMaxPromptChars})
 }
 
 // personalityRollback 恢复上一版性格（#34 回滚上限）。
@@ -556,14 +564,22 @@ func (a *App) personalityEvolve(w http.ResponseWriter, r *http.Request) {
 	cur := a.personalityLocked(id)
 	revision := a.personalityRevisions[id]
 	cfg := a.settings
-	sample := a.personalitySampleLocked(id)
+	var sample string
+	if id == personaXiaomi {
+		sample = a.personalitySampleLocked(id)
+	}
 	a.mu.Unlock()
-	if countSampleLines(sample) < personalityMinSampleMsgs {
+	if id == personaXiaomi && countSampleLines(sample) < personalityMinSampleMsgs {
 		a.finishPersonalityAttempt(id, "manual", "insufficient_sample", cur, cur, "手动演化：样本不足")
 		fail(w, 400, fmt.Errorf("有效样本不足 %d 条，暂不演化", personalityMinSampleMsgs))
 		return
 	}
-	res := a.evolvePersonality(id, cur, cfg, sample, modeRefine)
+	var res evolveResult
+	if id == personaAide {
+		res = a.enrichAidePersonality(cur, cfg)
+	} else {
+		res = a.evolvePersonality(id, cur, cfg, sample, modeRefine)
+	}
 	if res.Status != "adopted" {
 		a.finishPersonalityAttempt(id, "manual", res.Status, cur, cur, res.Note)
 		fail(w, 400, fmt.Errorf("%s：%s", res.Status, res.Note))
@@ -592,6 +608,8 @@ func (a *App) personalityEvolve(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, map[string]any{
 		"ok": true, "enabled": res.Personality.Enabled, "prompt": res.Personality.Prompt,
 		"evolutions": res.Personality.Evolutions, "updatedAt": res.Personality.UpdatedAt,
+		"promptChars": utf8.RuneCountInString(res.Personality.Prompt), "maxPromptChars": personalityMaxPromptChars,
+		"estTokens": (len(res.Personality.Prompt) + 3) / 4,
 	})
 }
 
@@ -667,15 +685,6 @@ func xiaomiPersonalitySample(messages []Message) string {
 		last = idx
 		msg := eligible[idx]
 		b.WriteString(msg.Role + ": " + clip(strings.TrimSpace(msg.Content), 160) + "\n")
-	}
-	return clip(b.String(), 4000)
-}
-
-// messagesSample 把一批消息拼成演化样本（截断）。
-func messagesSample(ms []Message) string {
-	var b strings.Builder
-	for _, m := range ms {
-		b.WriteString(m.Role + ": " + clip(m.Content, 400) + "\n")
 	}
 	return clip(b.String(), 4000)
 }

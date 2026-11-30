@@ -25,7 +25,7 @@ func TestIssue155PersonalityChangesRejectPersistenceFailure(t *testing.T) {
 				old := Personality{Enabled: true, Prompt: "你是 aide 小秘。" + strings.Repeat("旧", 80), Evolutions: 3}
 				priorState := personalityStateEntry{CountSinceEvolve: 2, History: []string{"你是 aide 小秘。保留的旧版本"}}
 				if action == "evolve" || action == "automatic" {
-					srv := evolveMockServer(t, "你是 aide。"+strings.Repeat("新", 25))
+					srv := evolveMockServer(t, evolutionFixture(action, "你是 aide。"+strings.Repeat("新", 25)))
 					a.settings.BaseURL, a.settings.Model = srv.URL, "test"
 					var messages []Message
 					for _, line := range strings.Split(strings.TrimSpace(okSample), "\n") {

@@ -1,0 +1,78 @@
+{
+  "id": "persona-detail-evolution",
+  "request": "性格提示词以鲜明和效率为先，保留合适的细节，不强求非常短",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "旧 aide 性格会随使用与压缩自动缩写；已有配置常被压到几十 tokens，且易变得泛化。",
+  "acceptance": [
+    "默认风格鲜明，明确表达、协作、交付核验和授权边界。",
+    "聊天、压缩和常规保存不改写现有性格。显式优化仅发送当前提示词及字符预算，不读取会话或统计。",
+    "有效补充追加，原文保留；重复、格式错误、超限和过期结果不覆盖性格。"
+  ],
+  "scope": [
+    "仅 aide 基本聊天性格；保留小秘独立语音规则。",
+    "保留已有自定义性格与启用状态；更新默认值、显式优化行为和中英文设置说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "done",
+      "summary": "不以极短为目标；以鲜明、实用、具体为准。",
+      "evidence": [
+        "设置：助理与语音 → aide 性格"
+      ]
+    },
+    "design": {
+      "status": "done",
+      "summary": "由用户手动触发；在显式补充区添加可检验工作习惯，不让模型改写原文。",
+      "evidence": [
+        "docs/architecture/personality-evolution.md"
+      ]
+    },
+    "implementation": {
+      "status": "done",
+      "summary": "更新默认提示词；移除 aide 自动触发；新增有字符上限的追加式优化；前端说明同步。",
+      "evidence": [
+        "internal/server/personality_detail.go",
+        "internal/server/workflow.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "done",
+      "summary": "本地模拟模型通过 HTTP 与真实浏览器验证，并校验文档和本地化。",
+      "evidence": [
+        "TestAidePersonaDetailEndpointSendsOnlyCurrentPrompt",
+        "TestAidePersonaDetailBrowser",
+        "TestAidePersonaDetailKeepsOriginalFormatting",
+        "TestAidePersonaDetailRejectsInvalidAndOversized",
+        "node scripts/test_i18n.cjs",
+        "node scripts/test_i18n_coverage.cjs",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "done",
+      "summary": "更新中英用户指南和架构。",
+      "evidence": [
+        "docs/user-guide.md",
+        "docs/en/user-guide.md",
+        "docs/en/architecture/personality-evolution.md"
+      ]
+    },
+    "cleanup": {
+      "status": "done",
+      "summary": "代码和生成资源通过空白检查，无真实数据写入。",
+      "evidence": [
+        "git diff --check",
+        "tsc -p internal/server/web/tsconfig.json"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "未发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "独立候选变更；本任务未执行合并、发布或升级。",
+  "rollback": "候选补充沿用性格回滚端点；代码回退可还原旧版行为，不重写现有已保存配置。",
+  "handoff": "先独立审阅后再安排合并。测试使用本地模拟模型与 Chromium；不调用真实外部模型。"
+}

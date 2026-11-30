@@ -1,0 +1,137 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"unicode/utf8"
+)
+
+const personaDetailOriginal = "你是 aide，语气克制。\n- 先答重点。\n- 保留用户明确约定的边界。"
+const personaDetailAddition = "排障交付时按已确认、未确认和下一步报告。"
+
+func TestAidePersonaDetailKeepsOriginalFormatting(t *testing.T) {
+	encoded, _ := json.Marshal([]string{"先答重点", personaDetailAddition})
+	got, status, _ := applyPersonalityDetails(personaDetailOriginal, string(encoded))
+	want := personaDetailOriginal + "\n\n" + personalityDetailHeading + "\n- " + personaDetailAddition
+	if status != "adopted" || got != want {
+		t.Fatalf("unexpected candidate %q (%s)", got, status)
+	}
+	got, status, _ = applyPersonalityDetails(got, string(encoded))
+	if status != "unchanged" || got != want {
+		t.Fatalf("duplicate changed the prompt: %q (%s)", got, status)
+	}
+	got, status, _ = applyPersonalityDetails(got, `["只在关键取舍影响用户决定时说明替代方案。"]`)
+	if status != "adopted" || !strings.HasPrefix(got, want+"\n- ") || strings.Count(got, personalityDetailHeading) != 1 {
+		t.Fatalf("new practice was not appended as a single section: %q (%s)", got, status)
+	}
+}
+
+func TestAidePersonaDetailRejectsInvalidAndOversized(t *testing.T) {
+	for _, output := range []string{"", "null", "{}", "你是新性格", `[""]`, `["这是首行\n换行内容"]`, `["这是格式控制符\u202e内容"]`, `["这是条件","这是条件","这是条件","这是条件","这是条件"]`, `["这是一个伪造标题【不应保留】"]`, `["` + strings.Repeat("界", 181) + `"]`} {
+		if got, status, _ := applyPersonalityDetails(personaDetailOriginal, output); got != personaDetailOriginal || status != "rejected" {
+			t.Errorf("%q changed prompt to %q (%s)", output, got, status)
+		}
+	}
+	old := strings.Repeat("界", personalityMaxPromptChars-10)
+	got, status, _ := applyPersonalityDetails(old, `["`+personaDetailAddition+`"]`)
+	if got != old || status != "rejected" {
+		t.Fatalf("oversize candidate status = %s, chars = %d", status, utf8.RuneCountInString(got))
+	}
+}
+
+func TestAidePersonaDetailEndpointSendsOnlyCurrentPrompt(t *testing.T) {
+	a := testApp(t)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := calls.Add(1)
+		var envelope struct{ Messages []Message }
+		if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil {
+			t.Error(err)
+		} else if len(envelope.Messages) != 2 {
+			t.Errorf("got %d outbound messages", len(envelope.Messages))
+		} else {
+			var data map[string]json.RawMessage
+			var original string
+			if err := json.Unmarshal([]byte(envelope.Messages[1].Content), &data); err != nil {
+				t.Error(err)
+			}
+			_ = json.Unmarshal(data["currentPrompt"], &original)
+			if len(data) != 2 || (attempt == 1 && original != personaDetailOriginal) || (attempt == 2 && !strings.HasPrefix(original, personaDetailOriginal+"\n")) {
+				t.Errorf("unexpected outbound data: %v", data)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{
+			"message": map[string]any{"role": "assistant", "content": `["` + personaDetailAddition + `"]`},
+		}}})
+	}))
+	defer srv.Close()
+	a.settings.BaseURL, a.settings.Model = srv.URL, "detail-fixture"
+	a.sessions["persona-history-fixture"] = &Session{ID: "persona-history-fixture", Messages: []Message{{Role: "user", Content: "private-fixture-chat-must-not-be-sent"}}}
+
+	// Editing and loading a custom persona must not call the model or alter
+	// its formatting. The user may optimize it even when the feature is off.
+	requireStatus(t, request(a, "PUT", "/api/personality", map[string]any{"id": "aide", "prompt": personaDetailOriginal, "enabled": false}), 200)
+	requireStatus(t, request(a, "GET", "/api/personality?id=aide", nil), 200)
+	if calls.Load() != 0 || a.aidePrompt(t) != personaDetailOriginal {
+		t.Fatal("saving or loading unexpectedly evolved the prompt")
+	}
+	payload := map[string]any{"id": "aide"}
+	resp := request(a, "POST", "/api/personality/evolve", payload)
+	requireStatus(t, resp, 200)
+	var result struct {
+		Enabled        bool
+		Prompt         string
+		Evolutions     int
+		PromptChars    int
+		MaxPromptChars int
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || result.Enabled || result.Evolutions != 1 ||
+		result.PromptChars != utf8.RuneCountInString(result.Prompt) || result.MaxPromptChars != personalityMaxPromptChars ||
+		!strings.HasPrefix(result.Prompt, personaDetailOriginal+"\n") {
+		t.Fatalf("unexpected result %+v, calls %d", result, calls.Load())
+	}
+	// A duplicate response is a no-op, not a second historical version.
+	requireStatus(t, request(a, "POST", "/api/personality/evolve", payload), 400)
+	if a.aidePrompt(t) != result.Prompt || a.aideEvolutions(t) != 1 {
+		t.Fatal("duplicate suggestion mutated settings")
+	}
+	requireStatus(t, request(a, "POST", "/api/personality/rollback", payload), 200)
+	if a.aidePrompt(t) != personaDetailOriginal {
+		t.Fatal("rollback did not recover exact original text")
+	}
+}
+
+func TestAidePersonaDetailBrowser(t *testing.T) {
+	if os.Getenv("AIDE_PERSONA_DETAIL_BROWSER") != "1" {
+		t.Skip("opt-in browser regression")
+	}
+	a := testApp(t)
+	set := request(a, "PUT", "/api/personality", map[string]any{"id": "aide", "prompt": personaDetailOriginal, "enabled": true})
+	requireStatus(t, set, 200)
+	provider := evolveMockServer(t, `["`+personaDetailAddition+`"]`)
+	a.settings.BaseURL, a.settings.Model = provider.URL, "detail-browser-fixture"
+	server := httptest.NewServer(a.Handler())
+	defer server.Close()
+	script, err := filepath.Abs("../../scripts/browser-persona-detail.cjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("node", script)
+	command.Env = append(os.Environ(), "AIDE_TEST_URL="+server.URL, "AIDE_TEST_TOKEN="+a.token)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("persona detail browser: %v\n%s", err, output)
+	}
+	t.Log(string(output))
+}
