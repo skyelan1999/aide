@@ -246,3 +246,11 @@
 /* Keep adjacent sent and received messages visibly separated. */
 #timeline .assistant-msg{margin-block:12px}
 #timeline .run>.user-message{margin-bottom:12px}
+
+/* Quote actions are keyboard-reachable without hovering the transcript. */
+#timeline .session-quote-action{display:inline-flex;align-items:center;min-height:29px;margin:4px 0 0 8px;padding:2px 9px;font-size:12px;vertical-align:middle;white-space:nowrap}
+#timeline .session-quote-card{margin:6px 0;padding:6px 10px;background:var(--bubble-bg);border-inline-start:2px solid var(--accent);border-radius:5px;min-width:0;line-height:1.55}
+#timeline .session-quote-card-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+#timeline .session-quote-card-header button{min-height:29px;padding:2px 7px;font-size:inherit}
+#timeline .session-quote-excerpt,#timeline .session-quote-user-copy{white-space:pre-wrap;overflow-wrap:anywhere}
+#timeline [data-quote-source]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}

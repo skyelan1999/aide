@@ -5506,4 +5506,12 @@ window.aideEnglish = {
   "插件已停用": "Plugin disabled",
   "已开启": "Enabled",
   "{0} 后台自启动": "Background autostart for {0}",
+  "引用此条": "Quote",
+  "引用阶段输出": "Quoted stage output",
+  "引用用户输入": "Quoted user input",
+  "引用阶段输出（仅作为上下文）": "Quoted stage output (context only)",
+  "引用用户输入（仅作为上下文）": "Quoted user input (context only)",
+  "返回原文": "Jump to source",
+  "原文未找到，引用摘录仍可阅读": "Source not found. The excerpt is still available.",
+  "引用未添加：任务描述超过长度限制": "Quote not added: the prompt is too long.",
 };
