@@ -1761,6 +1761,7 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("GET /api/token-stats", a.tokenStatsHandler)
 	mux.HandleFunc("GET /api/network-usage", a.networkUsageHandler)
 	mux.HandleFunc("GET /api/storage-usage", a.storageUsageHandler)
+	mux.HandleFunc("GET /api/conversation-insights", a.conversationInsightsHandler)
 	mux.HandleFunc("POST /api/feedback", a.feedbackHandler)
 	mux.HandleFunc("POST /api/persona/unlock", a.personaUnlock)
 	mux.HandleFunc("POST /api/persona/save", a.personaSave)
