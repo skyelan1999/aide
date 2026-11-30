@@ -1,0 +1,72 @@
+{
+  "id": "storage-usage-snapshot",
+  "request": "这一页用扫描快照；渐进式更新",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "M internal/server/web/usage-analytics.ts\n M native/windows-launcher/computer_bridge.hpp\n M native/windows-launcher/desktop.hpp\n M scripts/linux-desktop.py\n?? docs/tasks/active-usage-trend.json\n?? native/windows-launcher/desktop_capture.hpp\n?? native/windows-launcher/modifier_gesture.hpp",
+  "acceptance": [
+    "打开存储页只读当前服务与工作区的上次成功快照；空状态明确提示手动扫描。",
+    "后台扫描开始后保留旧快照；随扫描阶段更新已扫描文件数和逻辑大小，并可预览已完成的 Aide 数据主要类别。",
+    "成功后原子替换，失败保留旧结果；不统计快照目录本身，不扫描 SSH 来源，不扩大权限。",
+    "认证与同源校验生效，应用关闭时取消扫描。"
+  ],
+  "scope": [
+    "存储统计 API 与持久快照文件",
+    "存储使用分析设置页、文案、测试和指南"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认上次扫描快照和渐进式更新。",
+      "evidence": [
+        "用户连续提出「这一页用扫描快照」「渐进式更新」。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按服务器数据目录和工作区身份隔离持久快照；GET 状态读取，POST 启动服务内唯一后台扫描，扫描期间轻量轮询。",
+      "evidence": [
+        "现有存储分析不需要扫描文件正文；未扫描 SSH 来源。完成阶段仅返回最多八个现有数据分类供预览。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在原页面保留上次成功快照和时间戳，显示真进度，成功才替换。",
+      "evidence": [
+        "internal/server/storage_usage.go",
+        "internal/server/web/usage-analytics.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本地 Go、Node 与真实 Chromium 隔离工作台回归通过。",
+      "evidence": [
+        "go test ./internal/server -run Test(ScanStorageUsage|StorageUsage) -count=1：扫描、持久读、重新扫描、认证/同源、失败保留、SSH 隔离通过（浏览器项默认跳过）。",
+        "node --test scripts/storage-usage-snapshot.test.cjs 与 node scripts/usage-analytics.test.cjs：通过。",
+        "AIDE_STORAGE_USAGE_BROWSER=1 go test ./internal/server -run ^TestStorageUsageBrowser$ -v -count=1：浏览器打开设置，未自动扫描，真实后端扫描后重载复用，模拟长扫进度和失败时旧结果仍可见。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "中英文用户指南说明快照、手动扫描、进度及测量边界。",
+      "evidence": [
+        "docs/user-guide.md",
+        "docs/en/user-guide.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "源码、生成运行时、测试和说明受控，浏览器只访问隔离测试服务。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本任务只开发和验证，不发布 Aide。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本次代码即可回到原行为；存储快照是可再生的版本化缓存，不参与工作区数据恢复。",
+  "handoff": "状态 GET 读取持久结果和暂态进度；手动 POST 启动单跑。大型真实工作区未作为测试输入，浏览器用夹具注入长扫和失败进度。"
+}
