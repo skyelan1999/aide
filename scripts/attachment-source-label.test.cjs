@@ -9,7 +9,7 @@ assert.ok(start >= 0 && end > start, 'renderAttachments definition must remain e
 
 const host = {children: [], replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); }};
 const elements = new Map([['attachment-chips', host]]);
-const state = {sources: [{id: 'docs-a', name: 'Design docs'}], attachments: [
+const state = {promptQuotes:[], sources: [{id: 'docs-a', name: 'Design docs'}], attachments: [
   {root: 'source', source: 'docs-a', path: '/shared/readme.md'},
   {root: 'source', source: 'missing-source', path: '/shared/readme.md', directory: true},
   {root: 'workspace', path: 'readme.md'},
