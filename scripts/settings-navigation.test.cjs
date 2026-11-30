@@ -18,10 +18,11 @@ test('all settings remain reachable exactly once in eight ordered groups',()=>{
  assert.equal(model.groups.find(group=>group.id==='system').pages.find(page=>page.id==='interface-tests').sectionId,'accessibility');
  assert.equal(model.groups.find(group=>group.id==='general').pages.some(page=>page.id==='interface-tests'),false);
  assert.deepEqual(model.groups.find(group=>group.id==='ai').pages.map(page=>page.id),['model-profiles','execution-policy','permissions','agent-management','computer-control']);
- assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['stats','active-usage','network-usage','storage-usage']);
+ assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['stats','active-usage','network-usage','storage-usage','conversation-insights']);
  assert.equal(model.groups.find(group=>group.id==='system').pages.some(page=>page.id==='stats'),false);
  assert.equal(navigation.resolve(model,'stats','').id,'stats');
  assert.deepEqual(navigation.search(model,'使用时长').map(item=>item.page.id),['active-usage']);
+ assert.deepEqual(navigation.search(model,'会话分析').map(item=>item.page.id),['conversation-insights']);
 });
 test('search finds pages by title and control while retaining group mapping',()=>{
  const model=navigation.build(schema);
