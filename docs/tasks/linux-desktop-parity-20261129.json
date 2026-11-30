@@ -1,0 +1,78 @@
+{
+  "id": "linux-desktop-parity-20261129",
+  "request": "把 Aide 在 macOS 已实现的能力同步适配到 Linux",
+  "baseline": "804be123e718e1cdae78273fcd4841faa9d97490",
+  "initial_status": "",
+  "acceptance": [
+    "Linux 图形环境可显式打开独立工作台，原有 start.sh、macOS Safari 路径不变。",
+    "按现有桌面引导核对本地容器和 HTTPS 证书，错误证书不载入。",
+    "Linux 可从 OpenAI 余额卡打开官网但不展示未同步金额；不移植 Safari 登录。",
+    "Ubuntu 启动包、全量包和离线导出把桌面启动脚本及私有引导一起打包。"
+  ],
+  "scope": [
+    "Linux 启动脚本、GTK/WebKitGTK 本地宿主和既有桌面引导复用。",
+    "Linux OpenAI 余额卡、相关包清单、文档与隔离测试。",
+    "系统生物识别、Wayland 电脑控制、自动官网余额同步另行适配；本轮不修改 macOS 或 Windows 宿主。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "先同步独立桌面启动与余额查看入口，不以手动官网入口冒充自动同步。",
+      "evidence": [
+        "docs/architecture/linux-desktop.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "GTK 3/WebKitGTK 4.1 隔离上下文复用私有桌面引导；仅加载核对后的本地 HTTPS。",
+      "evidence": [
+        "scripts/desktop-session.py",
+        "scripts/linux-desktop.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现 Linux 独立窗口、官方账单入口及包清单；保留浏览器入口和 macOS 原生路径。",
+      "evidence": [
+        "desktop.sh",
+        "scripts/package-release-assets.sh",
+        "scripts/aide.sh",
+        "internal/server/web/account-balance-pool.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Debian 12 ARM64 容器 Xvfb 真实引擎用隔离 HTTPS 夹具验收，正常证书完成页面 JavaScript 握手，错误指纹未收到任何 HTTP 请求。无真实 OpenAI 会话、Linux 物理桌面或发行包联调证据。",
+      "evidence": [
+        "xvfb-run -a /usr/bin/python3 /fixture/test_linux_desktop_native.py valid",
+        "xvfb-run -a /usr/bin/python3 /fixture/test_linux_desktop_native.py mismatch",
+        "python3 scripts/test_linux_desktop.py (4 passed)",
+        "node --test scripts/account-balance-pool.test.cjs (20 passed)"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "新增 Linux 桌面依赖、边界和回退说明，更新账单与离线使用方式。",
+      "evidence": [
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "定向审阅变更，不纳入依赖链接、容器或用户数据。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅专题适配，不触发正式发布或全量 Release。",
+      "evidence": [
+        "未发版"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "继续使用 bash start.sh；无需迁移数据。",
+  "handoff": "完成第一批 Linux 桌面等效适配。宿主真实 Docker 运行安装、物理 Linux 桌面及正式产物未验；另需专门设计 Linux 自动余额、Wayland 电脑控制和生物识别。"
+}

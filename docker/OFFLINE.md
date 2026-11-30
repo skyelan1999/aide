@@ -2,7 +2,7 @@
 
 将完整启动包解压到目标电脑的普通目录。需要 Docker Desktop / Docker Engine 与 Compose v2；应用、Go、Python、Node.js、文档解析与原生 CAD 运行时已包含在镜像中。包内 `docker-images/` 带有匹配镜像及 `SHA256SUMS`，首次启动从本地校验并导入，后续复用已导入的镜像，不构建、不拉取基础镜像、不在线安装 Python 依赖。
 
-macOS 双击 `start.command`；Windows 双击 `start.bat`；Ubuntu 执行 `bash start.sh`。启动器检查镜像与 Docker 引擎架构是否匹配，创建 workspace/context 目录和默认 `.env`。启动包没有 Dockerfile 或 Compose build 配置。保留包内镜像归档，可以在清理 Docker 镜像后再次本地导入。
+macOS 双击 `start.command`；Windows 双击 `start.bat`；Ubuntu 执行 `bash start.sh`。启动器检查镜像与 Docker 引擎架构是否匹配，创建 workspace/context 目录和默认 `.env`。启动包没有 Dockerfile 或 Compose build 配置。保留包内镜像归档，可以在清理 Docker 镜像后再次本地导入。Linux 图形桌面安装 GTK 3 和 WebKitGTK 4.1 后也可执行 `bash desktop.sh` 使用独立窗口；普通 `start.sh` 仍打开系统浏览器。
 
 通常在浏览器访问 https://localhost:8097。端口被占用时，启动器选择并保存下一个可用端口，终端显示实际端口。自签证书首次提示由使用者确认。桌面启动器自动打开携带本机登录令牌的页面；服务器可从应用容器 `/data/auth/access-token` 获取令牌，勿公开令牌。
 
