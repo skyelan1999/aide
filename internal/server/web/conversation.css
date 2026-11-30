@@ -248,11 +248,30 @@
 #timeline .run>.user-message{margin-bottom:12px}
 
 /* Quote actions are keyboard-reachable without hovering the transcript. */
-#timeline .session-quote-action{display:inline-flex;align-items:center;min-height:29px;margin:4px 0 0 8px;padding:2px 9px;font-size:12px;vertical-align:middle;white-space:nowrap}
-#timeline .session-quote-card{margin:6px 0;padding:6px 10px;background:var(--bubble-bg);border-inline-start:2px solid var(--accent);border-radius:5px;min-width:0;line-height:1.55}
-#timeline .session-quote-card-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px}
-#timeline .session-quote-card-header button{min-height:29px;padding:2px 7px;font-size:inherit}
-#timeline .session-quote-excerpt,#timeline .session-quote-user-copy{white-space:pre-wrap;overflow-wrap:anywhere}
+/* Reference controls: a light action icon, then attachment-style cards in the
+   composer and in sent messages. Untrusted excerpts remain plain text. */
+.session-quote-icon{width:17px;height:17px;display:block;flex:none;fill:currentColor}
+#timeline .session-quote-action{display:inline-grid;place-items:center;vertical-align:middle;width:30px;height:30px;min-width:30px;min-height:30px;padding:0;margin:0 0 0 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted)}
+#timeline .session-quote-action:hover,#timeline .session-quote-action:focus-visible{color:var(--accent);background:var(--bubble-bg);border-color:var(--line)}
+#timeline .session-quote-card,.composer-quote-chip{background:var(--bubble-bg);border:1px solid var(--line);border-radius:9px;min-width:0;max-width:100%;box-sizing:border-box}
+.composer-quote-chip{display:flex;align-items:flex-start;gap:2px;width:min(250px,100%);color:var(--text)}
+.composer-quote-chip:has(details[open]){width:min(450px,100%)}
+#timeline .session-quote-card{margin:6px 0;width:min(100%,420px)}
+.quote-tile-details{min-width:0;flex:1}
+.quote-tile-summary{display:block;cursor:pointer;list-style:none;border-radius:8px;padding:7px 9px;min-width:0}
+.quote-tile-summary::-webkit-details-marker{display:none}
+.quote-tile-summary:hover,.quote-tile-summary:focus-visible{background:var(--selected-alt)}
+.quote-tile-content{display:flex;align-items:center;gap:8px;min-width:0}
+.quote-tile-content>.session-quote-icon{width:25px;height:25px;padding:3px;border-radius:6px;box-sizing:border-box;background:var(--selected-alt);color:var(--accent)}
+.quote-tile-copy{display:grid;gap:2px;min-width:0}
+.quote-tile-label{font-size:11px;line-height:1.2;color:var(--text);font-weight:650}
+.quote-tile-preview{font-size:11px;line-height:1.3;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quote-tile-body{border-top:1px solid var(--line);padding:7px 9px;font-size:12px}
+.quote-tile-body .session-quote-excerpt{max-height:10em;overflow:auto}
+.quote-tile-body button{margin-top:6px}
+.composer-quote-chip .quote-chip-remove{flex:none;width:28px;height:31px;min-width:28px;min-height:31px;padding:0;margin:4px 3px 0 0;border-color:transparent;color:var(--muted);background:transparent}
+.composer-quote-chip .quote-chip-remove:hover,.composer-quote-chip .quote-chip-remove:focus-visible{color:var(--text);background:var(--selected-alt)}
+.session-quote-excerpt,#timeline .session-quote-user-copy{white-space:pre-wrap;overflow-wrap:anywhere}
 #timeline [data-quote-source]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
 /* Grouped review of the task's versioned file proposal. */

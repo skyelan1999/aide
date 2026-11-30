@@ -53,6 +53,10 @@ async function testSessionSelection() {
     t: key => key,
   };
   vm.createContext(context);
+  if (context.state) {
+    context.state.promptQuotes ||= [];
+    vm.runInContext(excerpt('function composerPromptValue(', 'function sessionQuoteSource('),context);
+  }
   vm.runInContext('const recoveryScope=()=>"test-workspace";'+excerpt('const chatDraftKey=', 'function persistChatDraft('), context);
   vm.runInContext(excerpt('const sessionSeq =', 'function closeStream()'), context);
 
@@ -156,6 +160,10 @@ async function testNavigationDraftPersistence() {
     api:async(url,options)=>options?.method==='PATCH'?{}:{id:url.split('/')[2].split('?')[0],runs:[]},
     t:k=>k, Promise};
   vm.createContext(context);
+  if (context.state) {
+    context.state.promptQuotes ||= [];
+    vm.runInContext(excerpt('function composerPromptValue(', 'function sessionQuoteSource('),context);
+  }
   vm.runInContext(excerpt('const chatDraftKey=','function recoveryFailure('),context);
   vm.runInContext(excerpt('function persistWorkspaceScene(', 'function restoreChatSelection('),context);
   vm.runInContext(excerpt('function cacheEmergencyChatDraft(', 'function scheduleChatRecovery('),context);
@@ -214,6 +222,7 @@ async function testSendSubmission() {
   const context = {
     recoveryScope:()=> 'workspace', chatDraftKey:id=>id, sessionDrafts:new Map(), chatContent:d=>JSON.stringify([d?.text||'',d?.attachments||[]]), recoveryFailure(){},
     state, $: id => nodes[id], window: {addEventListener() {}}, composerAutoReview: () => false, reconcileAvatarRun() {}, t: key => key, xiaomiDictation:{active:false,starting:false},
+    PROMPT_MAX_BYTES:20000, composerByteLength:text=>Buffer.byteLength(text),
     voice:{queuedOverride:null}, action: fn => fn, toast() {}, openSettings() {}, renderAttachments() {},
     cancelContextPreview() { cancels++; }, setSendMode() {},
     ensureContextCompactionWatch(sessionID) {
@@ -226,6 +235,10 @@ async function testSendSubmission() {
     selectSession() { return Promise.resolve(); },
   };
   vm.createContext(context);
+  if (context.state) {
+    context.state.promptQuotes ||= [];
+    vm.runInContext(excerpt('function composerPromptValue(', 'function sessionQuoteSource('),context);
+  }
   vm.runInContext(excerpt('function sessionModelPreferences(', 'function activeModel('), context);
   vm.runInContext(excerpt("$('task-form').onsubmit =", "$('queue-toggle')?.addEventListener"), context);
   const event = {preventDefault() {}};
@@ -280,7 +293,9 @@ async function testChatRecoveryChoices(){
     el:(tag,cls,text)=>new Element(tag,text),t:(key,...args)=>key.replace(/\{(\d+)\}/g,(_,i)=>args[i]),action:fn=>fn,
     recoveryFailure(e){throw e;},persistChatDraft:async()=>{saved++;},renderAttachments(){},restoreChatSelection(d){positions++;assert.equal(d.start,3);},scheduleContextPreview(){},Date};
   context.AideContinuity=context.window.AideContinuity;
-  vm.createContext(context);vm.runInContext(excerpt('let chatRecoverySeq=', 'function voiceAssistantDisplayName()'),context);
+  vm.createContext(context);state.promptQuotes=[];
+  vm.runInContext(excerpt('function composerPromptValue(', 'function sessionQuoteSource('),context);
+  vm.runInContext(excerpt('let chatRecoverySeq=', 'function voiceAssistantDisplayName()'),context);
   await context.refreshChatDraftChoices();
   let panel=find(form,'chat-recovery');assert.equal(panel.hidden,false);
   await panel.children[1].children[2].onclick();
