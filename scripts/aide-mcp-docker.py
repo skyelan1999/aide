@@ -72,7 +72,12 @@ def main():
     env.pop("AIDE_MCP_TOKEN", None)
     # Bind to the local desktop engine rather than inheriting any remote
     # active context or DOCKER_HOST override. Never use shell or an exec TTY.
-    docker_host = "npipe:////./pipe/dockerDesktopLinuxEngine" if os.name == "nt" else "unix:///var/run/docker.sock"
+    if os.name == "nt":
+        docker_host = "npipe:////./pipe/dockerDesktopLinuxEngine"
+    elif sys.platform == "darwin":
+        docker_host = "unix://" + os.path.join(os.path.expanduser("~"), ".docker", "run", "docker.sock")
+    else:
+        docker_host = "unix:///var/run/docker.sock"
     for key in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"):
         env.pop(key, None)
     proc = subprocess.Popen([docker, "--host", docker_host, "exec", "-i", sys.argv[1], "node", "-e", RELAY],

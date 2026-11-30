@@ -22,7 +22,7 @@ bearer_token_env_var = "AIDE_MCP_TOKEN"
 
 按实际端口替换地址。首次连接需在 Codex 运行环境验证当前 Aide 自签本机证书：先核对当前实例 `data/certs/cert.pem` 的指纹，再把该公有证书加入 Codex 所用信任库。不读取或分发私钥，不跳过 TLS 校验。WebView 已信任证书不等于 Codex 已信任。
 
-### Windows Docker Desktop
+### Windows / macOS Docker Desktop
 
 宿主发布到 `localhost` 的 Aide 服务在容器内可能看到桥接地址，直接 HTTP 数据面会拒绝，不能凭请求 Host 冒充本机。改用同一台电脑上的 Codex **STDIO** 模式和仓库的 [本机 Docker 适配器](../../scripts/aide-mcp-docker.py)。这会使用本机 Docker 的 `exec` 权限，只在你控制的、运行受信 Aide 镜像的本机容器使用。Python 和 Docker CLI 必须已安装；选择当前 Aide 的完整 64 位十六进制容器 ID，容器重建后更新 ID。
 
@@ -33,7 +33,7 @@ args = ["C:/absolute/path/aide-mcp-docker.py", "FULL_LOCAL_AIDE_CONTAINER_ID"]
 env_vars = ["AIDE_MCP_TOKEN"]
 ```
 
-适配器在本机 Docker Desktop Linux 引擎选定容器内连接固定的 `127.0.0.1:8080`，用该容器现有 `/data/certs/cert.pem` 校验 TLS；不调用 shell，不挂载 Docker 套接字到 Aide，不接受远程 Docker context，不通过参数或 Docker 环境传令牌。Linux 常规本机 Docker 的适配器固定访问 `/var/run/docker.sock`；未验证自定义端口、Rootless、非 Docker Desktop Windows 引擎或远程执行环境。
+适配器在本机 Docker Desktop Linux 引擎选定容器内连接固定的 `127.0.0.1:8080`，用该容器现有 `/data/certs/cert.pem` 校验 TLS；不调用 shell，不挂载 Docker 套接字到 Aide，不接受远程 Docker context，不通过参数或 Docker 环境传令牌。macOS Docker Desktop 固定访问当前用户的 `~/.docker/run/docker.sock`。Linux 常规本机 Docker 的适配器固定访问 `/var/run/docker.sock`；未验证自定义端口、Rootless、非 Docker Desktop Windows 引擎或远程执行环境。
 
 ## 协议与权限
 
