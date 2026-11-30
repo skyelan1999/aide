@@ -145,7 +145,7 @@ struct Desktop {
    if(FAILED(dialog->Show(window))){pending->put_Cancel(TRUE);return;}Ptr<IShellItem> item;if(FAILED(dialog->GetResult(item.put()))){pending->put_Cancel(TRUE);return;}
    LPWSTR path=nullptr;if(FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&path))){pending->put_Cancel(TRUE);return;}auto chosen=takeString(path);pending->put_ResultFilePath(chosen.c_str());return; });return S_OK;});
   downloads->add_DownloadStarting(download.get(),&token);
-  const wchar_t* viewerScript=LR"JS((()=>{if(window!==top||location.pathname!=='/'||location.search)return;
+  const wchar_t* viewerScript=LR"JS((()=>{if(window!==top||location.pathname!=='/'||location.search||!window.chrome?.webview||Object.prototype.hasOwnProperty.call(window,'AideNativeWorkbenchWindow'))return;
    let seq=800000000;const pending=new Map();
    chrome.webview.addEventListener('message',event=>{const m=event.data;if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);p.resolve(m.result);});
    const call=(operation,options)=>new Promise(resolve=>{const id=String(++seq);const timer=setTimeout(()=>{pending.delete(id);resolve({});},10000);pending.set(id,{resolve,timer});chrome.webview.postMessage({id,operation,options});});
@@ -154,6 +154,16 @@ struct Desktop {
   // NewWindowRequested transfers the new WebView's contents: all injected
   // scripts must be installed before set_NewWindow. Use one registration and
   // only complete the pending popup from its completion handler.
+  // A popup can inherit its first document before the target WebView starts
+  // document-created scripts. Reconcile the viewer-only bridge on the
+  // committed local workbench route, without injecting the biometric bridge.
+  auto viewerNavigation=callback<ICoreWebView2NavigationCompletedEventHandler,ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs*>([this,tab,viewerScript](ICoreWebView2* web,auto* args){
+   BOOL success=FALSE;if(tab->closed||FAILED(args->get_IsSuccess(&success))||!success)return S_OK;
+   LPWSTR raw=nullptr;if(FAILED(web->get_Source(&raw)))return S_OK;
+   const auto uri=takeString(raw);
+   if(workbenchRoot(uri,origin)&&uri.rfind(origin+L"/#pluginWorkbench=",0)==0)web->ExecuteScript(viewerScript,nullptr);
+   return S_OK;});
+  checked(tab->web->add_NavigationCompleted(viewerNavigation.get(),&token),"Native viewer navigation callback unavailable");
   const std::wstring bridges=std::wstring(viewerScript)+script;
   auto installed=callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([ready](HRESULT result,LPCWSTR){ready(SUCCEEDED(result));return S_OK;});
   checked(tab->web->AddScriptToExecuteOnDocumentCreated(bridges.c_str(),installed.get()),"Native bridge initialization failed");
