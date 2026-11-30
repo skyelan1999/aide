@@ -1671,7 +1671,7 @@ window.aideEnglish = {
     "现金余额": "Cash balance",
     "赠送额度": "Promotional credit",
     "剩余积分 {0} / {1}": "Credits remaining {0} / {1}",
-    "Linux 请在系统浏览器查看 OpenAI 官网余额，暂不自动同步。": "On Linux, view your OpenAI balance in the system browser. Automatic syncing is not available.",
+    "请在系统浏览器查看 OpenAI 官网余额，暂不自动同步。": "View your OpenAI balance in the system browser. Automatic syncing is not available.",
     "手动打开官网 ↗": "Open the website manually ↗",
     "未能自动打开 Safari。可手动打开官网并使用 Safari 独立窗口，然后重试读取。": "Could not open Safari automatically. Open the website in a separate Safari window, then retry.",
     "套餐余额不可查": "Plan quota unavailable",

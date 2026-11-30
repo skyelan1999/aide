@@ -150,21 +150,24 @@
         catch {
             return preference(null, c);
         } };
-        const isLinuxClient = /^Linux(?:\s|$)/.test(root.navigator?.platform || '')
-            && !/Android/i.test(root.navigator?.userAgent || '') || root.navigator?.userAgentData?.platform === 'Linux';
+        const clientPlatform = root.navigator?.platform || '';
+        const clientHintPlatform = root.navigator?.userAgentData?.platform;
+        const isWindowsClient = clientHintPlatform === 'Windows' || /^Win(?:32|64|dows)$/.test(clientPlatform);
+        const isLinuxClient = clientHintPlatform === 'Linux' || (/^Linux(?:\s|$)/.test(clientPlatform)
+            && !/Android/i.test(root.navigator?.userAgent || ''));
+        const manualOpenAIBilling = (page) => (isLinuxClient || isWindowsClient) && isOpenAIBillingPage(page?.url);
         function pageControls(account, page) {
             account.pagePanel.replaceChildren();
             account.pagePanel.hidden = !page;
             if (!page)
                 return;
-            // Linux has no Safari host bridge. Open the declared official page without
-            // preparing a source or exposing a stale automatic balance from another host.
-            if (isLinuxClient && isOpenAIBillingPage(page.url)) {
+            // Without a Safari host bridge, open the exact official page on user click.
+            if (manualOpenAIBilling(page)) {
                 const manual = node('a', 'balance-pool-action', t('手动打开官网 ↗'));
                 manual.href = page.url;
                 manual.target = '_blank';
                 manual.rel = 'noopener noreferrer';
-                account.pagePanel.append(node('p', 'balance-pool-caption', t('Linux 请在系统浏览器查看 OpenAI 官网余额，暂不自动同步。')), manual);
+                account.pagePanel.append(node('p', 'balance-pool-caption', t('请在系统浏览器查看 OpenAI 官网余额，暂不自动同步。')), manual);
                 return;
             }
             const post = async (action, extra = {}) => api('/provider-page-balance', { method: 'POST', body: JSON.stringify({ providerId: account.provider.id, keyId: account.key.id, action, ...extra }), signal: controller.signal });
@@ -348,7 +351,7 @@
                     throw new Error('identity mismatch');
                 account.source.textContent = typeof result.supporter === 'string' ? t('来自插件：{0}', result.supporter.slice(0, 128)) : '';
                 pageControls(account, result.pageBalance);
-                if (isLinuxClient && isOpenAIBillingPage(result.pageBalance?.url)) {
+                if (manualOpenAIBilling(result.pageBalance)) {
                     account.last = null;
                     account.gauges = [];
                     account.stale = false;
