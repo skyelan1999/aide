@@ -13,12 +13,12 @@ import sys
 
 from gi import require_version
 require_version('Gtk', '3.0')
-from gi.repository import GLib, Gtk
+from gi.repository import Gio, GLib, Gtk
 
 
 def main():
     mode = sys.argv[1]
-    assert mode in ('valid', 'mismatch', 'settings')
+    assert mode in ('valid', 'mismatch', 'settings', 'notifications')
     sys.argv[1:] = []
     spec = util.spec_from_file_location('desktop', Path(__file__).with_name('linux-desktop.py'))
     desktop = util.module_from_spec(spec)
@@ -31,6 +31,9 @@ def main():
     selected_names = []
     settings_init = Path(__file__).resolve().parent.parent / 'internal/server/web/settings-init.js'
     token = 'fake-fixture-token-12345'
+    permissions = []
+    notices = []
+    consent_calls = []
 
     def stop():
         Gtk.main_quit()
@@ -42,6 +45,22 @@ def main():
             if self.path == '/ready':
                 observed_ready.set()
                 GLib.idle_add(stop)
+            if mode == 'notifications':
+                if self.path.startswith('/permission/'):
+                    permissions.append(self.path.removeprefix('/permission/'))
+                    self.respond(b'OK', 'text/plain')
+                    return
+                # Use the same bridge and permission state as the message center.
+                self.respond(b'''<!doctype html><meta charset=utf-8>
+                    <button style="display:block;width:100vw;height:100vh;margin:0" onclick="testNotification()">Request</button><script>
+                    async function testNotification(){
+                      const bridge = window.aideLinuxNotifications;
+                      const granted = bridge.granted || await bridge.request();
+                      if (granted) await bridge.show('<unsafe>& preview');
+                      await fetch('/permission/' + (granted ? 'granted' : 'denied'));
+                    }
+                    </script>''', 'text/html')
+                return
             if mode == 'settings':
                 if self.path == '/prefs-confirmed':
                     seen.append('prefs-confirmed')
@@ -105,6 +124,87 @@ def main():
                     rejected.append(True)
                     return stop()
                 return True
+
+            if mode == 'notifications':
+                prefs = Path(tmp) / 'private' / 'ui.json'
+                desktop.preferences_path = lambda: prefs
+                grant = prefs.with_name('notification-origin')
+                origin = desktop.session_info()['origin']
+
+                def respond_to_dialog():
+                    for window in Gtk.Window.list_toplevels():
+                        if isinstance(window, Gtk.MessageDialog) and window.get_visible():
+                            consent_calls.append(current_phase[0])
+                            window.response(Gtk.ResponseType.ACCEPT if current_phase[0] == 'allow'
+                                            else Gtk.ResponseType.CANCEL)
+                    return True
+
+                bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+                xml = '''<node><interface name="org.freedesktop.Notifications">
+                  <method name="Notify"><arg type="s"/><arg type="u"/><arg type="s"/>
+                  <arg type="s"/><arg type="s"/><arg type="as"/><arg type="a{sv}"/>
+                  <arg type="i"/><arg type="u" direction="out"/></method></interface></node>'''
+                iface = Gio.DBusNodeInfo.new_for_xml(xml)
+
+                def record(_connection, _sender, _path, _iface, _method, params, invocation):
+                    notices.append(params.unpack())
+                    invocation.return_value(GLib.Variant('(u)', (len(notices),)))
+
+                object_id = bus.register_object('/org/freedesktop/Notifications',
+                                                iface.interfaces[0], record, None, None)
+                result = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus',
+                                       'org.freedesktop.DBus', 'RequestName',
+                                       GLib.Variant('(su)', ('org.freedesktop.Notifications', 4)),
+                                       GLib.VariantType.new('(u)'), Gio.DBusCallFlags.NONE, 2000, None)
+                assert result.unpack() == (1,), result
+
+                def await_notice():
+                    expected = {'deny': (1, 0), 'allow': (2, 1), 'restore': (3, 2),
+                                'wrong-origin': (4, 2)}[current_phase[0]]
+                    if (len(permissions), len(notices)) != expected:
+                        return True
+                    for window in Gtk.Window.list_toplevels():
+                        if window.get_title() == 'Aide · AI Workspace':
+                            window.destroy()
+                            return False
+                    return True
+
+                def click_fixture():
+                    for window in Gtk.Window.list_toplevels():
+                        child = window.get_child()
+                        if child and hasattr(child, 'is_loading') and not child.is_loading() and child.get_uri():
+                            subprocess.run(['xdotool', 'mousemove', '80', '80', 'click', '1'], check=True)
+                            return False
+                    return True
+
+                for phase in ('deny', 'allow', 'restore', 'wrong-origin'):
+                    current_phase[0] = phase
+                    if phase == 'wrong-origin':
+                        grant.write_text('https://localhost:1\n', encoding='ascii')
+                    dialog_tick = GLib.timeout_add(100, respond_to_dialog)
+                    click = GLib.timeout_add(500, click_fixture)
+                    tick = GLib.timeout_add(100, await_notice)
+                    stop_task = GLib.timeout_add_seconds(8, stop)
+                    assert desktop.main() == 0
+                    for source in (dialog_tick, click, tick, stop_task):
+                        if GLib.MainContext.default().find_source_by_id(source):
+                            GLib.source_remove(source)
+                    for window in Gtk.Window.list_toplevels():
+                        if window.get_title() == 'Aide · AI Workspace':
+                            window.destroy()
+                    if phase == 'deny':
+                        assert not grant.exists()
+                    if phase == 'allow':
+                        assert desktop.notification_granted(grant, origin), (permissions, consent_calls, notices)
+                assert permissions == ['denied', 'granted', 'granted', 'denied'], permissions
+                assert consent_calls == ['deny', 'allow', 'wrong-origin'], consent_calls
+                assert len(notices) == 2, notices
+                for app, replaced, icon, title, body, actions, hints, timeout in notices:
+                    assert (app, replaced, icon, title, body, actions, hints, timeout) == (
+                        'Aide', 0, '', 'Aide', '&lt;unsafe&gt;&amp; preview', [], {'transient': True}, 5000)
+                bus.unregister_object(object_id)
+                print('PASS GTK/WebKitGTK notification consent, persistence and D-Bus delivery')
+                return
 
             if mode == 'settings':
                 prefs = Path(tmp) / 'private' / 'ui.json'
