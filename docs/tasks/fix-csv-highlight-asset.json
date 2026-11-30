@@ -1,0 +1,75 @@
+{
+  "id": "fix-csv-highlight-asset",
+  "request": "本地 Aide 显示 AIDE-WEB-ASSET: csv.min.js",
+  "baseline": "c3b10b694cce6d2285a180a5676f5a4b6a31a1e1",
+  "initial_status": "Isolated clean worktree; runtime examined read-only.",
+  "acceptance": [
+    "Do not request unbundled CSV or unknown grammar scripts.",
+    "Retain exact raw text and lazy loading of bundled grammars.",
+    "Do not mask genuine asset failures."
+  ],
+  "scope": [
+    "Markdown code decoration and grammar loader; targeted checks."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Bundled vs unsupported grammar behavior separated; diagnostics stay enabled.",
+      "evidence": [
+        "GitHub issue #1030",
+        "Bundled vs unsupported grammar behavior separated; diagnostics stay enabled."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Local allowlist, checked against the bundled grammar directory.",
+      "evidence": [
+        "GitHub issue #1030",
+        "Local allowlist, checked against the bundled grammar directory."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Skip unsupported languages; regenerate JS and renew HTML asset cache key.",
+      "evidence": [
+        "GitHub issue #1030",
+        "Skip unsupported languages; regenerate JS and renew HTML asset cache key."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Windows runtime returned 404 for optional csv.min.js while homepage and cmake.min.js returned 200. Chromium isolated before/after: 404 and AIDE-WEB-ASSET before, neither after; text preserved and CMake still highlighted. Six Node tests and TypeScript passed.",
+      "evidence": [
+        "GitHub issue #1030",
+        "Windows runtime returned 404 for optional csv.min.js while homepage and cmake.min.js returned 200. Chromium isolated before/after: 404 and AIDE-WEB-ASSET before, neither after; text preserved and CMake still highlighted. Six Node tests and TypeScript passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Scope and regression evidence captured here.",
+      "evidence": [
+        "GitHub issue #1030",
+        "Scope and regression evidence captured here."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "git diff --check.",
+      "evidence": [
+        "GitHub issue #1030",
+        "git diff --check."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Branch/PR only; no deployment or changes to the active Windows container.",
+      "evidence": [
+        "GitHub issue #1030",
+        "Branch/PR only; no deployment or changes to the active Windows container."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the Markdown-loader change; no data migration.",
+  "handoff": "Patch verified in isolated Chromium; not deployed to the affected Windows instance."
+}
