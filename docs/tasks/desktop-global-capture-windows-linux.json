@@ -1,0 +1,77 @@
+{
+  "id": "desktop-global-capture-windows-linux",
+  "request": "后面这个功能windows和linux也要做适配：全局截屏到 Aide",
+  "baseline": "270fd22594be73a269b231ebffc79ceb598539f8",
+  "initial_status": "Clean baseline before task-specific edits; other analytics work isolated.",
+  "acceptance": [
+    "Off by default; double Shift or Ctrl on supported Windows or Linux X11 only after enabling locally.",
+    "Capture only the eligible foreground window. Keep source and destination stable and use the existing one-use draft ticket.",
+    "Attach PNG and metadata to the active draft, never automatically send. Unsupported Wayland and web-only clients show a limitation."
+  ],
+  "scope": [
+    "Windows native launcher + gesture policy",
+    "Linux GTK/WebKit launcher for local X11",
+    "Shared settings/draft bridge and docs; macOS behavior preserved"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Desktop parity for the existing native feature.",
+      "evidence": [
+        "User request and the Settings > General > Shortcuts screenshot"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Reuse the browser draft guards; native capture via Windows window rendering or X11 Composite; no whole-screen fallback.",
+      "evidence": [
+        "Existing desktop capture bridge and native platform contract"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Added Windows and X11 capture and platform-specific settings.",
+      "evidence": [
+        "Desktop launchers and shared renderer"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Focused tests, Mac native gesture regressions, actual isolated X11 window capture, and Chromium settings with synthetic bridges pass. Real Windows gesture-to-draft and representative Linux window-manager verification remain manual.",
+      "evidence": [
+        "node scripts/desktop-capture.test.cjs: original draft/lock/navigation safeguards",
+        "python3 scripts/test_macos_desktop.py -v: 15 passed, including Swift double-modifier and capture geometry regressions",
+        "python3 scripts/test_windows_desktop.py: 3 passed; portable gesture checks do not claim Win32 execution",
+        "AIDE_TEST_ISOLATED_X11=1 python3 scripts/test_linux_desktop.py -v: 11 passed inside a disposable Xvfb display, including exact target PNG pixels despite window overlap and rejection of stale foreground state",
+        "Chromium reported correct Mac, Windows, X11, unsupported Wayland and browser-only settings using isolated native fixtures",
+        "TypeScript, localization and documentation checks passed",
+        "Pinned Zig/WebView2 and Go 1.26 native desktop cross-build produced a PE32+ Windows AMD64 launcher; physical shortcut-to-draft remains unverified"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented differences and supported launch modes.",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Scoped diff checked; no production instances or host configuration modified.",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Feature development only. No host release or installation.",
+      "evidence": [
+        "No full release requested"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Disable the shortcut in Aide settings, or revert this task and rebuild the native launcher.",
+  "handoff": "Verify a normal foreground window reaches the draft, never auto-sends, and fails closed across locking or app switching on a real Windows desktop. Linux native pixel capture was verified in isolated Xvfb; verify physical shortcut with the intended X11 desktop/window manager. Wayland/XWayland are not supported."
+}

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Native GTK/WebKitGTK window for a verified local Aide installation."""
 
+import base64
+import ctypes as C
+from datetime import datetime, timezone
 import hashlib
 from html import escape
 import importlib.util
@@ -286,6 +289,559 @@ def preference_script(origin, saved):
                    json.dumps(UI_FLAGS), json.dumps(KEYBINDINGS), json.dumps(KEY_SHAPE))
 
 
+# Window-only capture is intentionally unavailable through XWayland. The
+# compositor owns global input permissions and foreground window selection.
+def local_x11_name(name, env):
+    return (env.get('XDG_SESSION_TYPE', '').lower() != 'wayland'
+            and not env.get('WAYLAND_DISPLAY')
+            and bool(re.fullmatch(r'(?:unix/)?:[0-9]+(?:\.[0-9]+)?', name or '')))
+
+
+class CaptureGesture:
+    """Only two isolated modifier press/release pairs produce a capture."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.ready = False
+        self.down = None
+        self.first = None
+
+    def update(self, state, now, target):
+        if not self.ready or state == 'other' or not target:
+            self.down = self.first = None
+            self.ready = state == 'clear' and bool(target)
+            return False
+        if self.down and self.down[1] != target:
+            self.reset()
+            return False
+        if self.first and (now - self.first[0] > .8 or self.first[1] != target):
+            self.first = None
+        if state == 'modifier':
+            if self.down is None:
+                self.down = (now, target)
+            return False
+        if self.down is None:
+            return False
+        short = now - self.down[0] <= .4
+        self.down = None
+        if not short:
+            self.first = None
+            return False
+        if self.first:
+            self.reset()  # A third tap cannot form an overlapping double tap.
+            return True
+        self.first = (now, target)
+        return False
+
+
+def capture_key_state(bitmap, codes, button_down=False):
+    # A transient bitmask only: never retain, log or expose key identities.
+    # Other keys/buttons merely cancel the pending gesture.
+    if button_down:
+        return 'other'
+    bits = int.from_bytes(bitmap, 'little')
+    if not bits:
+        return 'clear'
+    return 'modifier' if bits.bit_count() == 1 and any(bits == 1 << k for k in codes) else 'other'
+
+
+def bind(lib, name, result, *args):
+    fn = getattr(lib, name)
+    fn.restype, fn.argtypes = result, args
+    return fn
+
+
+class X11CaptureDisplay:
+    def __init__(self, name):
+        if not local_x11_name(name, os.environ):
+            raise OSError('Native X11 desktop required')
+        self.x11 = C.CDLL('libX11.so.6')
+        self.composite = C.CDLL('libXcomposite.so.1')
+        self.P, self.U, self.I = C.c_void_p, C.c_ulong, C.c_int
+        self.x = lambda n, r, *a: bind(self.x11, n, r, *a)
+        P, U, I = self.P, self.U, self.I
+        self.display = self.x('XOpenDisplay', P, C.c_char_p)(name.encode('ascii'))
+        if not self.display:
+            raise OSError('Cannot open local X11 display')
+        try:
+            major, minor = I(), I()
+            query = bind(self.composite, 'XCompositeQueryVersion', I, P, C.POINTER(I), C.POINTER(I))
+            if not query(self.display, C.byref(major), C.byref(minor)) or (major.value, minor.value) < (0, 2):
+                raise OSError('X11 Composite extension unavailable')
+            self.root = self.x('XDefaultRootWindow', U, P)(self.display)
+            intern = self.x('XInternAtom', U, P, C.c_char_p, I)
+            self.atoms = {key: intern(self.display, key.encode('ascii'), 0) for key in
+                          ('_NET_ACTIVE_WINDOW', '_NET_WM_PID', '_NET_WM_NAME', 'UTF8_STRING', 'WM_NAME',
+                           'WM_CLASS', '_NET_WM_WINDOW_TYPE', '_NET_WM_WINDOW_TYPE_NORMAL',
+                           '_NET_WM_WINDOW_TYPE_DIALOG')}
+            self.get_property = self.x('XGetWindowProperty', I, P, U, U, C.c_long, C.c_long, I, U,
+                                       C.POINTER(U), C.POINTER(I), C.POINTER(U), C.POINTER(U), C.POINTER(P))
+            self.free = self.x('XFree', I, P)
+            self.keymap = self.x('XQueryKeymap', I, P, P)
+            self.pointer = self.x('XQueryPointer', I, P, U, C.POINTER(U), C.POINTER(U),
+                                  *([C.POINTER(I)] * 4), C.POINTER(C.c_uint))
+            keycode = self.x('XKeysymToKeycode', C.c_ubyte, P, U)
+            self.codes = {modifier: [code for symbol in symbols if (code := keycode(self.display, symbol))]
+                          for modifier, symbols in {'shift': (0xffe1, 0xffe2), 'control': (0xffe3, 0xffe4)}.items()}
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        if self.display:
+            self.x('XCloseDisplay', self.I, self.P)(self.display)
+            self.display = None
+
+    def prop(self, window, key, expected_type, expected_format):
+        P, U, I = self.P, self.U, self.I
+        out, actual, form, count, rest = P(), U(), I(), U(), U()
+        try:
+            rc = self.get_property(self.display, window, self.atoms[key], 0, 512, 0, expected_type,
+                                   C.byref(actual), C.byref(form), C.byref(count), C.byref(rest), C.byref(out))
+            if rc or actual.value != expected_type or form.value != expected_format or not out:
+                return None
+            if form.value == 32 and not rest.value and count.value <= 32:
+                return tuple(C.cast(out, C.POINTER(U))[i] for i in range(count.value))
+            if form.value == 8 and count.value <= 2048:
+                return C.string_at(out, count.value)
+            return None
+        finally:
+            if out:
+                self.free(out)
+
+    def active(self):
+        value = self.prop(self.root, '_NET_ACTIVE_WINDOW', 33, 32)  # WINDOW
+        return value[0] if value and len(value) == 1 and value[0] != self.root else 0
+
+    def key_state(self, modifier):
+        P, U, I = self.P, self.U, self.I
+        bitmap = C.create_string_buffer(32)
+        self.keymap(self.display, bitmap)
+        root, child, mask = U(), U(), C.c_uint()
+        values = [I() for _ in range(4)]
+        self.pointer(self.display, self.root, C.byref(root), C.byref(child),
+                     *(C.byref(v) for v in values), C.byref(mask))
+        return capture_key_state(bitmap.raw, self.codes[modifier], mask.value & 0x1f00)
+
+    def has_focus(self, target):
+        P, U, I = self.P, self.U, self.I
+        focus, revert = U(), I()
+        self.x('XGetInputFocus', I, P, C.POINTER(U), C.POINTER(I))(
+            self.display, C.byref(focus), C.byref(revert))
+        tree = self.x('XQueryTree', I, P, U, C.POINTER(U), C.POINTER(U),
+                      C.POINTER(P), C.POINTER(C.c_uint))
+        for _ in range(16):
+            if focus.value == target:
+                return True
+            if focus.value in (0, 1, self.root):
+                break
+            root, parent, children, count = U(), U(), P(), C.c_uint()
+            ok = tree(self.display, focus, C.byref(root), C.byref(parent), C.byref(children), C.byref(count))
+            if children:
+                self.free(children)
+            if not ok or parent.value == focus.value:
+                break
+            focus = parent
+        return False
+
+
+def x11_capture_window(display, target, own_pid):
+    """Runs in a short-lived process: Xlib's protocol error handler is global."""
+    x = display.x
+    d, P, U, I = display.display, display.P, display.U, display.I
+    if display.active() != target or not display.has_focus(target):
+        raise OSError('Foreground window changed')
+    pid = display.prop(target, '_NET_WM_PID', 6, 32)  # CARDINAL
+    types = display.prop(target, '_NET_WM_WINDOW_TYPE', 4, 32)  # ATOM
+    allowed = (display.atoms['_NET_WM_WINDOW_TYPE_NORMAL'], display.atoms['_NET_WM_WINDOW_TYPE_DIALOG'])
+    if (not pid or len(pid) != 1 or pid[0] in (0, own_pid)
+            or (types is not None and (not types or types[0] not in allowed))):
+        raise OSError('No eligible foreground application window')
+
+    def as_text(value):
+        return (value or b'').decode('utf-8', errors='replace')[:500]
+
+    title = as_text(display.prop(target, '_NET_WM_NAME', display.atoms['UTF8_STRING'], 8)
+                    or display.prop(target, 'WM_NAME', 31, 8))
+    names = (display.prop(target, 'WM_CLASS', 31, 8) or b'').split(b'\x00')
+    app = as_text((names[1] if len(names) > 1 else b'') or names[0]) or 'App'
+    # Obtain the application's off-screen pixmap; never sample the root or
+    # the composited desktop. Temporarily request automatic compositing only
+    # if the WM did not already redirect this window.
+    error_seen = False
+    failure = C.CFUNCTYPE(I, P, P)
+
+    @failure
+    def trap(*_):
+        nonlocal error_seen
+        error_seen = True
+        return 0
+
+    set_error = x('XSetErrorHandler', P, P)
+    sync = x('XSync', I, P, I)
+    previous = set_error(C.cast(trap, P))
+    free_pixmap = x('XFreePixmap', I, P, U)
+    pixmap = 0
+    redirect = False
+    try:
+        name = bind(display.composite, 'XCompositeNameWindowPixmap', U, P, U)
+        pixmap = name(d, target)
+        sync(d, 0)
+        if not pixmap or error_seen:
+            pixmap, error_seen = 0, False
+            bind(display.composite, 'XCompositeRedirectWindow', None, P, U, I)(d, target, 0)
+            sync(d, 0)
+            if error_seen:
+                raise OSError('Window capture unavailable')
+            redirect = True
+            pixmap = name(d, target)
+            sync(d, 0)
+        if not pixmap or error_seen:
+            pixmap = 0
+            raise OSError('Window capture unavailable')
+        class Attributes(C.Structure):
+            # Exact XWindowAttributes ABI (Xlib.h), including alignment.
+            _fields_ = [(key, I) for key in ('x', 'y', 'width', 'height', 'border_width', 'depth')] + [
+                ('visual', P), ('root', U), ('window_class', I), ('bit_gravity', I),
+                ('win_gravity', I), ('backing_store', I), ('backing_planes', U),
+                ('backing_pixel', U), ('save_under', I), ('colormap', U), ('map_installed', I),
+                ('map_state', I), ('all_event_masks', C.c_long), ('your_event_mask', C.c_long),
+                ('do_not_propagate_mask', C.c_long), ('override_redirect', I), ('screen', P)]
+        attrs = Attributes()
+        geom = x('XGetGeometry', I, P, U, C.POINTER(U), C.POINTER(I), C.POINTER(I),
+                 *([C.POINTER(C.c_uint)] * 4))
+        root, xx, yy = U(), I(), I()
+        w, h, border, depth = (C.c_uint() for _ in range(4))
+        if not x('XGetWindowAttributes', I, P, U, C.POINTER(Attributes))(d, target, C.byref(attrs)):
+            raise OSError('Foreground window is gone')
+        if (not geom(d, pixmap, C.byref(root), C.byref(xx), C.byref(yy), C.byref(w), C.byref(h),
+                     C.byref(border), C.byref(depth)) or not attrs.visual or depth.value != attrs.depth
+                or attrs.map_state != 2 or attrs.window_class != 1 or attrs.override_redirect
+                or min(w.value, h.value) < 2 or max(w.value, h.value) > 8192
+                or w.value * h.value > 24_000_000 or error_seen):
+            raise OSError('Foreground window cannot be captured safely')
+        png, width, height = capture_x11_pixmap(d, pixmap, attrs.visual, w.value, h.value)
+        if error_seen or display.active() != target or not display.has_focus(target):
+            raise OSError('Foreground window changed')
+        return dict(imageBase64=base64.b64encode(png).decode('ascii'), app=app,
+                    bundleId='', windowTitle=title, capturedAt=datetime.now(timezone.utc).isoformat(),
+                    pixelWidth=width, pixelHeight=height)
+    finally:
+        if pixmap:
+            free_pixmap(d, pixmap)
+        if redirect:
+            bind(display.composite, 'XCompositeUnredirectWindow', None, P, U, I)(d, target, 0)
+        sync(d, 0)
+        set_error(previous)
+
+
+def capture_x11_pixmap(display, pixmap, visual, width, height):
+    cairo = C.CDLL('libcairo.so.2')
+    f = lambda n, r, *a: bind(cairo, 'cairo_' + n, r, *a)
+    P, I, D, U = C.c_void_p, C.c_int, C.c_double, C.c_ulong
+    source = f('xlib_surface_create', P, P, U, P, I, I)(display, pixmap, visual, width, height)
+    scale = min(1, 2560 / max(width, height))
+    w, h = max(1, int(width * scale)), max(1, int(height * scale))
+    image = f('image_surface_create', P, I, I, I)(0, w, h)  # ARGB32
+    cr = f('create', P, P)(image)
+    try:
+        f('scale', None, P, D, D)(cr, scale, scale)
+        f('set_operator', None, P, I)(cr, 1)  # SOURCE
+        f('set_source_surface', None, P, P, D, D)(cr, source, 0, 0)
+        f('paint', None, P)(cr)
+        if f('status', I, P)(cr):
+            raise OSError('X11 window rendering failed')
+        contents = bytearray()
+        writer = C.CFUNCTYPE(I, P, P, C.c_uint)
+
+        @writer
+        def write(_, data, size):
+            if len(contents) + size > 16 * 1024 * 1024:
+                return 11  # CAIRO_STATUS_WRITE_ERROR
+            contents.extend(C.string_at(data, size))
+            return 0
+
+        if f('surface_write_to_png_stream', I, P, writer, P)(image, write, None):
+            raise OSError('PNG encoding failed or capture exceeds its size limit')
+        return contents, w, h
+    finally:
+        f('destroy', None, P)(cr)
+        destroy = f('surface_destroy', None, P)
+        destroy(image)
+        destroy(source)
+
+
+def x11_capture_subprocess(name, target, own_pid):
+    # Keep image bytes in memory only. No external screenshot tools or root
+    # captures; the child exits on X protocol/transport failure.
+    command = ('import runpy,sys,json; m=runpy.run_path(sys.argv[1]); '
+               'd=m["X11CaptureDisplay"](sys.argv[2]); '
+               'print(json.dumps(m["x11_capture_window"](d,int(sys.argv[3]),int(sys.argv[4]))))')
+    result = subprocess.run([sys.executable, '-I', '-c', command, str(Path(__file__).resolve()),
+                             name, str(target), str(own_pid)], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True)
+    return json.loads(result.stdout) if len(result.stdout) <= 24 * 1024 * 1024 else None
+
+
+def read_capture_preferences(path):
+    try:
+        with path.open('rb') as source:
+            value = json.loads(source.read(512))
+        if (isinstance(value, dict) and type(value.get('enabled')) is bool
+                and value.get('modifier') in ('shift', 'control')):
+            return value['enabled'], value['modifier']
+    except (OSError, ValueError):
+        pass
+    return False, 'shift'
+
+
+def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
+                      origin, path, is_closed):
+    manager = view.get_user_content_manager()
+    register = getattr(manager, 'register_script_message_handler_with_reply', None)
+    if (register is None or not hasattr(view, 'call_async_javascript_function')
+            or not register('aideLinuxCapture', None)):
+        return
+    gdk = Gdk.Display.get_default()
+    name = gdk.get_name() if gdk else ''
+    x11 = None
+    unsupported_reason = 'x11-required'
+    # Check both the actual GTK backend and the containing desktop session.
+    # Forcing GDK_BACKEND=x11 within Wayland does not opt into X11 capture.
+    if gdk and gdk.__gtype__.name == 'GdkX11Display' and local_x11_name(name, os.environ):
+        try:
+            x11 = X11CaptureDisplay(name)
+            unsupported_reason = ''
+        except OSError:
+            unsupported_reason = 'x11-capture-unavailable'
+    enabled, modifier = read_capture_preferences(path)
+    nonce = secrets.token_hex(24)
+    consent_pending = False
+    last_result = ''
+    events, triggers = 0, 0
+    gesture = CaptureGesture()
+    monitor = None
+    generation = 0
+    busy = False
+    last_state = 'clear'
+
+    def same_page():
+        uri = view.get_uri() or ''
+        return not is_closed() and local_uri(uri, origin) and urlsplit(uri).path == '/'
+
+    def status():
+        return dict(platform='linux', supported=x11 is not None, unsupportedReason=unsupported_reason,
+                    enabled=enabled and x11 is not None, modifier=modifier, accessibility=x11 is not None,
+                    screenRecording=x11 is not None, listening=monitor is not None,
+                    lastResult=last_result, modifierEvents=events, triggerCount=triggers)
+
+    def call(script, arguments, callback):
+        view.call_async_javascript_function(script, -1, arguments, None, None, None, callback, None)
+
+    def capture(target):
+        nonlocal busy, last_result
+        if busy or not enabled or not same_page() or window.is_active():
+            return
+        original = view.get_uri()
+        epoch = generation
+        busy = True
+        last_result = 'Capturing'
+
+        def valid():
+            return (enabled and generation == epoch and same_page() and view.get_uri() == original)
+
+        def completed(result):
+            nonlocal busy, last_result
+            if not result or not valid():
+                busy = False
+                last_result = 'Capture cancelled or foreground changed'
+                return False
+            payload, timestamp = result
+            # Rise only after capturing the foreground; `present()` is best
+            # effort subject to the window manager’s focus-stealing policy.
+            window.deiconify()
+            window.present_with_time(timestamp)
+
+            def attached(source, reply, *_):
+                nonlocal busy, last_result
+                busy = False
+                try:
+                    value = source.call_async_javascript_function_finish(reply)
+                    accepted = value.is_boolean() and value.to_boolean()
+                except (AttributeError, GLib.Error):
+                    accepted = False
+                last_result = 'Attached' if accepted else 'Capture draft was not accepted'
+
+            args = GLib.Variant('a{sv}', {'payloadJSON': GLib.Variant('s', json.dumps(payload))})
+            call("return await window.AideDesktopCapture?.receive(JSON.parse(payloadJSON))", args, attached)
+            return False
+
+        def prepared(source, reply, *_):
+            nonlocal busy, last_result
+            try:
+                value = source.call_async_javascript_function_finish(reply)
+                ticket = value.to_string() if value.is_string() else ''
+            except (AttributeError, GLib.Error):
+                ticket = ''
+            if not valid() or not re.fullmatch(r'[0-9a-f-]{36}', ticket):
+                busy = False
+                last_result = 'Unlock Aide and open a workspace before capturing'
+                return
+            # The worker independently rechecks focus before and after reading
+            # the pixmap. It receives no origin, preferences, ticket or token.
+            # X server time prevents focus-stealing prevention from treating
+            # this deliberate gesture as an un-timestamped programmatic raise.
+            # A timestamp query itself need not change focus.
+            timestamp = Gdk.CURRENT_TIME
+            if window.get_window() is not None:
+                try:
+                    from gi.repository import GdkX11
+                    timestamp = GdkX11.x11_get_server_time(window.get_window())
+                except (ImportError, TypeError, GLib.Error):
+                    pass
+
+            def collect():
+                try:
+                    payload = x11_capture_subprocess(name, target, os.getpid())
+                    if payload:
+                        payload['ticket'] = ticket
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    payload = None
+                GLib.idle_add(completed, (payload, timestamp) if payload else None)
+
+            threading.Thread(target=collect, daemon=True).start()
+
+        call('return window.AideDesktopCapture?.prepare() ?? null', None, prepared)
+
+    def check_keys():
+        nonlocal monitor, last_state, events, triggers
+        if is_closed() or not enabled or x11 is None:
+            monitor = None
+            gesture.reset()
+            return False
+        state = x11.key_state(modifier)
+        # Only transitions start/complete a press. While a press is held,
+        # also recheck the target even without a key change.
+        if state != last_state or gesture.down or not gesture.ready:
+            if state != last_state:
+                events += 1
+                last_state = state
+            target = x11.active()
+            if gesture.update(state, monotonic(), target):
+                triggers += 1
+                capture(target)
+        return True
+
+    def restart():
+        nonlocal monitor, last_state, generation
+        generation += 1
+        if monitor:
+            GLib.source_remove(monitor)
+            monitor = None
+        last_state = 'clear'
+        gesture.reset()
+        if enabled and x11 is not None:
+            monitor = GLib.timeout_add(16, check_keys)
+
+    def close(*_):
+        nonlocal monitor
+        if monitor:
+            GLib.source_remove(monitor)
+            monitor = None
+        if x11:
+            x11.close()
+
+    def write_config(proposed_enabled, proposed_modifier):
+        nonlocal enabled, modifier, last_result
+        write_private_state(path, json.dumps(dict(enabled=proposed_enabled, modifier=proposed_modifier)))
+        enabled, modifier = proposed_enabled, proposed_modifier
+        last_result = ''
+        restart()
+
+    def dispatch(_, value, reply):
+        nonlocal consent_pending
+        ctx = value.get_context()
+
+        def respond(answer):
+            reply.return_value(JavaScriptCore.Value.new_string(ctx, json.dumps(answer)))
+
+        if not same_page() or not value.is_string():
+            respond(dict(error='Capture scope rejected'))
+            return True
+        try:
+            raw = value.to_string()
+            req = json.loads(raw) if len(raw) <= 768 else None
+        except ValueError:
+            req = None
+        if not isinstance(req, dict) or req.get('nonce') != nonce:
+            respond(dict(error='Capture scope rejected'))
+            return True
+        action = req.get('action')
+        if action in ('status', 'permissions') and set(req) == {'nonce', 'action'}:
+            respond(status())
+            return True
+        if (action != 'configure' or set(req) != {'nonce', 'action', 'enabled', 'modifier'}
+                or type(req['enabled']) is not bool or req['modifier'] not in ('shift', 'control')
+                or not window.is_active() or consent_pending or x11 is None):
+            respond(dict(error='Capture settings rejected'))
+            return True
+        if req['enabled'] and not enabled:
+            consent_pending = True
+            dialog = Gtk.MessageDialog(transient_for=window, modal=True, destroy_with_parent=True,
+                                       message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+                                       text='Enable the desktop capture shortcut? / 启用全局截屏快捷键？')
+            dialog.format_secondary_text('Aide listens for the selected modifier across native X11, and only adds '
+                                         'the foreground window to the draft after a double tap. Nothing is sent. / '
+                                         'Aide 仅在双击修饰键时，将前台窗口加入草稿，不会发送。')
+            dialog.add_button('Cancel / 取消', Gtk.ResponseType.CANCEL)
+            dialog.add_button('Enable / 启用', Gtk.ResponseType.ACCEPT)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+            def finish(widget, *result):
+                nonlocal consent_pending
+                consent_pending = False
+                if not result:  # the host closed the dialog before input
+                    respond(status())
+                    return
+                if result[0] == Gtk.ResponseType.ACCEPT and same_page():
+                    try:
+                        write_config(True, req['modifier'])
+                    except OSError:
+                        respond(dict(error='Capture settings could not be saved'))
+                    else:
+                        respond(status())
+                else:
+                    respond(status())
+                widget.destroy()
+
+            dialog.connect('response', finish)
+            dialog.connect('destroy', lambda widget: consent_pending and finish(widget))
+            dialog.show()
+            return True
+        try:
+            write_config(req['enabled'], req['modifier'])
+        except OSError:
+            respond(dict(error='Capture settings could not be saved'))
+        else:
+            respond(status())
+        return True
+
+    manager.connect('script-message-with-reply-received::aideLinuxCapture', dispatch)
+    # The bridge is only injected on the exact verified workbench page, not in
+    # a plugin or discarded navigation. There is intentionally no capture IPC.
+    script = """(() => {
+      if (window !== top || location.origin !== %s || location.pathname !== '/') return;
+      const channel = window.webkit.messageHandlers.aideLinuxCapture, nonce = %s;
+      const send = async body => JSON.parse(await channel.postMessage(JSON.stringify({...body, nonce})));
+      Object.defineProperty(window, 'AideNativeCapture', {value: send});
+    })();""" % (json.dumps(origin), json.dumps(nonce))
+    manager.add_script(WebKit2.UserScript.new(script, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                                              WebKit2.UserScriptInjectionTime.START, None, None))
+    window.connect('destroy', close)
+    restart()
+
+
 def downloadable_uri(uri, origin):
     if not isinstance(uri, str):
         return False
@@ -342,7 +898,7 @@ def main():
         gi.require_version('Gtk', '3.0')
         gi.require_version('WebKit2', '4.1')
         gi.require_version('JavaScriptCore', '4.1')
-        from gi.repository import Gio, GLib, Gtk, JavaScriptCore, WebKit2
+        from gi.repository import Gdk, Gio, GLib, Gtk, JavaScriptCore, WebKit2
     except (ImportError, ValueError):
         print('Aide requires PyGObject, GTK 3 and WebKitGTK 4.1. Use bash start.sh for the browser.', file=sys.stderr)
         return 2
@@ -388,6 +944,8 @@ def main():
         pref_path = preferences_path()
         configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin,
                                 pref_path.with_name('notification-origin'), lambda: closed or failed)
+        configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin,
+                          pref_path.with_name('capture.json'), lambda: closed or failed)
         persisted = read_preferences(pref_path)
         manager = view.get_user_content_manager()
         if manager.register_script_message_handler_in_world('aideSaveLinuxUI', PREF_WORLD):

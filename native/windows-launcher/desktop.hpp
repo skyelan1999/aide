@@ -7,7 +7,7 @@
 #include "desktop_com.hpp"
 #include "desktop_hello.hpp"
 #include "desktop_chrome.hpp"
-#include "computer_bridge.hpp"
+#include "desktop_capture.hpp"
 namespace aide_desktop {
 inline void checked(HRESULT result,const char* message){if(FAILED(result))throw std::runtime_error(message);}
 inline std::vector<BYTE> certificate(const std::string& pem) {
@@ -22,11 +22,19 @@ inline std::vector<BYTE> certificate(const std::string& pem) {
 namespace aide_desktop {
 struct Desktop {
  struct Tab {Ptr<ICoreWebView2Controller> controller;Ptr<ICoreWebView2> web;bool closed=false,closing=false;unsigned generation=0;std::vector<unsigned> viewerIds;std::wstring title=L"Aide";};
+ struct CaptureResult {std::string error;json payload;std::atomic<bool> done{false};};
+ struct CaptureWork {
+  std::shared_ptr<Tab> tab;unsigned generation=0,configuration=0,selection=0;HWND target=nullptr;DWORD pid=0;
+  ULONGLONG deadline=0;std::string ticket;std::shared_ptr<CaptureResult> result;
+  bool expired=false,delivered=false; // Only touched by the UI thread.
+ };
+ static constexpr UINT_PTR captureTimer=1;
  struct Reply {std::shared_ptr<Tab> tab;unsigned generation;std::string id;json value;std::shared_ptr<Hello::Operation> operation;};
  HWND window=nullptr,bar=nullptr;std::wstring origin,entry,className;fs::path profile,statusFile;std::vector<BYTE> pin;
  Ptr<ICoreWebView2Environment> environment;std::vector<std::shared_ptr<Tab>> tabs;
  Chrome chrome;Hello hello;std::shared_ptr<Hello::Operation> ceremony;size_t selected=0;bool closingAll=false;DWORD closeStarted=0;
- ComputerBridge computer;DesktopViewers viewers;
+ ComputerBridge computer;DesktopViewers viewers;DesktopCapture appCapture;
+ std::shared_ptr<CaptureWork> captureWork;unsigned captureSelection=0;
  HMODULE loader=nullptr;HICON smallIcon=nullptr,bigIcon=nullptr;
  ~Desktop(){if(smallIcon)DestroyIcon(smallIcon);if(bigIcon)DestroyIcon(bigIcon);}
  void icons(){auto instance=GetModuleHandleW(nullptr);auto iconSmall=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(201),IMAGE_ICON,chrome.px(16),chrome.px(16),0)),iconBig=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(201),IMAGE_ICON,chrome.px(32),chrome.px(32),0));if(iconSmall){SendMessageW(window,WM_SETICON,ICON_SMALL,reinterpret_cast<LPARAM>(iconSmall));if(smallIcon)DestroyIcon(smallIcon);smallIcon=iconSmall;}if(iconBig){SendMessageW(window,WM_SETICON,ICON_BIG,reinterpret_cast<LPARAM>(iconBig));if(bigIcon)DestroyIcon(bigIcon);bigIcon=iconBig;}}
@@ -41,7 +49,7 @@ struct Desktop {
   RECT last{};int newX=available+gap;if(bar&&!Chrome::scroller(bar)&&TabCtrl_GetItemRect(bar,count-1,&last)&&last.right+gap+button<bounds.right)newX=std::max(gap,int(last.right)+gap);MoveWindow(GetDlgItem(window,101),newX,chrome.px(2),button,button,TRUE);InvalidateRect(window,nullptr,FALSE);
  }
 
- void select(size_t index){if(index>=tabs.size())return;if(active()!=tabs[index]){pause(active());hello.cancel(ceremony);}selected=index;TabCtrl_SetCurSel(bar,int(index));for(size_t i=0;i<tabs.size();i++)if(tabs[i]->controller)tabs[i]->controller->put_IsVisible(i==index);if(active()->controller)active()->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);SetWindowTextW(window,active()->title.c_str());resize();}
+ void select(size_t index){if(index>=tabs.size())return;if(active()!=tabs[index]){++captureSelection;pause(active());hello.cancel(ceremony);}selected=index;TabCtrl_SetCurSel(bar,int(index));for(size_t i=0;i<tabs.size();i++)if(tabs[i]->controller)tabs[i]->controller->put_IsVisible(i==index);if(active()->controller)active()->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);SetWindowTextW(window,active()->title.c_str());resize();}
  void closeViewers(const std::shared_ptr<Tab>& tab){for(auto id:tab->viewerIds)viewers.close(id);tab->viewerIds.clear();}
  void erase(const std::shared_ptr<Tab>& tab){if(tab->closed)return;tab->closed=true;closeViewers(tab);pause(tab);hello.cancel(ceremony);if(tab->controller)tab->controller->Close();tab->web=Ptr<ICoreWebView2>();tab->controller=Ptr<ICoreWebView2Controller>();auto i=std::find(tabs.begin(),tabs.end(),tab);if(i==tabs.end())return;size_t index=size_t(i-tabs.begin());bool wasSelected=index==selected;TabCtrl_DeleteItem(bar,int(index));tabs.erase(i);if(tabs.empty()){DestroyWindow(window);return;}if(index<selected)--selected;if(wasSelected)selected=std::min(index,tabs.size()-1);select(selected);}
  void close(const std::shared_ptr<Tab>& tab){if(!tab||tab->closed||tab->closing)return;tab->closing=true;
@@ -54,6 +62,88 @@ struct Desktop {
   if(FAILED(tab->web->ExecuteScript(L"window.AidePluginWorkbench?.isDirty?.()===true",done.get()))){tab->closing=false;closingAll=false;MessageBoxW(window,L"The page did not confirm its state. Please retry closing.",L"Aide",MB_OK|MB_ICONWARNING);}
  }
  void send(const std::shared_ptr<Tab>& tab,const std::string& id,const json& value){if(!tab->closed&&tab->web){auto reply=json{{"aideBiometrics",true},{"id",id},{"result",value}}.dump();tab->web->PostWebMessageAsJson(wide(reply).c_str());}}
+ bool captureTabReady(const std::shared_ptr<CaptureWork>& job){
+  if(!appCapture.isEnabled()||appCapture.configurationRevision()!=job->configuration||job->selection!=captureSelection||
+     job->tab!=active()||job->tab->closed||job->tab->closing||closingAll||!job->tab->web||job->tab->generation!=job->generation)return false;
+  LPWSTR source=nullptr;auto result=job->tab->web->get_Source(&source);auto url=takeString(source);
+  return SUCCEEDED(result)&&authRoot(url,origin);
+ }
+ void finishCapture(const std::string& result){
+  KillTimer(window,captureTimer);captureWork.reset();appCapture.lastResult=result;
+ }
+ void captureError(const std::shared_ptr<CaptureWork>& job,const std::string& message){
+  if(captureTabReady(job)){
+   auto info=json{{"aideAppCaptureError",message}}.dump();
+   job->tab->web->PostWebMessageAsJson(wide(info).c_str());
+  }
+  finishCapture(message);
+ }
+ void beginCapture(HWND target,DWORD pid){
+  if(captureWork||!appCapture.isEnabled()||!DesktopCapture::sameForeground(target,pid))return;
+  auto tab=active();if(!tab)return;
+  auto job=std::make_shared<CaptureWork>();job->tab=tab;job->generation=tab->generation;
+  job->configuration=appCapture.configurationRevision();job->selection=captureSelection;job->target=target;job->pid=pid;
+  if(!captureTabReady(job)){appCapture.lastResult="Open the Aide workbench tab before capturing.";return;}
+  job->deadline=GetTickCount64()+10000;
+  if(!SetTimer(window,captureTimer,100,nullptr)){appCapture.lastResult="Windows could not schedule the screenshot.";return;}
+  captureWork=job;appCapture.lastResult="Capturing";
+  auto prepared=callback<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>([this,job](HRESULT result,LPCWSTR value){
+   if(captureWork!=job)return S_OK;
+   if(job->expired||!captureTabReady(job)){finishCapture("Screenshot cancelled because the Aide destination changed.");return S_OK;}
+   auto ticket=SUCCEEDED(result)&&value?json::parse(utf8(value),nullptr,false):json();
+   if(!ticket.is_string()||!std::regex_match(ticket.get<std::string>(),std::regex("[a-f0-9-]{36}"))){
+    captureError(job,"Unlock Aide and close open dialogs before capturing.");return S_OK;
+   }
+   if(!DesktopCapture::sameForeground(job->target,job->pid)){captureError(job,"Foreground window changed; screenshot cancelled.");return S_OK;}
+   job->ticket=ticket.get<std::string>();
+   try{
+    auto result=std::make_shared<CaptureResult>();
+    std::thread worker([result,target=job->target,pid=job->pid]{
+     const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+     try{
+      if(FAILED(apartment))throw std::runtime_error("Windows screenshot worker could not initialize.");
+      result->payload=DesktopCapture::capture(target,pid);
+     }catch(const std::exception& error){result->error=error.what();}
+     catch(...){result->error="Windows could not capture this window."; }
+     if(SUCCEEDED(apartment))CoUninitialize();
+     result->done.store(true,std::memory_order_release);
+    });
+    worker.detach();job->result=std::move(result);
+   }catch(...){captureError(job,"Windows could not start the screenshot worker.");}
+   return S_OK;
+  });
+  if(FAILED(tab->web->ExecuteScript(L"window.AideDesktopCapture?.prepare()",prepared.get())))
+   captureError(job,"Could not prepare an Aide screenshot attachment.");
+ }
+ void capturePulse(){
+  auto job=captureWork;if(!job){KillTimer(window,captureTimer);return;}
+  const auto timedOut=GetTickCount64()>job->deadline;
+  if(job->delivered){if(timedOut||!captureTabReady(job))finishCapture("Screenshot draft confirmation expired.");return;}
+  if(!job->result){if(timedOut||!captureTabReady(job))finishCapture("Screenshot cancelled before capture.");return;}
+  // PrintWindow can block on the source app. Keep the UI and hooks responsive,
+  // and keep only one worker alive even when its result timed out.
+  if(!job->result->done.load(std::memory_order_acquire)){
+   if(timedOut||!captureTabReady(job)){
+    job->expired=true;appCapture.lastResult="Screenshot cancelled; an unfinished Windows capture is being discarded.";
+   }
+   return;
+  }
+  if(job->expired||timedOut||!captureTabReady(job)){finishCapture("Screenshot cancelled before attachment.");return;}
+  if(!job->result->error.empty()){captureError(job,job->result->error);return;}
+  if(!DesktopCapture::sameForeground(job->target,job->pid)){captureError(job,"Foreground window changed; screenshot cancelled.");return;}
+  try{
+   job->result->payload["ticket"]=job->ticket;
+   auto message=wide(json{{"aideAppCapture",std::move(job->result->payload)}}.dump());
+   // Check after serialization as well, before we intentionally activate Aide.
+   if(!DesktopCapture::sameForeground(job->target,job->pid)){captureError(job,"Foreground window changed; screenshot cancelled.");return;}
+   if(IsIconic(window))ShowWindow(window,SW_RESTORE);else if(!IsWindowVisible(window))ShowWindow(window,SW_SHOW);
+   if(!SetForegroundWindow(window)){FLASHWINFO flash{sizeof(flash),window,FLASHW_TRAY,2,0};FlashWindowEx(&flash);}
+   if(!captureTabReady(job)||FAILED(job->tab->web->PostWebMessageAsJson(message.c_str()))){
+    finishCapture("The Aide workbench could not receive the screenshot.");return;
+   }
+   job->delivered=true;job->deadline=GetTickCount64()+30000;
+  }catch(...){finishCapture("Windows could not deliver the screenshot.");}
+ }
  void message(const std::shared_ptr<Tab>& tab,ICoreWebView2WebMessageReceivedEventArgs* args){
   LPWSTR sourceRaw=nullptr,bodyRaw=nullptr;checked(args->get_Source(&sourceRaw),"Message source unavailable");auto source=takeString(sourceRaw);
   if(!workbenchRoot(source,origin)||tab->closed)return;
@@ -78,6 +168,23 @@ struct Desktop {
     if(viewer){tab->viewerIds.push_back(viewer);send(tab,id,{{"id",std::to_string(viewer)}});}
     else send(tab,id,json::object());
    });return;
+  }
+  if(operation=="capture.request"||operation=="capture.result"){
+   if(!authRoot(source,origin)||tab!=active())return;
+   const auto& options=body["options"];
+   if(operation=="capture.result"){
+    auto job=captureWork;
+    if(job&&job->delivered&&captureTabReady(job)&&options.size()==2&&options.contains("ticket")&&
+       options["ticket"].is_string()&&options["ticket"].get<std::string>()==job->ticket&&
+       options.contains("accepted")&&options["accepted"].is_boolean())
+     finishCapture(options["accepted"].get<bool>()?"Attached":"Capture draft was not accepted");
+    return;
+   }
+   const bool status=options.size()==1&&options.contains("action")&&options["action"]=="status";
+   if(!status&&(!IsWindowVisible(window)||IsIconic(window)||GetForegroundWindow()!=window)){
+    send(tab,id,{{"error","Capture settings window is inactive"}});return;
+   }
+   send(tab,id,appCapture.request(options));return;
   }
   if(!authRoot(source,origin)||tab!=active()||!IsWindowVisible(window)||IsIconic(window))return;
   if(operation=="appearance"){try{chrome.apply(window,bar,body["options"]);}catch(...){}return;}
@@ -124,7 +231,7 @@ struct Desktop {
    if(kind==COREWEBVIEW2_PERMISSION_KIND_MICROPHONE||kind==COREWEBVIEW2_PERMISSION_KIND_CAMERA){Ptr<ICoreWebView2Deferral> defer;if(FAILED(args->GetDeferral(defer.put()))){args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);return S_OK;}Ptr<ICoreWebView2PermissionRequestedEventArgs> pending(args);post([this,tab,kind,pending,defer]{bool allow=!tab->closed&&tab==active()&&MessageBoxW(window,kind==COREWEBVIEW2_PERMISSION_KIND_MICROPHONE?L"Allow this Aide page to use the microphone?":L"Allow this Aide page to use the camera?",L"Aide",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES;pending->put_State(allow?COREWEBVIEW2_PERMISSION_STATE_ALLOW:COREWEBVIEW2_PERMISSION_STATE_DENY);defer->Complete();});}return S_OK;});
   tab->web->add_PermissionRequested(permissions.get(),&token);
   auto messages=callback<ICoreWebView2WebMessageReceivedEventHandler,ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs*>([this,tab](ICoreWebView2*,auto* args){message(tab,args);return S_OK;});tab->web->add_WebMessageReceived(messages.get(),&token);
-  const wchar_t* script=LR"JS((()=>{if(window!==window.top||location.pathname!=='/'||location.search||new URLSearchParams(location.hash.slice(1)).has('pluginWorkbench')||new URLSearchParams(location.hash.slice(1)).has('file'))return;let sequence=0;const pending=new Map();const appearance=()=>{const s=getComputedStyle(document.documentElement),hex=(key,fallback)=>{const v=s.getPropertyValue(key).trim();return /^#[0-9a-f]{6}$/i.test(v)?v:fallback;};chrome.webview.postMessage({id:'0',operation:'appearance',options:{dark:document.documentElement.dataset.theme!=='light',background:hex('--bg','#202328'),surface:hex('--panel','#24282e'),selected:hex('--selected','#344252'),text:hex('--text','#e0e4eb'),muted:hex('--muted','#a4adb9'),line:hex('--line','#373c44')}});};addEventListener('DOMContentLoaded',()=>{appearance();new MutationObserver(appearance).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-palette']});},{once:true});chrome.webview.addEventListener('message',event=>{const m=event.data;if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.result?.error)p.reject(new DOMException(m.result.error.message,m.result.error.name));else p.resolve(m.result);});const request=(operation,options={})=>new Promise((resolve,reject)=>{const id=String(++sequence),timer=setTimeout(()=>{pending.delete(id);reject(new DOMException('Windows Hello request expired','NotAllowedError'));},125000);pending.set(id,{resolve,reject,timer});chrome.webview.postMessage({id,operation,options});});Object.defineProperty(window,'AideNativeBiometrics',{value:Object.freeze({platform:'windows',status:()=>request('status'),create:o=>request('create',o),get:o=>request('get',o)}),writable:false,configurable:false});})();)JS";
+  const wchar_t* script=LR"JS((()=>{if(window!==window.top||location.pathname!=='/'||location.search||new URLSearchParams(location.hash.slice(1)).has('pluginWorkbench')||new URLSearchParams(location.hash.slice(1)).has('file'))return;let sequence=0;const pending=new Map();const appearance=()=>{const s=getComputedStyle(document.documentElement),hex=(key,fallback)=>{const v=s.getPropertyValue(key).trim();return /^#[0-9a-f]{6}$/i.test(v)?v:fallback;};chrome.webview.postMessage({id:'0',operation:'appearance',options:{dark:document.documentElement.dataset.theme!=='light',background:hex('--bg','#202328'),surface:hex('--panel','#24282e'),selected:hex('--selected','#344252'),text:hex('--text','#e0e4eb'),muted:hex('--muted','#a4adb9'),line:hex('--line','#373c44')}});};addEventListener('DOMContentLoaded',()=>{appearance();new MutationObserver(appearance).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-palette']});},{once:true});chrome.webview.addEventListener('message',async event=>{const m=event.data;if(m?.aideAppCapture){const payload=m.aideAppCapture;let accepted=false;try{accepted=await window.AideDesktopCapture?.receive(payload)===true;}catch{}chrome.webview.postMessage({id:'0',operation:'capture.result',options:{ticket:payload.ticket,accepted}});return;}if(m?.aideAppCaptureError){window.AideDesktopCapture?.error(m.aideAppCaptureError);return;}if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.result?.error&&p.operation!=='capture.request')p.reject(new DOMException(m.result.error.message,m.result.error.name));else p.resolve(m.result);});const request=(operation,options={})=>new Promise((resolve,reject)=>{const id=String(++sequence),timer=setTimeout(()=>{pending.delete(id);reject(new DOMException('Windows Hello request expired','NotAllowedError'));},125000);pending.set(id,{resolve,reject,timer,operation});chrome.webview.postMessage({id,operation,options});});Object.defineProperty(window,'AideNativeCapture',{value:Object.freeze(Object.assign(options=>request('capture.request',options),{platform:'windows'})),writable:false,configurable:false});Object.defineProperty(window,'AideNativeBiometrics',{value:Object.freeze({platform:'windows',status:()=>request('status'),create:o=>request('create',o),get:o=>request('get',o)}),writable:false,configurable:false});})();)JS";
 
   auto security=tab->web.as<ICoreWebView2_14>();if(!security)throw std::runtime_error("Update Microsoft Edge WebView2 Runtime to enable local TLS validation");
   auto cert=callback<ICoreWebView2ServerCertificateErrorDetectedEventHandler,ICoreWebView2*,ICoreWebView2ServerCertificateErrorDetectedEventArgs*>([this](ICoreWebView2*,auto* args){
@@ -196,7 +303,9 @@ struct Desktop {
    case WM_APP+2:{std::unique_ptr<std::function<void()>> task(reinterpret_cast<std::function<void()>*>(l));(*task)();return 0;}
    case WM_APP+3:if(size_t(w)<self->tabs.size())self->close(self->tabs[size_t(w)]);return 0;
    case WM_APP+1:{std::unique_ptr<Reply> reply(reinterpret_cast<Reply*>(l));if(self->ceremony==reply->operation)self->ceremony.reset();if(!reply->operation->cancelled&&!reply->tab->closed&&reply->tab==self->active()&&reply->generation==reply->tab->generation&&IsWindowVisible(hwnd)&&!IsIconic(hwnd))self->send(reply->tab,reply->id,reply->value);return 0;}
-   case WM_DESTROY:self->viewers.clear();self->hello.cancel(self->ceremony);PostQuitMessage(0);return 0;
+   case DesktopCapture::triggerMessage:self->beginCapture(reinterpret_cast<HWND>(l),DWORD(w));return 0;
+   case WM_TIMER:if(w==captureTimer){self->capturePulse();return 0;}break;
+   case WM_DESTROY:self->appCapture.stop();self->captureWork.reset();KillTimer(hwnd,captureTimer);self->viewers.clear();self->hello.cancel(self->ceremony);PostQuitMessage(0);return 0;
   }
   return DefWindowProcW(hwnd,message,w,l);
  }
@@ -216,6 +325,7 @@ struct Desktop {
   CreateWindowExW(0,L"BUTTON",L"New tab",WS_CHILD|WS_VISIBLE|BS_OWNERDRAW,1205,3,40,42,window,reinterpret_cast<HMENU>(101),cls.hInstance,nullptr);
   chrome.install(bar);resize();
   ShowWindow(window,SW_SHOW);UpdateWindow(window);
+  appCapture.open(window,profile);
   try{computer.start();}catch(...){MessageBoxW(window,L"Aide computer control is unavailable. Check whether port 17778 is already in use.",L"Aide",MB_OK|MB_ICONWARNING);}
   loader=LoadLibraryExW(dll.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);if(!loader)throw std::runtime_error("Verified WebView2 loader unavailable");
   using Create=HRESULT(STDAPICALLTYPE*)(PCWSTR,PCWSTR,ICoreWebView2EnvironmentOptions*,ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);

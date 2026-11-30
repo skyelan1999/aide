@@ -19,7 +19,9 @@
 #include <sstream>
 
 namespace aide_desktop {
+class DesktopCapture;
 class ComputerBridge {
+ friend class DesktopCapture;
  SOCKET listener=INVALID_SOCKET;
  std::string token;
  std::atomic<bool> stopping{false};
@@ -46,14 +48,18 @@ class ComputerBridge {
  static bool sendAll(SOCKET s,const std::string& data){size_t offset=0;while(offset<data.size()){int n=send(s,data.data()+offset,int(std::min<size_t>(data.size()-offset,INT_MAX)),0);if(n<=0)return false;offset+=size_t(n);}return true;}
  static void response(SOCKET s,int status,const json& value){auto body=value.dump();auto reason=status==200?"OK":status==501?"Not Implemented":status==401?"Unauthorized":status==403?"Forbidden":status==404?"Not Found":status==413?"Payload Too Large":"Bad Request";std::string header="HTTP/1.1 "+std::to_string(status)+" "+reason+"\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "+std::to_string(body.size())+"\r\n\r\n";sendAll(s,header+body);}
  static std::string base64(const std::vector<BYTE>& bytes){DWORD n=0;if(!CryptBinaryToStringA(bytes.data(),DWORD(bytes.size()),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&n)||!n)throw std::runtime_error("PNG base64 encoding failed");std::string out(n,'\0');if(!CryptBinaryToStringA(bytes.data(),DWORD(bytes.size()),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,out.data(),&n))throw std::runtime_error("PNG base64 encoding failed");out.resize(n&&out[n-1]=='\0'?n-1:n);return out;}
- static std::vector<BYTE> screenshot(const Target& target){
-  RECT rect{};if(!GetWindowRect(target.window,&rect))throw std::runtime_error("Cannot read app window bounds");int width=rect.right-rect.left,height=rect.bottom-rect.top;if(width<1||height<1||width>4096||height>4096||int64_t(width)*height>4000000)throw std::runtime_error("App window exceeds screenshot limits");
+ static std::vector<BYTE> screenshot(const Target& target,int* pixelWidth=nullptr,int* pixelHeight=nullptr,
+                                     int64_t maxPixels=4000000,int maxEdge=4096,ULONGLONG maxPNG=2*1024*1024){
+  RECT rect{};if(!GetWindowRect(target.window,&rect))throw std::runtime_error("Cannot read app window bounds");auto w=int64_t(rect.right)-rect.left,h=int64_t(rect.bottom)-rect.top;if(w<1||h<1||w>maxEdge||h>maxEdge||w*h>maxPixels)throw std::runtime_error("App window exceeds screenshot limits");
+  int width=int(w),height=int(h);
   HDC screen=GetDC(nullptr),memory=CreateCompatibleDC(screen);HBITMAP bitmap=CreateCompatibleBitmap(screen,width,height);if(!screen||!memory||!bitmap){if(bitmap)DeleteObject(bitmap);if(memory)DeleteDC(memory);if(screen)ReleaseDC(nullptr,screen);throw std::runtime_error("Cannot allocate screenshot buffer");}
-  auto old=SelectObject(memory,bitmap);BOOL captured=PrintWindow(target.window,memory,PW_RENDERFULLCONTENT);SelectObject(memory,old);DeleteDC(memory);ReleaseDC(nullptr,screen);if(!captured){DeleteObject(bitmap);throw std::runtime_error("Windows could not capture this app window");}
-  Gdiplus::Bitmap image(bitmap,nullptr);IStream* stream=nullptr;HRESULT hr=CreateStreamOnHGlobal(nullptr,TRUE,&stream);if(FAILED(hr)){DeleteObject(bitmap);throw std::runtime_error("Cannot allocate PNG stream");}
-  CLSID png{};CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}",&png);auto saved=image.Save(stream,&png,nullptr);DeleteObject(bitmap);if(saved!=Gdiplus::Ok){stream->Release();throw std::runtime_error("PNG capture encoding failed");}
-  STATSTG stat{};if(FAILED(stream->Stat(&stat,STATFLAG_NONAME))||stat.cbSize.QuadPart<8||stat.cbSize.QuadPart>2*1024*1024){stream->Release();throw std::runtime_error("Screenshot exceeds 2 MiB");}
-  LARGE_INTEGER zero{};stream->Seek(zero,STREAM_SEEK_SET,nullptr);std::vector<BYTE> bytes(size_t(stat.cbSize.QuadPart));ULONG read=0;hr=stream->Read(bytes.data(),ULONG(bytes.size()),&read);stream->Release();if(FAILED(hr)||read!=bytes.size())throw std::runtime_error("PNG capture read failed");return bytes;
+  auto old=SelectObject(memory,bitmap);BOOL captured=old&&old!=HGDI_ERROR&&PatBlt(memory,0,0,width,height,BLACKNESS)&&PrintWindow(target.window,memory,PW_RENDERFULLCONTENT);if(old&&old!=HGDI_ERROR)SelectObject(memory,old);DeleteDC(memory);ReleaseDC(nullptr,screen);if(!captured){DeleteObject(bitmap);throw std::runtime_error("Windows could not capture this app window");}
+  struct BitmapOwner {HBITMAP handle;~BitmapOwner(){DeleteObject(handle);}} owner{bitmap};
+  Gdiplus::Bitmap image(bitmap,nullptr);IStream* rawStream=nullptr;HRESULT hr=CreateStreamOnHGlobal(nullptr,TRUE,&rawStream);if(FAILED(hr))throw std::runtime_error("Cannot allocate PNG stream");
+  const auto release=[](IStream* stream){stream->Release();};std::unique_ptr<IStream,decltype(release)> stream(rawStream,release);
+  CLSID png{};CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}",&png);if(image.Save(stream.get(),&png,nullptr)!=Gdiplus::Ok)throw std::runtime_error("PNG capture encoding failed");
+  STATSTG stat{};if(FAILED(stream->Stat(&stat,STATFLAG_NONAME))||stat.cbSize.QuadPart<8||stat.cbSize.QuadPart>maxPNG)throw std::runtime_error("Screenshot exceeds PNG size limit");
+  LARGE_INTEGER zero{};stream->Seek(zero,STREAM_SEEK_SET,nullptr);std::vector<BYTE> bytes(size_t(stat.cbSize.QuadPart));ULONG read=0;hr=stream->Read(bytes.data(),ULONG(bytes.size()),&read);if(FAILED(hr)||read!=bytes.size())throw std::runtime_error("PNG capture read failed");if(pixelWidth)*pixelWidth=width;if(pixelHeight)*pixelHeight=height;return bytes;
  }
  static WORD keyCode(const std::string& key){static const std::map<std::string,WORD> keys{{"ENTER",VK_RETURN},{"TAB",VK_TAB},{"ESCAPE",VK_ESCAPE},{"BACKSPACE",VK_BACK},{"DELETE",VK_DELETE},{"UP",VK_UP},{"DOWN",VK_DOWN},{"LEFT",VK_LEFT},{"RIGHT",VK_RIGHT},{"SPACE",VK_SPACE}};auto it=keys.find(key);if(it==keys.end())throw std::runtime_error("Unsupported key");return it->second;}
  void serve(SOCKET client){
