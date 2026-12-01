@@ -69,7 +69,7 @@ static void quietTabsChecks(){
  if(!TabCtrl_GetItemRect(app.bar,0,&first)||!TabCtrl_GetItemRect(app.bar,count-1,&last))throw std::runtime_error("Tab geometry unavailable");
  int width=int(first.right-first.left);
  if(rail.right-last.right>chrome.px(16)||last.right>rail.right+chrome.px(3)||aide_desktop::Chrome::scroller(app.bar))
-  throw std::runtime_error("Tabs did not share the available rail");
+  throw std::runtime_error("Tabs did not share the available rail: count="+std::to_string(count)+" right="+std::to_string(rail.right)+" last="+std::to_string(last.right)+" scroll="+std::to_string(bool(aide_desktop::Chrome::scroller(app.bar))));
  for(int i=1;i<count;i++){
   RECT r{};TabCtrl_GetItemRect(app.bar,i,&r);
   if(std::abs(int(r.right-r.left)-width)>1)throw std::runtime_error("Native tabs differ in width");

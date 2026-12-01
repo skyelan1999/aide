@@ -4,7 +4,7 @@
 namespace aide_desktop {
 struct Chrome {
  COLORREF background=RGB(32,35,40),surface=RGB(36,40,46),selected=RGB(52,66,82),text=RGB(224,228,235),muted=RGB(164,173,185),line=RGB(55,60,68);
- HFONT font=nullptr,brandFont=nullptr;bool dark=true,highContrast=false;UINT dpi=96;int hovered=-1,hoveredClose=-1,closePressed=-1;HWND hoveredButton=nullptr;UINT appliedDpi=0;int lastWidth=-1,lastCount=-1,lastSelected=-2,lastItem=-1;
+ HFONT font=nullptr,brandFont=nullptr;bool dark=true,highContrast=false,sizing=false;UINT dpi=96;int hovered=-1,hoveredClose=-1,closePressed=-1;HWND hoveredButton=nullptr;UINT appliedDpi=0;int lastWidth=-1,lastCount=-1,lastSelected=-2;
  Chrome(){setDpi(96);}
  ~Chrome(){if(font)DeleteObject(font);if(brandFont)DeleteObject(brandFont);}
  int px(int dip)const{return MulDiv(dip,int(dpi),96);}
@@ -181,16 +181,36 @@ struct Chrome {
   return DefSubclassProc(hwnd,message,w,l);
  }
  void layout(HWND tabs,int width){
-  if(!tabs)return;int actual=TabCtrl_GetItemCount(tabs),count=std::max(1,actual),sel=TabCtrl_GetCurSel(tabs);int item=std::max(px(104),(width-px(8))/count);bool fontChanged=appliedDpi!=dpi,changed=fontChanged||lastWidth!=width||lastCount!=actual||lastSelected!=sel||lastItem!=item;
-  // Commit cached metrics before native focus notifications can reenter resize.
-  appliedDpi=dpi;lastWidth=width;lastCount=actual;lastSelected=sel;bool itemChanged=lastItem!=item;lastItem=item;
+  if(!tabs||sizing)return;
+  const int count=TabCtrl_GetItemCount(tabs),sel=TabCtrl_GetCurSel(tabs);
+  const bool fontChanged=appliedDpi!=dpi;
+  const bool geometryChanged=fontChanged||lastWidth!=width||lastCount!=count;
+  const bool selectionChanged=lastSelected!=sel;
+  // Native selection notifications can synchronously reenter Desktop::resize.
+  sizing=true;
+  appliedDpi=dpi;lastWidth=width;lastCount=count;lastSelected=sel;
   if(fontChanged)SendMessageW(tabs,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-  if(fontChanged||itemChanged)TabCtrl_SetItemSize(tabs,item,height()-px(6));
-  // TCS_BUTTONS has an independent logical focus item. Reset the scroll anchor
-  // before focusing the selected item; item-size/DPI changes otherwise leave a
-  // formerly visible selection clipped, or retain an unnecessary scroll page.
-  if(changed&&sel>=0){TabCtrl_SetCurFocus(tabs,sel?0:-1);TabCtrl_SetCurFocus(tabs,sel);}
+  if(geometryChanged){
+   const int minimum=px(104),itemHeight=height()-px(6);
+   int item=minimum,lo=minimum,hi=width/std::max(1,count);
+   // ComCtl32 adds theme/DPI-dependent item spacing and edge padding. Fit
+   // against actual native rectangles, not guessed decoration dimensions.
+   while(count>0&&lo<=hi){
+    const int probe=lo+(hi-lo)/2;
+    TabCtrl_SetItemSize(tabs,probe,itemHeight);
+    TabCtrl_SetCurFocus(tabs,-1);
+    TabCtrl_SetCurFocus(tabs,0);
+    RECT last{};
+    if(!scroller(tabs)&&TabCtrl_GetItemRect(tabs,count-1,&last)&&last.right<=width){
+     item=probe;lo=probe+1;
+    }else hi=probe-1;
+   }
+   TabCtrl_SetItemSize(tabs,item,itemHeight);
+  }
+  // Below the minimum width, keep native overflow and reveal the selected tab.
+  if((geometryChanged||selectionChanged)&&sel>=0){TabCtrl_SetCurFocus(tabs,sel?0:-1);TabCtrl_SetCurFocus(tabs,sel);}
   EnumChildWindows(tabs,styleScroller,reinterpret_cast<LPARAM>(this));InvalidateRect(tabs,nullptr,FALSE);
+  sizing=false;
  }
 
  void install(HWND tabs){TabCtrl_SetPadding(tabs,0,0);SetWindowSubclass(tabs,tabsProcedure,1,reinterpret_cast<DWORD_PTR>(this));SetWindowSubclass(GetDlgItem(GetParent(tabs),101),buttonProcedure,1,reinterpret_cast<DWORD_PTR>(this));layout(tabs,1200);}
