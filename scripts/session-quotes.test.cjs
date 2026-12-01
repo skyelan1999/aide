@@ -32,3 +32,12 @@ test('Unicode output is clipped on a character boundary and line breaks are reta
   assert(excerpt.endsWith('🧪…'));
   assert(!excerpt.includes('\uFFFD'));
 });
+test('Star Map context preserves provenance and full excerpts without a message jump',()=>{
+  for(const kind of ['map-document','map-session','map-file','map-symbol']){
+    const token=Q.key('starmap','reference',kind,'stable');
+    const text='[文件 example] 文件.md · 来源：知识库\n[文档片段 id] 第 2 页 · SHA-256 '+ 'b'.repeat(64)+'\n\n'+'中🧪'.repeat(1000)+'\n末尾\n';
+    const wire=Q.insert(token,'星图引用',text);
+    assert.deepEqual(Q.parts('正文\n\n'+wire).at(-1), {type:'quote',kind,token,text});
+    assert.equal(Q.belongs(token,'starmap'),false);
+  }
+});

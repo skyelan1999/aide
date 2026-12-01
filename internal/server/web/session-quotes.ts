@@ -1,4 +1,5 @@
-type SessionQuoteKind = 'prompt' | 'steer' | 'stage' | 'step' | 'assistant-input';
+type StarMapQuoteKind = 'map-file' | 'map-symbol' | 'map-document' | 'map-session';
+type SessionQuoteKind = 'prompt' | 'steer' | 'stage' | 'step' | 'assistant-input' | StarMapQuoteKind;
 type SessionQuotePart = { type: 'text'; text: string } | { type: 'quote'; token: string; kind: SessionQuoteKind; text: string };
 interface Window {
   AideSessionQuotes?: Readonly<{
@@ -12,7 +13,7 @@ interface Window {
 (function () {
   'use strict';
   const field = /^[A-Za-z0-9_-]{1,100}$/;
-  const pattern = /^([A-Za-z0-9_-]{1,100}):([A-Za-z0-9_-]{1,100}):(prompt|steer|stage|step|assistant-input):([A-Za-z0-9_-]{1,100})$/;
+  const pattern = /^([A-Za-z0-9_-]{1,100}):([A-Za-z0-9_-]{1,100}):(prompt|steer|stage|step|assistant-input|map-file|map-symbol|map-document|map-session):([A-Za-z0-9_-]{1,100})$/;
   const header = /^> (.{1,160}) \[aide-quote:([^\]\s]{1,330})\]$/u;
   // The locator is only for in-session navigation. It is not a security token.
   function key(session: string, run: string, kind: SessionQuoteKind, source: string): string {
@@ -29,10 +30,18 @@ interface Window {
     return value.length.toString(36)+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
   }
   function insert(token: string, label: string, text: string): string {
-    const excerpt = text.trim().replace(/\r\n?/g, '\n');
-    if (!pattern.test(token) || !excerpt) return '';
-    let bounded = '', count = 0;
-    for (const char of excerpt) { if (count++ === 1600) { bounded += '…'; break; } bounded += char; }
+    const match = pattern.exec(token);
+    if (!match || !text.trim()) return '';
+    const reference = match[3].startsWith('map-');
+    const excerpt = (reference ? text : text.trim()).replace(/\r\n?/g, '\n');
+    // A map hit is already bounded by its source. Do not trim away its
+    // provenance or excerpt; the composer checks the total prompt byte budget.
+    let bounded = excerpt;
+    if (!reference) {
+      bounded = '';
+      let count = 0;
+      for (const char of excerpt) { if (count++ === 1600) { bounded += '…'; break; } bounded += char; }
+    }
     const rows = bounded.split('\n');
     return '> '+label.replace(/[\r\n]+/g,' ').slice(0,160)+' [aide-quote:'+token+']\n'+rows.map(line=>'> '+line).join('\n');
   }
@@ -56,7 +65,8 @@ interface Window {
     return results;
   }
   function belongs(token: string, session: string): boolean {
-    return !!session && pattern.exec(token)?.[1] === session;
+    const match = pattern.exec(token);
+    return !!session && match?.[1] === session && !match[3].startsWith('map-');
   }
   const api = Object.freeze({key, fingerprint, insert, parts, belongs});
   if (typeof window !== 'undefined') window.AideSessionQuotes = api;
