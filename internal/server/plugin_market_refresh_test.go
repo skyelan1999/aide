@@ -81,6 +81,59 @@ func TestPluginMarketInvalidRefreshDisclosesValidationFailure(t *testing.T) {
 	}
 }
 
+func TestPluginMarketOversizedReadmeExplainsBytesAndRecovers(t *testing.T) {
+	a, cached, _ := marketFixture(t, "2.0.0")
+	next := strings.Repeat("c", 40)
+	entry := cached.Catalog.Plugins[0]
+	// 11,107 three-byte UTF-8 characters + four bytes = the published failure.
+	readme := strings.Repeat("终", 11107) + "xxxx"
+	a.pluginUpdateClient = &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main":
+			return upgradeResponse([]byte(`{"object":{"sha":"` + next + `"}}`)), nil
+		case marketRaw + next + "/catalog.json":
+			entry.Readme = readme
+			raw, _ := json.Marshal(marketCatalog{SchemaVersion: 1, Plugins: []marketPlugin{entry}})
+			return upgradeResponse(raw), nil
+		default:
+			t.Fatalf("unexpected market request: %s", r.URL)
+			return nil, nil
+		}
+	})}
+	refresh := func() (out struct {
+		Revision, RefreshError string
+		Stale                  bool
+		Plugins                []marketPlugin
+	}) {
+		t.Helper()
+		r := request(a, "GET", "/api/plugin-market?refresh=1", nil)
+		requireStatus(t, r, 200)
+		if err := json.Unmarshal(r.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	bad := refresh()
+	const expected = "官方市场插件 market-fixture：使用说明（readme）过长：33325 字节，上限 32768 字节"
+	if !bad.Stale || bad.Revision != cached.Revision || len(bad.Plugins) != 1 ||
+		bad.Plugins[0].ID != entry.ID || bad.RefreshError != expected || strings.Contains(bad.RefreshError, "终") {
+		t.Fatalf("bad refresh lost a safe diagnostic or cache: %+v", bad)
+	}
+	readme = strings.Repeat("终", 10922) + "xx" // exactly 32 KiB
+	good := refresh()
+	if good.Stale || good.Revision != next || good.RefreshError != "" || len(good.Plugins) != 1 || len(good.Plugins[0].Readme) != 32768 {
+		t.Fatalf("valid replacement failed to refresh: stale=%v revision=%q error=%q", good.Stale, good.Revision, good.RefreshError)
+	}
+}
+
+func TestPluginMarketValidationDoesNotEchoInvalidIdentifier(t *testing.T) {
+	_, snapshot, _ := marketFixture(t, "2.0.0")
+	snapshot.Catalog.Plugins[0].ID = "<b>arbitrary metadata</b>"
+	if err := validateMarket(snapshot); err == nil || err.Error() != "官方市场第 1 条：插件 ID 无效" {
+		t.Fatalf("unsafe or missing diagnostic: %v", err)
+	}
+}
+
 // Optional real public metadata acceptance; no plugins or packages are installed.
 // The caller supplies a separately downloaded commit-pinned catalog and SHA.
 func TestPluginMarketExternalCatalogMetadata(t *testing.T) {

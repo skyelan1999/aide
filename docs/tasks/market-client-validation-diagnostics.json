@@ -1,0 +1,67 @@
+{
+  "id": "market-client-validation-diagnostics",
+  "request": "市场刷新失败。那这是个bug啊，得修。",
+  "baseline": "3e2d24ef2e7ddd208f7c230ca908a4b79816ad32",
+  "initial_status": "",
+  "acceptance": [
+    "市场诊断返回插件 ID 和字段；超限显示实际 UTF-8 字节数和上限，不回显无效内容。",
+    "错误刷新保留上次验证成功的完整快照；修正后正常切到新目录，安装校验不放宽。"
+  ],
+  "scope": [
+    "Aide 官方市场 Go 校验、刷新 API 回归与相关架构文档。",
+    "市场目录已独立修复；不改客户端市场缓存、安装兼容性、发布版本或运行中的应用。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "修复 Windows RC6 刷新失败对应的客户端诊断。",
+      "evidence": [
+        "RC6 拒绝 33,325 字节 Terminal 市场说明，市场 #84 发布独立目录修复。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保持原子校验与成功快照；只披露安全 ID、字段和界限。",
+      "evidence": [
+        "原 /api/plugin-market 响应和界面 refreshError 字段复用。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "拆分目录和条目校验，提供字段化诊断。",
+      "evidence": [
+        "internal/server/plugin_market.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "隔离 Linux Go 测试通过，包括 33,325 / 32,768 UTF-8 字节边界、修订恢复与公开目录。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run Test(PluginMarket|OfficialMarket|Market|PluginCommerce|PluginRouting) -v",
+        "公开目录 3253866e0d555ff2d49e955dbeaffa66e21fa4ae 入测；可选浏览器和全量安装未运行。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "明确说明限额、快照和错误安全边界。",
+      "evidence": [
+        "docs/architecture/plugin-market.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅改任务指定四个文件。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "客户端改动只在隔离的本地分支；未推送、合并、发布、部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "客户端提交可独立还原；市场 #84 和现有安装包不受影响。",
+  "handoff": "现有 RC6 直接刷新可获取已修复市场；详细错误提示随未来 Aide 宿主更新。"
+}
