@@ -1,0 +1,69 @@
+{
+  "id": "assistant-scroll-stability",
+  "request": "助理会话向上向下滚动不跳动，更新与加载历史保留位置",
+  "baseline": "a42e03252e5d3e574f3677ce1542c24e32b885e7",
+  "initial_status": "M docs/builtin-background.md\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/settings-init.js\n M internal/server/web/settings-init.ts\n M internal/server/web/starmap.js\n M internal/server/web/starmap.ts\n M internal/server/web/workbench-background.js\n M internal/server/web/workbench-background.ts\n M internal/server/web/workbench.css\n M scripts/linux-desktop.py\n M scripts/workbench-background.test.cjs\n?? docs/tasks/workbench-chat-transparency.json\n?? node_modules",
+  "acceptance": [
+    "助理会话手动滚动时，刷新保留可见消息位置和 DOM 节点。",
+    "点击加载更早历史后保持阅读位置；滚到顶部不自动加载并抢回位置。",
+    "已经在底部时仍跟随新消息。"
+  ],
+  "scope": [
+    "仅改变助理会话的时间线、滚动锚与同一会话刷新焦点；普通对话逻辑不变。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户截图及使用反馈实现。",
+      "evidence": [
+        "助理会话手动滚动时，刷新保留可见消息位置和 DOM 节点。",
+        "点击加载更早历史后保持阅读位置；滚到顶部不自动加载并抢回位置。",
+        "已经在底部时仍跟随新消息。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留未改变的行，以可见消息的偏移作为滚动锚；滚动差值小于 1 像素时不重置。",
+      "evidence": [
+        "仅改变助理会话的时间线、滚动锚与同一会话刷新焦点；普通对话逻辑不变。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "完成源码及生成后的 JavaScript。",
+      "evidence": [
+        "独立工作区和最小影响范围。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向自动化与浏览器验收通过。",
+      "evidence": [
+        "Chromium 真实 DOM：追加与前插消息后锚点误差小于 2 像素；回到顶部无自动请求。",
+        "session-render-cache、steer-user-bubbles、pause-session-isolation、assistant-result-refresh 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "保留验收和实际限制。",
+      "evidence": [
+        "本任务记录和工作台外观说明。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只保留源码、测试和说明。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅本地提交，没有推送或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}

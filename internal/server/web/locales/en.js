@@ -955,6 +955,7 @@ window.aideEnglish = {
     "结束休息": "End break",
     "休息 20 秒": "Rest for 20 seconds",
     "5 分钟后提醒": "Remind me in 5 minutes",
+    "对话背景透明度": "Conversation background transparency",
     "背景强度": "Background intensity",
     "鲸鱼娘": "Whale girl",
     "内置鲸鱼娘 · 静音循环播放": "Built-in whale girl · muted loop",

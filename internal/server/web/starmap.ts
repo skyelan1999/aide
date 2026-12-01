@@ -329,7 +329,7 @@ function settlePanels(){for(const [el,a]of panelAnimations){a.cancel();if(el.ine
 function openAI(){revealPanel($('ai-body'),true);$('ai-toggle').setAttribute('aria-expanded','true');}
 function say(s: any){$('status').textContent=s;}
 // @ts-expect-error -- 独立页面脚本；api 仅在星图页面加载，与 mobile-capture 不同页
-async function api(p: any,options: any={}){const r=await fetch('/api/knowledge-map'+p,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const d=await r.json();if(!r.ok){window.AideCrash?.reportServer(d);throw Error(d.error||uiTextStarmap('读取失败，请回到工作台登录'));}return d;}
+async function api(p: any,options: any={}){const r=await fetch('/api/knowledge-map'+p,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const d=await r.json();if(!r.ok){window.AideCrash?.reportServer(d);throw Object.assign(Error(d.error||uiTextStarmap('读取失败，请回到工作台登录')),{status:r.status});}return d;}
 function seeded(s: any){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16; return (h>>>0)/4294967296;}
 function skyHash(x: any,y: any){let h=Math.imul(x|0,0x45d9f3b)^Math.imul(y|0,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return ((h^(h>>>16))>>>0)/4294967296;}
 function skyNoise(x: any,y: any,columns: any,rows: any){const px=x*columns,py=y*rows,x0=Math.floor(px),y0=Math.floor(py),fx=px-x0,fy=py-y0,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy),a=skyHash(x0,y0),b=skyHash(x0+1,y0),c=skyHash(x0,y0+1),d=skyHash(x0+1,y0+1);return (a+(b-a)*sx)+((c+(d-c)*sx)-(a+(b-a)*sx))*sy;}
@@ -838,49 +838,53 @@ function edgeInView(e: any){const a=e.a,b=e.b;return a&&b&&Math.max(a.x,b.x)>=-7
  // topology, projection, and optics. Only the evidence playback is different.
 let backdropInput: StarBackdropInput | undefined, backdropRead: AbortController | undefined;
 let backdropRoute: {ids: string[]; started: number} | undefined;
-let backdropFrame=0,backdropLast=0;
+let backdropFrame=0,backdropLast=0,backdropRetry=0;
+let backdropCursor='';
 const backdropHopMs=1050;
 function syncBackdrop(input: StarBackdropInput): void {
  if(!backdropMode||!/^F[a-f0-9]{12}$/.test(input?.workspace))return;
  const old=backdropInput,route=input.route;
- backdropInput=input; backdropRoute=undefined; redraw();
+ backdropInput=input;backdropRoute=undefined;redraw();
  cancelAnimationFrame(backdropFrame);backdropFrame=0;drawBackdropRoute(performance.now());
+ clearTimeout(backdropRetry);backdropRead?.abort();backdropRead=undefined;
+ if(old?.workspace!==input.workspace)resetBackdropGraph();
  const code=route?.code ?? (graph.workspace===input.workspace && codeView);
- if(old?.workspace===input.workspace && graph.workspace===input.workspace && code===codeView && !route){
-  backdropRead?.abort();backdropRead=undefined;
-  return;
- }
- backdropRead?.abort();
- if(graph.workspace!==input.workspace){
-  resetBackdropGraph();
- }
- const controller=new AbortController(); backdropRead=controller;
- const timeout=setTimeout(()=>controller.abort(),12000);
- void (async()=>{
+ let played=false;
+ async function read(attempt: number): Promise<void> {
+  if(backdropInput!==input||document.hidden)return;
+  const controller=new AbortController();backdropRead=controller;
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  let pending=false;
   try {
-   for(let attempt=0;attempt<3&&!controller.signal.aborted;attempt++){
-    const update=await api('/updates?scope=ai&background=1&code='+(code?'1':'0'),{signal:controller.signal});
-    if(backdropInput!==input || controller.signal.aborted)return;
-    if(update.workspace!==input.workspace){resetBackdropGraph();return;}
-    const hasNodes=Array.isArray(update.nodes)&&update.nodes.length>0;
-    if(hasNodes || !update.stale){
-     codeView=code;
-     applyLiveUpdate(update,true);
-     if(route && input.motion && matchesBackdropGraph(route)){
-      yaw=0;pitch=.1;zoom=1;cosmicAimX=0;cosmicAimY=0;
-      backdropRoute={ids:route.nodes,started:0};
-      redraw();return;
-     }
-     if(!route && hasNodes)return;
-    }
-    if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+   const cursor=graph.workspace===input.workspace&&codeView===code?backdropCursor:'';
+   const update=await api('/updates?scope=ai&background=1&code='+(code?'1':'0')+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal:controller.signal});
+   if(backdropInput!==input||controller.signal.aborted)return;
+   if(update.workspace!==input.workspace){resetBackdropGraph();return;}
+   const hasNodes=Array.isArray(update.nodes)&&update.nodes.length>0;
+   pending=!!update.stale||!!progressiveSummary({nodes:update.nodes||[],sources:update.sources});
+   // Keep the already rendered graph while a different mode is still cold.
+   if((hasNodes||!pending)&&update.revision!==cursor&&Array.isArray(update.edges)){
+    codeView=code;
+    applyLiveUpdate(update,true);
+    backdropCursor=/^[A-Za-z0-9_-]{1,128}$/.test(update.revision)?update.revision:'';
    }
-  }catch(_){ /* The optional background must not disrupt the workbench. */ }
-  finally{clearTimeout(timeout);if(backdropRead===controller)backdropRead=undefined;}
- })();
+   if(route&&!played&&input.motion&&codeView===code&&matchesBackdropGraph(route)){
+    played=true;yaw=0;pitch=.1;zoom=1;cosmicAimX=0;cosmicAimY=0;
+    backdropRoute={ids:route.nodes,started:0};redraw();
+   }
+  }catch(error: any){
+   // Only retry background scan contention and transient connection failures.
+   pending=error?.status===503||error?.status===409||!error?.status;
+  }finally{
+   clearTimeout(timeout);if(backdropRead===controller)backdropRead=undefined;
+  }
+  if(pending&&backdropInput===input&&!document.hidden&&attempt<9)
+   backdropRetry=setTimeout(()=>void read(attempt+1),Math.min(12000,1000*2**attempt));
+ }
+ void read(0);
 }
 function resetBackdropGraph(): void {
- graph={nodes:[],edges:[],sources:[],warnings:[]};region='';selected=null;layout();redraw();
+ backdropCursor='';graph={nodes:[],edges:[],sources:[],warnings:[]};region='';selected=null;layout();redraw();
 }
 function matchesBackdropGraph(route: StarBackdropRoute): boolean {
  // The AI-visible revision and the regular view can have different IDs.
@@ -1313,6 +1317,7 @@ if(backdropMode){
  // The workbench owns the lock and destroys the frame when it locks. The
  // existing authenticated index endpoint is still the authority on reads.
  locked=false; window.AideStarMapBackdrop=syncBackdrop;
+ addEventListener('pagehide',()=>{backdropInput=undefined;clearTimeout(backdropRetry);backdropRead?.abort();});
 }else if(window.LockCluster){LockCluster.on('effective',setLocked);LockCluster.onReady().then(()=>setLocked(LockCluster.effectiveLocked()));}else setLocked(false);
 for(const event of ['pointerdown','pointermove','keydown','wheel'])addEventListener(event,()=>{if(!locked)window.LockCluster?.noteActivity();},{passive:true});
 redraw();

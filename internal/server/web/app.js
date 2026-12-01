@@ -411,9 +411,22 @@ async function loadEarlierSessionHistory() {
     }
     finally {
         sessionHistoryLoading = false;
+        if (state.session?.id === id) {
+            state.historyScroll = false;
+            const currentButton = $('timeline').querySelector('.load-older-history');
+            if (currentButton) {
+                currentButton.disabled = false;
+                currentButton.removeAttribute('aria-busy');
+                currentButton.textContent = t('加载更早的会话历史');
+            }
+        }
     }
 }
 function loadEarlierHistoryNearTop() {
+    // Assistant voice history may refresh while the trackpad is still moving.
+    // Keep loading older messages an explicit action there.
+    if (state.session?.kind === 'assistant')
+        return;
     const conversation = $('conversation');
     if (conversation?.scrollTop <= 120)
         void action(loadEarlierSessionHistory)().catch(() => { });
@@ -652,7 +665,8 @@ async function selectSession(id) {
             window.aideAssistantLiveSync?.();
         refreshCompactInfo();
         schedulePoll();
-        $('prompt').focus(); // 不等待侧栏刷新即可继续输入
+        if (loaded.kind !== 'assistant' || !sameSession)
+            $('prompt').focus({ preventScroll: true }); // 刷新助理历史时不抢输入焦点
         if (typeof scheduleContextPreview === 'function')
             scheduleContextPreview();
         // Already-read sessions need no disk write. The global sessions-changed
@@ -3308,6 +3322,33 @@ window.aideStarlinkBackgroundSnapshot = () => {
     const scoped = run?.workspaceId === state.config?.workspaceId && !!run;
     return { workspace, scope: scoped ? JSON.stringify([session.id, run.id]) : '', uses: scoped ? run.toolUses ?? [] : [] };
 };
+function assistantTimelinePatch(host, next) {
+    const keep = new Set(next);
+    for (const row of Array.from(host.children))
+        if (!keep.has(row))
+            row.remove();
+    let cursor = host.firstElementChild;
+    for (const row of next) {
+        if (row === cursor)
+            cursor = cursor.nextElementSibling;
+        else
+            host.insertBefore(row, cursor);
+    }
+}
+function assistantScrollAnchor(host, scroller) {
+    const top = scroller.getBoundingClientRect().top;
+    let left = 0, right = host.children.length;
+    while (left < right) {
+        const middle = (left + right) >>> 1;
+        if (host.children[middle].getBoundingClientRect().bottom <= top)
+            left = middle + 1;
+        else
+            right = middle;
+    }
+    const node = host.children[left];
+    const message = node?.classList.contains('load-older-history') ? node.nextElementSibling : node;
+    return message ? { node: message, offset: message.getBoundingClientRect().top - top } : null;
+}
 function renderSession() {
     window.AideBackground?.syncStarlink?.();
     const isAssistantSess = state.session?.kind === 'assistant';
@@ -3321,17 +3362,22 @@ function renderSession() {
             refreshStrategyUI();
     }
     const conversation = $('conversation');
+    const host = $('timeline');
     const previousScroll = conversation.scrollTop;
     const previousHeight = conversation.scrollHeight;
     const preserveHistoryScroll = state.historyScroll;
     state.historyScroll = false;
-    const nearBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < 100;
-    const previousRuns = new Map([...$('timeline').querySelectorAll('article.run[data-run]')]
+    const nearBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < (isAssistantSess ? 24 : 100);
+    const sameAssistant = isAssistantSess && host.dataset.assistantSession === state.session.id;
+    const anchor = sameAssistant && (!nearBottom || preserveHistoryScroll) ? assistantScrollAnchor(host, conversation) : null;
+    const nextAssistantRows = [];
+    const target = isAssistantSess ? { append: (node) => { nextAssistantRows.push(node); } } : host;
+    const previousRuns = new Map([...host.querySelectorAll('article.run[data-run]')]
         .map((box) => [box.dataset.run, { node: box, signature: box.dataset.renderSignature }]));
-    const previousAssistantMessages = new Map([...$('timeline').querySelectorAll('.assistant-msg[data-message-index]')]
-        .filter((node) => node.dataset.assistantSession === state.session?.id)
-        .map((node) => [node.dataset.messageIndex, { node, signature: node.dataset.renderSignature }]));
-    const openDetails = new Set([...$('timeline').querySelectorAll('details[open][data-key]')].map((d) => d.dataset.key));
+    const previousAssistantMessages = new Map([...host.querySelectorAll('.assistant-msg[data-message-key]')]
+        .filter((node) => sameAssistant)
+        .map((node) => [node.dataset.messageKey, { node, signature: node.dataset.renderSignature }]));
+    const openDetails = new Set([...host.querySelectorAll('details[open][data-key]')].map((d) => d.dataset.key));
     window.aideAssistantLiveUI?.();
     syncAssistantModeControls(!!isAssistantSess);
     syncSessionDerivationControls();
@@ -3340,19 +3386,22 @@ function renderSession() {
     $('session-title').textContent = state.session?.title || t("开始新的探索");
     // #62：小秘会话始终隐藏通用 welcome（及其 4 个快捷入口），改渲染小蜜专属时间线/空状态
     $('welcome').classList.toggle('hidden', isAssistantSess || !!state.session?.mcpDraftWorkspace || !!state.session?.runs?.length);
-    $('timeline').replaceChildren();
+    if (!isAssistantSess) {
+        host.replaceChildren();
+        delete host.dataset.assistantSession;
+    }
     state.busy = false;
     if (state.session?.mcpDraftWorkspace) {
         const box = el('div', 'session-quote-attachments');
         box.setAttribute('role', 'status');
         box.append(el('strong', '', t('MCP 任务草稿 · 未启动')), el('p', '', state.session.pendingPrompt ? t('请先核对输入框中的任务内容，编辑后手动发送。发送仍遵循当前审批策略。') : t('草稿不可用。请解锁并切回原工作区。')));
-        $('timeline').append(box);
+        target.append(box);
     }
     if (state.session?.hasOlder) {
-        const older = el('button', 'quiet load-older-history', t('加载更早的会话历史'));
+        const older = (sameAssistant ? host.querySelector('.load-older-history') : null) || el('button', 'quiet load-older-history', t('加载更早的会话历史'));
         older.type = 'button';
         older.onclick = action(loadEarlierSessionHistory);
-        $('timeline').append(older);
+        target.append(older);
     }
     // #62：小蜜空状态——历史为空时显示专属引导，绝不显示通用欢迎页
     if (isAssistantSess && !(state.session?.runs || []).length && !(state.session?.messages || []).length) {
@@ -3364,23 +3413,33 @@ function renderSession() {
         es.append(readyIcon);
         es.append(el('p', 'assistant-empty-title', state.session?.title || t('小秘')));
         es.append(el('p', 'assistant-empty-sub', t('我会自动统筹交办的工作、跟进进展；空闲时也可以和我聊聊。')));
-        $('timeline').append(es);
+        target.append(es);
+        assistantTimelinePatch(host, nextAssistantRows);
+        host.dataset.assistantSession = state.session.id;
         return;
     }
     // #62扩展：小蜜会话渲染 messages 时间线（voice-in/text-in/voice-note/voice-ask）
     if (isAssistantSess && (state.session?.messages || []).length) {
-        for (const [index, msg] of state.session.messages.entries()) {
-            const key = String(index), signature = assistantMessageRenderSignature(msg, { language: window.aideI18n?.language() || '', markdownReady: markdownRendererReady() });
+        const occurrences = new Map();
+        const messages = state.session.messages;
+        const view = { language: window.aideI18n?.language() || '', markdownReady: markdownRendererReady() };
+        const rows = messages.map((msg, index) => ({ msg, index, signature: assistantMessageRenderSignature(msg, view) }));
+        // Count duplicates from the end so prepending an older page retains row identity.
+        const keys = new Map();
+        for (let i = rows.length - 1; i >= 0; i--) {
+            const signature = rows[i].signature, count = occurrences.get(signature) || 0;
+            occurrences.set(signature, count + 1);
+            keys.set(i, signature + ':' + count);
+        }
+        for (const { msg, index, signature } of rows) {
+            const key = keys.get(index);
             const cached = previousAssistantMessages.get(key);
-            if (cached?.signature === signature) {
-                $('timeline').append(cached.node);
-                continue;
-            }
-            const row = renderAssistantMessage(msg);
-            row.dataset.messageIndex = key;
+            const row = cached?.signature === signature ? cached.node : renderAssistantMessage(msg);
+            row.dataset.messageIndex = String(index);
+            row.dataset.messageKey = key;
             row.dataset.assistantSession = state.session.id;
             row.dataset.renderSignature = signature;
-            $('timeline').append(row);
+            target.append(row);
         }
     }
     for (const run of state.session?.runs || []) {
@@ -3398,7 +3457,7 @@ function renderSession() {
             ignoredProposal: ignoredProposals.has(run.id),
             markdownReady: typeof window.marked?.parse === 'function',
         });
-        if (appendCachedSessionRun(run, renderSignature, previousRuns, $('timeline')))
+        if (appendCachedSessionRun(run, renderSignature, previousRuns, target))
             continue;
         const box = el('article', 'run');
         box.dataset.run = run.id;
@@ -3712,7 +3771,11 @@ function renderSession() {
         }
         if (run.error && run.status !== 'cancelled')
             box.append(el('p', 'task-error', run.error));
-        $('timeline').append(box);
+        target.append(box);
+    }
+    if (isAssistantSess) {
+        assistantTimelinePatch(host, nextAssistantRows);
+        host.dataset.assistantSession = state.session.id;
     }
     for (const run of state.session?.runs || []) {
         if (run.pw) {
@@ -3727,9 +3790,21 @@ function renderSession() {
     setSendMode(state.busy);
     const c = $('conversation');
     const expandedHistoryDelta = Math.max(0, c.scrollHeight - previousHeight);
-    c.scrollTo({ top: preserveHistoryScroll ? previousScroll + expandedHistoryDelta : (nearBottom ? c.scrollHeight : previousScroll), behavior: 'instant' });
+    if (isAssistantSess) {
+        renderQueueBar();
+        const anchorShift = anchor && anchor.node.parentElement === host
+            ? anchor.node.getBoundingClientRect().top - c.getBoundingClientRect().top - anchor.offset : 0;
+        const top = !sameAssistant || (nearBottom && !preserveHistoryScroll) ? c.scrollHeight - c.clientHeight
+            : anchor?.node.parentElement === host ? c.scrollTop + anchorShift
+                : preserveHistoryScroll ? previousScroll + expandedHistoryDelta : previousScroll;
+        if (Math.abs(Math.max(0, top) - c.scrollTop) > 1)
+            c.scrollTo({ top, behavior: 'instant' });
+    }
+    else {
+        c.scrollTo({ top: preserveHistoryScroll ? previousScroll + expandedHistoryDelta : (nearBottom ? c.scrollHeight : previousScroll), behavior: 'instant' });
+        renderQueueBar();
+    }
     estimateContext();
-    renderQueueBar();
     updateJumpBtn();
     window.AidePluginPlans?.restoreFocus($('timeline'), pluginPlanFocus);
 }

@@ -98,6 +98,9 @@
     function normalizeBackgroundStrength(value) {
         return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(50, Math.max(10, value))) : 22;
     }
+    function normalizeChatSurfaceTransparency(value) {
+        return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(85, Math.max(0, value))) : 0;
+    }
     /* ── 读取：旧键迁移 → JSON 解析 → 字段校验 → 回写规范化文档 ── */
     function readDoc() {
         var legacy = rawGet(LEGACY_KEY);
@@ -130,6 +133,7 @@
         doc.startupAnimation = 'on';
         doc.background = normalizeBackground(parsed.background);
         doc.backgroundStrength = normalizeBackgroundStrength(parsed.backgroundStrength);
+        doc.chatSurfaceTransparency = normalizeChatSurfaceTransparency(parsed.chatSurfaceTransparency);
         doc.theme = parsed.theme === 'classic' ? 'light' : theme;
         doc.palette = parsed.theme === 'classic' ? 'green' : normalizePalette(parsed.palette, parsed.paletteVersion);
         doc.paletteVersion = PALETTE_VERSION;
@@ -253,6 +257,7 @@
             doc.startupAnimation = 'on';
             doc.background = normalizeBackground(parsed.background);
             doc.backgroundStrength = normalizeBackgroundStrength(parsed.backgroundStrength);
+            doc.chatSurfaceTransparency = normalizeChatSurfaceTransparency(parsed.chatSurfaceTransparency);
             doc.theme = parsed.theme === 'classic' ? 'light' : theme;
             doc.palette = parsed.theme === 'classic' ? 'green' : normalizePalette(parsed.palette, parsed.paletteVersion);
             doc.paletteVersion = PALETTE_VERSION;
@@ -293,6 +298,8 @@
                 value = value !== false;
             if (name === 'backgroundStrength')
                 value = normalizeBackgroundStrength(value);
+            if (name === 'chatSurfaceTransparency')
+                value = normalizeChatSurfaceTransparency(value);
             doc[name] = name === 'fileMarkdownEditing' ? (value === 'text' ? 'text' : 'split') : name === 'theme' ? normalizeTheme(value) : name === 'language' ? normalizeLanguage(value) : name === 'motion' ? 'system' : name === 'palette' ? (['comfort', 'green', 'professional', 'modern'].indexOf(value) >= 0 ? value : 'modern') : name === 'background' ? normalizeBackground(value) : name === 'startupAnimation' ? 'on' : value;
             if (name === 'palette')
                 doc.paletteVersion = PALETTE_VERSION;

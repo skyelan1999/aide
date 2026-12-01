@@ -226,6 +226,13 @@ main,.conversation,.composer-wrap,.top-actions{min-width:0}
 .background-intensity:has(input:disabled){opacity:.55}
 #timeline :is(.chat-answer,.stage-answer)>:first-child{margin-top:0}
 #timeline :is(.chat-answer,.stage-answer)>:last-child{margin-bottom:0}
+#timeline .assistant-msg.am-voice-note{background:color-mix(in srgb,var(--surface-alt) var(--wb-chat-surface-weight,100%),transparent)}
+#timeline .assistant-msg:is(.am-voice-in,.am-text-in){background:color-mix(in srgb,var(--accent) calc(.08 * var(--wb-chat-surface-weight,100%)),transparent)}
+#timeline .assistant-msg.am-voice-ask{background:color-mix(in srgb,var(--warn) calc(.08 * var(--wb-chat-surface-weight,100%)),transparent)}
+@media(forced-colors:active){
+  #timeline :is(.user-message,.chat-answer,.stage-answer),
+  #timeline .assistant-msg:is(.am-voice-note,.am-voice-in,.am-text-in,.am-voice-ask){background:Canvas;color:CanvasText}
+}
 #timeline :is(.chat-answer,.stage-answer) :is(h2,h3,h4){line-height:1.45;margin-block:1.35em .6em}
 #timeline :is(.chat-answer,.stage-answer) :is(p,ul,ol){margin-block:.75em}
 #timeline :is(.chat-answer,.stage-answer) table{display:block;overflow-x:auto;border-collapse:collapse;margin-block:16px;font-size:13px}
@@ -547,10 +554,11 @@ button.primary:hover{box-shadow:0 4px 12px var(--shadow-1)}
 
 /* Reading surfaces: clearer metadata, calmer cards and legible secondary text. */
 .conversation{padding-top:26px;background:transparent}
+.assistant-mode #conversation{overflow-anchor:none}
 .run-meta{margin:18px 0 12px;font-size:11px;line-height:1.6;color:var(--text-run-meta)}
 .run-status{font-weight:650}
-#timeline .user-message{margin-left:10%;padding:14px 18px;border:1px solid var(--line-faint);border-radius:14px 14px 5px 14px;background:var(--bubble-bg);color:var(--text);font-size:14px;line-height:1.8;box-shadow:0 1px 2px var(--shadow-1)}
-#timeline :is(.chat-answer,.stage-answer){padding:20px 22px;border-color:var(--line-faint);border-radius:14px;background:var(--surface);color:var(--text-answer);font-size:14.5px;line-height:1.88;box-shadow:0 1px 2px var(--shadow-1)}
+#timeline .user-message{margin-left:10%;padding:14px 18px;border:1px solid var(--line-faint);border-radius:14px 14px 5px 14px;background:var(--bubble-bg);background:color-mix(in srgb,var(--bubble-bg) var(--wb-chat-surface-weight,100%),transparent);color:var(--text);font-size:14px;line-height:1.8;box-shadow:0 1px 2px var(--shadow-1)}
+#timeline :is(.chat-answer,.stage-answer){padding:20px 22px;border-color:var(--line-faint);border-radius:14px;background:var(--surface);background:color-mix(in srgb,var(--surface) var(--wb-chat-surface-weight,100%),transparent);color:var(--text-answer);font-size:14.5px;line-height:1.88;box-shadow:0 1px 2px var(--shadow-1)}
 #timeline :is(.chat-answer,.stage-answer) :is(h2,h3,h4){color:var(--text);font-weight:700;letter-spacing:-.01em}
 #timeline :is(.chat-answer,.stage-answer) blockquote{border-left-color:var(--brand);background:color-mix(in srgb,var(--brand) 5%,transparent);border-radius:0 8px 8px 0;padding:8px 12px}
 #timeline :is(.chat-answer,.stage-answer) :is(code,pre){border-color:var(--line-faint)}

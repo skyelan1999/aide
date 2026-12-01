@@ -15,7 +15,7 @@ class Node {
 function setup(initial='off'){
  const root=new Node(),body=new Node(),listeners={},subscriptions=[],urls=[],revoked=[],events={};
  root.style={setProperty:(key,value)=>root.attrs[key]=value};
- let strength=22, remind=true;
+ let strength=22, remind=true, transparency=0;
  let now=0,id=0;
  const timers=new Map();
  function advance(ms){
@@ -36,7 +36,7 @@ function setup(initial='off'){
   delete(){const q={};queueMicrotask(()=>{asset=undefined;tx.oncomplete();});return q;}
  };}};return tx;},close(){}};
  const indexedDB={open(){const request={};queueMicrotask(()=>{request.result=database;request.onsuccess();});return request;}};
- const window={indexedDB,matchMedia:q=>q.includes('forced-colors')?forcedColors:mediaQuery,addEventListener:(k,f)=>events[k]=f,aideUI:{get:key=>key==='backgroundStrength'?strength:key==='eyeRestReminder'?remind:mode,set:(key,value)=>{if(key==='backgroundStrength')strength=value;else if(key==='eyeRestReminder')remind=value;else mode=value;subscriptions.forEach(f=>f());},subscribe:f=>subscriptions.push(f)}};
+ const window={indexedDB,matchMedia:q=>q.includes('forced-colors')?forcedColors:mediaQuery,addEventListener:(k,f)=>events[k]=f,aideUI:{get:key=>key==='backgroundStrength'?strength:key==='chatSurfaceTransparency'?transparency:key==='eyeRestReminder'?remind:mode,set:(key,value)=>{if(key==='backgroundStrength')strength=value;else if(key==='chatSurfaceTransparency')transparency=value;else if(key==='eyeRestReminder')remind=value;else mode=value;subscriptions.forEach(f=>f());},subscribe:f=>subscriptions.push(f)}};
  const sandbox={window,document,indexedDB,performance:{now:()=>now},setTimeout:(run,delay)=>{timers.set(++id,{run,at:now+delay});return id;},clearTimeout:key=>timers.delete(key),URL:{createObjectURL:b=>{const u='blob:'+urls.length;urls.push(u);return u;},revokeObjectURL:u=>revoked.push(u)},MutationObserver:class{constructor(f){this.callback=f;}observe(){}},console};
  vm.runInNewContext(source,sandbox);
  return {root,body,window,document,events,listeners,urls,revoked,mediaQuery,advance,set asset(v){asset=v;},get asset(){return asset;},set fail(v){fail=v;},set locked(v){locked=v;},setMode:v=>window.aideUI.set('background',v),layer:()=>body.children[0],render:()=>window.AideBackground.renderSettings(),update:()=>subscriptions.forEach(f=>f())};
@@ -134,6 +134,14 @@ function setup(initial='off'){
  star.window.AideBackground.syncStarlink();
  assert.deepEqual(updates.at(-1).route,{code:false,nodes:['Ffirst','Fsecond'],edges:[{from:'Fsecond',to:'Ffirst',kind:'mention'}]});
  const len=updates.length;star.update();assert.equal(updates.length,len,'normal refresh must not replay the same route');
+ const [ , chatSlider, chatPercent] = star.render().children[8].children;
+ assert.equal(chatSlider.attrs['aria-label'],'对话背景透明度');
+ chatSlider.value='55';chatSlider.oninput();
+ assert.equal(chatPercent.textContent,'55%');
+ assert.equal(star.root.attrs['--wb-chat-surface-weight'],'45%');
+ assert.equal(star.root.attrs['--wb-background-strength'],'0.22');
+ assert.equal(star.layer().children[0],iframe,'dragging does not reload the graph');
+ assert.equal(updates.length,len,'dragging does not replay the path');
  session.scope='session-b:run-b';session.uses=[{tool:'starlink_path',result:JSON.stringify({...route,steps:[{...route.steps[0],reversed:false}]})}];
  star.update();assert.equal(updates.at(-1).route,null,'invalid direction cannot produce a route');
  session.uses=[{tool:'starlink_path',result:JSON.stringify({...route,workspace:'F987654321000'})}];
@@ -171,6 +179,12 @@ function setup(initial='off'){
   const system=queries['(prefers-reduced-motion: reduce)'];system.matches=true;system.change();assert.equal(attributes['data-motion'],'reduced');
   system.matches=false;system.change();assert.equal(attributes['data-motion'],'full');
  }
+ assert.equal(ws.aideUI.get('chatSurfaceTransparency'),0);
+ assert.equal(ws.aideUI.set('chatSurfaceTransparency',100),85);
+ assert.equal(JSON.parse(store['aide.ui']).chatSurfaceTransparency,85);
+ assert.equal(ws.aideUI.set('chatSurfaceTransparency',NaN),0);
+ ws.storage({key:'aide.ui',newValue:JSON.stringify({chatSurfaceTransparency:59.5})});
+ assert.equal(ws.aideUI.get('chatSurfaceTransparency'),60);
  ws.aideUI.set('eyeRestReminder',false);assert.equal(JSON.parse(store['aide.ui']).eyeRestReminder,false);
  ws.storage({key:'aide.ui',newValue:JSON.stringify({background:'eye-comfort',eyeRestReminder:false})});
  assert.equal(ws.aideUI.get('background'),'eye-comfort');assert.equal(ws.aideUI.get('eyeRestReminder'),false);

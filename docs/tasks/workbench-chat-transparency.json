@@ -1,0 +1,69 @@
+{
+  "id": "workbench-chat-transparency",
+  "request": "外观设置增加可拖动的对话文字背景透明度，让 StarLink 背景更可见，文字不透明",
+  "baseline": "a42e03252e5d3e574f3677ce1542c24e32b885e7",
+  "initial_status": "",
+  "acceptance": [
+    "拖动透明度时只替换卡片底色，不改变文字颜色或整体不透明度。",
+    "本地记住数值，强制色彩模式使用纯色。",
+    "选中 StarLink 就在当前工作台开始索引与绘制；冷启动 503、或仅有旧快照时有界重试，无需单独开星图。"
+  ],
+  "scope": [
+    "工作台外观、对话和助理消息卡片、同源 StarLink 背景 iframe。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户截图及使用反馈实现。",
+      "evidence": [
+        "拖动透明度时只替换卡片底色，不改变文字颜色或整体不透明度。",
+        "本地记住数值，强制色彩模式使用纯色。",
+        "选中 StarLink 就在当前工作台开始索引与绘制；冷启动 503、或仅有旧快照时有界重试，无需单独开星图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "透明度通过独立偏好和 CSS 实现；背景继续使用同源 AI 可见索引和真实 Canvas。",
+      "evidence": [
+        "工作台外观、对话和助理消息卡片、同源 StarLink 背景 iframe。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "完成源码及生成后的 JavaScript。",
+      "evidence": [
+        "独立工作区和最小影响范围。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向自动化与浏览器验收通过。",
+      "evidence": [
+        "实际 Chromium 只打开一个工作台页，模拟 503 → 旧索引 → 新索引并核对使用 cursor；校验颜色、文字不透明和本地保存。",
+        "workbench-background.test.cjs、starmap-background.test.cjs、Linux 桌面偏好回归通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "保留验收和实际限制。",
+      "evidence": [
+        "本任务记录和工作台外观说明。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只保留源码、测试和说明。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅本地提交，没有推送或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}
