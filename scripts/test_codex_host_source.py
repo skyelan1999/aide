@@ -51,7 +51,10 @@ class SourceTests(unittest.TestCase):
         self.urlopen = source.urllib.request.urlopen
 
     def local_urlopen(self, url, **kwargs):
-        self.assertTrue(url.startswith('https://codeload.github.com/skyelan1999/aide-pkg-CodexBridge/tar.gz/'))
+        self.assertTrue(
+            url.startswith('https://codeload.github.com/skyelan1999/aide-pkg-CodexBridge/tar.gz/')
+            or url.startswith('https://github.com/skyelan1999/aide-pkg-CodexBridge/archive/')
+        )
         return self.urlopen(self.http, **kwargs)
 
     def prepare(self):
@@ -80,20 +83,26 @@ class SourceTests(unittest.TestCase):
 
     def test_retry_exhaustion_is_bounded_and_retains_no_partial_archive(self):
         with patch.object(source.urllib.request, 'urlopen', side_effect=urllib.error.URLError(ConnectionRefusedError())) as fetch, patch.object(source.time, 'sleep'):
-            with self.assertRaisesRegex(RuntimeError, 'after 3 attempts'):
+            with self.assertRaisesRegex(RuntimeError, 'after 4 attempts'):
                 source.prepare_source(self.lock, cache_dir=self.cache)
-            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(fetch.call_count, 4)
         self.assertEqual(list(self.cache.iterdir()), [])
 
-    def test_permanent_http_and_bad_checksum_are_not_retried(self):
-        self.statuses = [404]
+    def test_codeload_rejection_falls_back_to_official_github_archive(self):
+        self.statuses = [404, 200]
+        self.prepare()
+        self.assertEqual(self.hits, 2)
+        self.assertEqual([p.name for p in self.cache.iterdir()], [self.lock['sha256']+'.tar.gz'])
+
+    def test_permanent_http_and_bad_checksum_are_bounded(self):
+        self.statuses = [404, 404]
         with self.assertRaisesRegex(RuntimeError, 'HTTP 404'):
             self.prepare()
-        self.assertEqual(self.hits, 1)
+        self.assertEqual(self.hits, 2)
         self.data = b'incorrect archive'
         with self.assertRaisesRegex(ValueError, 'checksum'):
             self.prepare()
-        self.assertEqual(self.hits, 2)
+        self.assertEqual(self.hits, 3)
         self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_corrupt_download_cache_is_repaired_only_by_verified_download(self):

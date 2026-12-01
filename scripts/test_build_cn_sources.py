@@ -272,6 +272,31 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_bytes(b'corrupt' if os.envi
                 if not disabled: self.assertEqual(urls[-1], 'https://mirrors.tuna.tsinghua.edu.cn/gnu/libredwg/libredwg-0.14.tar.xz')
                 self.assertEqual((base/'cache/libredwg-0.14.tar.xz').exists(), not disabled and not corrupt)
 
+    def test_china_build_selects_tuna_gnu_mirror_before_official_source(self):
+        for fallback_disabled, expected_calls, expected_code in [(False, 2, 37), (True, 1, 28)]:
+            with self.subTest(fallback_disabled=fallback_disabled), tempfile.TemporaryDirectory() as d:
+                base = Path(d); payload = b'china-source-fixture'
+                metadata = base / 'source.json'
+                metadata.write_text(json.dumps(dict(version='0.14', url='https://ftp.gnu.org/gnu/libredwg/libredwg-0.14.tar.xz', sha256=hashlib.sha256(payload).hexdigest())))
+                curl = base / 'curl'
+                curl.write_text('#!/bin/sh\n""":"\nexec "' + sys.executable + '" "$0" "$@"\n":"""\n' + r'''import os,pathlib,sys
+p=pathlib.Path(os.environ['URL_LOG']);urls=p.read_text().splitlines() if p.exists() else []
+url=next(a for a in sys.argv if a.startswith('https://'));p.write_text('\n'.join(urls+[url]))
+if len(urls)==0 and 'tuna.tsinghua' not in url:sys.exit('unexpected primary GNU source: '+url)
+if len(urls)==0:sys.exit(28)
+pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_bytes(b'china-source-fixture')
+''')
+                curl.chmod(0o700)
+                tar = base / 'tar'; tar.write_text('#!/bin/sh\nexit 37\n'); tar.chmod(0o700)
+                env = dict(self.env, PATH=str(base)+os.pathsep+self.env['PATH'], AIDE_DWG_SOURCE_CACHE=str(base/'cache'),
+                           URL_LOG=str(base/'urls'), AIDE_APT_SOURCE='china', AIDE_CN_SOURCE_FALLBACK='0' if fallback_disabled else '1')
+                result = subprocess.run(['sh', str(ROOT/'scripts/build-dwg-converter.sh'), str(base/'output'), str(metadata)],
+                                        env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, expected_code, result.stderr)
+                urls = (base/'urls').read_text().splitlines()
+                self.assertEqual(len(urls), expected_calls)
+                self.assertEqual(urls[0], 'https://mirrors.tuna.tsinghua.edu.cn/gnu/libredwg/libredwg-0.14.tar.xz')
+
 
 
 if __name__ == '__main__': unittest.main()

@@ -9,18 +9,38 @@ cache=${AIDE_DWG_SOURCE_CACHE:-/root/.cache/aide/libredwg}
 version=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$metadata")
 url=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["url"])' "$metadata")
 digest=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["sha256"])' "$metadata")
+china_url="https://mirrors.tuna.tsinghua.edu.cn/gnu/${url#https://ftp.gnu.org/gnu/}"
+source_mode=${AIDE_GNU_SOURCE:-${AIDE_APT_SOURCE:-standard}}
 mkdir -p "$cache" "$destination/bin" "$destination/source"
 archive="$cache/libredwg-$version.tar.xz"
+download_archive() {
+  retries=$1
+  download_url=$2
+  curl -fSL --retry "$retries" --connect-timeout 15 --max-time 180 \
+    "$download_url" -o "$archive.partial"
+}
 if ! printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >/dev/null 2>&1; then
-  if curl -fSL --retry 3 --connect-timeout 15 --max-time 180 "$url" -o "$archive.partial"; then
+  if [ "$source_mode" = "china" ]; then
+    echo "[Aide] China build source selected; downloading LibreDWG from the TUNA GNU mirror first." >&2
+    if download_archive 3 "$china_url"; then
+      :
+    else
+      china_result=$?
+      if [ "${AIDE_CN_SOURCE_FALLBACK:-1}" != "0" ]; then
+        echo '[Aide] TUNA GNU mirror download failed; trying the official GNU source.' >&2
+        download_archive 2 "$url"
+      else
+        exit "$china_result"
+      fi
+    fi
+  elif download_archive 3 "$url"; then
     :
   else
     result=$?
     case "$result:${AIDE_CN_SOURCE_FALLBACK:-1}:$url" in
       5:1:https://ftp.gnu.org/gnu/*|6:1:https://ftp.gnu.org/gnu/*|7:1:https://ftp.gnu.org/gnu/*|18:1:https://ftp.gnu.org/gnu/*|22:1:https://ftp.gnu.org/gnu/*|28:1:https://ftp.gnu.org/gnu/*|35:1:https://ftp.gnu.org/gnu/*|52:1:https://ftp.gnu.org/gnu/*|56:1:https://ftp.gnu.org/gnu/*)
         echo '[Aide] GNU source download failed; matching the same archive in the mainland TUNA GNU mirror.' >&2
-        curl -fSL --retry 2 --connect-timeout 15 --max-time 180 \
-          "https://mirrors.tuna.tsinghua.edu.cn/gnu/${url#https://ftp.gnu.org/gnu/}" -o "$archive.partial"
+        download_archive 2 "$china_url"
         ;;
       *) exit "$result" ;;
     esac

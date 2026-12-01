@@ -56,7 +56,7 @@ Windows 源码入口修复见 [#646](https://github.com/skyelan1999/aide/issues/
 
 POSIX 源码 `build` 首先用宿主 Node.js/npm 编译 TypeScript（CI 使用 Node.js 24），首次执行按锁文件安装依赖，再运行 `npm run build:ts`。预构建运行包的 `start` 不做这一步。源码镜像保留 Go CLI 用于命令面板；POSIX、Windows 原生启动器和隔离 selfdev A/B 在应用新构建前须核对 `source` 镜像标签、源码指纹和安装归属；启动阶段只有源码检出可加载 `source`，发行包和更新包不会将它当成发行镜像。发行镜像仍须为 `slim`，不包含 Go SDK；需开发工具时使用独立 SDK。Linux 的 Codex Bridge 在本地 Docker 网桥上使用受认证的管理请求；停止失败仍须显式报错。Linux 干净安装验收仅显式引入这两个工具，不继承宿主的完整环境。
 
-源码构建在计算指纹、创建构建器及下载依赖之前，并发检测 Docker 标准源与 DaoCloud 镜像、PyPI 与清华镜像、Debian 与清华镜像。Docker 检测包含匿名令牌与清单读取；APT、PyPI 检查有效的源响应。标准源可用时优先使用标准源，失败而国内源可用时直接预选国内源。设置 `AIDE_BUILD_SOURCE=standard` 或 `china` 可明确指定，默认 `auto`。探测结果写入本安装 `.aide-data/build/network.json`，不包含凭据。
+源码构建在计算指纹、创建构建器及下载依赖之前，并发检测 Docker 标准源与 DaoCloud 镜像、PyPI 与清华镜像、Debian 与清华镜像。Docker 检测包含匿名令牌与清单读取；APT、PyPI 读取有限响应样本并校验有效源响应。标准源可用且未出现显著慢速时差时优先使用标准源；标准源失败，或标准源耗时达到阈值且国内源至少快两倍时，预选国内源，避免“能连通但大文件下载极慢”的假阳性。设置 `AIDE_BUILD_SOURCE=standard` 或 `china` 可明确指定，默认 `auto`；`AIDE_CN_SOURCE_FALLBACK=0` 时不做性能换源。探测结果写入本安装 `.aide-data/build/network.json`，不包含凭据。
 
 存在可用的本地 Python 运行镜像时，包源另在 Docker 网络中探测，以容器结果决定初始包源；冷机器无可用镜像时明确报告仅有宿主探测结果。Docker 引擎和 BuildKit 的实际拉取继续校验镜像；探测成功不证明所有镜像层或依赖均可下载。两端均未探测成功时保留有效原配置并报告，后续失败恢复仍适用。私有源、额外索引、离线安装和镜像摘要继续遵循各自配置。Windows 原生宿主目前沿用下述失败恢复流程。
 
@@ -71,7 +71,7 @@ macOS 启动或重新打开 Aide 时，会唤起已安装的 `com.skyelan.aide.p
 | Docker Hub 官方 Python / Node / Go 基础镜像 | 从实际 Dockerfile 默认值或有效 build args 提取失败引用，改用 DaoCloud 对应 `library/` 路径 | 每个基础镜像一次，整个构建最多三次换源重试 |
 | 在线 PyPI 公共索引 | 当前索引失败后尝试清华 TUNA、华为云；不增加 extra-index | 含首次安装共三次 |
 | Debian APT | 容器内标准 Debian 源失败后尝试清华 TUNA、阿里云；兼容 `.list` 和 DEB822 `.sources`，保留 suites、组件及 Signed-By | 含首次安装共三次 |
-| GNU LibreDWG 源码归档 | GNU 官方下载发生连接/传输/HTTP 错误后，尝试清华 GNU 镜像的同一路径 | 一次换源；仍强制原 SHA256 校验 |
+| GNU LibreDWG 源码归档 | 标准源模式下 GNU 官方下载发生连接/传输/HTTP 错误后，尝试清华 GNU 镜像的同一路径；选择 China 源时优先使用清华镜像，失败再回退官方源 | 一次换源；仍强制原 SHA256 校验 |
 
 Docker 映射只覆盖 `PYTHON_BASE`、`NODE_BASE`、`GO_BASE` 中的官方公共镜像。缺少本地 `aide:dependencies-*`、私有镜像或自定义仓库时，不替换成其他产品或版本。代码编译错误、磁盘错误不会触发基础镜像换源。PyPI 私有索引、extra-index 和 `--no-index` 离线安装保持原选择；APT 不改写其他域名的自定义源。所有请求继续使用 HTTPS 与既有包/镜像校验，不关闭证书或签名验证。
 
@@ -79,7 +79,7 @@ POSIX 与原生 Windows 构建在镜像身份核验通过后才沿用既有启�
 
 需要禁用自动换源时，在执行构建的环境中设置 `AIDE_CN_SOURCE_FALLBACK=0`；标准 Compose 构建还可从 `.env` 读取此值。首次 Windows 引导发生在 Compose/native host 前，应使用当前 CMD 环境变量。直接 `docker build` 则传 `--build-arg AIDE_CN_SOURCE_FALLBACK=0`，仅控制容器内下载包装器；基础镜像恢复由 Aide 启动器负责。
 
-BuildKit 自身启动镜像、GitHub Codex Bridge 源码、WebView/Windows SDK 和可选 sherpa 下载沿用原有缓存、固定摘要和错误处理，本次没有把任意第三方代理加入其下载链。镜像服务可能受网络、同步延迟和限流影响；换源失败仍明确报错，不能保证任意网络均能构建。
+BuildKit 自身启动镜像、WebView/Windows SDK 和可选 sherpa 下载沿用原有缓存、固定摘要和错误处理。GitHub Codex Bridge 源码依次尝试官方 codeload 与 GitHub archive 两个入口，sherpa 对临时 HTTP 错误、连接重置和低速传输做有限重试；两者均不加入第三方代理，且继续强制固定摘要校验。镜像服务可能受网络、同步延迟和限流影响；换源失败仍明确报错，不能保证任意网络均能构建。
 
 来源与路径按维护方文档核对：[DaoCloud](https://github.com/DaoCloud/public-image-mirror)、[TUNA PyPI](https://mirrors.tuna.tsinghua.edu.cn/help/pypi/)、[TUNA Debian](https://mirrors.tuna.tsinghua.edu.cn/help/debian/)、[华为 PyPI](https://support.huaweicloud.com/mirrors_faq/mirrors_faq_0010.html)、[阿里云 Debian](https://developer.aliyun.com/mirror/debian)。实际检查和未验证范围见[任务记录](../tasks/build-cn-source-fallback-20261115.json)。
 

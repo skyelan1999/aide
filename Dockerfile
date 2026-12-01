@@ -39,6 +39,9 @@ WORKDIR /src
 # Pinned standalone DWG conversion component, cached independently of app code.
 FROM toolchain AS dwg-converter
 USER root
+ARG AIDE_CN_SOURCE_FALLBACK=1
+ARG AIDE_APT_SOURCE=standard
+ARG AIDE_GNU_SOURCE=
 COPY docker/libredwg /dwg-build/docker/libredwg
 COPY scripts/build-dwg-converter.sh scripts/test_libredwg_strings.py /dwg-build/scripts/
 WORKDIR /dwg-build
@@ -210,8 +213,10 @@ RUN set -ux; \
       else echo "[runtime] WARN: docker/sherpa/ 中未找到离线包，跳过 sherpa"; fi; \
     else \
       echo "[runtime] sherpa 在线模式：下载 v${SHERPA_VERSION} (${sarch})"; \
-      if curl -fSL --retry 3 --retry-delay 2 --connect-timeout 10 -o pkg.tar.bz2 \
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-linux-${sarch}-${spackage}.tar.bz2" 2>/dev/null; then \
+      if curl -fSL --retry 5 --retry-all-errors --retry-delay 2 \
+        --connect-timeout 10 --speed-limit 10240 --speed-time 60 \
+        -o pkg.tar.bz2 \
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-linux-${sarch}-${spackage}.tar.bz2"; then \
         sherpa_ok=1; \
       else echo "[runtime] WARN: sherpa 下载失败（网络不可达），跳过离线TTS，应用仍正常运行"; fi; \
     fi; \

@@ -11,11 +11,35 @@ spec.loader.exec_module(network)
 
 class SelectionTests(unittest.TestCase):
     def setUp(self):
-        self.healthy = {region: {kind: {'ok': True} for kind in ('registry', 'pip', 'apt')}
-                        for region in ('standard', 'china')}
+        self.healthy = {
+            'standard': {kind: {'ok': True, 'seconds': 0.10, 'bytes': 65536}
+                         for kind in ('registry', 'pip', 'apt')},
+            'china': {kind: {'ok': True, 'seconds': 0.20, 'bytes': 65536}
+                      for kind in ('registry', 'pip', 'apt')},
+        }
 
     def test_standard_wins_when_reachable(self):
         self.assertEqual(set(network.select(self.healthy, self.healthy).values()), {'standard'})
+
+    def test_materially_slower_standard_switches_to_china(self):
+        slow = copy.deepcopy(self.healthy)
+        for value in slow['standard'].values():
+            value['seconds'] = 0.80
+        self.assertEqual(set(network.select(slow, slow).values()), {'china'})
+
+    def test_small_latency_jitter_keeps_standard(self):
+        jitter = copy.deepcopy(self.healthy)
+        for value in jitter['standard'].values():
+            value['seconds'] = 0.30
+        for value in jitter['china'].values():
+            value['seconds'] = 0.10
+        self.assertEqual(set(network.select(jitter, jitter).values()), {'standard'})
+
+    def test_disabled_fallback_keeps_slow_standard(self):
+        slow = copy.deepcopy(self.healthy)
+        for value in slow['standard'].values():
+            value['seconds'] = 2.00
+        self.assertEqual(set(network.select(slow, None, fallback=False).values()), {'standard'})
 
     def test_container_failures_override_host_package_results(self):
         container = copy.deepcopy(self.healthy)
