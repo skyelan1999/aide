@@ -13906,13 +13906,7 @@ function renderLocalMCPControl() {
   const modeLabel = el('label', 'dbg-row'); modeLabel.append(el('span', '', t('MCP 访问权限')), permissions);
   const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记提案和任务草稿，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
   const options = el('fieldset', 'dbg-card'); options.append(el('legend', '', t('为新令牌选择工具')));
-  const fileScope = document.createElement('textarea');
-  fileScope.rows = 3; fileScope.maxLength = 8199;
-  fileScope.setAttribute('aria-label', t('MCP 允许读取的文件或目录'));
-  const scopeBox = el('label','dbg-card');
-  scopeBox.append(el('span','',t('MCP 允许读取的文件或目录')),fileScope,
-    el('small','',t('每行一个工作区相对路径，最多 8 项。目录以 / 结尾（例如 图纸/），点号 . 表示整个当前工作区。目录允许读取其下级文件。不能访问隐藏路径、符号链接或引用源。')));
-  const fileList = () => fileScope.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const workspaceScope = el('p','section-desc',t('文件读取范围：当前工作区内允许访问的文件，无需填写路径。'));
   const draftKey = () => { const w = typeof state === 'undefined' ? '' : state.config?.workspaceId; return w ? 'aide:local-mcp:draft:v1:' + w : ''; };
   const draftWorkspace = draftKey();
   const readDraft = () => {
@@ -13922,9 +13916,8 @@ function renderLocalMCPControl() {
   const draft = readDraft();
   const saveDraft = () => {
     if (!draftWorkspace || draftWorkspace !== draftKey()) return;
-    try { localStorage.setItem(draftWorkspace, JSON.stringify({ tools:[...selected], paths:fileScope.value, connection:mode.value })); } catch { /* Optional local UI convenience only. */ }
+    try { localStorage.setItem(draftWorkspace, JSON.stringify({ tools:[...selected], connection:mode.value })); } catch { /* Optional local UI convenience only. */ }
   };
-  if (typeof draft?.paths === 'string') fileScope.value = draft.paths.slice(0,8199);
   const generate = el('button', 'quiet', t('生成临时令牌')) as HTMLButtonElement; generate.type = 'button';
   const revoke = el('button', 'quiet', t('立即吊销')) as HTMLButtonElement; revoke.type = 'button';
   const buttonRow = el('div', 'dbg-row'); buttonRow.append(generate, revoke);
@@ -13941,7 +13934,7 @@ function renderLocalMCPControl() {
   const syncConfig = () => { config.textContent = formatConfig(); };
   if (draft?.connection === 'docker') mode.value = 'docker';
   syncConfig(); mode.onchange = () => { syncConfig(); saveDraft(); };
-  body.append(modeLabel, options, scopeBox, buttonRow, tokenBox, mode, config, copyConfig,
+  body.append(modeLabel, options, workspaceScope, buttonRow, tokenBox, mode, config, copyConfig,
     el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
   body.hidden = true;
   let current: LocalMCPStatus | null = null, busy = false, generation = 0;
@@ -13983,11 +13976,8 @@ function renderLocalMCPControl() {
     toggle.checked = current?.enabled === true;
     toggle.disabled = busy || !current;
     body.hidden = !current?.enabled;
-    const scoped = selected.has('aide_read_workspace_file');
-    scopeBox.hidden = !scoped;
-    fileScope.disabled = busy;
-    const paths = fileList();
-    generate.disabled = busy || selected.size === 0 || scoped && (paths.length < 1 || paths.length > 8);
+    workspaceScope.hidden = !selected.has('aide_read_workspace_file');
+    generate.disabled = busy || selected.size === 0;
     revoke.disabled = busy || !current?.expiresAt;
     options.disabled = busy;
     permissions.disabled = busy || !current?.enabled;
@@ -14002,7 +13992,7 @@ function renderLocalMCPControl() {
     const allowed = new Set(result.availableTools);
     selected = new Set((hasDraft ? [...selected] : [...selected, ...result.authorizedTools]).filter(x => allowed.has(x)));
     options.replaceChildren(el('legend', '', t('为新令牌选择工具')));
-    for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_read_workspace_file', t('读取指定工作区文件')], ['aide_propose_workspace_task', t('提交本地工作区任务草稿')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
+    for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_read_workspace_file', t('读取工作区文件')], ['aide_propose_workspace_task', t('提交本地工作区任务草稿')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
       if (!allowed.has(id)) continue;
       const bit = document.createElement('input');
       bit.type = 'checkbox'; bit.checked = selected.has(id);
@@ -14041,18 +14031,13 @@ function renderLocalMCPControl() {
     if (next === 'read-write' && !window.confirm(writeWarning)) return;
     void mutate({ action: 'set_mode', mode: next, consent: next === 'read-write' });
   };
-  fileScope.oninput = () => { hasDraft = true; saveDraft(); show(); };
   generate.onclick = () => {
     if (draftWorkspace !== draftKey()) { toast(t('工作区已切换，请重新打开设置')); return; }
     const read = selected.has('aide_read_workspace_file');
-    const readFiles: string[] = [], readDirs: string[] = [];
-    if (read) for (const p of fileList()) {
-      if (p === '.') readDirs.push(p);
-      else if (p.endsWith('/')) readDirs.push(p.slice(0,-1));
-      else readFiles.push(p);
-    }
-    if (readDirs.length && !window.confirm(t('授权目录后，客户端可读取其中所有允许访问的下级文件，包括之后新增的文件。请确认目录里没有敏感资料。继续生成临时令牌？'))) return;
-    void mutate({ action: 'token', tools: [...selected], ...(read ? {readFiles, ...(readDirs.length ? {readDirs, consent:true, workspaceId:state.config?.workspaceId || ''} : {})} : {}) });
+    const workspaceId = state.config?.workspaceId || '';
+    if (read && !workspaceId) { toast(t('工作区已切换，请重新打开设置')); return; }
+    if (read && !window.confirm(t('此令牌可读取当前工作区内允许访问的文件，包括之后新增的文件。继续生成？'))) return;
+    void mutate({ action: 'token', tools: [...selected], ...(read ? {readDirs: ['.'], consent: true, workspaceId} : {}) });
   };
   revoke.onclick = () => { void mutate({ action: 'revoke' }); };
   copyToken.onclick = action(async () => {

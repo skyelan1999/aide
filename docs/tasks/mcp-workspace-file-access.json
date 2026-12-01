@@ -1,0 +1,67 @@
+{
+  "id": "mcp-workspace-file-access",
+  "request": "MCP 读文件不需要填写文件或目录，默认可读当前工作区内允许访问的文件，与普通模型工作区权限一致",
+  "baseline": "ec49448627033df1abd7c9aac8f7b94f7ca9413c",
+  "initial_status": "",
+  "acceptance": [
+    "不显示 MCP 路径输入。",
+    "选择读文件并确认后，为签发时的当前工作区申请根目录读取；取消或切换工作区时不发请求。",
+    "保持令牌有效期、工具勾选、服务端路径限制和写入审批。"
+  ],
+  "scope": [
+    "本机 MCP 设置界面、文案与浏览器回归；不扩大服务端已授权工具范围。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "取消逐个填路径，MCP 与 Aide 当前工作区一致。",
+      "evidence": [
+        "用户指出本机 MCP 设置中的路径输入。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已验证的工作区根范围请求，旧版显式授权 API 保留。",
+      "evidence": [
+        "readDirs: [\".\"]、workspaceId 和 consent 仍由服务端检查。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新令牌沿用当前工作区，不恢复已过时的路径草稿。",
+      "evidence": [
+        "工具勾选、读写模式、审计和令牌仍保留。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Chromium 验证编译后的设置组件。",
+      "evidence": [
+        "没有路径输入、确认签发根目录、取消和切换工作区无请求。",
+        "TypeScript 构建和现有 MCP 表单回归通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新本机 MCP 授权范围说明。",
+      "evidence": [
+        "check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时依赖链接；改动限于目标组件。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "独立本地提交，未推送或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}
