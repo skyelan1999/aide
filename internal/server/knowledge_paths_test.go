@@ -96,15 +96,31 @@ func TestKnowledgePathLimitsAndCancellation(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	chain := knowledgeGraph{}
-	for i := 0; i < 35; i++ {
+	for i := 0; i < 131; i++ {
 		id := fmt.Sprint(i)
 		chain.Nodes = append(chain.Nodes, knowledgeNode{ID: id})
 		if i > 0 {
 			chain.Edges = append(chain.Edges, knowledgeEdge{From: fmt.Sprint(i - 1), To: id, Kind: "mention"})
 		}
 	}
-	r, err = findKnowledgePath(context.Background(), chain, knowledgePathRequest{From: "0", To: "34"})
-	if err != nil || r.Found || !r.Limited {
-		t.Fatalf("unbounded trail: %+v %v", r, err)
+	r, err = findKnowledgePath(context.Background(), chain, knowledgePathRequest{From: "0", To: "130"})
+	if err != nil || !r.Found || r.Limited || len(r.Steps) != 130 || len(r.Nodes) != 131 {
+		t.Fatalf("long trail: %+v %v", r, err)
 	}
+	q := knowledgePathRequest{From: "0", To: "130", Limit: 64}
+	for _, want := range []int{64, 64, 2} {
+		page, err := findKnowledgePath(context.Background(), chain, q)
+		if err != nil || !page.Found || page.Page == nil || page.Page.Total != 130 || len(page.Steps) != want || page.Nodes[0].ID != fmt.Sprint(q.Offset) {
+			t.Fatalf("bad page at %d: %+v %v", q.Offset, page, err)
+		}
+		if q.Offset+want < 130 {
+			if page.Page.NextOffset == nil || *page.Page.NextOffset != q.Offset+want {
+				t.Fatalf("invalid continuation at %d: %+v", q.Offset, page.Page)
+			}
+			q.Offset = *page.Page.NextOffset
+		} else if page.Page.NextOffset != nil {
+			t.Fatal("unexpected continuation")
+		}
+	}
+
 }

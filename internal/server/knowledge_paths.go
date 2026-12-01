@@ -20,11 +20,19 @@ type knowledgePathRequest struct {
 	Code             bool   `json:"code"`
 	Undirected       bool   `json:"undirected"`
 	IncludeStructure bool   `json:"includeStructure"`
+	Offset           int    `json:"offset,omitempty"`
+	Limit            int    `json:"limit,omitempty"`
 }
 
 type knowledgePathStep struct {
 	Edge     knowledgeEdge `json:"edge"`
 	Reversed bool          `json:"reversed"`
+}
+
+type knowledgePathPage struct {
+	Offset     int  `json:"offset"`
+	Total      int  `json:"total"`
+	NextOffset *int `json:"nextOffset"`
 }
 
 type knowledgePathResult struct {
@@ -36,12 +44,16 @@ type knowledgePathResult struct {
 	Steps     []knowledgePathStep `json:"steps"`
 	Warnings  []string            `json:"warnings"`
 	Truncated bool                `json:"truncated"`
+	Page      *knowledgePathPage  `json:"page,omitempty"`
 }
 
 // Paths are indexed evidence trails, not runtime traces. Structural containment
 // is opt-in; traversing a relation backwards never changes its original arrow.
 func findKnowledgePath(ctx context.Context, g knowledgeGraph, q knowledgePathRequest) (knowledgePathResult, error) {
 	out := knowledgePathResult{Workspace: g.Workspace, Revision: q.Revision, Nodes: []knowledgeNode{}, Steps: []knowledgePathStep{}, Warnings: g.Warnings, Truncated: g.Truncated}
+	if q.Offset < 0 || q.Limit < 0 || q.Limit > 128 || q.Offset > 0 && q.Limit == 0 {
+		return out, fmt.Errorf("路径分页无效")
+	}
 	nodes := make(map[string]knowledgeNode, len(g.Nodes))
 	for _, n := range g.Nodes {
 		nodes[n.ID] = n
@@ -57,7 +69,10 @@ func findKnowledgePath(ctx context.Context, g knowledgeGraph, q knowledgePathReq
 		step knowledgePathStep
 	}
 	adj := map[string][]arc{}
-	for _, e := range g.Edges {
+	for i, e := range g.Edges {
+		if i%256 == 0 && ctx.Err() != nil {
+			return out, ctx.Err()
+		}
 		if e.Kind == "contains" && !q.IncludeStructure {
 			continue
 		}
@@ -96,16 +111,8 @@ func findKnowledgePath(ctx context.Context, g knowledgeGraph, q knowledgePathReq
 		if id == q.To {
 			break
 		}
-		if seen[id].depth >= 32 {
-			out.Limited = true
-			continue
-		}
 		for _, next := range adj[id] {
 			if _, ok := seen[next.to]; ok {
-				continue
-			}
-			if len(seen) >= 16000 {
-				out.Limited = true
 				continue
 			}
 			seen[next.to] = previous{id, next.step, seen[id].depth + 1}
@@ -116,7 +123,25 @@ func findKnowledgePath(ctx context.Context, g knowledgeGraph, q knowledgePathReq
 		return out, nil
 	}
 	out.Found = true
-	for id := q.To; ; id = seen[id].id {
+	total := seen[q.To].depth
+	end := total
+	if q.Limit > 0 {
+		out.Page = &knowledgePathPage{Offset: q.Offset, Total: total}
+		if q.Offset > total {
+			return out, fmt.Errorf("路径分页超出范围")
+		}
+		if q.Limit < total-q.Offset {
+			end = q.Offset + q.Limit
+			out.Page.NextOffset = &end
+		}
+	}
+	for id, depth := q.To, total; ; id, depth = seen[id].id, depth-1 {
+		if depth%256 == 0 && ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		if depth > end {
+			continue
+		}
 		n := nodes[id]
 		// Bind raw indexed text, including bounded prefixes, without claiming
 		// a whole-file digest or reading a source again during path search.
@@ -125,7 +150,7 @@ func findKnowledgePath(ctx context.Context, g knowledgeGraph, q knowledgePathReq
 			n.IndexedTextHash, n.IndexedTextBytes = fmt.Sprintf("%x", sum), len(n.Text)
 		}
 		out.Nodes = append(out.Nodes, n)
-		if id == q.From {
+		if id == q.From || depth == q.Offset {
 			break
 		}
 		out.Steps = append(out.Steps, seen[id].step)
@@ -151,6 +176,9 @@ func (a *App) knowledgePaths(w http.ResponseWriter, r *http.Request) {
 	if err := d.Decode(&struct{}{}); err != io.EOF {
 		fail(w, 400, fmt.Errorf("路径查询仅接受一个对象"))
 		return
+	}
+	if q.Limit == 0 {
+		q.Limit = 64
 	}
 	if q.Workspace == "" || q.Revision == "" || q.From == "" || q.To == "" || len(q.Workspace) > 128 || len(q.Revision) > 128 || len(q.From) > 128 || len(q.To) > 128 {
 		fail(w, 400, fmt.Errorf("路径查询缺少有效编号和版本"))

@@ -5,9 +5,11 @@ interface Window {
 }
 interface StarBackdropRoute {
   code: boolean; nodes: string[]; edges: {from: string; to: string; kind: string}[];
+  search?: {examined: number; regions: number; total: number; offset: number; cached?: boolean; lines?: Record<string,number>};
+  resolve?: {revision: string; from: string; to: string; hops: number; undirected: boolean; includeStructure: boolean};
 }
 interface StarBackdropInput {
-  workspace: string; scope: string; route: StarBackdropRoute | null; motion: boolean;
+  workspace: string; scope: string; route: StarBackdropRoute | null; motion: boolean; journey?: StarBackdropRoute[];
 }
 /* Optional decoration. StarLink reuses the same-origin, authenticated index; no model requests. */
 'use strict';
@@ -164,38 +166,71 @@ interface StarBackdropInput {
     }
     return !!restEnds;
   }
-  function recordedRoute(workspace: string, uses: {tool?: string; result?: string}[]): StarBackdropRoute | null {
-    for (let i = uses.length - 1; i >= Math.max(0, uses.length - 32); i--) {
-      const use = uses[i];
-      if (use?.tool !== 'starlink_path' && use?.tool !== 'starlink_node') continue;
-      if (typeof use.result !== 'string' || use.result.length > 256 * 1024) continue;
-      let data: any;
-      try { data = JSON.parse(use.result); if (typeof data === 'string') data = JSON.parse(data); }
-      catch (_) { continue; }
-      if (data?.workspace !== workspace || !data.revision || typeof data.codeMode !== 'boolean') continue;
-      const validID = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
-      if (use.tool === 'starlink_node' && validID(data.node?.id)) return {code:data.codeMode,nodes:[data.node.id],edges:[]};
-      if (use.tool !== 'starlink_path' || data.found !== true || !Array.isArray(data.nodes) ||
-          data.nodes.length < 1 || data.nodes.length > 25 || !Array.isArray(data.steps) ||
-          data.steps.length !== data.nodes.length - 1) continue;
-      const nodes = data.nodes.map((node: any) => node?.id);
-      if (!nodes.every(validID) || new Set(nodes).size !== nodes.length) continue;
-      const edges: StarBackdropRoute['edges'] = [];
-      for (let j = 0; j < data.steps.length; j++) {
-        const step = data.steps[j], edge = step?.edge;
-        const from = nodes[j], to = nodes[j+1];
-        if (!edge || typeof edge.kind !== 'string' || !/^[a-z_]{1,48}$/.test(edge.kind) ||
-            typeof step.reversed !== 'boolean' || edge.from !== (step.reversed ? to : from) ||
-            edge.to !== (step.reversed ? from : to)) break;
-        edges.push({from:edge.from,to:edge.to,kind:edge.kind});
+  let journeyScope = '';
+  const journeyCache = new Map<string, StarBackdropRoute | null>();
+  function parseStage(workspace: string, tool: string, result: string): StarBackdropRoute | null {
+    let data: any;
+    try { data = JSON.parse(result); if (typeof data === 'string') data = JSON.parse(data); }
+    catch (_) { return null; }
+    const validID = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+    const count = (v: any) => Number.isSafeInteger(v) && v >= 0 ? v : 0;
+    if (data?.workspace !== workspace || !validID(data.revision) || typeof data.codeMode !== 'boolean') return null;
+    const code = data.codeMode;
+    if (tool === 'starlink_node') return validID(data.node?.id) ? {code,nodes:[data.node.id],edges:[]} : null;
+    if (tool === 'starlink_search') {
+      if (!Array.isArray(data.results) || !data.results.length) return null;
+      const returned: Set<string> = new Set(data.results.map((item: any) => item?.node?.id).filter(validID));
+      const hits = Array.isArray(data.trace?.hits) ? data.trace.hits : [...returned];
+      // A trace can only reorder actually returned matches. No field text, query,
+      // excerpt, unmatched node names or model-supplied labels enter the iframe.
+      const nodes: string[] = [...new Set<string>(hits.filter((id: unknown): id is string => validID(id) && returned.has(id)))];
+      if (!nodes.length) return null;
+      const lines: Record<string,number> = Object.create(null);
+      for (const hit of data.results) {
+        const id=hit?.node?.id, line=count(hit?.match?.line || hit?.node?.line);
+        if (line && returned.has(id)) lines[id]=line;
       }
-      if (edges.length === nodes.length - 1) return {code:data.codeMode,nodes,edges};
+      return {code,nodes,edges:[],search:{examined:count(data.trace?.examined),regions:Array.isArray(data.trace?.regions)?data.trace.regions.length:0,total:count(data.totalMatches)||nodes.length,offset:count(data.page?.offset),...(data.trace?.cached===true?{cached:true}:{}),...(Object.keys(lines).length?{lines}:{})}};
     }
-    return null;
+    if (data.found !== true || data.page?.offset > 0 || !Array.isArray(data.nodes) || !data.nodes.length) return null;
+    if (data.page?.nextOffset != null) {
+      const p = data.playback;
+      if (!validID(p?.from) || !validID(p?.to) || p.from !== data.nodes[0]?.id ||
+          !Number.isSafeInteger(p.hops) || p.hops < data.nodes.length || p.hops !== data.page.total ||
+          typeof p.undirected !== 'boolean' || typeof p.includeStructure !== 'boolean') return null;
+      return {code,nodes:[],edges:[],resolve:{revision:data.revision,from:p.from,to:p.to,hops:p.hops,undirected:p.undirected,includeStructure:p.includeStructure}};
+    }
+    if (!Array.isArray(data.steps) || data.steps.length !== data.nodes.length - 1) return null;
+    const nodes = data.nodes.map((node: any) => node?.id);
+    if (!nodes.every(validID) || new Set(nodes).size !== nodes.length) return null;
+    const edges: StarBackdropRoute['edges'] = [];
+    for (let j = 0; j < data.steps.length; j++) {
+      const step = data.steps[j], edge = step?.edge;
+      const from = nodes[j], to = nodes[j+1];
+      if (!edge || typeof edge.kind !== 'string' || !/^[a-z_]{1,48}$/.test(edge.kind) ||
+          typeof step.reversed !== 'boolean' || edge.from !== (step.reversed ? to : from) ||
+          edge.to !== (step.reversed ? from : to)) return null;
+      edges.push({from:edge.from,to:edge.to,kind:edge.kind});
+    }
+    return {code,nodes,edges};
+  }
+  function recordedJourney(workspace: string, scope: string, uses: {tool?: string; result?: string}[]): StarBackdropRoute[] {
+    const key = JSON.stringify([workspace,scope]);
+    if (key !== journeyScope) { journeyScope = key; journeyCache.clear(); }
+    const output: StarBackdropRoute[] = [];
+    for (const use of uses) {
+      if (use?.tool !== 'starlink_search' && use?.tool !== 'starlink_path' && use?.tool !== 'starlink_node') continue;
+      if (typeof use.result !== 'string' || use.result.length > 256 * 1024) continue;
+      const receipt = use.tool + '\0' + use.result;
+      if (!journeyCache.has(receipt)) journeyCache.set(receipt,parseStage(workspace,use.tool,use.result));
+      const stage = journeyCache.get(receipt);
+      if (stage) output.push(stage);
+    }
+    return output;
   }
   function removeStarFrame(): void {
     starResize?.disconnect(); starResize = undefined; clearTimeout(starResizeTimer);
-    starFrame?.remove(); starFrame = undefined; starWorkspace = ''; starSignature = '';
+    starFrame?.remove(); starFrame = undefined; starWorkspace = ''; starSignature = ''; journeyScope = ''; journeyCache.clear();
   }
   function syncStarlink(): void {
     if (mode !== 'starlink') return;
@@ -232,8 +267,9 @@ interface StarBackdropInput {
     try { child = starFrame.contentWindow?.AideStarMapBackdrop; } catch (_) { return; }
     if (typeof child !== 'function') return;
     const motion = !root.hasAttribute('data-background-paused');
-    const route = motion && latest.scope ? recordedRoute(latest.workspace, latest.uses) : null;
-    const input = {workspace:latest.workspace,scope:latest.scope,route,motion};
+    const journey = motion && latest.scope ? recordedJourney(latest.workspace,latest.scope,latest.uses) : [];
+    const route = journey.at(-1) ?? null;
+    const input: StarBackdropInput = {workspace:latest.workspace,scope:latest.scope,route,motion,...(journey.length>1?{journey}:{})};
     const signature = JSON.stringify(input);
     if (signature !== starSignature) { starSignature = signature; child(input); }
   }
