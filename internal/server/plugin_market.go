@@ -94,49 +94,106 @@ type marketSnapshot struct {
 }
 
 func validateMarket(s marketSnapshot) error {
-	if !marketRevision.MatchString(s.Revision) || s.Catalog.SchemaVersion != 1 || len(s.Catalog.entries()) > 200 || len(s.Catalog.entries()) == 0 {
+	entries := s.Catalog.entries()
+	if !marketRevision.MatchString(s.Revision) || s.Catalog.SchemaVersion != 1 || len(entries) > 200 || len(entries) == 0 {
 		return errors.New("官方市场目录版本无效")
 	}
 	seen := map[string]bool{}
-	for _, p := range s.Catalog.entries() {
-		if c := p.SourceCompatibility; c != nil {
-			if !marketVersion.MatchString(c.MinAideVersion) || len(c.Features) == 0 || len(c.Features) > 16 {
-				return errors.New("源码兼容条件无效")
-			}
-			seenFeatures := map[string]bool{}
-			for _, f := range c.Features {
-				if len(f) == 0 || len(f) > 80 || seenFeatures[f] || strings.ContainsAny(f, " \t\r\n\x00") {
-					return errors.New("源码兼容能力无效")
-				}
-				seenFeatures[f] = true
-			}
+	for i, p := range entries {
+		// Only show a syntactically valid ID, not rejected catalog strings.
+		if !pluginIDPattern.MatchString(p.ID) {
+			return fmt.Errorf("官方市场第 %d 条：插件 ID 无效", i+1)
 		}
-		if err := validatePluginRouting(p.Routing); err != nil {
-			return err
+		if seen[p.ID] {
+			return fmt.Errorf("官方市场插件 %s：插件 ID 重复", p.ID)
 		}
-		if !pluginIDPattern.MatchString(p.ID) || seen[p.ID] || p.Kind != "plugin" || len(p.Name) == 0 || len(p.Name) > 160 || len(p.Description) > 4096 || !marketVersion.MatchString(p.Version) || !marketVersion.MatchString(p.MinAideVersion) || len(p.Readme) > 32768 || len(p.Permissions) > 4096 || len(p.TrustNotice) > 4096 || len(p.Changelog) > 32768 || len(p.Dependencies) > 16 || len(p.Features) > 16 || len(p.Platforms) > 3 || len(p.Screenshots) > 6 {
-			return errors.New("官方市场插件元数据无效")
-		}
-		if err := validateMarketDistribution(p); err != nil {
-			return err
-		}
-		if p.Distribution != "private" && (path.Clean(p.Package) != p.Package || !strings.HasPrefix(p.Package, "packages/"+p.ID+"/") || !strings.HasSuffix(p.Package, ".zip") || strings.ContainsAny(p.Package, "\\:?#%") || strings.Contains(p.Package, "..")) {
-			return errors.New("官方市场包路径无效")
-		}
-		if len(p.Source) > 2048 || !strings.HasPrefix(p.Source, "https://github.com/skyelan1999/") {
-			return errors.New("官方市场源码地址无效")
-		}
-		for _, image := range p.Screenshots {
-			if !marketScreenshotAllowed(p, image) {
-				return errors.New("官方市场截图地址无效")
-			}
-		}
-		for _, dependency := range p.Dependencies {
-			if len(dependency) > 512 {
-				return errors.New("插件依赖说明过长")
-			}
+		if err := validateMarketPlugin(p); err != nil {
+			return fmt.Errorf("官方市场插件 %s：%w", p.ID, err)
 		}
 		seen[p.ID] = true
+	}
+	return nil
+}
+
+func validateMarketPlugin(p marketPlugin) error {
+	if p.Kind != "plugin" {
+		return errors.New("条目类型无效（kind）")
+	}
+	if p.Name == "" {
+		return errors.New("名称为空（name）")
+	}
+	if !marketVersion.MatchString(p.Version) {
+		return errors.New("版本格式无效（version）")
+	}
+	if !marketVersion.MatchString(p.MinAideVersion) {
+		return errors.New("最低 Aide 版本格式无效（minAideVersion）")
+	}
+	for _, field := range []struct {
+		label string
+		size  int
+		limit int
+	}{
+		{"名称（name）", len(p.Name), 160},
+		{"简介（description）", len(p.Description), 4096},
+		{"使用说明（readme）", len(p.Readme), 32768},
+		{"权限说明（permissions）", len(p.Permissions), 4096},
+		{"信任说明（trustNotice）", len(p.TrustNotice), 4096},
+		{"更新日志（changelog）", len(p.Changelog), 32768},
+	} {
+		if field.size > field.limit {
+			return fmt.Errorf("%s过长：%d 字节，上限 %d 字节", field.label, field.size, field.limit)
+		}
+	}
+	for _, field := range []struct {
+		label string
+		size  int
+		limit int
+	}{
+		{"依赖说明（dependencies）", len(p.Dependencies), 16},
+		{"能力（features）", len(p.Features), 16},
+		{"平台（platforms）", len(p.Platforms), 3},
+		{"截图（screenshots）", len(p.Screenshots), 6},
+	} {
+		if field.size > field.limit {
+			return fmt.Errorf("%s过多：%d 项，上限 %d 项", field.label, field.size, field.limit)
+		}
+	}
+	if c := p.SourceCompatibility; c != nil {
+		if !marketVersion.MatchString(c.MinAideVersion) {
+			return errors.New("源码兼容版本格式无效（sourceCompatibility.minAideVersion）")
+		}
+		if len(c.Features) == 0 || len(c.Features) > 16 {
+			return errors.New("源码兼容能力必须为 1 到 16 项（sourceCompatibility.features）")
+		}
+		seen := map[string]bool{}
+		for i, f := range c.Features {
+			if len(f) == 0 || len(f) > 80 || seen[f] || strings.ContainsAny(f, " \t\r\n\x00") {
+				return fmt.Errorf("第 %d 项源码兼容能力无效（sourceCompatibility.features）", i+1)
+			}
+			seen[f] = true
+		}
+	}
+	if err := validatePluginRouting(p.Routing); err != nil {
+		return fmt.Errorf("路由信息无效（routing）：%w", err)
+	}
+	if err := validateMarketDistribution(p); err != nil {
+		return err
+	}
+	if p.Distribution != "private" && (path.Clean(p.Package) != p.Package || !strings.HasPrefix(p.Package, "packages/"+p.ID+"/") || !strings.HasSuffix(p.Package, ".zip") || strings.ContainsAny(p.Package, "\\:?#%") || strings.Contains(p.Package, "..")) {
+		return errors.New("安装包路径无效（package）")
+	}
+	if len(p.Source) > 2048 || !strings.HasPrefix(p.Source, "https://github.com/skyelan1999/") {
+		return errors.New("源码地址无效（source）")
+	}
+	for i, image := range p.Screenshots {
+		if !marketScreenshotAllowed(p, image) {
+			return fmt.Errorf("第 %d 项截图地址无效（screenshots）", i+1)
+		}
+	}
+	for i, dependency := range p.Dependencies {
+		if len(dependency) > 512 {
+			return fmt.Errorf("第 %d 项依赖说明（dependencies）过长：%d 字节，上限 512 字节", i+1, len(dependency))
+		}
 	}
 	return nil
 }
