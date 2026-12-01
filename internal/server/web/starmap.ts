@@ -22,7 +22,7 @@ if (backdropTrail) {
 const channel=!backdropMode&&channelName&&/^[a-zA-Z0-9-]{10,100}$/.test(channelName)?new BroadcastChannel('aide-stars-'+channelName):null;
 let token=localStorage.getItem('aide-token')||'',graph: any={nodes:[],edges:[],sources:[],warnings:[]},selected: any=null,region='',results: any=[],yaw=0,pitch=.1,zoom=1,drag: any=null,projection: any=[],width=0,height=0,pixelRatio=0,loading=false;
 const motionMedia=matchMedia('(prefers-reduced-motion: reduce)');
-const motionReduced=()=>document.documentElement.dataset.motion==='reduced'||document.documentElement.dataset.motionProfile==='minimal'||motionMedia.matches;
+const motionReduced=()=>document.documentElement.dataset.motion==='reduced'||(!backdropMode&&document.documentElement.dataset.motionProfile==='minimal')||motionMedia.matches;
 const infrared=window.AideInfrared.create({button:$('infrared'),note:$('infrared-note'),redraw:()=>redraw(),motionEnabled:()=>motionEnabled(),onChange:(enabled: any)=>{scheduleSkyRecovery();say(enabled?uiTextStarmap('红外伪彩视觉模拟已开启 · 非真实观测数据'):uiTextStarmap('已恢复可见光星图配色'));}});
 let codeView=params.get('code')==='1',edgeMode='all',focusCode=false,focusCache: any=null,focusKey='',graphGeneration=0,layoutGeneration=0,loadAbort: any=null,aiAbort: any=null;
 let documentAbort: any=null,documentGeneration=0,documentBatch: any=null;
@@ -837,7 +837,10 @@ function edgeInView(e: any){const a=e.a,b=e.b;return a&&b&&Math.max(a.x,b.x)>=-7
 // The normal map and the workbench backdrop share this Canvas, its sky,
  // topology, projection, and optics. Only the evidence playback is different.
 let backdropInput: StarBackdropInput | undefined, backdropRead: AbortController | undefined;
-let backdropRoute: {ids: string[]; started: number} | undefined;
+let backdropRoute: {
+ ids: string[]; last: number | null; elapsed: number;
+ sceneStars?: any[]; endpoints?: any[];
+} | undefined;
 let backdropFrame=0,backdropLast=0,backdropRetry=0;
 let backdropCursor='';
 const backdropHopMs=1050;
@@ -870,7 +873,7 @@ function syncBackdrop(input: StarBackdropInput): void {
    }
    if(route&&!played&&input.motion&&codeView===code&&matchesBackdropGraph(route)){
     played=true;yaw=0;pitch=.1;zoom=1;cosmicAimX=0;cosmicAimY=0;
-    backdropRoute={ids:route.nodes,started:0};redraw();
+    backdropRoute={ids:route.nodes,last:null,elapsed:0};redraw();
    }
   }catch(error: any){
    // Only retry background scan contention and transient connection failures.
@@ -890,9 +893,14 @@ function matchesBackdropGraph(route: StarBackdropRoute): boolean {
  // The AI-visible revision and the regular view can have different IDs.
  // Allow only nodes and each directed relation that the current owner view
  // still verifies. Never draw plugin-supplied labels or fabricate a hop.
- const index=new Set<string>(graph.edges.map((e: any)=>JSON.stringify([e.from,e.to,e.kind])));
- return route.nodes.every(id=>nodeByID.has(id)) &&
-  route.edges.every(e=>index.has(JSON.stringify([e.from,e.to,e.kind])));
+ if(!route.nodes.every(id=>nodeByID.has(id)))return false;
+ const key=(e: StarBackdropRoute['edges'][number])=>e.from+'\0'+e.to+'\0'+e.kind;
+ const missing=new Set(route.edges.map(key));
+ for(const edge of graph.edges){
+  if(!missing.size)break;
+  missing.delete(key(edge));
+ }
+ return missing.size===0;
 }
 const backdropDopplerDecayMs=680;
 function drawBackdropDoppler(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, red: number, blue: number): void {
@@ -926,10 +934,18 @@ function drawBackdropRoute(now: number): void {
  const ctx=backdropTrail.getContext('2d');if(!ctx)return;
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
  if(!route||!backdropInput?.motion||motionReduced()||!cosmicScene||document.hidden)return;
- const stars=new Map<string,any>(cosmicStars.map((star: any)=>[star.n.id,star]));
- const endpoints=route.ids.map(id=>stars.get(id));
- if(endpoints.some(star=>!star)){backdropRoute=undefined;return;}
- if(!route.started){
+ if(route.sceneStars!==cosmicStars){
+  const wanted=new Set(route.ids), found=new Map<string,any>();
+  for(const star of cosmicStars){
+   if(wanted.delete(star.n.id))found.set(star.n.id,star);
+   if(!wanted.size)break;
+  }
+  if(wanted.size){backdropRoute=undefined;return;}
+  route.sceneStars=cosmicStars;
+  route.endpoints=route.ids.map(id=>found.get(id));
+ }
+ const endpoints=route.endpoints!;
+ if(route.last===null){
   // Frame the actual projected nodes, without overriding the map's layout.
   const xs=endpoints.map(s=>s.p.x),ys=endpoints.map(s=>s.p.y);
   const mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
@@ -938,10 +954,14 @@ function drawBackdropRoute(now: number): void {
   const z=endpoints.reduce((sum,s)=>sum+s.z,0)/endpoints.length;
   cosmicAimX=(width*.57-mx)*z/width+(width*.68-width*.57)*z/(width*zoom);
   cosmicAimY=(height*.5-my)*z/height+(height*.35-height*.5)*z/(height*zoom);
-  route.started=now;
+  route.last=now;
   redraw();return;
  }
- const elapsed=now-route.started, length=route.ids.length, steps=length-1;
+ // A delayed frame can slow the playback, but must not skip over a hop
+ // or its afterglow while the background Canvas is busy.
+ route.elapsed+=clamp(now-route.last,0,1000/15);
+ route.last=Math.max(route.last,now);
+ const elapsed=route.elapsed, length=route.ids.length, steps=length-1;
  if(elapsed>steps*backdropHopMs+1450){backdropRoute=undefined;return;}
  const step=Math.min(Math.max(0,steps-1),Math.floor(elapsed/backdropHopMs));
  const phase=(elapsed-step*backdropHopMs)/backdropHopMs, travelling=steps>0&&phase>.23&&phase<.67;

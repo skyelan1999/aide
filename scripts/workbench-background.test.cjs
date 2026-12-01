@@ -133,7 +133,13 @@ function setup(initial='off'){
   {tool:'starlink_path',result:JSON.stringify(JSON.stringify(route))}];
  star.window.AideBackground.syncStarlink();
  assert.deepEqual(updates.at(-1).route,{code:false,nodes:['Ffirst','Fsecond'],edges:[{from:'Fsecond',to:'Ffirst',kind:'mention'}]});
- const len=updates.length;star.update();assert.equal(updates.length,len,'normal refresh must not replay the same route');
+ const len=updates.length;
+ for(const profile of ['balanced','minimal']){
+  star.root.dataset.motionProfile=profile;star.events['aide:motion']();
+  assert.equal(star.root.hasAttribute('data-background-paused'),false,'StarLink keeps all motion under adaptive pressure');
+  assert.equal(updates.length,len,'pressure cannot interrupt or restart an existing route');
+ }
+ star.update();assert.equal(updates.length,len,'normal refresh must not replay the same route');
  const [ , chatSlider, chatPercent] = star.render().children[8].children;
  assert.equal(chatSlider.attrs['aria-label'],'对话背景透明度');
  chatSlider.value='55';chatSlider.oninput();

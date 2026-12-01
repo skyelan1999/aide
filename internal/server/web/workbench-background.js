@@ -288,7 +288,10 @@
     function lifecycle() {
         const visible = pageAvailable();
         const resting = syncEyeRest(visible);
-        const paused = !visible || root.dataset.motion === 'reduced' || root.dataset.motionProfile === 'balanced' || root.dataset.motionProfile === 'minimal' || reduced?.matches || forcedColors?.matches || resting;
+        // An explicitly selected StarLink backdrop must not lose its animation
+        // because building its own graph caused the workbench to detect pressure.
+        const adaptivePause = mode !== 'starlink' && (root.dataset.motionProfile === 'balanced' || root.dataset.motionProfile === 'minimal');
+        const paused = !visible || root.dataset.motion === 'reduced' || adaptivePause || reduced?.matches || forcedColors?.matches || resting;
         root.toggleAttribute('data-background-paused', paused);
         syncStarlink();
         if (!media)
