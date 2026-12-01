@@ -1040,6 +1040,10 @@ body.file-view-mode .file-view-preview.file-view-immersive iframe{flex:1;width:1
 .dbg-card{margin-top:12px;border:1px solid var(--line-soft,rgba(128,128,128,.18));border-radius:10px;padding:11px 12px;background:var(--surface-alt,rgba(128,128,128,.05))}
 .dbg-card-head{font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.3px;margin-bottom:8px}
 .dbg-row{display:flex;align-items:center;gap:8px}
+.dbg-wrap [hidden]{display:none!important}
+.mcp-audit-events{max-height:16rem;overflow:auto;margin:8px 0;padding-inline-start:24px}
+.mcp-audit-events li{margin-block:8px;overflow-wrap:anywhere}
+.mcp-audit-events time,.mcp-audit-events code{display:block;font-size:12px}
 .dbg-row>span{font-size:12px}
 .dbg-row input[type=text]{flex:1;min-width:0;padding:6px 9px;font-size:12px;border-radius:7px}
 .dbg-token{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;word-break:break-all;background:var(--code-bg);border:1px solid var(--line-faint);border-radius:7px;padding:8px 10px;margin:8px 0;line-height:1.6}

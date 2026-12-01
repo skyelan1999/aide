@@ -23,6 +23,7 @@ import (
 
 const localMCPPath = "/mcp"
 const localMCPAdminPath = "/api/local-mcp"
+const localMCPAuditPath = "/api/local-mcp/audit"
 const localMCPVersion = "2025-11-25"
 const localMCPTTL = 30 * time.Minute
 const localMCPReadOnly = "read-only"
@@ -34,10 +35,12 @@ const localMCPNoteTool = "aide_propose_workspace_note"
 const localMCPClockDigest = "b3db579744968c0544841803f7c3b3cdf3e6430371f8485428f14012658908b6"
 
 type localMCPSetting struct {
-	mu      sync.Mutex
-	enabled bool
-	mode    string
-	grant   *localMCPGrant
+	mu              sync.Mutex
+	enabled         bool
+	mode            string
+	grant           *localMCPGrant
+	audit           []localMCPAuditEvent
+	auditSaveFailed bool
 }
 type localMCPGrant struct {
 	hash         [32]byte
@@ -54,6 +57,7 @@ type localMCPGrant struct {
 	reads        int
 	readBytes    int64
 	readFiles    map[string]bool
+	readDirs     map[string]bool
 }
 type localMCPTool struct {
 	Name        string          `json:"name"`
@@ -71,11 +75,11 @@ func localMCPTools() []localMCPTool {
 	return []localMCPTool{
 		tool("get_current_datetime", "Current date/time from the verified Aide Current Time plugin (local host clock).", map[string]any{"timeZone": zone}),
 		tool("get_week_number", "Calculate an ISO-8601 week using the verified Aide Current Time plugin.", map[string]any{"timeZone": zone, "date": map[string]any{"type": "string", "format": "date", "maxLength": 10}}),
-		{Name: localMCPReadTool, Description: "Read metadata, a bounded SHA-256, or a 16 KiB UTF-8 window from an exact file explicitly allowed in this local workspace token. Never lists files or reads references.",
+		{Name: localMCPReadTool, Description: "Read metadata, a bounded SHA-256, or a 16 KiB UTF-8 window from a file explicitly allowed in this local workspace token. Mode list returns a bounded directory listing inside an authorized directory. Never reads reference sources.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 				"path":   map[string]any{"type": "string", "maxLength": 1024},
-				"mode":   map[string]any{"type": "string", "enum": []string{"metadata", "sha256", "text"}},
-				"offset": map[string]any{"type": "string", "pattern": "^[0-9]+$", "maxLength": 19, "description": "Decimal byte offset for mode text; use nextOffset from the previous window."},
+				"mode":   map[string]any{"type": "string", "enum": []string{"metadata", "sha256", "text", "list"}},
+				"offset": map[string]any{"type": "string", "pattern": "^[0-9]+$", "maxLength": 19, "description": "Decimal byte offset for text or entry offset for list; pass nextOffset as a string."},
 			}, "required": []string{"path"}, "additionalProperties": false},
 			Annotations: map[string]bool{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
 		{Name: localMCPDraftTool, Description: "Create a new, unsent task draft for manual review in the current local Aide workspace. Does not launch a model, tool, shell or schedule.",
@@ -220,6 +224,20 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusLocked, errors.New("Unlock Aide before managing MCP"))
 		return
 	}
+	if r.URL.Path == localMCPAuditPath {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		a.localMCP.mu.Lock()
+		rows := append([]localMCPAuditEvent{}, a.localMCP.audit...)
+		failed := a.localMCP.auditSaveFailed
+		a.localMCP.mu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		jsonOut(w, http.StatusOK, map[string]any{"events": rows, "saveFailed": failed})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		a.localMCP.mu.Lock()
@@ -245,11 +263,13 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, http.StatusOK, map[string]any{"enabled": enabled, "mode": mode, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath})
 	case http.MethodPost:
 		var in struct {
-			Action    string   `json:"action"`
-			Consent   bool     `json:"consent"`
-			Mode      string   `json:"mode"`
-			Tools     []string `json:"tools"`
-			ReadFiles []string `json:"readFiles"`
+			Action      string   `json:"action"`
+			Consent     bool     `json:"consent"`
+			Mode        string   `json:"mode"`
+			Tools       []string `json:"tools"`
+			ReadFiles   []string `json:"readFiles"`
+			ReadDirs    []string `json:"readDirs"`
+			WorkspaceID string   `json:"workspaceId"`
 		}
 		if localMCPDecode(w, r, &in) != nil {
 			fail(w, http.StatusBadRequest, errors.New("Invalid MCP settings request"))
@@ -263,10 +283,20 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				a.localMCP.grant = nil
 			}
 		}
+		save := func(enabled bool, mode string) bool {
+			if err := a.saveLocalMCPSettings(enabled, mode); err != nil {
+				fail(w, http.StatusInternalServerError, errors.New("Could not save local MCP settings to disk"))
+				return false
+			}
+			return true
+		}
 		switch in.Action {
 		case "enable":
 			if !in.Consent {
 				fail(w, http.StatusBadRequest, errors.New("Explicit MCP enable confirmation required"))
+				return
+			}
+			if !save(true, a.localMCP.accessMode()) {
 				return
 			}
 			a.localMCP.enabled = true
@@ -277,6 +307,9 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if in.Mode != a.localMCP.accessMode() {
+				if !save(true, in.Mode) {
+					return
+				}
 				revoke()
 				a.localMCP.mode = in.Mode
 			}
@@ -284,6 +317,10 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			a.localMCP.enabled = false
 			a.localMCP.mode = localMCPReadOnly
 			revoke()
+			if !save(false, localMCPReadOnly) {
+				a.addLocalMCPAudit(localMCPAuditEvent{Action: "disable", Outcome: "not_saved"})
+				return
+			}
 		case "revoke":
 			revoke()
 		case "token":
@@ -310,31 +347,35 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithDeadline(a.bgCtx, expires)
 			a.mu.Lock()
 			workspaceID, workspaceRev := a.wsID(), a.wsRevision
-			var files map[string]bool
+			var files, dirs map[string]bool
 			var scopeErr error
 			if selected[localMCPReadTool] {
-				if !a.localMCPProjectAvailableLocked(localMCPReadTool, mode) {
+				if !a.localMCPProjectAvailableLocked(localMCPReadTool, mode) ||
+					(len(in.ReadDirs) > 0 && (!in.Consent || in.WorkspaceID == "" || in.WorkspaceID != workspaceID)) ||
+					(in.WorkspaceID != "" && in.WorkspaceID != workspaceID) {
 					scopeErr = localMCPProjectDenied
 				} else {
-					files, scopeErr = a.localMCPReadFilesLocked(in.ReadFiles)
+					files, dirs, scopeErr = a.localMCPReadScopeLocked(in.ReadFiles, in.ReadDirs)
 				}
-			} else if len(in.ReadFiles) != 0 {
+			} else if len(in.ReadFiles) != 0 || len(in.ReadDirs) != 0 {
 				scopeErr = localMCPProjectDenied
 			}
 			a.mu.Unlock()
 			if scopeErr != nil {
 				cancel()
-				fail(w, http.StatusBadRequest, errors.New("Select 1–8 exact, ordinary workspace files for MCP reads"))
+				fail(w, http.StatusBadRequest, errors.New("Select 1–8 ordinary local workspace files or directories for MCP reads"))
 				return
 			}
 			revoke()
-			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev, readFiles: files}
+			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev, readFiles: files, readDirs: dirs}
+			a.addLocalMCPAudit(localMCPAuditEvent{Action: "token", Operation: mode, Outcome: "ok"})
 			jsonOut(w, http.StatusOK, map[string]any{"token": bearer, "expiresAt": expires})
 			return
 		default:
 			fail(w, http.StatusBadRequest, errors.New("Unsupported MCP settings action"))
 			return
 		}
+		a.addLocalMCPAudit(localMCPAuditEvent{Action: in.Action, Operation: a.localMCP.accessMode(), Outcome: "ok"})
 		jsonOut(w, http.StatusOK, map[string]any{"enabled": a.localMCP.enabled})
 	default:
 		w.Header().Set("Allow", "GET, POST")
@@ -416,9 +457,14 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	projectReply := ""
+	var audit *localMCPAuditEvent
 	reply := func(result any, code int, message string) {
 		a.localMCP.mu.Lock()
 		defer a.localMCP.mu.Unlock()
+		if audit != nil {
+			audit.Outcome = "rejected"
+			defer func() { a.addLocalMCPAudit(*audit) }()
+		}
 		latest := a.readLockState()
 		if a.localMCP.grant != g || g.ctx.Err() != nil || latest.Locked || latest.Gen != lock.Gen {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -432,6 +478,14 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 				!a.localMCPProjectAvailableLocked(projectReply, g.mode) {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
+			}
+		}
+		if audit != nil {
+			if code == 0 {
+				audit.Outcome = "ok"
+				if fields, ok := result.(map[string]any); ok && fields["isError"] == true {
+					audit.Outcome = "error"
+				}
 			}
 		}
 		localMCPResponse(w, req.ID, result, code, message)
@@ -471,7 +525,25 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		params := json.NewDecoder(bytes.NewReader(req.Params))
 		params.DisallowUnknownFields()
-		if params.Decode(&p) != nil || !g.tools[p.Name] || !localMCPArgsOK(p.Name, p.Arguments) {
+		audit = &localMCPAuditEvent{Action: "tools/call"}
+		parseErr := params.Decode(&p)
+		if parseErr == nil {
+			for _, tool := range localMCPTools() {
+				if p.Name == tool.Name {
+					audit.Tool = p.Name
+					break
+				}
+			}
+			if p.Name == localMCPReadTool {
+				if mode, _, err := localMCPReadArguments(p.Arguments); err == nil {
+					audit.Operation = mode
+					if g.allowsReadPath(p.Arguments["path"], mode == "list") {
+						audit.Path = p.Arguments["path"]
+					}
+				}
+			}
+		}
+		if parseErr != nil || !g.tools[p.Name] || !localMCPArgsOK(p.Name, p.Arguments) {
 			reply(nil, -32602, "Unknown, unapproved or invalid tool call")
 			return
 		}

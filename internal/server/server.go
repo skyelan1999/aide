@@ -970,6 +970,7 @@ func New(work, reference, data string) (*App, error) {
 		return nil, err
 	}
 	a := &App{workspace: w, reference: r, workPath: work, dataPath: data, refPath: reference, sessions: map[string]*Session{}, cancels: map[string]context.CancelFunc{}, commands: make(chan struct{}, 4), compactingSessions: map[string]bool{}, contextCompactionProgress: map[string]contextCompactionProgress{}, wsRoots: map[string]*os.Root{defaultWorkspaceID: w}, eventSubs: map[string]map[chan streamEvent]struct{}{}, globalSubs: map[chan string]struct{}{}, liveBroker: NewStreamBroker(), liveTaskSess: map[string]string{}, approvalGrants: map[string]sessionApprovalGrant{}, approvalGrace: 30 * time.Second}
+	a.loadLocalMCPState()
 	if err := a.loadReminders(); err != nil {
 		a.Close()
 		return nil, err
@@ -1627,6 +1628,7 @@ func (a *App) buildHandler() {
 	})
 	mux.HandleFunc("GET /api/config", a.config)
 	mux.HandleFunc(localMCPAdminPath, a.localMCPAdmin)
+	mux.HandleFunc(localMCPAuditPath, a.localMCPAdmin)
 	mux.HandleFunc("GET /api/voip/settings", a.voipSettingsAPI)
 	mux.HandleFunc("PUT /api/voip/settings", a.voipSettingsAPI)
 	mux.HandleFunc("GET /api/voip/socket", a.voipCallSocket)

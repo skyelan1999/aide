@@ -58,28 +58,105 @@ func (a *App) localMCPProjectAvailableLocked(name, mode string) bool {
 	return false
 }
 
-func (a *App) localMCPReadFilesLocked(paths []string) (map[string]bool, error) {
-	if len(paths) == 0 || len(paths) > 8 {
-		return nil, localMCPProjectDenied
+func (a *App) localMCPReadScopeLocked(paths, directories []string) (map[string]bool, map[string]bool, error) {
+	if n := len(paths) + len(directories); n == 0 || n > 8 {
+		return nil, nil, localMCPProjectDenied
 	}
 	files := make(map[string]bool, len(paths))
+	dirs := make(map[string]bool, len(directories))
 	for _, p := range paths {
 		if !localMCPExactPath(p) || files[p] {
-			return nil, localMCPProjectDenied
+			return nil, nil, localMCPProjectDenied
 		}
-		// Validate the exact regular path under the same workspace root used at call time.
 		f, err := boundFileOpener(a.workspace)(p)
 		if err != nil {
-			return nil, localMCPProjectDenied
+			return nil, nil, localMCPProjectDenied
 		}
 		f.Close()
 		files[p] = true
 	}
-	return files, nil
+	for _, p := range directories {
+		if (p != "." && !localMCPExactPath(p)) || dirs[p] || files[p] {
+			return nil, nil, localMCPProjectDenied
+		}
+		_, closeRoot, err := boundDirectoryRoot(a.workspace, p, false)
+		if err != nil {
+			return nil, nil, localMCPProjectDenied
+		}
+		closeRoot()
+		dirs[p] = true
+	}
+	return files, dirs, nil
 }
 
+func (g *localMCPGrant) allowsReadPath(p string, list bool) bool {
+	if !list && g.readFiles[p] {
+		return true
+	}
+	for scope := range g.readDirs {
+		if scope == "." || (list && p == scope) || strings.HasPrefix(p, scope+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Never enumerate recursively; each listing returns one bounded set of immediate children.
+func localMCPListDir(ctx context.Context, g *localMCPGrant, root *os.Root, p string, offset int64) (map[string]any, error) {
+	dir, closeRoot, err := boundDirectoryRoot(root, p, false)
+	if err != nil {
+		return nil, localMCPProjectDenied
+	}
+	defer closeRoot()
+	f, err := dir.Open(".")
+	if err != nil {
+		return nil, localMCPProjectDenied
+	}
+	defer f.Close()
+	for offsetLeft := offset; offsetLeft > 0; {
+		if ctx.Err() != nil || g.ctx.Err() != nil {
+			return nil, localMCPProjectDenied
+		}
+		entries, err := f.ReadDir(int(min(128, offsetLeft)))
+		if len(entries) == 0 || (err != nil && !errors.Is(err, io.EOF)) {
+			return nil, localMCPProjectDenied
+		}
+		offsetLeft -= int64(len(entries))
+	}
+	names := make([]map[string]string, 0)
+	const batch = 128
+	rows, err := f.ReadDir(batch)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, localMCPProjectDenied
+	}
+	for _, row := range rows {
+		if ctx.Err() != nil || g.ctx.Err() != nil {
+			return nil, localMCPProjectDenied
+		}
+		name := path.Join(p, row.Name())
+		if !localMCPExactPath(name) {
+			continue
+		}
+		kind := "file"
+		if row.IsDir() {
+			kind = "directory"
+		} else if !row.Type().IsRegular() {
+			continue
+		}
+		names = append(names, map[string]string{"name": row.Name(), "path": name, "type": kind})
+	}
+	next := offset + int64(len(rows))
+	result := map[string]any{"path": p, "mode": "list", "entries": names, "truncated": len(rows) == batch}
+	if len(rows) == batch && next <= localMCPListOffsetMax {
+		result["nextOffset"] = next
+	}
+	return result, nil
+}
+
+const localMCPListOffsetMax = 8192
+
 func localMCPReadArguments(args map[string]string) (mode string, offset int64, err error) {
-	if !localMCPExactPath(args["path"]) {
+	if !localMCPExactPath(args["path"]) && !(args["path"] == "." && args["mode"] == "list") {
 		return "", 0, localMCPProjectDenied
 	}
 	for k := range args {
@@ -91,7 +168,7 @@ func localMCPReadArguments(args map[string]string) (mode string, offset int64, e
 	if mode == "" {
 		mode = "metadata"
 	}
-	if mode != "metadata" && mode != "sha256" && mode != "text" {
+	if mode != "metadata" && mode != "sha256" && mode != "text" && mode != "list" {
 		return "", 0, localMCPProjectDenied
 	}
 	if v, ok := args["offset"]; ok {
@@ -99,7 +176,7 @@ func localMCPReadArguments(args map[string]string) (mode string, offset int64, e
 			return "", 0, localMCPProjectDenied
 		}
 		offset, err = strconv.ParseInt(v, 10, 64)
-		if mode != "text" || err != nil || offset < 0 {
+		if (mode != "text" && mode != "list") || err != nil || offset < 0 || (mode == "list" && offset > localMCPListOffsetMax) {
 			return "", 0, localMCPProjectDenied
 		}
 	}
@@ -117,7 +194,7 @@ func (a *App) localMCPReadFile(ctx context.Context, g *localMCPGrant, args map[s
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		ls := a.loadLockStateLocked()
-		if g != a.localMCP.grant || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen || !g.tools[localMCPReadTool] || !g.readFiles[args["path"]] || g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision || !a.localMCPProjectAvailableLocked(localMCPReadTool, g.mode) || g.reads >= 64 {
+		if g != a.localMCP.grant || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen || !g.tools[localMCPReadTool] || !g.allowsReadPath(args["path"], mode == "list") || g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision || !a.localMCPProjectAvailableLocked(localMCPReadTool, g.mode) || g.reads >= 64 {
 			return nil, localMCPProjectDenied
 		}
 		g.reads++
@@ -128,6 +205,9 @@ func (a *App) localMCPReadFile(ctx context.Context, g *localMCPGrant, args map[s
 		return nil, localMCPProjectDenied
 	}
 	defer root.Close()
+	if mode == "list" {
+		return localMCPListDir(ctx, g, root, args["path"], offset)
+	}
 	f, err := boundFileOpener(root)(args["path"])
 	if err != nil {
 		return nil, errors.New("Workspace file unavailable or not an ordinary file")
