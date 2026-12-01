@@ -547,10 +547,33 @@ public:
   auto origin="https://localhost:"+std::to_string(port);aide_desktop::Desktop desktop(wide(origin),wide(loginLink(origin+"/",desktopToken())),profile,wide(key),cert.out,computerBridgeToken(),stateRoot/L"desktop-status.json");return desktop.run(loader,desktopOwnership.valid());
  }
 
- void start(){
+ void stopForBuiltActivation(){
+  auto result=compose({L"ps",L"--all",L"--quiet",L"aide"});required(result,"Cannot check the previous Aide runtime");
+  auto id=trim(result.out);if(id.empty())return;if(!digest(id))throw std::runtime_error("Cannot uniquely identify the previous Aide runtime");
+  auto state=[&](){
+   auto info=d({L"inspect",wide(id),L"--format",L"{{json .}}"},5000);required(info,"Cannot inspect the previous Aide runtime");
+   auto record=parseJson(info.out);
+   if(!aide_installation::owns(root,label(record,"com.docker.compose.project.working_dir"))||label(record,"com.docker.compose.service")!="aide")
+    throw std::runtime_error("The previous runtime belongs to another installation; activation refused");
+   return record.at("State");
+  };
+  auto previous=state();auto phase=previous.value("Status","");
+  if((phase=="exited"||phase=="created")&&previous.value("Pid",1u)==0)return;
+  if(phase!="running")throw std::runtime_error("The previous Aide runtime must be stopped normally before activation");
+  say("Waiting for this installation's previous runtime to exit...");
+  required(d({L"kill",L"--signal",L"TERM",wide(id)},15000),"Cannot request graceful exit of the previous Aide runtime");
+  auto deadline=GetTickCount64()+30000;
+  do{
+   auto stopped=state();if(stopped.value("Status","")=="exited"&&stopped.value("Pid",1u)==0)return;
+   if(stopped.value("Status","")!="running"||nativeInterrupted())break;
+   Sleep(1000);
+  }while(GetTickCount64()<deadline);
+  throw std::runtime_error("The previous Aide runtime did not confirm exit; activation refused");
+ }
+ void start(bool builtActivation=false){
   if(nativeInterrupted()||fs::exists(stateRoot/L"stop"))throw std::runtime_error("Native startup stopped by operator");disk();engine(allowDesktop);cleanOwnedContainers();
   if(openExisting&&!container().empty()&&healthy()){reusedRunning=true;say("Aide is already healthy; reopening its existing workbench.");return;}
-  write(root/L".cache/aide-manual-stop","");selectImage();data();port();prepareDirectory();if(nativeInterrupted())throw std::runtime_error("Native startup stopped by operator");say("Starting Aide...");required(compose({L"up",L"-d",L"--no-build",L"--pull",L"never"},300000),"Compose startup failed");if(!deferHelpers)helpers();
+  write(root/L".cache/aide-manual-stop","");selectImage();data();port();prepareDirectory();if(builtActivation)stopForBuiltActivation();if(nativeInterrupted())throw std::runtime_error("Native startup stopped by operator");say("Starting Aide...");required(compose({L"up",L"-d",L"--no-build",L"--pull",L"never"},300000),"Compose startup failed");if(!deferHelpers)helpers();
   waitHealthy();save();if(!deferHelpers)browser();
  }
  bool stop(){
@@ -635,14 +658,14 @@ int wmain(int argc,wchar_t** argv){
     if(process.valid()){if(nativeIdentity(process.h,ownerPid)["created"]!=ownerCreated){CloseHandle(process.h);process.h=INVALID_HANDLE_VALUE;ownerPid=0;fs::remove(ownerFile);}}
     else if(GetLastError()==ERROR_INVALID_PARAMETER){ownerPid=0;fs::remove(ownerFile);}else throw winFailure("Cannot inspect the Aide desktop process",GetLastError());
    }
-   auto started=GetTickCount64(),deadline=started+30000;uint64_t nextClose=0;HWND lastWindow=nullptr;
+   auto started=GetTickCount64(),deadline=started+90000;HWND lastWindow=nullptr;
    while(GetTickCount64()<deadline){
-    auto window=FindWindowW(name.c_str(),nullptr);if(window){DWORD windowPid=0;GetWindowThreadProcessId(window,&windowPid);if(!ownerPid||windowPid==ownerPid){lastWindow=window;if(GetTickCount64()>=nextClose){if(!PostMessageW(window,WM_CLOSE,0,0)&&IsWindow(window))throw winFailure("Cannot request Aide desktop close",GetLastError());nextClose=GetTickCount64()+500;}}}
+    auto window=FindWindowW(name.c_str(),nullptr);if(window){DWORD windowPid=0;GetWindowThreadProcessId(window,&windowPid);if(!ownerPid||windowPid==ownerPid){if(lastWindow!=window){lastWindow=window;if(IsIconic(window))ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);if(!PostMessageW(window,WM_CLOSE,0,0)&&IsWindow(window))throw winFailure("Cannot request Aide desktop close",GetLastError());}}}
     if(process.valid()&&WaitForSingleObject(process.h,100)==WAIT_OBJECT_0){fs::remove(ownerFile);return 0;}
     if(!process.valid()&&(!lastWindow||!IsWindow(lastWindow))&&GetTickCount64()-started>=2000)return 0;
     Sleep(100);
    }
-   throw std::runtime_error("Aide desktop did not exit within 30 seconds. Resolve any unsaved-edit prompt, then retry the build; the previous program was not replaced.");
+   throw std::runtime_error("Aide desktop did not exit within 90 seconds. Resolve any unsaved-edit prompt, then retry the build; the previous program was not replaced.");
   }
   auto compiledRoot=fs::absolute(root)/L".aide-data/native";auto compiledReceipt=compiledRoot/L"compiled-launcher.json";
   realPath(root/L".aide-data");realPath(compiledRoot);realPath(compiledReceipt);
@@ -705,7 +728,7 @@ int wmain(int argc,wchar_t** argv){
    else if(action==L"build"||action==L"clean"){app.requireSource();if(action==L"clean")app.dockerClean();fs::remove(nativeStopPath);observeNativeStop=true;builtHost=app.buildSource();nativeStopController();fs::remove(nativeStopPath);}
 
    else if(action==L"refresh-helpers"){nativeCheckPreviousAgent(app);observeNativeStop=true;app.engine(false);auto cid=app.container();auto m=app.d({L"inspect",wide(cid),L"--format",L"{{.Image}}"});app.required(m,"Cannot resolve running image");app.image=trim(m.out);setenvw(L"AIDE_IMAGE",wide(app.image));app.helpers();}
-   else{nativeCheckPreviousAgent(app);nativeRestoreInterruptedMarker(app);fs::remove(nativeStopPath);observeNativeStop=true;app.deferHelpers=true;app.start();if(!app.reusedRunning||app.messageLanHelperNeedsRefresh()||!nativeControllerStatus().value("running",false)){app.say("Refreshing Windows host helpers for the current launcher version.");write(stateRoot/L"helper-refresh",std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));}}
+   else{nativeCheckPreviousAgent(app);nativeRestoreInterruptedMarker(app);fs::remove(nativeStopPath);observeNativeStop=true;app.deferHelpers=true;app.start(action==L"start-built");if(!app.reusedRunning||app.messageLanHelperNeedsRefresh()||!nativeControllerStatus().value("running",false)){app.say("Refreshing Windows host helpers for the current launcher version.");write(stateRoot/L"helper-refresh",std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));}}
   }
   if(!builtHost.empty()){control.reset();Args args={L"start-built",L"--root",app.root.wstring()};if(noBrowser)args.push_back(L"--no-browser");return delegateNative(builtHost,args);}
   if(action==L"start"||action==L"start-built"){

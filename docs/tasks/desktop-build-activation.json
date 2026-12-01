@@ -1,0 +1,68 @@
+{
+  "id": "desktop-build-activation",
+  "request": "所有本地桌面编译完成后，检查并正常退出旧实例，再激活当前构建",
+  "baseline": "1b06f65a55f2311fe359dfba47fdc65c0c9acecc",
+  "initial_status": "",
+  "acceptance": [
+    "编译和产物校验成功才请求旧桌面正常退出；旧桌面退出未确认则不启动新版。",
+    "仅针对当前安装；不强制关闭窗口或结束其他项目。",
+    "有已运行容器时请求正常退出并检查退出态后再启动。"
+  ],
+  "scope": [
+    "本地 build.command、build.sh、build.bat 和 macOS 桌面编译并激活。",
+    "不改纯编译、日常启动、发布流程，不部署到正在使用的安装。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "统一三端源码构建后的安全切换。",
+      "evidence": [
+        "用户要求统一增加旧实例退出检查。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用各平台现有本机身份和退出协议。",
+      "evidence": [
+        "macOS 按安装 Bundle ID；Windows 按安装窗口和进程收据；Linux 按工作树及 pidfd；容器按完整 ID 和归属标签。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "先确认旧实例，再启动新版。",
+      "evidence": [
+        "退出超时阻断、保留未保存内容提示、不会对无关安装或浏览器发送退出。"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "云端通过边界、真实 Linux 子进程和容器 CLI 模拟。",
+      "evidence": [
+        "test_launcher_contract.py 41 项；test_*desktop.py 31 项，其中 4 项平台相关跳过。",
+        "未在实际 macOS/Windows 桌面或真实 Docker 内做切换。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新操作说明和退出失败处置。",
+      "evidence": [
+        "README.en.md 和 docs/architecture/launcher-contract.md；文档检查通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "构建与测试在隔离检出中执行。",
+      "evidence": [
+        "git diff --check；未编辑用户正在运行的 Aide。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅交付源码补丁，未推送、发布或安装。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}

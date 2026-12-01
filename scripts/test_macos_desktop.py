@@ -192,6 +192,25 @@ class DesktopTests(unittest.TestCase):
             builder.install_app(app, self.root, app)
         self.assertEqual(plistlib.loads((app / 'Contents/Info.plist').read_bytes()), info)
 
+    def test_reusing_installed_digest_still_requires_confirmed_exit(self):
+        current = self.root / 'installed/Aide.app'
+        built = self.root / 'compiled/Aide.app'
+        for app in (current, built):
+            info = app / 'Contents/Info.plist'
+            info.parent.mkdir(parents=True)
+            binary = app / 'Contents/MacOS/AideDesktop'
+            binary.parent.mkdir()
+            binary.touch()
+            info.write_bytes(plistlib.dumps({
+                'CFBundleIdentifier': builder.bundle_id(self.root),
+                'AideProjectRoot': str(self.root), 'AideDesktopBuildDigest': 'a' * 64}))
+        with patch.object(builder, 'verified_app', return_value=current), \
+                patch.object(builder, 'prepare_update', side_effect=ValueError('quit refused')) as quit_old:
+            with self.assertRaisesRegex(ValueError, 'quit refused'):
+                builder.install_app(built, self.root, current)
+            quit_old.assert_called_once_with(built)
+        self.assertTrue(current.is_dir())
+
     def test_open_existing_never_compiles_or_installs(self):
         app = self.root / 'compiled/Aide.app'
         with patch.object(sys, 'argv', ['build-macos-desktop.py', '--root', str(self.root), '--open-existing']), \

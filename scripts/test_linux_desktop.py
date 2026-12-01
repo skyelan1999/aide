@@ -6,6 +6,9 @@ import ctypes as C
 import hashlib
 import json
 import os
+import select
+import signal
+import sys
 import stat
 import struct
 import importlib.util
@@ -15,6 +18,7 @@ import subprocess
 import tempfile
 import unittest
 import zlib
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location('aide_linux_desktop', SCRIPTS / 'linux-desktop.py')
@@ -24,6 +28,40 @@ SPEC.loader.exec_module(DESKTOP)
 
 class LinuxDesktopTests(unittest.TestCase):
     ORIGIN = 'https://localhost:8097'
+
+    @unittest.skipUnless(hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'), 'Linux pidfd required')
+    def test_update_requests_only_owned_cooperative_desktop_exit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def spawn(folder, behavior):
+                script = root / folder / 'scripts/linux-desktop.py'
+                script.parent.mkdir(parents=True)
+                script.write_text('import signal, time\n' + behavior +
+                                  '\nprint("ready", flush=True)\nwhile True: time.sleep(1)\n')
+                process = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+                def clean():
+                    if process.poll() is None:
+                        process.terminate()
+                    process.wait(timeout=3)
+                    process.stdout.close()
+                self.addCleanup(clean)
+                self.assertTrue(select.select([process.stdout], [], [], 3)[0])
+                self.assertEqual(process.stdout.readline().strip(), 'ready')
+                return script.parent.parent, process
+            owned, desktop = spawn('owned', 'signal.signal(signal.SIGUSR1, lambda *_: exit(0))')
+            _, foreign = spawn('other', 'signal.signal(signal.SIGUSR1, lambda *_: exit(0))')
+            legacy, old = spawn('legacy', '# no cooperative signal handler')
+            blocked, busy = spawn('busy', 'signal.signal(signal.SIGUSR1, lambda *_: None)')
+            with patch.object(DESKTOP, 'ROOT', owned):
+                DESKTOP.prepare_update(timeout=3)
+            self.assertEqual(desktop.wait(timeout=3), 0)
+            self.assertIsNone(foreign.poll())
+            with patch.object(DESKTOP, 'ROOT', legacy), self.assertRaisesRegex(ValueError, '不支持自动退出'):
+                DESKTOP.prepare_update(timeout=1)
+            self.assertIsNone(old.poll())
+            with patch.object(DESKTOP, 'ROOT', blocked), self.assertRaisesRegex(ValueError, '未确认退出'):
+                DESKTOP.prepare_update(timeout=0.1)
+            self.assertIsNone(busy.poll())
 
     def test_only_exact_loopback_https_origin_stays_embedded(self):
         self.assertTrue(DESKTOP.local_uri(self.ORIGIN + '/workbench#plugin=compare', self.ORIGIN))

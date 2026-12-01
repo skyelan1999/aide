@@ -1182,8 +1182,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         var dirty = false
         for web in views.values {
             group.enter()
-            web.evaluateJavaScript("window.AidePluginWorkbench?.isDirty?.() === true") { value, _ in
-                if value as? Bool == true { dirty = true }
+            web.evaluateJavaScript("window.AidePluginWorkbench?.isDirty?.() === true || Boolean(document.querySelector('#prompt')?.value?.trim())") { value, error in
+                if error != nil || value as? Bool != false { dirty = true }
                 group.leave()
             }
         }
@@ -1191,7 +1191,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard dirty else { sender.reply(toApplicationShouldTerminate: true); return }
             let alert = NSAlert()
             alert.messageText = "退出 Aide？"
-            alert.informativeText = "插件中有未保存的修改，退出后无法恢复。"
+            alert.informativeText = "当前页面可能有未保存的内容，退出后无法恢复。"
             alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "退出")
             alert.beginSheetModal(for: self.mainWindow) { response in
                 sender.reply(toApplicationShouldTerminate: response == .alertSecondButtonReturn)
@@ -1346,14 +1346,24 @@ let arguments = CommandLine.arguments
 if arguments.contains("--policy-test") { policyTests(); exit(0) }
 if arguments.contains("--prepare-update") {
     guard let identifier = Bundle.main.bundleIdentifier else { exit(2) }
-    let others = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter { $0.processIdentifier != getpid() }
-    for app in others { _ = app.terminate() }
-    let deadline = Date().addingTimeInterval(20)
-    while others.contains(where: { !$0.isTerminated }) && Date() < deadline {
+    func existingDesktops() -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .filter { $0.processIdentifier != getpid() && !$0.isTerminated }
+    }
+    let others = existingDesktops()
+    if !others.isEmpty {
+        fputs("Waiting for the previous Aide desktop to quit. Check Aide for a save prompt.\n", stderr)
+    }
+    for app in others {
+        _ = app.activate(options: [])
+        _ = app.terminate()
+    }
+    let deadline = Date().addingTimeInterval(90)
+    while !existingDesktops().isEmpty && Date() < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     }
-    if others.contains(where: { !$0.isTerminated }) {
-        fputs("Finish or cancel unsaved plugin edits, quit Aide, then retry the desktop update.\n", stderr)
+    if !existingDesktops().isEmpty {
+        fputs("Previous Aide desktop is still running; the new desktop was not activated.\n", stderr)
         exit(1)
     }
     exit(0)

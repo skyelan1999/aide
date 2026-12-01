@@ -65,7 +65,7 @@ struct Desktop {
    post([this,tab,uncertain,dirty]{if(tab->closed)return;
    if((uncertain||dirty)&&MessageBoxW(window,L"This page may contain unsaved edits. Close it?",L"Aide",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES){closingAll=false;return;}
    erase(tab);if(closingAll&&!tabs.empty())close(tabs.back());});return S_OK;});
-  if(FAILED(tab->web->ExecuteScript(L"window.AidePluginWorkbench?.isDirty?.()===true",done.get()))){tab->closing=false;closingAll=false;MessageBoxW(window,L"The page did not confirm its state. Please retry closing.",L"Aide",MB_OK|MB_ICONWARNING);}
+  if(FAILED(tab->web->ExecuteScript(L"window.AidePluginWorkbench?.isDirty?.()===true || Boolean(document.querySelector('#prompt')?.value?.trim())",done.get()))){tab->closing=false;closingAll=false;MessageBoxW(window,L"The page did not confirm its state. Please retry closing.",L"Aide",MB_OK|MB_ICONWARNING);}
  }
  void send(const std::shared_ptr<Tab>& tab,const std::string& id,const json& value){if(!tab->closed&&tab->web){auto reply=json{{"aideBiometrics",true},{"id",id},{"result",value}}.dump();tab->web->PostWebMessageAsJson(wide(reply).c_str());}}
  bool captureTabReady(const std::shared_ptr<CaptureWork>& job){

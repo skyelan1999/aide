@@ -154,6 +154,15 @@ def compile_app(root):
     return app
 
 
+def prepare_update(app):
+    # Ask the old desktop to quit normally before publishing any new active receipt.
+    try:
+        subprocess.run([str(app / 'Contents/MacOS/AideDesktop'), '--prepare-update'],
+                       check=True, timeout=95)
+    except subprocess.CalledProcessError as error:
+        raise ValueError('旧版 Aide 未确认退出。请在 Aide 中处理保存提示后重试；新版未激活。') from error
+
+
 def install_app(app, root, destination=None):
     destination = Path(destination) if destination else Path.home() / 'Applications/Aide.app'
     destination = destination.expanduser().absolute()
@@ -166,14 +175,16 @@ def install_app(app, root, destination=None):
         source_info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
         previous_info = plistlib.loads((destination / 'Contents/Info.plist').read_bytes())
         if source_info.get('AideDesktopBuildDigest') and source_info['AideDesktopBuildDigest'] == previous_info.get('AideDesktopBuildDigest'):
-            return verified_app(destination)
+            verified_app(destination)
+            prepare_update(app)
+            return destination
     with tempfile.TemporaryDirectory(prefix='.aide-install-', dir=destination.parent) as temporary:
         staging = Path(temporary) / 'Aide.app'
         shutil.copytree(app, staging)
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(staging)], check=True)
         # Request normal application quit, honoring its unsaved-plugin confirmation.
         # Never force-kill a running UI or replace its on-disk executable first.
-        subprocess.run([str(app / 'Contents/MacOS/AideDesktop'), '--prepare-update'], check=True, timeout=25)
+        prepare_update(app)
         previous = Path(temporary) / 'previous.app'
         if destination.exists():
             destination.rename(previous)
@@ -252,6 +263,8 @@ def main():
             app = install_app(app, root, args.destination)
         elif args.open_existing:
             app = verified_app(installed_current(app, root))
+        elif args.open:
+            prepare_update(app)
         if not args.open_existing:
             info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
             atomic_json(root / '.aide-data/desktop/current.json', {'version': 1, 'digest': info['AideDesktopBuildDigest'], 'bundleId': bundle_id(root)})

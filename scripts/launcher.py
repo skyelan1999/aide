@@ -440,7 +440,7 @@ class Launcher:
         builder = 'default' if builder_mode == 'default' else self.builder
         if self.dry_run:
             print(json.dumps({'action': 'build', 'builder': builder, 'image': self.image,
-                              'steps': ['compile TypeScript sources', 'compile current source and embedded host components', 'verify image identity', 'start']}, indent=2))
+                              'steps': ['compile TypeScript sources', 'compile current source and embedded host components', 'verify image identity', 'confirm existing desktop has quit', 'activate and start']}, indent=2))
             return
         self.compile_typescript()
         print('AIDE: 检查 Docker 和可用磁盘空间…', flush=True)
@@ -520,6 +520,8 @@ class Launcher:
         # Ordinary start only opens a previously compiled app and never invokes Swift.
         if sys.platform == 'darwin' and (self.root / 'native/macos-desktop/main.swift').is_file():
             self.call([sys.executable, 'scripts/build-macos-desktop.py', '--root', str(self.root), '--install'], timeout=600)
+        elif sys.platform.startswith('linux') and (self.root / 'scripts/linux-desktop.py').is_file():
+            self.call([sys.executable, 'scripts/linux-desktop.py', '--prepare-update'], timeout=95)
         self.configure_image()
         print('Source build verified; starting this installation from ' + self.image, flush=True)
         env = dict(os.environ, AIDE_IMAGE=self.image, AIDE_INSTALLATION_KIND='source')

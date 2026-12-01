@@ -54,7 +54,7 @@ bash scripts/install.sh --source
 Configure a provider/key/model, select a workspace and start a task. The default address is `https://localhost:8097`; `.env` controls the port and mounts.
 
 - Daily start: `start.command`, `start.sh`, `start.bat` or `bash scripts/aide.sh start`; reuse a healthy existing service.
-- Apply source changes: the corresponding `build` entry; `start` does not compile.
+- Apply source changes: use the matching `build` entry. After verification, it requests a normal quit of the previous desktop for this installation and confirms exit before activating the new build. Save unsaved edits first; if exit cannot be confirmed, no new instance is started. `start` does not compile.
 - Status/logs: `bash scripts/aide.sh status` / `bash scripts/aide.sh logs`.
 
 Native windows and browsers can share one backend. See the [launcher contract](docs/architecture/launcher-contract.md) and [operations](HANDOVER.md) before stopping or rebuilding a working installation.

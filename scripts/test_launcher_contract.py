@@ -183,6 +183,53 @@ class LauncherContractTests(unittest.TestCase):
         self.assertLess(calls.index(native_call), calls.index(['bash', 'scripts/aide.sh', 'start-built']))
         self.assertIn('AIDE_IMAGE=' + self.launcher.image, (self.root / '.env').read_text())
 
+    def test_linux_desktop_exit_refusal_blocks_configuration_and_start(self):
+        scripts = self.root / 'scripts'
+        scripts.mkdir(exist_ok=True)
+        (scripts / 'linux-desktop.py').touch()
+        original = self.launcher.call
+        def refuse(args, **kwargs):
+            if args[1:] == ['scripts/linux-desktop.py', '--prepare-update']:
+                self.assertTrue(any(c[1:3] == ['image', 'inspect'] for c in self.launcher.commands))
+                raise RuntimeError('fixture desktop still running')
+            return original(args, **kwargs)
+        with patch.object(module.sys, 'platform', 'linux'), patch.object(self.launcher, 'call', side_effect=refuse):
+            with self.assertRaisesRegex(RuntimeError, 'still running'):
+                self.launcher.build()
+        self.assertFalse((self.root / '.env').exists())
+        self.assertNotIn(['bash', 'scripts/aide.sh', 'start-built'], self.launcher.commands)
+
+    def test_built_runtime_checks_owner_and_confirms_exit(self):
+        script = (ROOT / 'scripts/prebuilt-image.sh').resolve()
+        fixture = r"""
+        source "$1"
+        PROJECT_DIR="$PWD"
+        docker_fixture() {
+          printf '%s\n' "$*" >> calls
+          case "$1" in
+            compose) [[ "$2 $3 $4 $5" == "ps --all --quiet aide" ]] || return 2
+                     [[ "$MODE" == none ]] || printf '%064d\n' 1 ;;
+            inspect) root="$PROJECT_DIR"; [[ "$MODE" != foreign ]] || root=/other/install
+                     if [[ "$MODE" == stopped || -e terminated ]]; then echo "exited|0|$root|aide"
+                     else echo "running|123|$root|aide"; fi ;;
+            kill) [[ "$2 $3" == "--signal TERM" ]] || return 2
+                  if [[ "$MODE" != stuck ]]; then touch terminated; fi ;;
+            *) return 2 ;;
+          esac
+        }
+        sleep() { :; }
+        launcher_stop_for_built_activation docker_fixture
+        """
+        for mode, expected, stops in [('none', 0, 0), ('stopped', 0, 0), ('running', 0, 1),
+                                      ('foreign', 1, 0), ('stuck', 1, 1)]:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(['bash', '-c', fixture, 'fixture', str(script)],
+                                        cwd=folder, env={**os.environ, 'MODE': mode}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                calls = (Path(folder) / 'calls').read_text()
+                self.assertEqual(calls.count('kill --signal TERM'), stops)
+                self.assertEqual((Path(folder) / '.cache/aide-manual-stop').exists(), bool(stops))
+
     def test_mac_host_failure_keeps_previous_startup_configuration(self):
         native = self.root / 'native/macos-desktop/main.swift'
         native.parent.mkdir(parents=True)
