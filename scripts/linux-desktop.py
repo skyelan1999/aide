@@ -3,6 +3,7 @@
 
 import base64
 import ctypes as C
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 from html import escape
@@ -12,6 +13,8 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
+import signal
 import ssl
 import subprocess
 import sys
@@ -21,6 +24,68 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
+UPDATE_SIGNAL = signal.SIGUSR1 if sys.platform.startswith('linux') else None
+
+
+def installation_desktop(proc):
+    args = (proc / 'cmdline').read_bytes().split(b'\0')
+    if (len(args) < 3 or any(args[2:]) or
+            not re.fullmatch(r'python(?:[0-9.]+)?', Path(os.fsdecode(args[0])).name)):
+        return False
+    script = Path(os.fsdecode(args[1]))
+    if script.name != 'linux-desktop.py':
+        return False
+    if not script.is_absolute():
+        script = (proc / 'cwd').readlink() / script
+    return script.resolve() == ROOT / 'scripts/linux-desktop.py'
+
+
+def prepare_update(proc_root=Path('/proc'), timeout=90):
+    """Scope to this checkout and use kernel process handles, never a raw PID."""
+    with ExitStack() as handles:
+        desktops = []
+        for proc in proc_root.iterdir():
+            if not proc.name.isdecimal():
+                continue
+            try:
+                if proc.stat().st_uid != os.getuid() or not installation_desktop(proc):
+                    continue
+                if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+                    raise ValueError('请先正常退出旧版 Linux Aide，再重试；新版未激活。')
+                fd = os.pidfd_open(int(proc.name))
+                handles.callback(os.close, fd)
+                poll = select.poll()
+                poll.register(fd, select.POLLIN)
+                if poll.poll(0) or not installation_desktop(proc):
+                    continue
+                status = (proc / 'status').read_text()
+                caught = re.search(r'^SigCgt:\s*([0-9a-fA-F]+)$', status, re.M)
+                if not caught or not int(caught[1], 16) & (1 << (UPDATE_SIGNAL - 1)):
+                    raise ValueError('旧版 Linux Aide 不支持自动退出。请先正常关闭窗口，再重试；新版未激活。')
+                desktops.append((fd, poll))
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+        if not desktops:
+            return
+        print('正在等待旧版 Linux Aide 正常退出；如有保存提示，请在 Aide 窗口处理。', flush=True)
+        deadline = monotonic() + timeout
+        for fd, _ in desktops:
+            try:
+                signal.pidfd_send_signal(fd, UPDATE_SIGNAL)
+            except ProcessLookupError:
+                continue
+        for _, poll in desktops:
+            if not poll.poll(max(0, int((deadline - monotonic()) * 1000))):
+                raise ValueError('旧版 Linux Aide 未确认退出；新版未激活。')
+        for proc in proc_root.iterdir():
+            if not proc.name.isdecimal():
+                continue
+            try:
+                if proc.stat().st_uid == os.getuid() and installation_desktop(proc):
+                    raise ValueError('检测到新的 Aide 窗口，请先正常退出，再重试构建。')
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+
 
 
 def local_uri(uri, origin):
@@ -887,6 +952,13 @@ def session_info():
 
 
 def main():
+    if sys.argv[1:] == ['--prepare-update']:
+        try:
+            prepare_update()
+        except (OSError, ValueError) as error:
+            print(f'Aide desktop: {error}', file=sys.stderr)
+            return 1
+        return 0
     if sys.argv[1:] in (['--help'], ['-h']):
         print('Usage: bash desktop.sh (native Linux window); bash start.sh (browser)')
         return 0
@@ -914,6 +986,47 @@ def main():
     window.show_all()
     closed = False
     failed = False
+    current_view = None
+    close_pending = False
+
+    def request_quit():
+        nonlocal close_pending
+        if closed or close_pending:
+            return True
+        if current_view is None:
+            window.destroy()
+            return True
+        close_pending = True
+
+        def inspected(view, result, _):
+            nonlocal close_pending
+            if closed:
+                return
+            try:
+                # A failed check is not permission to discard unsaved changes.
+                safe = view.run_javascript_finish(result).get_js_value().to_boolean()
+            except (GLib.Error, AttributeError):
+                safe = False
+            if safe:
+                window.destroy()
+                return
+            dialog = Gtk.MessageDialog(transient_for=window, modal=True,
+                                       message_type=Gtk.MessageType.WARNING,
+                                       buttons=Gtk.ButtonsType.OK,
+                                       text='请先保存或取消未保存的修改，再退出 Aide。')
+            dialog.connect('response', lambda widget, *_: widget.destroy())
+
+            def dismissed(*_):
+                nonlocal close_pending
+                close_pending = False
+
+            dialog.connect('destroy', dismissed)
+            dialog.show()
+
+        current_view.run_javascript(
+            "window.AidePluginWorkbench?.isDirty?.() !== true && !document.querySelector('#prompt')?.value?.trim()",
+            None, inspected, None)
+        return True
 
     def on_destroy(*_):
         nonlocal closed
@@ -921,6 +1034,7 @@ def main():
         Gtk.main_quit()
 
     window.connect('destroy', on_destroy)
+    window.connect('delete-event', lambda *_: request_quit())
 
     def show_failure(message):
         nonlocal failed
@@ -935,12 +1049,14 @@ def main():
         return False
 
     def display(data):
+        nonlocal current_view
         if closed:
             return False
         origin = data['origin']
         entry = origin + '/#token=' + data['token']
         context = WebKit2.WebContext.new_ephemeral()
         view = WebKit2.WebView.new_with_context(context)
+        current_view = view
         pref_path = preferences_path()
         configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin,
                                 pref_path.with_name('notification-origin'), lambda: closed or failed)
@@ -1086,6 +1202,8 @@ def main():
                 GLib.idle_add(display, data)
 
     # Allow shutdown before startup completes without terminating Docker.
+    if UPDATE_SIGNAL is not None:
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, UPDATE_SIGNAL, request_quit)
     threading.Thread(target=start, daemon=True).start()
     Gtk.main()
     closed = True

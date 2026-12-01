@@ -56,6 +56,10 @@ Windows 源码入口修复见 [#646](https://github.com/skyelan1999/aide/issues/
 
 POSIX 源码 `build` 首先用宿主 Node.js/npm 编译 TypeScript（CI 使用 Node.js 24），首次执行按锁文件安装依赖，再运行 `npm run build:ts`。预构建运行包的 `start` 不做这一步。源码镜像保留 Go CLI 用于命令面板；POSIX、Windows 原生启动器和隔离 selfdev A/B 在应用新构建前须核对 `source` 镜像标签、源码指纹和安装归属；启动阶段只有源码检出可加载 `source`，发行包和更新包不会将它当成发行镜像。发行镜像仍须为 `slim`，不包含 Go SDK；需开发工具时使用独立 SDK。Linux 的 Codex Bridge 在本地 Docker 网桥上使用受认证的管理请求；停止失败仍须显式报错。Linux 干净安装验收仅显式引入这两个工具，不继承宿主的完整环境。
 
+### 构建后切换
+
+`build.command` / `build.sh` / `build.bat` 校验新构建后，先向当前安装的旧桌面发送正常退出请求，再确认退出。macOS 即使复用相同构建也检查；Windows 在写入新启动器收据前检查；Linux 原生 GTK 窗口可接收协作关闭，旧版不支持时请先手动关窗。请先保存草稿或处理 Aide 的退出提示；退出被拒或超时就停止，不强制结束旧窗口。切换运行镜像前，只向当前安装核验过的 Aide 容器发出 TERM，确认退出后再启动新版。Linux 默认的浏览器标签不会被关闭。普通 `start`、仅编译不打开的宿主开发命令、校验和发布构建不自动退出正在运行的桌面。
+
 源码构建在计算指纹、创建构建器及下载依赖之前，并发检测 Docker 标准源与 DaoCloud 镜像、PyPI 与清华镜像、Debian 与清华镜像。Docker 检测包含匿名令牌与清单读取；APT、PyPI 读取有限响应样本并校验有效源响应。标准源可用且未出现显著慢速时差时优先使用标准源；标准源失败，或标准源耗时达到阈值且国内源至少快两倍时，预选国内源，避免“能连通但大文件下载极慢”的假阳性。设置 `AIDE_BUILD_SOURCE=standard` 或 `china` 可明确指定，默认 `auto`；`AIDE_CN_SOURCE_FALLBACK=0` 时不做性能换源。探测结果写入本安装 `.aide-data/build/network.json`，不包含凭据。
 
 存在可用的本地 Python 运行镜像时，包源另在 Docker 网络中探测，以容器结果决定初始包源；冷机器无可用镜像时明确报告仅有宿主探测结果。Docker 引擎和 BuildKit 的实际拉取继续校验镜像；探测成功不证明所有镜像层或依赖均可下载。两端均未探测成功时保留有效原配置并报告，后续失败恢复仍适用。私有源、额外索引、离线安装和镜像摘要继续遵循各自配置。Windows 原生宿主目前沿用下述失败恢复流程。

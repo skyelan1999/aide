@@ -20,6 +20,34 @@ launcher_running_owned_instance() {
   [[ "$identity" == "true|$PROJECT_DIR|aide" ]]
 }
 
+# Explicit source activation only. Request a graceful stop of the exact
+# existing Compose service, never escalate to SIGKILL.
+launcher_stop_for_built_activation() {
+  local docker_bin="$1" instance state format attempt
+  instance="$("$docker_bin" compose ps --all --quiet aide)" || return 1
+  [[ -n "$instance" ]] || return 0
+  [[ "$instance" =~ ^[a-f0-9]{12,64}$ ]] || return 1
+  format='{{.State.Status}}|{{.State.Pid}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}|{{index .Config.Labels "com.docker.compose.service"}}'
+  state="$("$docker_bin" inspect --format "$format" "$instance")" || return 1
+  case "$state" in
+    "exited|0|$PROJECT_DIR|aide"|"created|0|$PROJECT_DIR|aide") return 0 ;;
+    running\|*\|"$PROJECT_DIR"\|aide) ;;
+    *) return 1 ;;
+  esac
+  mkdir -p .cache && touch .cache/aide-manual-stop || return 1
+  echo 'AIDE: 正常停止当前安装的旧实例，确认退出后再激活新版…'
+  "$docker_bin" kill --signal TERM "$instance" >/dev/null || return 1
+  for ((attempt=0; attempt<30; attempt++)); do
+    state="$("$docker_bin" inspect --format "$format" "$instance")" || return 1
+    case "$state" in
+      "exited|0|$PROJECT_DIR|aide") return 0 ;;
+      running\|*\|"$PROJECT_DIR"\|aide) sleep 1 ;;
+      *) return 1 ;;
+    esac
+  done
+  return 1
+}
+
 # One deadline covers container initialization and host TLS/instance checks.
 # Docker's temporary "unhealthy" during a cold start is not a process exit.
 launcher_startup_begin() {

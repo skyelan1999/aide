@@ -326,6 +326,10 @@ case "$MODE" in
     if [[ -n "$MOUNT_OVERRIDE" ]];then
       launcher_append_compose_override "$DOCKER_BIN" "$MOUNT_OVERRIDE"
     fi
+    if [[ "$START_BUILT" == 1 ]] && ! launcher_stop_for_built_activation "$DOCKER_BIN"; then
+      echo 'AIDE: 无法确认当前安装的旧实例已退出，新版未启动。请检查服务状态后重试。' >&2
+      exit 1
+    fi
     launcher_env_save
     rm -f .cache/aide-manual-stop
     if ! "$DOCKER_BIN" compose up -d --no-build --pull never; then
