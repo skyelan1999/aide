@@ -118,6 +118,11 @@ func newPluginUpdateClient() *http.Client {
 		return err
 	}}
 }
+
+type pluginFetchHTTPStatus int
+
+func (e pluginFetchHTTPStatus) Error() string { return fmt.Sprintf("插件下载返回 HTTP %d", e) }
+
 func pluginFetch(ctx context.Context, client *http.Client, raw string, limit int64) ([]byte, error) {
 	if _, err := pluginUpdateURL(raw); err != nil {
 		return nil, err
@@ -134,7 +139,7 @@ func pluginFetch(ctx context.Context, client *http.Client, raw string, limit int
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("插件下载返回 HTTP %d", resp.StatusCode)
+		return nil, pluginFetchHTTPStatus(resp.StatusCode)
 	}
 	if resp.ContentLength > limit {
 		return nil, errors.New("插件下载超过大小限制")

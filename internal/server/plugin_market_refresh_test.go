@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -273,5 +274,87 @@ func TestPluginMarketChangelogHistoryBudget(t *testing.T) {
 	snapshot.Catalog.Plugins[0].Name = strings.Repeat("x", 161)
 	if validateMarket(snapshot) == nil {
 		t.Fatal("other metadata limits must remain enforced")
+	}
+}
+
+func marketGitFixture(lines ...string) []byte {
+	var out strings.Builder
+	out.WriteString("001e# service=git-upload-pack\n0000")
+	for _, line := range lines {
+		fmt.Fprintf(&out, "%04x%s", len(line)+4, line)
+	}
+	out.WriteString("0000")
+	return []byte(out.String())
+}
+
+func TestPluginMarketGitMainRef(t *testing.T) {
+	main := strings.Repeat("a", 40)
+	old := strings.Repeat("b", 40)
+	ours := main + " refs/heads/main\n"
+	other := old + " refs/heads/preview\n"
+	good := marketGitFixture(old+" HEAD\x00symref=HEAD:refs/heads/preview\n", other, ours)
+	if got, err := marketGitMainRef(good); err != nil || got != main {
+		t.Fatalf("did not choose exact advertised main ref: %q, %v", got, err)
+	}
+	for _, raw := range [][]byte{
+		[]byte("<html>opaque gateway response</html>"),
+		good[:len(good)-1],
+		append(append([]byte(nil), good...), 'x'),
+		marketGitFixture(other),
+		marketGitFixture(ours, ours),
+		marketGitFixture(strings.Repeat("g", 40) + " refs/heads/main\n"),
+		marketGitFixture(old + " refs/heads/main-old\n"),
+	} {
+		if got, err := marketGitMainRef(raw); err == nil || got != "" {
+			t.Fatalf("accepted malformed or wrong branch advertisement: %q", raw)
+		}
+	}
+	if file := os.Getenv("AIDE_TEST_PUBLIC_MARKET_GIT_REF"); file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := marketGitMainRef(raw); err != nil || got != os.Getenv("AIDE_TEST_PUBLIC_MARKET_REVISION") {
+			t.Fatalf("public advertisement reference did not match expected commit: %q, %v", got, err)
+		}
+	}
+}
+
+func TestPluginMarketRateLimitedRefreshRevalidatesPinnedCatalogAndZip(t *testing.T) {
+	for _, code := range []int{403, 429} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			a, cached, bundle := marketFixture(t, "2.0.0")
+			next := strings.Repeat("d", 40)
+			entry := cached.Catalog.Plugins[0]
+			var requested []string
+			a.pluginUpdateClient = &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodGet || !officialMarketRequest(r.URL) || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+					t.Fatal("market fallback left the official read-only boundary")
+				}
+				requested = append(requested, r.URL.String())
+				switch r.URL.String() {
+				case marketRESTRef:
+					return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("rate limited"))}, nil
+				case marketGitRef:
+					return upgradeResponse(marketGitFixture(next + " refs/heads/main\n")), nil
+				case marketRaw + next + "/catalog.json":
+					raw, _ := json.Marshal(cached.Catalog)
+					return upgradeResponse(raw), nil
+				case marketRaw + next + "/" + entry.Package:
+					return upgradeResponse(bundle), nil
+				default:
+					t.Fatalf("request was not pinned to the fallback commit: %s", r.URL)
+					return nil, nil
+				}
+			})}
+			fresh, stale, err := a.loadMarket(context.Background(), true)
+			if err != nil || stale || fresh.Revision != next || fresh.RefreshError != "" {
+				t.Fatalf("using the backup reference failed: stale=%v rev=%s err=%v", stale, fresh.Revision, err)
+			}
+			got, err := a.marketPackage(context.Background(), fresh, entry)
+			if err != nil || string(got) != string(bundle) || len(requested) != 4 {
+				t.Fatalf("fallback lost ZIP integrity or made unexpected requests: %v", err)
+			}
+		})
 	}
 }

@@ -103,7 +103,7 @@ func TestOfficialMarketEnvironmentProxyScope(t *testing.T) {
 			t.Fatalf("market transport decision for %q: %v", raw, err)
 		}
 	}
-	for _, raw := range []string{ref, catalog, bundle} {
+	for _, raw := range []string{ref, marketGitRef, catalog, bundle} {
 		check(raw, true)
 	}
 	for _, raw := range []string{
@@ -113,12 +113,15 @@ func TestOfficialMarketEnvironmentProxyScope(t *testing.T) {
 		strings.Replace(catalog, "raw.githubusercontent.com", "example.invalid", 1),
 		strings.Replace(catalog, strings.Repeat("a", 40), "main", 1),
 		catalog + "?unexpected=1",
+		strings.Replace(marketGitRef, marketRepository, "another/repo", 1),
+		strings.Replace(marketGitRef, "git-upload-pack", "git-receive-pack", 1),
+		marketGitRef + "&extra=1",
 	} {
 		check(raw, false)
 	}
 	useProxy = false
 	check(ref, true)
-	if directCalls != 1 || proxyCalls != 3 {
+	if directCalls != 1 || proxyCalls != 4 {
 		t.Fatalf("unexpected forward counts: direct=%d proxy=%d", directCalls, proxyCalls)
 	}
 }

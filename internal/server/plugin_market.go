@@ -30,6 +30,10 @@ type marketInstallReceipt struct {
 }
 
 const marketRaw = "https://raw.githubusercontent.com/" + marketRepository + "/"
+const marketRESTRef = "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main"
+const marketGitRefPath = "/" + marketRepository + ".git/info/refs"
+const marketGitRefQuery = "service=git-upload-pack"
+const marketGitRef = "https://github.com" + marketGitRefPath + "?" + marketGitRefQuery
 
 //go:embed plugin-market/catalog.json
 var shippedMarket []byte
@@ -252,11 +256,17 @@ func (a *App) marketRoot() (*os.Root, error) {
 
 // The generic plug-in updater must not use a forward proxy for arbitrary
 // sources. An administrator may opt in to the process proxy for the official
-// market only, where both HTTPS hosts and repository paths are fixed.
+// market only, where HTTPS hosts and repository paths are fixed.
 const marketUseEnvProxy = "AIDE_OFFICIAL_MARKET_USE_ENV_PROXY"
 
 func officialMarketRequest(u *url.URL) bool {
-	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery || u.RawPath != "" {
+	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" || u.ForceQuery || u.RawPath != "" {
+		return false
+	}
+	if u.Host == "github.com" {
+		return u.Path == marketGitRefPath && u.RawQuery == marketGitRefQuery
+	}
+	if u.RawQuery != "" {
 		return false
 	}
 	switch u.Host {
@@ -311,7 +321,7 @@ func (a *App) marketClient() *http.Client {
 	}
 	prior := base.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if req.URL.Hostname() != "raw.githubusercontent.com" && req.URL.Hostname() != "api.github.com" {
+		if !officialMarketRequest(req.URL) {
 			return errors.New("市场下载不能离开官方目录主机")
 		}
 		if prior != nil {
@@ -324,6 +334,69 @@ func (a *App) marketClient() *http.Client {
 	}
 	return &c
 }
+
+// Git advertises public refs independently of the anonymous REST quota. Read
+// only its fixed read-only advertisement, never fetch packfiles or execute git.
+func marketGitMainRef(raw []byte) (string, error) {
+	const service = "001e# service=git-upload-pack\n0000"
+	const invalid = "官方市场 Git 引用无效"
+	if !bytes.HasPrefix(raw, []byte(service)) {
+		return "", errors.New(invalid)
+	}
+	packet := raw[len(service):]
+	main := ""
+	for len(packet) >= 4 {
+		if bytes.Equal(packet[:4], []byte("0000")) {
+			if len(packet) == 4 && main != "" {
+				return main, nil
+			}
+			break
+		}
+		size, err := strconv.ParseUint(string(packet[:4]), 16, 16)
+		if err != nil || size < 4 || size > uint64(len(packet)) {
+			break
+		}
+		data := strings.TrimSuffix(string(packet[4:size]), "\n")
+		line, _, _ := strings.Cut(data, "\x00") // first ref can advertise capabilities
+		sha, ref, ok := strings.Cut(line, " ")
+		if ok && ref == "refs/heads/main" {
+			if main != "" || !marketRevision.MatchString(sha) {
+				break
+			}
+			main = sha
+		}
+		packet = packet[size:]
+	}
+	return "", errors.New(invalid)
+}
+
+func marketDiscoverRevision(ctx context.Context, client *http.Client) (string, error) {
+	ref, err := pluginFetch(ctx, client, marketRESTRef, 1<<20)
+	if err != nil {
+		var status pluginFetchHTTPStatus
+		if !errors.As(err, &status) || (status != http.StatusForbidden && status != http.StatusTooManyRequests) {
+			return "", err
+		}
+		fallback, backupErr := pluginFetch(ctx, client, marketGitRef, 512<<10)
+		if backupErr == nil {
+			if sha, parseErr := marketGitMainRef(fallback); parseErr == nil {
+				return sha, nil
+			}
+		}
+		// Do not include untrusted response text in UI or the cached diagnostic.
+		return "", fmt.Errorf("GitHub 目录接口 HTTP %d，备用引用未能验证", status)
+	}
+	var head struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if json.Unmarshal(ref, &head) != nil || !marketRevision.MatchString(head.Object.SHA) {
+		return "", errors.New("官方市场快照无效")
+	}
+	return head.Object.SHA, nil
+}
+
 func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, bool, error) {
 	a.marketMu.Lock()
 	defer a.marketMu.Unlock()
@@ -354,15 +427,10 @@ func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, boo
 		return cached, true, nil
 	}
 	client := a.marketClient()
-	ref, err := pluginFetch(ctx, client, "https://api.github.com/repos/"+marketRepository+"/git/ref/heads/main", 1<<20)
-	var head struct {
-		Object struct {
-			SHA string `json:"sha"`
-		} `json:"object"`
-	}
+	revision, err := marketDiscoverRevision(ctx, client)
 	var fresh marketSnapshot
-	if err == nil && json.Unmarshal(ref, &head) == nil && marketRevision.MatchString(head.Object.SHA) {
-		fresh.Revision = head.Object.SHA
+	if err == nil {
+		fresh.Revision = revision
 		raw, err = pluginFetch(ctx, client, marketRaw+fresh.Revision+"/catalog.json", 2<<20)
 		if err == nil {
 			err = json.Unmarshal(raw, &fresh.Catalog)
@@ -370,8 +438,6 @@ func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, boo
 		if err == nil {
 			err = validateMarket(fresh)
 		}
-	} else if err == nil {
-		err = errors.New("官方市场快照无效")
 	}
 	if err != nil {
 		if cached.Revision != "" {

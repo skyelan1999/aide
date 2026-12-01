@@ -1,0 +1,69 @@
+{
+  "id": "market-403-discovery",
+  "request": "右边商店又不正常了：截图显示刷新失败 HTTP 403。",
+  "baseline": "5297fee7874491fa37310e64c366bc4ae4642d32",
+  "initial_status": "",
+  "acceptance": [
+    "复现官方 REST 返回 403 或 429，但最新固定版本目录和安装包可访问。",
+    "备用入口只读取同一官方仓库的主分支真实引用；目录和 ZIP 保留提交固定、摘要、大小与插件包校验。",
+    "备用入口异常保留上次有效目录，不扩大代理或重定向访问范围。"
+  ],
+  "scope": [
+    "Aide 官方市场主分支读取、HTTP 状态错误、回归测试与协议文档。",
+    "不改市场远端目录、不安装插件、不改当前 Windows 程序。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认用户截图为 HTTP 403，不是 32 KiB 元数据限制。",
+      "evidence": [
+        "相同客户端请求头实测 REST 403，匿名剩余额度 0；不可变目录及 Pages 200，包含 Terminal 1.8.14。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只在 REST 403/429 时走同源仓库的 Git 引用公布；校验结果和来源保持不变。",
+      "evidence": [
+        "不会发送凭据，不使用其他镜像，拒绝旁支、伪造格式与不匹配的安装包。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加受限 Git 引用解析、固定 HTTPS 备用路线及有界错误提示。",
+      "evidence": [
+        "plugin_market.go、plugin_upgrade.go 和回归。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "官方实测响应样本、隔离 Go 容器与前端市场回归通过。",
+      "evidence": [
+        "403/429 回归通过，且拒绝错误 ref、越界代理请求，保留原校验和缓存。",
+        "32 项官方市场、包更新相关 Go 测试通过；node --test scripts/plugin-market.test.cjs 和文档检查通过。",
+        "实际公开 Git 引用解析到 90df0053383f4912ff3284121a6bd60226515b72，固定目录通过校验；没有 Windows 实机操作。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新中英文官方市场协议。",
+      "evidence": [
+        "docs/plugin-protocol.md、docs/en/plugin-protocol.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Git 引用、目录样本与执行日志只保留在本地。",
+      "evidence": [
+        "不提交诊断环境。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "尚未推送、合并或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "可独立还原这一变更；缓存格式、现有 ZIP 和市场目录不变。",
+  "handoff": ""
+}
