@@ -28,6 +28,11 @@ func (a *App) localMCPNoteAvailableLocked() bool {
 }
 
 func (a *App) localMCPToolAvailable(name, mode string) bool {
+	if name == localMCPReadTool || name == localMCPDraftTool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.localMCPProjectAvailableLocked(name, mode)
+	}
 	if name != localMCPNoteTool {
 		return a.localMCPClock(name) != nil
 	}
@@ -37,6 +42,11 @@ func (a *App) localMCPToolAvailable(name, mode string) bool {
 }
 
 func (a *App) localMCPGrantToolAvailable(g *localMCPGrant, name string) bool {
+	if name == localMCPReadTool || name == localMCPDraftTool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return g.workspaceID == a.wsID() && g.workspaceRev == a.wsRevision && a.localMCPProjectAvailableLocked(name, g.mode)
+	}
 	if name != localMCPNoteTool {
 		return a.localMCPClock(name) != nil
 	}

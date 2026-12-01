@@ -355,18 +355,19 @@ var builtinTools = append([]any{
 
 func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ModelSelection *SessionModelSelection `json:"modelSelection,omitempty"`
-		Prompt         string                 `json:"prompt"`
-		Parallelism    int                    `json:"parallelism"`
-		AvatarFeedback bool                   `json:"avatarFeedback,omitempty"`
-		AutoReview     bool                   `json:"autoReview,omitempty"`
-		Mode           string                 `json:"mode"`
-		Attachments    []Attachment           `json:"attachments"`
-		Strategy       string                 `json:"strategy"`
-		Profile        string                 `json:"profile"`
-		Queued         bool                   `json:"queued"`
-		WorkflowPhase  string                 `json:"workflowPhase,omitempty"`
-		PlanTaskID     string                 `json:"planTaskId,omitempty"`
+		ModelSelection   *SessionModelSelection `json:"modelSelection,omitempty"`
+		Prompt           string                 `json:"prompt"`
+		MCPDraftReviewed bool                   `json:"mcpDraftReviewed,omitempty"`
+		Parallelism      int                    `json:"parallelism"`
+		AvatarFeedback   bool                   `json:"avatarFeedback,omitempty"`
+		AutoReview       bool                   `json:"autoReview,omitempty"`
+		Mode             string                 `json:"mode"`
+		Attachments      []Attachment           `json:"attachments"`
+		Strategy         string                 `json:"strategy"`
+		Profile          string                 `json:"profile"`
+		Queued           bool                   `json:"queued"`
+		WorkflowPhase    string                 `json:"workflowPhase,omitempty"`
+		PlanTaskID       string                 `json:"planTaskId,omitempty"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		fail(w, 400, err)
@@ -418,6 +419,10 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	s := a.sessionLocked(r.PathValue("id"))
 	if s == nil {
 		fail(w, 404, errors.New("会话不存在"))
+		return
+	}
+	_, mcpAssistant := r.Context().Value(assistantDispatchKey{}).(string)
+	if a.rejectMCPDraftStartLocked(w, s, in.MCPDraftReviewed, mcpAssistant) {
 		return
 	}
 	var flowInputs []FlowInput
@@ -762,7 +767,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("流程输入在准备执行期间已变化，请重新核对"))
 		return
 	}
-	oldTitle, oldTitleSource, oldPendingPrompt := s.Title, s.TitleSource, s.PendingPrompt
+	oldTitle, oldTitleSource, oldPendingPrompt, oldMCPDraft := s.Title, s.TitleSource, s.PendingPrompt, s.MCPDraftWorkspace
 	oldMessageCount, oldRunCount, oldUpdated := len(s.Messages), len(s.Runs), s.Updated
 	oldPlan, _ := json.Marshal(s.Plan)
 	s.Messages = append(s.Messages, Message{Role: "user", Content: in.Prompt, SourceRunID: task.ID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Type: assistantMessageType(assistantManaged)})
@@ -783,6 +788,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	// 发送成功即消费待发送草稿；用户可以先编辑草稿再启动。
 	s.PendingPrompt = ""
+	s.MCPDraftWorkspace = ""
 	if err := a.save(s); err != nil {
 		undoFlow()
 		s.Messages = s.Messages[:oldMessageCount]
@@ -795,6 +801,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		s.ModelSelectionRevision = oldSelectionRevision
 		s.Title, s.TitleSource = oldTitle, oldTitleSource
 		s.PendingPrompt = oldPendingPrompt
+		s.MCPDraftWorkspace = oldMCPDraft
 		fail(w, 500, fmt.Errorf("无法启动任务：执行记录未能保存，原阶段和草稿已保留。请检查存储空间和目录权限后重试：%w", err))
 		return
 	}

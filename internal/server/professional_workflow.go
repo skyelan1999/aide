@@ -288,6 +288,10 @@ func (a *App) startPW(w http.ResponseWriter, r *http.Request, prompt string, att
 		fail(w, 403, errors.New("PW 会话或插件不可用"))
 		return
 	}
+	if a.rejectMCPDraftStartLocked(w, s, false, false) {
+		return
+	}
+
 	if _, err := loadPWRuntime(filepath.Join(a.pluginsPath, "professional-workflow")); err != nil {
 		fail(w, 503, err)
 		return

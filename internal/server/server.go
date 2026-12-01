@@ -479,6 +479,7 @@ type Session struct {
 	Created                string                 `json:"created"`
 	Messages               []Message              `json:"messages"`
 	Runs                   []*Task                `json:"runs"`
+	MCPDraftWorkspace      string                 `json:"mcpDraftWorkspace,omitempty"`
 	PendingPrompt          string                 `json:"pendingPrompt,omitempty"`     // 会话任务未能自动启动时保留的待发送草稿
 	Compact                string                 `json:"compact,omitempty"`           // 压缩摘要（compaction）
 	CompactedMessages      int                    `json:"compactedMessages,omitempty"` // 已折叠消息数
@@ -3435,6 +3436,12 @@ func (a *App) getSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errors.New("会话不存在"))
 		return
 	}
+	if s.MCPDraftWorkspace != "" && (s.MCPDraftWorkspace != a.wsID() || a.workspaceMode() != "local" || a.loadLockStateLocked().Locked) {
+		view := *s
+		view.PendingPrompt = ""
+		s = &view
+	}
+
 	if title := displaySessionTitle(s); title != s.Title {
 		view := *s
 		view.Title = title

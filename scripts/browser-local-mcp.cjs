@@ -11,7 +11,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs');
  await page.addScriptTag({content:`
   let enabled=false, mode="read-only"; window.mutations=[]; const t=(s)=>s; const toast=()=>{};
   const el=(tag,cls,val)=>{const d=document.createElement(tag);d.className=cls||'';d.textContent=val||'';return d;};
-  const action=f=>f; const api=async (url, req)=>{if(req){let p=JSON.parse(req.body);window.mutations.push(p);if(p.action==='enable')enabled=true;if(p.action==='set_mode')mode=p.mode;}return {enabled, mode, expiresAt:null, availableTools:['get_current_datetime',...(mode==='read-write'?['aide_propose_workspace_note']:[])],authorizedTools:[]};};
+  const action=f=>f; const api=async (url, req)=>{if(req){let p=JSON.parse(req.body);window.mutations.push(p);if(p.action==='enable')enabled=true;if(p.action==='set_mode')mode=p.mode;}return {enabled, mode, expiresAt:null, availableTools:['get_current_datetime','aide_read_workspace_file',...(mode==='read-write'?['aide_propose_workspace_note','aide_propose_workspace_task']:[])],authorizedTools:[]};};
   ${renderer}
   document.body.append(renderLocalMCPControl());`});
  const cb=page.getByRole('checkbox',{name:'允许本机 Codex 通过 MCP 调用插件'});
@@ -30,8 +30,21 @@ const assert=require('node:assert/strict'), fs=require('node:fs');
  assert.equal((await page.evaluate(()=>window.mutations)).length,1);
  page.once('dialog',d=>d.accept()); await permissions.selectOption('read-write');
  await page.getByRole('checkbox',{name:'提交本地工作区笔记提案'}).waitFor();
+ await page.getByRole('checkbox',{name:'提交本地工作区任务草稿'}).waitFor();
+ const read=page.getByRole('checkbox',{name:'读取指定工作区文件'});
+ const scope=page.getByRole('textbox',{name:'MCP 允许读取的精确文件路径'});
+ const issue=page.getByRole('button',{name:'生成临时令牌'});
+ assert.equal(await scope.isVisible(),false);
+ await read.check();
+ assert.equal(await scope.isVisible(),true); assert.equal(await issue.isDisabled(),true);
+ await scope.fill('工作区图纸/第一份.step\n校核台账.md');
+ assert.equal(await issue.isEnabled(),true);
+ await issue.click();
+ assert.deepEqual((await page.evaluate(()=>window.mutations)).at(-1),{action:'token',tools:['aide_read_workspace_file'],readFiles:['工作区图纸/第一份.step','校核台账.md']});
+
  await permissions.selectOption('read-only');
  await page.getByRole('checkbox',{name:'提交本地工作区笔记提案'}).waitFor({state:'detached'});
+ assert.equal(await page.getByRole('checkbox',{name:'提交本地工作区任务草稿'}).count(),0);
  console.log('Real Chromium + compiled settings component: inline warning visible, cancel stays off and sends no request, acceptance enables');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
