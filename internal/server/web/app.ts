@@ -13895,11 +13895,23 @@ function renderLocalMCPControl() {
   const options = el('fieldset', 'dbg-card'); options.append(el('legend', '', t('为新令牌选择工具')));
   const fileScope = document.createElement('textarea');
   fileScope.rows = 3; fileScope.maxLength = 8199;
-  fileScope.setAttribute('aria-label', t('MCP 允许读取的精确文件路径'));
+  fileScope.setAttribute('aria-label', t('MCP 允许读取的文件或目录'));
   const scopeBox = el('label','dbg-card');
-  scopeBox.append(el('span','',t('MCP 允许读取的精确文件路径')),fileScope,
-    el('small','',t('每行一个工作区相对文件路径，最多 8 个。不接受目录、通配符、符号链接或引用源。请勿授权含密钥、密码或隐私数据的文件。')));
+  scopeBox.append(el('span','',t('MCP 允许读取的文件或目录')),fileScope,
+    el('small','',t('每行一个工作区相对路径，最多 8 项。目录以 / 结尾（例如 图纸/），点号 . 表示整个当前工作区。目录允许读取其下级文件。不能访问隐藏路径、符号链接或引用源。')));
   const fileList = () => fileScope.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const draftKey = () => { const w = typeof state === 'undefined' ? '' : state.config?.workspaceId; return w ? 'aide:local-mcp:draft:v1:' + w : ''; };
+  const draftWorkspace = draftKey();
+  const readDraft = () => {
+    if (!draftWorkspace) return null;
+    try { return JSON.parse(localStorage.getItem(draftWorkspace) || 'null'); } catch { return null; }
+  };
+  const draft = readDraft();
+  const saveDraft = () => {
+    if (!draftWorkspace || draftWorkspace !== draftKey()) return;
+    try { localStorage.setItem(draftWorkspace, JSON.stringify({ tools:[...selected], paths:fileScope.value, connection:mode.value })); } catch { /* Optional local UI convenience only. */ }
+  };
+  if (typeof draft?.paths === 'string') fileScope.value = draft.paths.slice(0,8199);
   const generate = el('button', 'quiet', t('生成临时令牌')) as HTMLButtonElement; generate.type = 'button';
   const revoke = el('button', 'quiet', t('立即吊销')) as HTMLButtonElement; revoke.type = 'button';
   const buttonRow = el('div', 'dbg-row'); buttonRow.append(generate, revoke);
@@ -13914,12 +13926,42 @@ function renderLocalMCPControl() {
     ? '[mcp_servers.aide_local]\ncommand = "python"\nargs = ["ABSOLUTE_PATH_TO_AIDE_MCP_DOCKER_PY", "FULL_LOCAL_AIDE_CONTAINER_ID"]\nenv_vars = ["AIDE_MCP_TOKEN"]'
     : '[mcp_servers.aide_local]\nurl = ' + JSON.stringify(location.origin + '/mcp') + '\nbearer_token_env_var = "AIDE_MCP_TOKEN"';
   const syncConfig = () => { config.textContent = formatConfig(); };
-  syncConfig(); mode.onchange = syncConfig;
+  if (draft?.connection === 'docker') mode.value = 'docker';
+  syncConfig(); mode.onchange = () => { syncConfig(); saveDraft(); };
   body.append(modeLabel, options, scopeBox, buttonRow, tokenBox, mode, config, copyConfig,
     el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
   body.hidden = true;
   let current: LocalMCPStatus | null = null, busy = false, generation = 0;
-  let selected = new Set<string>();
+  let selected = new Set<string>(Array.isArray(draft?.tools) ? draft.tools.filter((x: unknown) => typeof x === 'string') : []);
+  let hasDraft = !!draft;
+  const audit = document.createElement('details'); audit.className = 'dbg-card';
+  const auditLabel = el('summary','',t('MCP 访问审计'));
+  const auditDescription = el('p','section-desc',t('仅保留最近 200 条授权操作及已验证令牌的工具调用。不记录令牌、任务正文或文件内容。'));
+  const auditRefresh = el('button','quiet',t('刷新 MCP 审计')) as HTMLButtonElement;
+  auditRefresh.type = 'button';
+  const auditStatus = el('p','section-desc'); auditStatus.setAttribute('role','status');
+  const auditEvents = el('ol','mcp-audit-events');
+  async function loadAudit() {
+    auditRefresh.disabled = true;
+    auditStatus.textContent = t('正在读取 MCP 审计');
+    try {
+      const result = await api('/local-mcp/audit');
+      const rows: HTMLElement[] = [];
+      for (const row of [...result.events].reverse()) {
+        const item = el('li','');
+        const outcome = row.outcome === 'ok' ? t('成功') : row.outcome === 'not_saved' ? t('未保存') : row.outcome === 'error' ? t('执行失败') : t('已拒绝');
+        item.append(el('time','',new Date(row.at).toLocaleString()), el('span','', [row.tool || row.action, row.operation, outcome].filter(Boolean).join(' · ')));
+        if (row.path) item.append(el('code','',row.path));
+        rows.push(item);
+      }
+      auditEvents.replaceChildren(...rows);
+      auditStatus.textContent = result.saveFailed ? t('MCP 审计日志未能持久保存') : rows.length ? '' : t('暂无 MCP 访问记录');
+    } catch { auditStatus.textContent = t('无法读取 MCP 审计日志'); }
+    finally { auditRefresh.disabled = false; }
+  }
+  audit.addEventListener('toggle', () => { if (audit.open) void loadAudit(); });
+  auditRefresh.onclick = () => { void loadAudit(); };
+  audit.append(auditLabel,auditDescription,auditRefresh,auditStatus,auditEvents);
   let tokenTimer = 0;
   function forgetToken() {
     clearTimeout(tokenTimer); tokenField.value = ''; tokenExpiry.textContent = ''; tokenBox.hidden = true;
@@ -13937,7 +13979,7 @@ function renderLocalMCPControl() {
     options.disabled = busy;
     permissions.disabled = busy || !current?.enabled;
     permissions.value = current?.mode ?? 'read-only';
-    status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启，尚未生成令牌')) : t('本机 MCP 当前已关闭');
+    status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启，当前没有有效令牌')) : t('本机 MCP 当前已关闭');
   }
   async function load() {
     const attempt = ++generation;
@@ -13945,13 +13987,13 @@ function renderLocalMCPControl() {
     if (attempt !== generation) return;
     current = result;
     const allowed = new Set(result.availableTools);
-    selected = new Set([...selected, ...result.authorizedTools].filter(x => allowed.has(x)));
+    selected = new Set((hasDraft ? [...selected] : [...selected, ...result.authorizedTools]).filter(x => allowed.has(x)));
     options.replaceChildren(el('legend', '', t('为新令牌选择工具')));
     for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_read_workspace_file', t('读取指定工作区文件')], ['aide_propose_workspace_task', t('提交本地工作区任务草稿')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
       if (!allowed.has(id)) continue;
       const bit = document.createElement('input');
       bit.type = 'checkbox'; bit.checked = selected.has(id);
-      bit.onchange = () => { if (bit.checked) selected.add(id); else selected.delete(id); show(); };
+      bit.onchange = () => { if (bit.checked) selected.add(id); else selected.delete(id); hasDraft = true; saveDraft(); show(); };
       const item = el('label', 'dbg-row'); item.append(bit, el('span', '', description)); options.append(item);
     }
     if (!allowed.size) options.append(el('small', '', t('没有可授权的工具。请核对访问权限、工作区模式及插件启用状态。')));
@@ -13963,8 +14005,8 @@ function renderLocalMCPControl() {
     busy = true; show(); forgetToken();
     try {
       const result = await api('/local-mcp', { method: 'POST', body: JSON.stringify(req) });
-      selected = new Set();
       await load();
+      if (audit.open) void loadAudit();
       if (req.action === 'token' && current?.enabled && result.token && wrap.isConnected) {
         tokenField.value = result.token; tokenExpiry.textContent = t('有效期至 {0}', new Date(result.expiresAt).toLocaleString());
         tokenBox.hidden = false;
@@ -13986,14 +14028,25 @@ function renderLocalMCPControl() {
     if (next === 'read-write' && !window.confirm(writeWarning)) return;
     void mutate({ action: 'set_mode', mode: next, consent: next === 'read-write' });
   };
-  fileScope.oninput = show;
-  generate.onclick = () => { void mutate({ action: 'token', tools: [...selected], ...(selected.has('aide_read_workspace_file') ? {readFiles:fileList()} : {}) }); };
+  fileScope.oninput = () => { hasDraft = true; saveDraft(); show(); };
+  generate.onclick = () => {
+    if (draftWorkspace !== draftKey()) { toast(t('工作区已切换，请重新打开设置')); return; }
+    const read = selected.has('aide_read_workspace_file');
+    const readFiles: string[] = [], readDirs: string[] = [];
+    if (read) for (const p of fileList()) {
+      if (p === '.') readDirs.push(p);
+      else if (p.endsWith('/')) readDirs.push(p.slice(0,-1));
+      else readFiles.push(p);
+    }
+    if (readDirs.length && !window.confirm(t('授权目录后，客户端可读取其中所有允许访问的下级文件，包括之后新增的文件。请确认目录里没有敏感资料。继续生成临时令牌？'))) return;
+    void mutate({ action: 'token', tools: [...selected], ...(read ? {readFiles, ...(readDirs.length ? {readDirs, consent:true, workspaceId:state.config?.workspaceId || ''} : {})} : {}) });
+  };
   revoke.onclick = () => { void mutate({ action: 'revoke' }); };
   copyToken.onclick = action(async () => {
     if (tokenField.value) { await navigator.clipboard.writeText(tokenField.value); forgetToken(); toast(t('已复制')); }
   });
   copyConfig.onclick = action(async () => { await navigator.clipboard.writeText(formatConfig()); toast(t('已复制')); });
-  wrap.append(head, label, warn, status, body);
+  wrap.append(head, label, warn, status, body, el('small','section-desc',t('开关和权限模式会保存；重启后旧令牌失效，需重新生成。')), audit);
   void load().catch(() => { status.textContent = t('无法读取本机 MCP 设置'); });
   return wrap;
 }

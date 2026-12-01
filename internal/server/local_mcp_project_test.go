@@ -104,6 +104,48 @@ func TestLocalMCPProjectCapabilities(t *testing.T) {
 		denied(call(token, localMCPReadTool, map[string]string{"path": "project/part.step", "mode": "text"}))
 		selectToken([]string{localMCPReadTool}, []string{"project/part.step"}, 400)
 	}
+	put("project/nested/one.md", "SCOPED TEXT")
+	put("project/sensitive.pem", "HIDDEN KEY")
+	put("project-other/no.md", "DO NOT READ")
+	requireStatus(t, admin(map[string]any{"action": "token", "tools": []string{localMCPReadTool}, "readDirs": []string{"/sources/reference"}, "workspaceId": a.wsID(), "consent": true}), 400)
+	requireStatus(t, admin(map[string]any{"action": "token", "tools": []string{localMCPReadTool}, "readDirs": []string{"project/nested/../nested"}, "workspaceId": a.wsID(), "consent": true}), 400)
+	scope := admin(map[string]any{"action": "token", "tools": []string{localMCPReadTool}, "readDirs": []string{"project"}, "workspaceId": a.wsID(), "consent": true})
+	requireStatus(t, scope, 200)
+	requireStatus(t, admin(map[string]any{"action": "token", "tools": []string{localMCPReadTool}, "readDirs": []string{"project"}, "workspaceId": "a-different-workspace", "consent": true}), 400)
+	requireStatus(t, admin(map[string]any{"action": "token", "tools": []string{localMCPReadTool}, "readDirs": []string{"project"}, "workspaceId": a.wsID()}), 400)
+	var dirGrant struct{ Token string }
+	if json.Unmarshal(scope.Body.Bytes(), &dirGrant) != nil || len(dirGrant.Token) != 64 {
+		t.Fatal("missing directory grant")
+	}
+	token = dirGrant.Token
+	rows := data(call(token, localMCPReadTool, map[string]string{"path": "project", "mode": "list"}))
+	packed, _ := json.Marshal(rows)
+	if !strings.Contains(string(packed), "project/nested") || strings.Contains(string(packed), ".credentials") || strings.Contains(string(packed), "sensitive.pem") {
+		t.Fatal(string(packed))
+	}
+	if got := data(call(token, localMCPReadTool, map[string]string{"path": "project/nested/one.md", "mode": "text"})); got["text"] != "SCOPED TEXT" {
+		t.Fatal(got)
+	}
+	for _, p := range []string{"project-other/no.md", "project/.credentials", "project/sensitive.pem", "project/../project-other/no.md"} {
+		denied(call(token, localMCPReadTool, map[string]string{"path": p, "mode": "text"}))
+	}
+	denied(call(token, localMCPReadTool, map[string]string{"path": ".", "mode": "list"}))
+	if st, err := os.Lstat(approved); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		denied(call(token, localMCPReadTool, map[string]string{"path": "project/part.step", "mode": "text"}))
+	}
+	whole := admin(map[string]any{"action": "token", "tools": []string{localMCPReadTool}, "readDirs": []string{"."}, "workspaceId": a.wsID(), "consent": true})
+	requireStatus(t, whole, 200)
+	if json.Unmarshal(whole.Body.Bytes(), &dirGrant) != nil || len(dirGrant.Token) != 64 {
+		t.Fatal("missing workspace directory grant")
+	}
+	token = dirGrant.Token
+	if got := data(call(token, localMCPReadTool, map[string]string{"path": ".", "mode": "list"})); got["mode"] != "list" {
+		t.Fatal(got)
+	}
+	if got := data(call(token, localMCPReadTool, map[string]string{"path": "project-other/no.md", "mode": "text"})); got["text"] != "DO NOT READ" {
+		t.Fatal(got)
+	}
+	denied(call(token, localMCPReadTool, map[string]string{"path": "project/sensitive.pem", "mode": "text"}))
 	requireStatus(t, admin(map[string]any{"action": "set_mode", "mode": "read-write", "consent": true}), 200)
 	requireStatus(t, rpc(token, "tools/list", nil), 401)
 	token = selectToken([]string{localMCPDraftTool}, nil, 200)
