@@ -141,14 +141,17 @@
             button.focus();
         const invalid = () => active !== item || services.blocked() || services.scope() !== scope || !services.enabled(plugin.id);
         const detachedWindows = new Map();
+        let terminalWindowSerial = 0;
         item.closeDetachedWindows = () => {
-            for (const closing of detachedWindows.values())
-                closing();
+            for (const { close: closing } of detachedWindows.values())
+                void closing().catch(() => { });
             detachedWindows.clear();
         };
-        function rememberWindow(view, closing) {
-            detachedWindows.get(view)?.();
-            detachedWindows.set(view, closing);
+        function rememberWindow(key, close, terminal) {
+            void detachedWindows.get(key)?.close().catch(() => { });
+            const handle = terminal ? 'tv_' + (++terminalWindowSerial) : undefined;
+            detachedWindows.set(key, { close, handle });
+            return handle;
         }
         let terminalOutput = null, terminalOutputPaused = false;
         item.stopTerminalOutput = (announce = false) => {
@@ -457,6 +460,7 @@
                         const send = (value) => { if (!invalid())
                             item.port?.postMessage(value); };
                         const terminalStreamMethod = m.method === 'terminal.output.start' || m.method === 'terminal.output.stop';
+                        const terminalClose = m.method === 'terminal.viewer.close';
                         if (busy && !terminalStreamMethod) {
                             send({ requestId: m.requestId, status: 'error', error: 'A call is already pending' });
                             return;
@@ -475,6 +479,33 @@
                                 return;
                             }
                             seen.add(m.requestId);
+                        }
+                        if (terminalClose) {
+                            const args = m.arguments;
+                            if (plugin.id !== 'terminal' || !args || Object.keys(args).length !== 1 || typeof args.handle !== 'string' || !/^tv_[1-9][0-9]{0,14}$/.test(args.handle)) {
+                                send({ requestId: m.requestId, status: 'error', error: 'Terminal viewer close not permitted' });
+                                return;
+                            }
+                            const owned = [...detachedWindows].find(([, record]) => record.handle === args.handle);
+                            if (!owned) {
+                                send({ requestId: m.requestId, status: 'result', result: { closed: true } });
+                                return;
+                            }
+                            const [key, record] = owned;
+                            busy = true;
+                            try {
+                                await record.close();
+                                if (detachedWindows.get(key) === record)
+                                    detachedWindows.delete(key);
+                                send({ requestId: m.requestId, status: 'result', result: { closed: true } });
+                            }
+                            catch {
+                                send({ requestId: m.requestId, status: 'error', error: 'Could not close the Terminal viewer' });
+                            }
+                            finally {
+                                busy = false;
+                            }
+                            return;
                         }
                         if (terminalStreamMethod) {
                             const { id, offset, subscription } = m.arguments || {};
@@ -649,25 +680,38 @@
                                 }
                                 else if (!/^\/plugin-window\/[a-f0-9]{64}$/.test(route))
                                     throw Error('Invalid detached view route');
+                                const terminal = plugin.id === 'terminal' && windowKind === 'viewer';
+                                const windowKey = terminal ? 'terminal-viewer:' + String(wantsSharedWindow ? args.viewerPort : args.port) : windowView;
+                                let terminalViewerHandle;
                                 if (nativeWindow) {
                                     const opened = await nativeWindow.open(route);
                                     if (opened?.id) {
-                                        const closing = () => { void nativeWindow.close(opened.id).catch(() => { }); };
+                                        const closing = async () => { await nativeWindow.close(opened.id); };
                                         if (invalid()) {
-                                            closing();
+                                            void closing().catch(() => { });
                                             return;
                                         }
-                                        rememberWindow(windowView, closing);
+                                        terminalViewerHandle = rememberWindow(windowKey, closing, terminal);
                                         windowOpened = true;
                                     }
                                 }
                                 else if (popup && !popup.closed) {
                                     popup.location.replace(route);
-                                    rememberWindow(windowView, () => popup.close());
+                                    terminalViewerHandle = rememberWindow(windowKey, async () => {
+                                        if (terminal && !popup.closed)
+                                            popup.postMessage({ type: 'aide.terminal.viewer.close', route }, '*');
+                                        popup.close();
+                                        if (terminal) {
+                                            for (let attempt = 0; attempt < 20 && !popup.closed; attempt++)
+                                                await new Promise(resolve => setTimeout(resolve, 50));
+                                            if (!popup.closed)
+                                                throw Error('Terminal viewer popup did not close');
+                                        }
+                                    }, terminal);
                                     windowOpened = true;
                                 }
                                 if (wantsSharedWindow)
-                                    value.result = { protocol: 1, windowOpened, ...(!windowOpened && windowKind === 'viewer' ? { fallbackUrl: result.fallbackUrl } : {}) };
+                                    value.result = { protocol: 1, windowOpened, ...(terminalViewerHandle ? { terminalViewerHandle } : {}), ...(!windowOpened && windowKind === 'viewer' ? { fallbackUrl: result.fallbackUrl } : {}) };
                                 else
                                     result.windowOpened = windowOpened;
                             }
@@ -766,7 +810,7 @@
                     const sendDocumentEvent = (result) => { if (!invalid())
                         item.port?.postMessage({ protocol: 1, event: 'document.saved', result }); };
                     item.port.start();
-                    frame.contentWindow.postMessage({ type: 'aide.workbench.connect', protocol: 1, pluginId: plugin.id, tools: b.tools, capabilities: [...(plugin.workbench.geolocation === true ? ['location.device'] : []), ...(plugin.workbench.microphone === true && plugin.workbench.onDeviceSpeech === true ? ['speech.local'] : []), ...(b.hostComponent === true && plugin.id === 'codex-bridge' ? ['host.component.codex-bridge'] : []), ...(b.viewer === true && b.viewerWindow === true && plugin.id === 'terminal' ? ['viewer.window'] : []), ...(windowViews.size ? ['window.open'] : []), ...(plugin.id === 'terminal' && nativeViewer()?.viewerOnly === true && views.some((view) => view.kind === 'viewer') ? ['terminal.viewer.intent'] : []), ...(b.terminalOutput === true && plugin.id === 'terminal' ? ['terminal.output'] : []), 'bridge.renew', 'daemon.detach', 'file.manual-save', ...(b.fileAccess ? ['files.select'] : []), ...(b.projectMessages ? ['project.messages'] : []), ...(b.mobileCapture ? ['capture.auto-network'] : []), ...(b.mobileCapture ? ['capture', ...(b.mobileCaptureVersion >= 2 ? ['capture.locations', 'capture.unclassified', ...(b.mobileCaptureVersion >= 3 ? ['capture.person-binding'] : [])] : [])] : []), ...(b.document ? ['document.read', 'document.save'] : [])], selection: selection(services.selection) }, '*', [channel.port2]);
+                    frame.contentWindow.postMessage({ type: 'aide.workbench.connect', protocol: 1, pluginId: plugin.id, tools: b.tools, capabilities: [...(plugin.workbench.geolocation === true ? ['location.device'] : []), ...(plugin.workbench.microphone === true && plugin.workbench.onDeviceSpeech === true ? ['speech.local'] : []), ...(b.hostComponent === true && plugin.id === 'codex-bridge' ? ['host.component.codex-bridge'] : []), ...(b.viewer === true && b.viewerWindow === true && plugin.id === 'terminal' ? ['viewer.window'] : []), ...(plugin.id === 'terminal' && views.some((view) => view.kind === 'viewer') ? ['terminal.viewer.close'] : []), ...(windowViews.size ? ['window.open'] : []), ...(plugin.id === 'terminal' && nativeViewer()?.viewerOnly === true && views.some((view) => view.kind === 'viewer') ? ['terminal.viewer.intent'] : []), ...(b.terminalOutput === true && plugin.id === 'terminal' ? ['terminal.output'] : []), 'bridge.renew', 'daemon.detach', 'file.manual-save', ...(b.fileAccess ? ['files.select'] : []), ...(b.projectMessages ? ['project.messages'] : []), ...(b.mobileCapture ? ['capture.auto-network'] : []), ...(b.mobileCapture ? ['capture', ...(b.mobileCaptureVersion >= 2 ? ['capture.locations', 'capture.unclassified', ...(b.mobileCaptureVersion >= 3 ? ['capture.person-binding'] : [])] : [])] : []), ...(b.document ? ['document.read', 'document.save'] : [])], selection: selection(services.selection) }, '*', [channel.port2]);
                 };
             }
             frame.src = result.url;
