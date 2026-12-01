@@ -547,4 +547,6 @@ IPC is scoped to assistant unlock, vault unlock, plugin configuration/package an
 
 ### 官方市场代理
 
-默认直连官方市场。若服务所在网络要求经受信任的 HTTPS 代理，可在 Aide 服务进程设置 `AIDE_OFFICIAL_MARKET_USE_ENV_PROXY=1` 以及 `HTTPS_PROXY`、`NO_PROXY`。只有官方市场目录和固定版本安装包的 HTTPS GET 可使用该代理；第三方更新地址不读取此开关，安装包摘要和来源校验不变。
+默认直连官方市场。若服务所在网络要求经受信任的 HTTPS 代理，可在 Aide 服务进程设置 `AIDE_OFFICIAL_MARKET_USE_ENV_PROXY=1` 以及 `HTTPS_PROXY`、`NO_PROXY`。只有官方市场目录、主分支引用和固定版本安装包的 HTTPS GET 可使用该代理；第三方更新地址不读取此开关，安装包摘要和来源校验不变。
+
+若 GitHub 目录接口拒绝请求（HTTP 403/429），刷新仅从同一个官方仓库的只读 Git 引用读取 `refs/heads/main` 作为备用入口。目录和 ZIP 仍从该提交的固定地址取得并校验；备用入口失效时保留上次有效目录。
