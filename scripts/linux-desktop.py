@@ -46,7 +46,7 @@ UI_FIELDS = {
     'palette': ('comfort', 'green', 'professional', 'modern'),
     'language': ('zh-CN', 'en', 'system'),
     # Uploaded background files are ephemeral: do not persist their selection.
-    'background': ('off', 'studio', 'modern', 'eye-comfort'),
+    'background': ('off', 'studio', 'starlink', 'eye-comfort'),
 }
 UI_FLAGS = ('eyeRestReminder', 'fileLineNumbers', 'fileSyntaxHighlight', 'fileMarkdownPreview',
             'fileMarkdownOutline', 'fileMarkdownMedia', 'fileCsvPreview')

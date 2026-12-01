@@ -50,6 +50,8 @@ type LockPhase = 'joining' | 'master' | 'slave';
 type LockPri = [number, number, string];
 
 (function () {
+  // The passive map is owned by the workbench tab; it is not a cluster member.
+  if (window.parent && window.parent !== window && location.pathname === '/starmap.html' && location.search === '?backdrop=1') return;
   const CHANNEL = 'aide-lock-v1';
   const JOIN_WINDOW_MS = 600;     // 加入窗口期：显示中性“正在确认安全状态…”
   const HEARTBEAT_MS = 1500;      // master 心跳（assert）间隔

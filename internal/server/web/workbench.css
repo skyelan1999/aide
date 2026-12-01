@@ -108,7 +108,7 @@ dialog{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
 .background-status{font-size:12px;line-height:1.6;overflow-wrap:anywhere;color:var(--text-settings);min-height:1.6em}
 .background-control .muted{font-size:11px;line-height:1.7;color:var(--muted)}
 .workbench-background{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict;display:none}
-html[data-background=local] .workbench-background,html[data-background=studio] .workbench-background,html[data-background=modern] .workbench-background,html[data-background=eye-comfort] .workbench-background{display:block}
+html[data-background=local] .workbench-background,html[data-background=studio] .workbench-background,html[data-background=eye-comfort] .workbench-background,html[data-background=starlink] .workbench-background{display:block}
 html[data-background]:not([data-background=off]) body{isolation:isolate;background:transparent}
 /* Shared materials sit after sanctum.css: let the backdrop softly show through
    without changing text, fields, code surfaces, or primary button opacity. */
@@ -158,33 +158,14 @@ html[data-background=local] .workbench-background::before {
 }
 .workbench-background :is(video,img){display:block;width:100%;height:100%;object-fit:cover}
 html[data-background-paused][data-background-media=animated] .workbench-background img{visibility:hidden}
-html[data-background=modern] .workbench-background {
-  --wb-modern-ink:color-mix(in srgb,var(--text) 72%,var(--accent));
-  background:linear-gradient(148deg,color-mix(in srgb,var(--bg) 95%,var(--accent)),var(--bg) 52%,var(--bg-inset));
+html[data-background=starlink] .workbench-background { background:var(--bg); }
+html[data-background=starlink] .welcome-orbit { display:none; }
+.workbench-starlink-map {
+  position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;
+  opacity:clamp(.42,calc(.38 + var(--wb-background-strength,.22) * 1.12),.94);
+  mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.35) 23%,#000 54%,#000 96%,transparent 100%);
 }
-.workbench-modern-glow {
-  position:absolute;
-  inset:-4%;
-  opacity:var(--wb-background-strength,.22);
-  background:radial-gradient(ellipse 55% 44% at 77% 16%,color-mix(in srgb,var(--wb-modern-ink) 38%,transparent),transparent),
-    radial-gradient(ellipse 38% 40% at 16% 83%,color-mix(in srgb,var(--accent) 25%,transparent),transparent);
-}
-.workbench-modern-grid {
-  position:absolute;
-  inset:0;
-  opacity:var(--wb-background-strength,.22);
-  background-image:linear-gradient(90deg,color-mix(in srgb,var(--wb-modern-ink) 14%,transparent) 1px,transparent 1px),
-    linear-gradient(color-mix(in srgb,var(--wb-modern-ink) 14%,transparent) 1px,transparent 1px);
-  background-size:88px 88px;
-  mask-image:radial-gradient(ellipse 72% 68% at 76% 29%,#000,transparent);
-}
-.workbench-modern-horizon {
-  position:absolute;
-  inset:28% 4% auto 36%;
-  height:1px;
-  opacity:var(--wb-background-strength,.22);
-  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--wb-modern-ink) 50%,transparent),transparent);
-}
+html[data-theme=light] .workbench-starlink-map { filter:invert(1) hue-rotate(180deg); }
 html[data-background=eye-comfort] .workbench-background {
   --eye-sage:color-mix(in srgb,#92ab9d 72%,var(--surface));
   --eye-warm:color-mix(in srgb,#c5b390 64%,var(--surface));
@@ -387,14 +368,14 @@ html[data-motion="reduced"] button[data-action-pending]::after{animation:none}
   to{transform:translate(2%,-1%)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  html[data-motion-profile="full"]:not([data-motion="reduced"]) :is(.workbench-studio-halo,.workbench-modern-glow,.workbench-eye-glow) {
+  html[data-motion-profile="full"]:not([data-motion="reduced"]) :is(.workbench-studio-halo,.workbench-eye-glow) {
     animation:workbench-light-drift 54s ease-in-out -27s infinite alternate;
   }
   html[data-motion-profile="full"]:not([data-motion="reduced"]) .workbench-eye-glow {
     animation-duration:112s;
     animation-delay:-56s;
   }
-  html[data-background-paused][data-motion-profile="full"]:not([data-motion="reduced"]) :is(.workbench-studio-halo,.workbench-modern-glow,.workbench-eye-glow) {
+  html[data-background-paused][data-motion-profile="full"]:not([data-motion="reduced"]) :is(.workbench-studio-halo,.workbench-eye-glow) {
     animation-play-state:paused;
   }
 }

@@ -37,4 +37,3 @@ html[data-palette="professional"][data-theme="dark"] {
   --on-toast:#20252c; --focus-ring:#92b9e2; --selection:#33485e; --scrollbar-thumb:#505c69;
   --phase-req-bg:rgba(141,181,223,.16); --phase-req-fg:#b8d5f3;
 }
-.background-options button[data-value="modern"][aria-pressed="true"] { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 42%,transparent),0 2px 8px color-mix(in srgb,var(--brand) 12%,transparent); }

@@ -1,5 +1,5 @@
 "use strict";
-/* Optional decoration. Procedural backgrounds are rendered locally; no external requests or per-frame JavaScript. */
+/* Optional decoration. StarLink reuses the same-origin, authenticated index; no model requests. */
 'use strict';
 (function () {
     const root = document.documentElement;
@@ -16,6 +16,8 @@
     const WORK_INTERVAL = 20 * 60_000;
     const SNOOZE_INTERVAL = 5 * 60_000;
     const REST_INTERVAL = 20_000;
+    let starFrame, starWorkspace = '', starSignature = '';
+    let starResize, starResizeTimer;
     let database;
     let pageActive = true, eyeTimer, activeSince = null, workRemaining = WORK_INTERVAL, restEnds = 0;
     let notice, noticeStatus, noticeAction, noticeSnooze, previousFocus;
@@ -172,11 +174,123 @@
         }
         return !!restEnds;
     }
+    function recordedRoute(workspace, uses) {
+        for (let i = uses.length - 1; i >= Math.max(0, uses.length - 32); i--) {
+            const use = uses[i];
+            if (use?.tool !== 'starlink_path' && use?.tool !== 'starlink_node')
+                continue;
+            if (typeof use.result !== 'string' || use.result.length > 256 * 1024)
+                continue;
+            let data;
+            try {
+                data = JSON.parse(use.result);
+                if (typeof data === 'string')
+                    data = JSON.parse(data);
+            }
+            catch (_) {
+                continue;
+            }
+            if (data?.workspace !== workspace || !data.revision || typeof data.codeMode !== 'boolean')
+                continue;
+            const validID = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+            if (use.tool === 'starlink_node' && validID(data.node?.id))
+                return { code: data.codeMode, nodes: [data.node.id], edges: [] };
+            if (use.tool !== 'starlink_path' || data.found !== true || !Array.isArray(data.nodes) ||
+                data.nodes.length < 1 || data.nodes.length > 25 || !Array.isArray(data.steps) ||
+                data.steps.length !== data.nodes.length - 1)
+                continue;
+            const nodes = data.nodes.map((node) => node?.id);
+            if (!nodes.every(validID) || new Set(nodes).size !== nodes.length)
+                continue;
+            const edges = [];
+            for (let j = 0; j < data.steps.length; j++) {
+                const step = data.steps[j], edge = step?.edge;
+                const from = nodes[j], to = nodes[j + 1];
+                if (!edge || typeof edge.kind !== 'string' || !/^[a-z_]{1,48}$/.test(edge.kind) ||
+                    typeof step.reversed !== 'boolean' || edge.from !== (step.reversed ? to : from) ||
+                    edge.to !== (step.reversed ? from : to))
+                    break;
+                edges.push({ from: edge.from, to: edge.to, kind: edge.kind });
+            }
+            if (edges.length === nodes.length - 1)
+                return { code: data.codeMode, nodes, edges };
+        }
+        return null;
+    }
+    function removeStarFrame() {
+        starResize?.disconnect();
+        starResize = undefined;
+        clearTimeout(starResizeTimer);
+        starFrame?.remove();
+        starFrame = undefined;
+        starWorkspace = '';
+        starSignature = '';
+    }
+    function syncStarlink() {
+        if (mode !== 'starlink')
+            return;
+        const latest = window.aideStarlinkBackgroundSnapshot?.();
+        if (!pageAvailable() || forcedColors?.matches || !latest?.workspace) {
+            removeStarFrame();
+            return;
+        }
+        if (!starFrame || starWorkspace !== latest.workspace) {
+            removeStarFrame();
+            const next = document.createElement('iframe');
+            next.className = 'workbench-starlink-map';
+            next.title = 'StarLink';
+            next.tabIndex = -1;
+            next.inert = true;
+            next.referrerPolicy = 'no-referrer';
+            next.addEventListener('load', () => { if (starFrame === next)
+                syncStarlink(); });
+            next.src = '/starmap.html?backdrop=1';
+            starFrame = next;
+            starWorkspace = latest.workspace;
+            layer.append(next);
+            const main = document.querySelector('body > main');
+            if (main) {
+                const fit = () => {
+                    if (starFrame !== next)
+                        return;
+                    const box = main.getBoundingClientRect();
+                    next.style.left = Math.max(0, box.left) + 'px';
+                    next.style.width = box.width + 'px';
+                };
+                fit();
+                if (typeof ResizeObserver === 'function') {
+                    starResize = new ResizeObserver(() => {
+                        clearTimeout(starResizeTimer);
+                        starResizeTimer = setTimeout(fit, 90);
+                    });
+                    starResize.observe(main);
+                }
+            }
+        }
+        let child;
+        try {
+            child = starFrame.contentWindow?.AideStarMapBackdrop;
+        }
+        catch (_) {
+            return;
+        }
+        if (typeof child !== 'function')
+            return;
+        const motion = !root.hasAttribute('data-background-paused');
+        const route = motion && latest.scope ? recordedRoute(latest.workspace, latest.uses) : null;
+        const input = { workspace: latest.workspace, scope: latest.scope, route, motion };
+        const signature = JSON.stringify(input);
+        if (signature !== starSignature) {
+            starSignature = signature;
+            child(input);
+        }
+    }
     function lifecycle() {
         const visible = pageAvailable();
         const resting = syncEyeRest(visible);
         const paused = !visible || root.dataset.motion === 'reduced' || root.dataset.motionProfile === 'balanced' || root.dataset.motionProfile === 'minimal' || reduced?.matches || forcedColors?.matches || resting;
         root.toggleAttribute('data-background-paused', paused);
+        syncStarlink();
         if (!media)
             return;
         if (media.tagName === 'VIDEO') {
@@ -206,6 +320,7 @@
         url = '';
         layer.replaceChildren();
         record = null;
+        removeStarFrame();
         root.removeAttribute('data-background-media');
     }
     function refreshPanels() {
@@ -241,14 +356,8 @@
             }
             return;
         }
-        if (mode === 'modern') {
-            for (const name of ['glow', 'grid', 'horizon']) {
-                const node = document.createElement('span');
-                node.className = 'workbench-modern-' + name;
-                layer.append(node);
-            }
+        if (mode === 'starlink')
             return;
-        }
         if (mode === 'eye-comfort') {
             const glow = document.createElement('span');
             glow.className = 'workbench-eye-glow';
@@ -312,7 +421,7 @@
         choices.className = 'background-options';
         choices.setAttribute('role', 'group');
         choices.setAttribute('aria-label', t('工作台背景'));
-        const buttons = [['off', '关闭'], ['studio', '静域'], ['modern', '现代光场'], ['eye-comfort', '护眼'], ['local', '本地素材']].map(([value, text]) => {
+        const buttons = [['off', '关闭'], ['studio', '静域'], ['starlink', 'StarLink'], ['eye-comfort', '护眼'], ['local', '本地素材']].map(([value, text]) => {
             const button = document.createElement('button');
             button.type = 'button';
             button.dataset.value = value;
@@ -375,11 +484,12 @@
                 eyeSettings.hidden = mode !== 'eye-comfort';
                 reminder.checked = window.aideUI?.get('eyeRestReminder') !== false;
                 status.hidden = !eyeSettings.hidden && !message && !saving;
-                picker.hidden = remove.hidden = note.hidden = !eyeSettings.hidden;
+                picker.hidden = remove.hidden = !eyeSettings.hidden || mode === 'starlink';
+                note.hidden = !eyeSettings.hidden || mode === 'starlink';
                 range.value = String(window.aideUI?.get('backgroundStrength') ?? 22);
                 value.textContent = range.value + '%';
                 range.setAttribute('aria-valuetext', value.textContent);
-                status.textContent = saving ? t('正在保存背景…') : message ? t(message) : mode === 'studio' ? t('静域 · 柔光与几何层次') : mode === 'modern' ? t('现代光场 · 中性雾面与精密网格') : record?.name || t('选择本地素材后自动启用');
+                status.textContent = saving ? t('正在保存背景…') : message ? t(message) : mode === 'studio' ? t('静域 · 柔光与几何层次') : mode === 'starlink' ? t('StarLink · 知识星图在背景显示，沿当前会话的已索引证据回放') : record?.name || t('选择本地素材后自动启用');
             } };
         input.onchange = async () => {
             const file = input.files?.[0];
@@ -450,7 +560,7 @@
         apply(true);
     } });
     window.aideUI?.subscribe(() => apply());
-    window.AideBackground = { renderSettings };
+    window.AideBackground = { renderSettings, syncStarlink, refreshStarlink: () => { removeStarFrame(); syncStarlink(); } };
     apply();
 })();
 function uiTextWorkbenchBackground(key, ...values) { return globalThis.window?.aideI18n?.t(key, ...values) ?? String(key).replace(/\{(\d+)\}/g, (match, index) => index < values.length ? String(values[index]) : match); }

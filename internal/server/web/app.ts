@@ -458,6 +458,7 @@ async function selectSession(id?: any) {
   if (!sameSession) { state.historyLimit = SESSION_HISTORY_PAGE; state.historyScroll = false; }
   if (typeof cancelContextPreview === 'function') cancelContextPreview();
   state.pendingSessionId = id;
+  window.AideBackground?.syncStarlink?.();
   if (!sameSession && typeof resetContextMeter === 'function') resetContextMeter();
   paintSessionSelection(id, true); // 首帧反馈不等待 GET 或「已读」磁盘写入
   if (!sameSession) window.aideAssistantLive?.setMicrophone(false);
@@ -523,6 +524,7 @@ async function selectSession(id?: any) {
   } finally {
     if (seq === sessionSeq.value) {
       state.pendingSessionId = '';
+      window.AideBackground?.syncStarlink?.();
       paintSessionSelection(state.session?.id || '', false);
       if (state.session?.id !== id) {
         $('session-title').textContent = state.session?.title || t('开始新的探索');
@@ -2427,7 +2429,17 @@ function renderAssistantMessage(msg?: any) {
   row.append(body);
   return row;
 }
+// The opt-in background consumes this snapshot on existing UI renders, without
+// making requests or scanning conversation messages, tool arguments or results.
+window.aideStarlinkBackgroundSnapshot = () => {
+  const session=state.session, workspace=state.token ? state.config?.knowledgeWorkspaceId || '' : '';
+  const current=session && (!state.pendingSessionId || state.pendingSessionId===session.id);
+  const run=current ? session.runs?.at(-1) : undefined;
+  const scoped=run?.workspaceId === state.config?.workspaceId && !!run;
+  return {workspace,scope:scoped ? JSON.stringify([session.id,run.id]) : '',uses:scoped ? run.toolUses ?? [] : []};
+};
 function renderSession() {
+  window.AideBackground?.syncStarlink?.();
   const isAssistantSess = state.session?.kind === 'assistant';
   document.body.classList.toggle('assistant-mode', !!isAssistantSess);
   const pluginPlanFocus = (document.activeElement as HTMLElement | null)?.dataset?.pluginPlanFocus;
@@ -8778,6 +8790,7 @@ function renderSourceChips() {
       visibility.disabled = true;
       try {
         await api('/sources/ai-visibility', {method:'PUT',body:JSON.stringify({source:src.id,workspaceId:state.config?.workspaceId || '',visible:src.aiVisible === false})});
+        window.AideBackground?.refreshStarlink?.();
         await loadSourcesList();
         scheduleContextPreview();
       } finally { visibility.disabled = false; }

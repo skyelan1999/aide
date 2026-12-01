@@ -1,0 +1,69 @@
+{
+  "id": "starlink-workbench-background",
+  "request": "把真实知识星图放到工作台背景；沿 StarLink 路径实际节点逐个跳。移除现代光场。确认渲染后合入主线。",
+  "baseline": "4c142c3121606d5187e3223bb7e8fb63957f1deb",
+  "initial_status": "",
+  "acceptance": [
+    "复用已有星图 Canvas 与工作区索引，前景控件仍可操作。",
+    "当前会话成功的 StarLink 路径沿已经索引的节点与关系逐段回放；没有已证实关系时不虚构航线。",
+    "锁屏及离开标签页卸载星图；减少动态效果时只显示静态。",
+    "移除现代光场背景；旧值回到静域，保留现代配色和本地素材。"
+  ],
+  "scope": [
+    "主程序外观、工作台会话作用域、已有星图渲染器和同源嵌入策略、Linux 持久偏好、回归与文档。",
+    "不改插件协议，不升级市场版本，不部署用户电脑。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "为已有 StarLink 操作加视觉回放，同时删除现代光场。",
+      "evidence": [
+        "不要求实时。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "通过仅同源的被动星图复用生产渲染器，在独立 Canvas 上按真实坐标播放。",
+      "evidence": [
+        "索引结果仅传递工作区、模式与节点/边标识；对当前 AI 可见索引重新校验。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "可选知识星图背景、真实证据回放和现代光场迁移。",
+      "evidence": [
+        "settings-init.ts、workbench-background.ts、app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向 Go、TypeScript、设置/锁屏/星图回归、已编译 Aide 和隔离 Chromium 验收通过。",
+      "evidence": [
+        "在测试 Aide 用真实 AI 可见索引（62 个节点）和 StarLink 实现计算 4 跳；验证原生 Canvas 动效轨迹、无效边拒绝、静态减少动态效果、锁屏拆卸、明暗主题、窗口变化和前景输入。",
+        "不把隔离 Chromium 验收当作用户 Windows 端部署。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录后台回放与默认迁移规则。",
+      "evidence": [
+        "docs/builtin-background.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "不提交临时浏览器夹具、渲染图或项目数据。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "只合入主线，不发布 Aide 主程序或安装到用户机器。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户认可真实知识星图预览，并授权合入。此项不是独立发行插件。",
+  "rollback": "可独立还原当前提交。背景迁移不清除本地素材或配色。",
+  "handoff": ""
+}

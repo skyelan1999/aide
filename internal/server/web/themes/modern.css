@@ -67,4 +67,3 @@ html[data-palette="modern"] .narration-highlight { box-shadow:0 0 0 2px var(--li
 html[data-palette="modern"] .voice-log-mode.is-queue,
 html[data-palette="modern"] .vh-mode.is-queue { background:var(--selected-alt); color:var(--brand-text); }
 html[data-palette="modern"] .token-stats .balance-account-card { --balance-color:var(--brand-text); }
-.background-options button[data-value="modern"][aria-pressed="true"] { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 42%,transparent),0 2px 8px color-mix(in srgb,var(--brand) 12%,transparent); }

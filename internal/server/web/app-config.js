@@ -197,6 +197,7 @@ async function refreshConfig({ modelConnectionsSaved = false } = {}) {
         ++sessionSeq.value;
     }
     state.config = nextConfig;
+    window.AideBackground?.syncStarlink?.();
     state.xiaomiModelSettings = assistantModel;
     // Keep config-backed controls current without rebuilding the whole settings
     // sheet or disturbing unrelated controls the user may be editing.
