@@ -21,9 +21,36 @@ static void capture(const wchar_t* name=L"native-desktop.bmp",HWND hwnd=nullptr)
 }
 static void compactChromeChecks(){
  auto& app=*testApp;RECT bar{},viewport{};GetClientRect(app.bar,&bar);app.active()->controller->get_Bounds(&viewport);
- if(bar.bottom!=app.chrome.height()||viewport.top!=bar.bottom||app.chrome.height()!=MulDiv(32,int(app.chrome.dpi),96))throw std::runtime_error("Tab strip is not compact or overlaps web content");
+ if(bar.bottom!=app.chrome.height()||viewport.top!=bar.bottom||app.chrome.height()!=MulDiv(36,int(app.chrome.dpi),96))throw std::runtime_error("Tab strip is not compact or overlaps web content");
  RECT selected{};TabCtrl_GetItemRect(app.bar,TabCtrl_GetCurSel(app.bar),&selected);RECT visible{};IntersectRect(&visible,&selected,&bar);if(visible.right-visible.left<(selected.right-selected.left)*.9)throw std::runtime_error("Selected tab clipped: dpi="+std::to_string(app.chrome.dpi)+" left="+std::to_string(selected.left)+" right="+std::to_string(selected.right)+" bar="+std::to_string(bar.right));
  int selectedIndex=TabCtrl_GetCurSel(app.bar);POINT closePoint{};RECT selectedClient{};TabCtrl_GetItemRect(app.bar,selectedIndex,&selectedClient);closePoint={selectedClient.right-app.chrome.px(13),(selectedClient.top+selectedClient.bottom)/2};if(!app.chrome.closeHit(app.bar,selectedIndex,closePoint))throw std::runtime_error("Per-tab close hit target missing");
+ RECT root{};GetClientRect(app.window,&root);
+ RECT tabScreen{};GetWindowRect(app.bar,&tabScreen);
+ POINT tabOrigin{tabScreen.left,tabScreen.top};ScreenToClient(app.window,&tabOrigin);
+ if(tabOrigin.x!=app.chrome.brandWidth(root.right))throw std::runtime_error("Brand rail or tab offset missing");
+ auto hitAt=[](HWND window,POINT screen){return SendMessageW(window,WM_NCHITTEST,0,MAKELPARAM(short(screen.x),short(screen.y)));};
+ POINT brand{app.chrome.px(12),app.chrome.px(16)};ClientToScreen(app.window,&brand);
+ if(hitAt(app.window,brand)!=HTCAPTION)throw std::runtime_error("Brand rail does not retain native title drag");
+ RECT outer{};GetWindowRect(app.window,&outer);
+ POINT clientTop{};ClientToScreen(app.window,&clientTop);
+ POINT caption{outer.left+(outer.right-outer.left)/2,clientTop.y-app.chrome.px(8)};
+ if(caption.y<=outer.top||hitAt(app.window,caption)!=HTCAPTION)throw std::runtime_error("Windows non-client caption drag missing");
+ if(auto right=tabScreen.right+app.chrome.px(40);right<outer.right-app.chrome.px(15)){
+  POINT blank{right,brand.y};
+  if(hitAt(app.window,blank)!=HTCAPTION)throw std::runtime_error("Blank tab-rail gutter unavailable for window drag");
+ }
+ int formerHover=app.chrome.hovered;
+ SendMessageW(app.bar,WM_MOUSEMOVE,0,MAKELPARAM(short(closePoint.x),short(closePoint.y)));
+ if(app.chrome.hovered!=selectedIndex||app.chrome.hoveredClose!=selectedIndex)throw std::runtime_error("Selected tab does not respond to hover");
+ SendMessageW(app.bar,WM_MOUSELEAVE,0,0);
+ if(app.chrome.hovered!=-1||app.chrome.hoveredClose!=-1)throw std::runtime_error("Tab hover is not cleared on mouse leave");
+ if(formerHover>=0)InvalidateRect(app.bar,nullptr,FALSE);
+ POINT selectedPoint=closePoint;ClientToScreen(app.bar,&selectedPoint);
+ if(hitAt(app.bar,selectedPoint)!=HTCLIENT||hitAt(app.window,selectedPoint)!=HTCLIENT)throw std::runtime_error("Tab close was treated as caption drag");
+ RECT plus{};GetWindowRect(GetDlgItem(app.window,101),&plus);
+ if(hitAt(app.window,{(plus.left+plus.right)/2,(plus.top+plus.bottom)/2})!=HTCLIENT)throw std::runtime_error("New tab button was treated as caption drag");
+ if(!(GetWindowLongPtrW(app.window,GWL_STYLE)&WS_CAPTION)||!GetSystemMenu(app.window,FALSE))throw std::runtime_error("System caption or window menu removed");
+ results["aideBrandRailAndNativeCaption"]=true;
  results["selectedTabRemainsVisible"]=true;results["perTabHoverCloseControl"]=true;
  if(auto scroll=aide_desktop::Chrome::scroller(app.bar)){RECT arrows{},button{},overlap{};GetWindowRect(scroll,&arrows);GetWindowRect(GetDlgItem(app.window,101),&button);if(IntersectRect(&overlap,&arrows,&button))throw std::runtime_error("New tab button overlaps native overflow arrows");}results["overflowButtonsUnobstructed"]=true;
  if(!SendMessageW(app.window,WM_GETICON,ICON_SMALL,0)||!SendMessageW(app.window,WM_GETICON,ICON_BIG,0))throw std::runtime_error("Window/taskbar icon missing");
@@ -31,7 +58,7 @@ static void compactChromeChecks(){
  HICON large=nullptr,small=nullptr;auto count=ExtractIconExW(module().c_str(),0,&large,&small,1);if(!count||count==UINT_MAX||!large||!small)throw std::runtime_error("Executable shell icon missing (count "+std::to_string(count)+", Windows error "+std::to_string(GetLastError())+")");results["shellIconExtractionCount"]=count;DestroyIcon(large);DestroyIcon(small);
  if(!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(app.window),DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))throw std::runtime_error("Per-monitor-v2 resource manifest missing");
  if(aide_desktop::Chrome::contrast(aide_desktop::Chrome::readable(app.chrome.muted,app.chrome.background),app.chrome.background)<4.5)throw std::runtime_error("Inactive title contrast below 4.5");
- results["compact32DipStrip"]=true;results["windowAndShellIcons"]=true;results["perMonitorV2Manifest"]=true;results["inactiveTitleContrast"]=true;
+ results["compact36DipStrip"]=true;results["windowAndShellIcons"]=true;results["perMonitorV2Manifest"]=true;results["inactiveTitleContrast"]=true;
 }
 static void layoutCaptures(bool dark){
  auto& app=*testApp;RECT original{};GetWindowRect(app.window,&original);auto dpi=app.chrome.dpi;

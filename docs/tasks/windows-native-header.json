@@ -1,0 +1,75 @@
+{
+  "id": "windows-native-header",
+  "request": "另外修改一下最上面的标签栏和软件框，为aide定制一套专业的标签和标题栏",
+  "baseline": "3e2d24ef2e7ddd208f7c230ca908a4b79816ad32",
+  "initial_status": "",
+  "acceptance": [
+    "标题栏配色与 Aide 主界面同步，兼容旧 Windows 与系统高对比度。",
+    "独立的品牌区、可辨别的活动标签、活动/悬停关闭按钮、紧随的加号和原生溢出。",
+    "不移除系统窗口菜单、最小化/最大化/关闭、拖动、贴靠和缩放；标签热区与空白区分开。",
+    "验证常规窗口与窄屏的布局、关闭热区、合成 150% DPI；证据区分跨编译与 Windows 实机。"
+  ],
+  "scope": [
+    "native/windows-launcher/desktop.hpp",
+    "native/windows-launcher/desktop_chrome.hpp",
+    "scripts/windows_desktop_smoke.cpp",
+    "docs/architecture/windows-desktop.md"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "改造 Windows 原生宿主，只修改窗口外框和顶部标签栏，不改 Terminal 工作台或服务。",
+      "evidence": [
+        "用户原话及 Windows Aide RC6 截图"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "由 DWM 绘制系统标题栏；独立 Aide 品牌标签栏高 36 DIP，空白拖动，原生标签用相同的绘制和点击区域。",
+      "evidence": [
+        "native/windows-launcher/desktop.hpp",
+        "native/windows-launcher/desktop_chrome.hpp"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增主题/高对比度适配、品牌区、活动标记、关闭热区和精细的原生命中处理。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "verification": {
+      "status": "not_run",
+      "summary": "Windows 图形验收待运行；已有针对选中/悬停、原生标题/品牌/空白拖动、新建热区、溢出和合成 DPI 的实际 Windows 冒烟断言。跨编译通过，未在 Windows 上执行。",
+      "evidence": [
+        "Zig 0.15.2 c++ -std=c++17 -O0 -municode -c：Windows AMD64 和 ARM64 的生产 launcher 与 windows_desktop_smoke.cpp 均成功编译为目标 COFF 对象（4 个）；使用缓存 WebView2 头及生成包含文件，未链接或发布候选 EXE。",
+        "python3 scripts/test_windows_desktop.py：3/3，通过可移植门禁。",
+        "node scripts/plugin-workbench-tabs.test.cjs：8/8。",
+        "node scripts/native-touchid.test.cjs：通过。",
+        "Windows Desktop Check：NOT_RUN，无远端提交。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Windows 原生桌面架构说明。",
+      "evidence": [
+        "python3 scripts/check_docs.py：594 Markdown、2596 个本地链接。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "验证产物留在忽略目录，分支仅提交明确范围内的修改。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本地候选，未推送、未合并、未发布、未部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "如果后续合并，revert 本次原生宿主提交即可；无数据迁移。",
+  "handoff": "在 Windows Desktop Check 及用户 Windows 原生客户端补真实截图、窗口系统菜单和 Win11 最大化悬停 Snap Layouts 验收。Mac 当前 Aide 服务未变。"
+}
