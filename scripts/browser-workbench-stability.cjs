@@ -41,14 +41,21 @@ const app=readAppSource();
   await frame.waitForFunction(()=>graph.nodes.length===2,undefined,{timeout:10000});
   assert.equal(context.pages().length,1,'the foreground Knowledge Map page was never opened');
   assert.equal(reads,3);assert.match(requests[2],/cursor=Afirst/);
+  await page.evaluate(()=>{
+   document.documentElement.dataset.motionProfile='minimal';
+   window.dispatchEvent(new Event('aide:motion'));
+  });
+  assert.equal(await frame.evaluate(()=>backdropInput.motion),true);
+  await frame.evaluate(()=>{document.documentElement.dataset.motionProfile='minimal';});
+  assert.equal(await frame.evaluate(()=>motionReduced()),false);
   const doppler=await frame.evaluate(()=>{
    const restore={stars:cosmicStars,input:backdropInput,route:backdropRoute};
    const {width:w,height:h}=document.querySelector('#backdrop-trail').getBoundingClientRect();
    cosmicStars=[{n:{id:'left',name:'Left'},p:{x:w*.33,y:h*.43}},{n:{id:'right',name:'Right'},p:{x:w*.67,y:h*.43}}];
    backdropInput={...backdropInput,motion:true};
    function sample(phase,reverse=false){
-    backdropRoute={ids:reverse?['right','left']:['left','right'],started:1000};
-    drawBackdropRoute(1000+phase*1050);
+    backdropRoute={ids:reverse?['right','left']:['left','right'],last:1000,elapsed:phase*1050};
+    drawBackdropRoute(1000);
     cancelAnimationFrame(backdropFrame);backdropFrame=0;
     const c=document.querySelector('#backdrop-trail'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
     let red=0,rx=0,blue=0,bx=0;
@@ -60,13 +67,23 @@ const app=readAppSource();
     }
     return {red,redX:rx/red,blueX:bx/blue};
    }
-   try{return {forward:sample(.45),reverse:sample(.45,true),arrival:sample(.68),fading:sample(.95),clear:sample(1.4)};}
+   try{
+    const frames={forward:sample(.45),reverse:sample(.45,true),arrival:sample(.68),fading:sample(.95),clear:sample(1.4)};
+    sample(.3);
+    drawBackdropRoute(5000);
+    return {...frames,stallAdvance:backdropRoute.elapsed-.3*1050};
+   }
    finally{cosmicStars=restore.stars;backdropInput=restore.input;backdropRoute=restore.route;redraw();}
   });
   assert(doppler.forward.redX<.5 && doppler.forward.blueX>.5);
   assert(doppler.reverse.redX>.5 && doppler.reverse.blueX<.5);
   assert(doppler.arrival.red>doppler.fading.red && doppler.fading.red>0,'red trail survives arrival and gradually fades');
   assert.equal(doppler.clear.red,0,'no red afterglow remains after the decay window');
+  assert(doppler.stallAdvance>0&&doppler.stallAdvance<70,'a renderer stall must not skip the transit itself');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await frame.waitForFunction(()=>motionReduced()&&backdropInput.motion===false);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await frame.waitForFunction(()=>!motionReduced()&&backdropInput.motion===true);
   const card=page.locator('#verifier'),before=await card.evaluate(n=>[getComputedStyle(n).backgroundColor,getComputedStyle(n).color,getComputedStyle(n).opacity]);
   const slider=page.locator('input[type=range][aria-label="对话背景透明度"]');
   assert.equal(await slider.count(),1,await page.locator('#settings').innerText());

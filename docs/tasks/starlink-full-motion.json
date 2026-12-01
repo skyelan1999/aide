@@ -1,0 +1,71 @@
+{
+  "id": "starlink-full-motion",
+  "request": "你修一下，我不建议降级，不应该减少动态效果",
+  "baseline": "1bc0efef9ce82caaebbec51df90af41222407782",
+  "initial_status": "",
+  "acceptance": [
+    "StarLink 背景在工作台 balanced/minimal 自动性能档下保留完整跃迁及前蓝后红、到站余辉。",
+    "慢帧只延长回放，不跳过关键动画；隐藏、锁定、高对比度及系统减少动态效果的规则保持不变。",
+    "在真实大型索引复测，无需打开独立星图标签，不改变正在运行的 Aide 与用户偏好。"
+  ],
+  "scope": [
+    "工作台 StarLink 背景的父子动效开关与局部回放时钟，不改变其他背景、知识星图交互页或索引权限。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确不以自动降级减少 StarLink 动效，保留系统无障碍。",
+      "evidence": [
+        "StarLink 背景在工作台 balanced/minimal 自动性能档下保留完整跃迁及前蓝后红、到站余辉。",
+        "慢帧只延长回放，不跳过关键动画；隐藏、锁定、高对比度及系统减少动态效果的规则保持不变。",
+        "在真实大型索引复测，无需打开独立星图标签，不改变正在运行的 Aide 与用户偏好。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "隔离 StarLink 与通用性能降级；有界回放时钟与端点缓存确保慢帧不会吞掉余辉。",
+      "evidence": [
+        "缓存仅依赖当前场景数组并在替换后重建；不减少星点、粒子或光迹。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "父页面和嵌入图分别保留完整动效，缩小索引证据复核的临时集合，更新前端缓存版本。",
+      "evidence": [
+        "workbench-background.ts、starmap.ts 及其生成的 JS、两个 HTML 入口。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "使用实际工作台与索引、仅在独立 Chromium 测试窗口替换两份候选前端脚本；未关闭自动降级。",
+      "evidence": [
+        "npm run build:ts；workbench-background.test.cjs；starmap-background.test.cjs；browser-workbench-stability.cjs 均通过。",
+        "4.8 万级真实节点索引下，工作台观测到 balanced 档但 StarLink 未暂停；实际索引 mention 路径在 Canvas 出现前蓝后红，到站早期的红光强于后期，结束后透明。",
+        "浏览器回归另验证 minimal、系统减少动态、约 4 秒卡顿时不跳过跃迁，以及反向颜色和余辉。",
+        "全仓 quick 首轮的 23 项环境失败（依赖链接回收过早、Unix socket 及 ps 沙箱限制）恢复条件后定向补跑 23/23 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录 StarLink 不跟随内部自动降级，慢帧只延长回放。",
+      "evidence": [
+        "docs/builtin-background.md；python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅包含任务范围内文件，移除临时依赖链接。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅本地分支。没有推送、合入、发布或替换桌面运行版本。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "未部署；如需撤销，不合入本地修复分支即可。",
+  "handoff": "修复分支 fix/starlink-full-motion；真实工作台候选前端验收，不代表桌面候选已部署、远端 CI 已运行或模型端到端调用已执行。"
+}
