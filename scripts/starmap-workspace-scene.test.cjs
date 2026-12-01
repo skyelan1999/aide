@@ -105,7 +105,7 @@ function context(saved,workspace='B'){
 const widgets=new Map(),widget=id=>{if(!widgets.has(id))widgets.set(id,{value:'nodes',options:[{value:'all'},{value:'nodes'}],scrollTop:0,setAttribute(){}});return widgets.get(id)};
 const searchPanel={scrollTop:81};widget('detail').scrollTop=131;widget('detail-text').scrollTop=870;
 let snapshot;
-const sky=createUiContext(vm, {clearTimeout,locked:false,loading:false,recoveryLoading:false,recoveryTimer:0,recoveryWarning:false,
+const sky=createUiContext(vm, {clearTimeout,backdropMode:false,locked:false,loading:false,recoveryLoading:false,recoveryTimer:0,recoveryWarning:false,
  window:{AideContinuity:{enabled:()=>true}},AideContinuity:{writeTab:async(scope,kind,id,value)=>{snapshot=structuredClone(value)}},
  graph:{workspace:'W'},cameraTween:{to:{yaw:1.2,pitch:-.25,zoom:1.7}},wheelZoom:{target:2.1},yaw:0,pitch:0,zoom:1,
  codeView:false,region:'workspace',edgeMode:'all',callDepth:'all',focusCode:false,skyTime:170,driftTime:220,

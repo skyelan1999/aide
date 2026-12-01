@@ -11,7 +11,15 @@ const knowledgeTimeline=window.AideKnowledgeTimeline!.create({request:(path: any
 addEventListener('pointerdown',(e: any)=>{if(logbook.open&&!logbook.contains(e.target))logbook.open=false;});
 addEventListener('keydown',(e: any)=>{if(e.key==='Escape'&&logbook.open){e.preventDefault();e.stopImmediatePropagation();logbook.open=false;logbookToggle.focus();}},true);
 const params=new URLSearchParams(location.search), channelName=params.get('channel');
-const channel=channelName&&/^[a-zA-Z0-9-]{10,100}$/.test(channelName)?new BroadcastChannel('aide-stars-'+channelName):null;
+const backdropMode = window.parent !== window && location.search === '?backdrop=1';
+const backdropTrail = backdropMode ? document.createElement('canvas') : null;
+if (backdropTrail) {
+ document.documentElement.setAttribute('data-starmap-backdrop','');
+ backdropTrail.id='backdrop-trail';
+ backdropTrail.setAttribute('aria-hidden','true');
+ document.body.append(backdropTrail);
+}
+const channel=!backdropMode&&channelName&&/^[a-zA-Z0-9-]{10,100}$/.test(channelName)?new BroadcastChannel('aide-stars-'+channelName):null;
 let token=localStorage.getItem('aide-token')||'',graph: any={nodes:[],edges:[],sources:[],warnings:[]},selected: any=null,region='',results: any=[],yaw=0,pitch=.1,zoom=1,drag: any=null,projection: any=[],width=0,height=0,pixelRatio=0,loading=false;
 const motionMedia=matchMedia('(prefers-reduced-motion: reduce)');
 const motionReduced=()=>document.documentElement.dataset.motion==='reduced'||document.documentElement.dataset.motionProfile==='minimal'||motionMedia.matches;
@@ -77,6 +85,7 @@ function drawEvidencePath(){
 // @ts-expect-error -- app and starmap own independent recovery timers.
 let recoveryTimer=0,recoveryLoading=false,recoveryScopeLoaded='',pendingRecoveredView: any=null,recoveryInput=0,recoveryWarning=false,recoveryAttempt: any=null;
 function persistSkyView(active: any=()=>!locked){
+ if(backdropMode)return;
  clearTimeout(recoveryTimer);
  if(locked||loading||recoveryLoading||!graph.workspace||!window.AideContinuity?.enabled())return;
  const scope='knowledge:'+graph.workspace;
@@ -176,7 +185,7 @@ function progressiveDelay(g: any,duration: any=0){
  const scanning=(g.sources||[]).some((s: any)=>s.state!=='unavailable'&&s.coverage?.progressive&&(s.coverage.pending>0&&!s.coverage.discoveryBlocked||s.coverage.materialPending>0));
  return scanning?Math.max(350,Math.min(1500,Math.round(duration*.5))):2000;
 }
-function scheduleLive(delay=2000){clearTimeout(liveTimer);liveTimer=0;if(locked||pageLeaving)return;liveTimer=setTimeout(pollLive,document.hidden?Math.max(2000,delay):delay);}
+function scheduleLive(delay=2000){clearTimeout(liveTimer);liveTimer=0;if(backdropMode||locked||pageLeaving)return;liveTimer=setTimeout(pollLive,document.hidden?Math.max(2000,delay):delay);}
 function scheduleGraphCache(){
  // Coalesce to the latest graph at a bounded deadline. Debouncing each live
  // update starves persistence while a progressive scan keeps adding nodes.
@@ -210,7 +219,7 @@ async function pollLive(){
 }
 
 const retrievalMode=()=>codeView?'nodes':$('retrieval-mode').value;
-let animate=true, frame=0, pageLeaving=false;
+let animate=!backdropMode, frame=0, pageLeaving=false;
 let driftTime=0;const skyFloat: any={x:0,y:0};
 let skyTime=0,lastPaint: any=null,pausedAt=document.hidden?performance.now():null,cameraTween: any=null,graphFade: any=null;
 let wheelZoom: any=null,interactionUntil=0,paintRequested=true,renderRevision=0,renderKey='';
@@ -825,6 +834,118 @@ function updateLayerLabels(){
 }
 function projectInto(n: any,out: any,driftX: any,driftY: any,depth: any=n.depth){out.x=width*(.57+skyFloat.x)+Math.sin(n.x+yaw+driftX)*width*.43*zoom/depth;out.y=height*(.5+skyFloat.y)+Math.sin(n.y+pitch+driftY)*height*.47*zoom/depth;out.onScreen=out.x>-70&&out.x<width+70&&out.y>-70&&out.y<height+70;return out;}
 function edgeInView(e: any){const a=e.a,b=e.b;return a&&b&&Math.max(a.x,b.x)>=-70&&Math.min(a.x,b.x)<=width+70&&Math.max(a.y,b.y)>=-70&&Math.min(a.y,b.y)<=height+70;}
+// The normal map and the workbench backdrop share this Canvas, its sky,
+ // topology, projection, and optics. Only the evidence playback is different.
+let backdropInput: StarBackdropInput | undefined, backdropRead: AbortController | undefined;
+let backdropRoute: {ids: string[]; started: number} | undefined;
+let backdropFrame=0,backdropLast=0;
+const backdropHopMs=1050;
+function syncBackdrop(input: StarBackdropInput): void {
+ if(!backdropMode||!/^F[a-f0-9]{12}$/.test(input?.workspace))return;
+ const old=backdropInput,route=input.route;
+ backdropInput=input; backdropRoute=undefined; redraw();
+ cancelAnimationFrame(backdropFrame);backdropFrame=0;drawBackdropRoute(performance.now());
+ const code=route?.code ?? (graph.workspace===input.workspace && codeView);
+ if(old?.workspace===input.workspace && graph.workspace===input.workspace && code===codeView && !route){
+  backdropRead?.abort();backdropRead=undefined;
+  return;
+ }
+ backdropRead?.abort();
+ if(graph.workspace!==input.workspace){
+  resetBackdropGraph();
+ }
+ const controller=new AbortController(); backdropRead=controller;
+ const timeout=setTimeout(()=>controller.abort(),12000);
+ void (async()=>{
+  try {
+   for(let attempt=0;attempt<3&&!controller.signal.aborted;attempt++){
+    const update=await api('/updates?scope=ai&background=1&code='+(code?'1':'0'),{signal:controller.signal});
+    if(backdropInput!==input || controller.signal.aborted)return;
+    if(update.workspace!==input.workspace){resetBackdropGraph();return;}
+    const hasNodes=Array.isArray(update.nodes)&&update.nodes.length>0;
+    if(hasNodes || !update.stale){
+     codeView=code;
+     applyLiveUpdate(update,true);
+     if(route && input.motion && matchesBackdropGraph(route)){
+      yaw=0;pitch=.1;zoom=1;cosmicAimX=0;cosmicAimY=0;
+      backdropRoute={ids:route.nodes,started:0};
+      redraw();return;
+     }
+     if(!route && hasNodes)return;
+    }
+    if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+   }
+  }catch(_){ /* The optional background must not disrupt the workbench. */ }
+  finally{clearTimeout(timeout);if(backdropRead===controller)backdropRead=undefined;}
+ })();
+}
+function resetBackdropGraph(): void {
+ graph={nodes:[],edges:[],sources:[],warnings:[]};region='';selected=null;layout();redraw();
+}
+function matchesBackdropGraph(route: StarBackdropRoute): boolean {
+ // The AI-visible revision and the regular view can have different IDs.
+ // Allow only nodes and each directed relation that the current owner view
+ // still verifies. Never draw plugin-supplied labels or fabricate a hop.
+ const index=new Set<string>(graph.edges.map((e: any)=>JSON.stringify([e.from,e.to,e.kind])));
+ return route.nodes.every(id=>nodeByID.has(id)) &&
+  route.edges.every(e=>index.has(JSON.stringify([e.from,e.to,e.kind])));
+}
+function drawBackdropRoute(now: number): void {
+ const route=backdropRoute;
+ if(!backdropTrail)return;
+ const dpr=pixelRatio||1, pixelWidth=Math.round(width*dpr), pixelHeight=Math.round(height*dpr);
+ if(backdropTrail.width!==pixelWidth||backdropTrail.height!==pixelHeight){backdropTrail.width=pixelWidth;backdropTrail.height=pixelHeight;}
+ const ctx=backdropTrail.getContext('2d');if(!ctx)return;
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
+ if(!route||!backdropInput?.motion||motionReduced()||!cosmicScene||document.hidden)return;
+ const stars=new Map<string,any>(cosmicStars.map((star: any)=>[star.n.id,star]));
+ const endpoints=route.ids.map(id=>stars.get(id));
+ if(endpoints.some(star=>!star)){backdropRoute=undefined;return;}
+ if(!route.started){
+  // Frame the actual projected nodes, without overriding the map's layout.
+  const xs=endpoints.map(s=>s.p.x),ys=endpoints.map(s=>s.p.y);
+  const mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
+  const span=Math.max((Math.max(...xs)-Math.min(...xs))/(width*.47),(Math.max(...ys)-Math.min(...ys))/(height*.32));
+  zoom=clamp(1/Math.max(.3,span),.64,3);
+  const z=endpoints.reduce((sum,s)=>sum+s.z,0)/endpoints.length;
+  cosmicAimX=(width*.57-mx)*z/width+(width*.68-width*.57)*z/(width*zoom);
+  cosmicAimY=(height*.5-my)*z/height+(height*.35-height*.5)*z/(height*zoom);
+  route.started=now;
+  redraw();return;
+ }
+ const elapsed=now-route.started, length=route.ids.length, steps=length-1;
+ if(elapsed>steps*backdropHopMs+1450){backdropRoute=undefined;return;}
+ const step=Math.min(Math.max(0,steps-1),Math.floor(elapsed/backdropHopMs));
+ const phase=(elapsed-step*backdropHopMs)/backdropHopMs, travelling=steps>0&&phase>.23&&phase<.67;
+ const active=steps===0?0:phase>=.67?step+1:step;
+ const pts=endpoints.map(s=>s.p), ink='#96ddff';
+ ctx.save();ctx.strokeStyle=ink;ctx.lineWidth=1.4;ctx.globalAlpha=.64;
+ ctx.beginPath();
+ for(let i=0;i<active;i++){ctx.moveTo(pts[i].x,pts[i].y);ctx.lineTo(pts[i+1].x,pts[i+1].y);}
+ ctx.stroke();ctx.globalAlpha=1;
+ let {x,y}=pts[active];
+ if(travelling){
+  const u=clamp((phase-.23)/.44,0,1), k=u*u*(3-2*u),a=pts[step],b=pts[step+1];
+  x=a.x+(b.x-a.x)*k;y=a.y+(b.y-a.y)*k;
+  const tail=Math.min(k,23/Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)));
+  ctx.globalAlpha=.75;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.beginPath();
+  ctx.moveTo(x-(b.x-a.x)*tail,y-(b.y-a.y)*tail);ctx.lineTo(x,y);ctx.stroke();ctx.globalAlpha=1;
+ }else{
+  const pulse=clamp((phase-.67)/.33,0,1);
+  ctx.globalAlpha=.74-pulse*.32;ctx.beginPath();ctx.arc(x,y,9+pulse*11,0,tau);ctx.stroke();ctx.globalAlpha=1;
+  ctx.font='13px system-ui,sans-serif';ctx.fillStyle='#e0f6ff';
+  ctx.fillText(endpoints[active].n.drawLabel||endpoints[active].n.name,clamp(x+13,8,Math.max(8,width-140)),clamp(y-13,16,height-12),130);
+ }
+ ctx.shadowBlur=travelling?13:23;ctx.shadowColor=ink;ctx.fillStyle='#e2f9ff';
+ ctx.beginPath();ctx.arc(x,y,travelling?3:4,0,tau);ctx.fill();
+ ctx.restore();
+ if(!backdropFrame)backdropFrame=requestAnimationFrame(paintBackdropTrail);
+}
+function paintBackdropTrail(now: number): void {
+ backdropFrame=0;
+ if(now-backdropLast<1000/30-1){backdropFrame=requestAnimationFrame(paintBackdropTrail);return;}
+ backdropLast=now; drawBackdropRoute(now);
+}
 function draw(now: any=performance.now()){
  frame=0;if(document.hidden)return;
  const paintMotion=motionEnabled();
@@ -843,6 +964,7 @@ function draw(now: any=performance.now()){
  refreshView();ensureCosmicView();
  if(cosmicEnabled&&cosmicScene){
   drawCosmos(now,t);drawEvidencePath();
+  if(backdropMode)drawBackdropRoute(now);
   if(graphFade){const u=clamp((now-graphFade.start)/graphFade.duration,0,1);ctx.save();ctx.globalAlpha=1-easing(u);ctx.drawImage(graphFade.canvas,0,0,width,height);ctx.restore();if(u===1)graphFade=null;}
   if(infrared.transitioning||paintMotion||cameraTween||wheelZoom||graphFade||cosmicFlight||now<liveAnimationUntil)redraw(false);return;
  }
@@ -1187,7 +1309,11 @@ function setLocked(value: any){
  if(lockStateKnown&&locked===value)return;
  if(value&&!locked)persistSkyView();
  lockStateKnown=true;locked=value;if(value)AideContinuity.abortPendingWrites?.();if(value)filePreview.close();knowledgeTimeline.lock(value);if(value)stellarLogbook.lock();if(value)clearEvidencePath(uiTextStarmap('星图已锁定。'),true);if(value){clearTimeout(recoveryTimer);clearTimeout(cacheWriteTimer);cacheWriteTimer=0;cacheIdentity=null;recoveryScopeLoaded='';pendingRecoveredView=null;recoveryAttempt=null;recoveryInput++;}if(value){insertionSessions=[];$('insert-sessions').replaceChildren();}else requestInsertionSessions();if(value){logbook.open=false;stopLive(true);liveWireNodes.clear();liveStableScenes.clear();liveGhosts=[];liveAnimationUntil=0;drag=null;settlePanels();cameraTween=null;wheelZoom=null;graphFade=null;}document.body.classList.toggle('map-locked',value);if(value){resetDocumentBatch();documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;graphGeneration++;loadAbort?.abort();aiExplorer.cancel();graph={nodes:[],edges:[],sources:[],warnings:[]};sourceCatalog=[];sourceByRegion.clear();$('regions').replaceChildren();$('source-catalog').replaceChildren();$('source-catalog-section').hidden=true;$('detail-source').textContent='';$('warnings').textContent='';$('code-summary').textContent='';$('code-insight').hidden=true;projection=[];clusters=[];renderNodes=[];renderEdges=[];edgeBatches=[];structure=null;layerState=null;cosmos=null;cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicCallState=null;cosmicScopeKey='';cosmicSelected='';cosmicHover='';cosmicFlight=null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();syncCosmicNav();nodeByID.clear();edgeAdjacency.clear();resultIDs.clear();searchQuery='';invalidateView();$('ai-found').replaceChildren();$('detail').hidden=true;$('results').replaceChildren();$('answer').textContent='';$('usage').textContent='';}else load();redraw();}
-if(window.LockCluster){LockCluster.on('effective',setLocked);LockCluster.onReady().then(()=>setLocked(LockCluster.effectiveLocked()));}else setLocked(false);
+if(backdropMode){
+ // The workbench owns the lock and destroys the frame when it locks. The
+ // existing authenticated index endpoint is still the authority on reads.
+ locked=false; window.AideStarMapBackdrop=syncBackdrop;
+}else if(window.LockCluster){LockCluster.on('effective',setLocked);LockCluster.onReady().then(()=>setLocked(LockCluster.effectiveLocked()));}else setLocked(false);
 for(const event of ['pointerdown','pointermove','keydown','wheel'])addEventListener(event,()=>{if(!locked)window.LockCluster?.noteActivity();},{passive:true});
 redraw();
 

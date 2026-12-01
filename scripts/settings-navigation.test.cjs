@@ -73,9 +73,9 @@ test('modern palette persists and immediately changes the document theme attribu
  vm.runInNewContext(fs.readFileSync('internal/server/web/settings-init.js','utf8'),{window:browser,document:{documentElement:{setAttribute:(k,v)=>attributes[k]=v}},Event:class{}});
  assert.equal(attributes['data-palette'],'modern');assert.equal(attributes['data-theme'],'dark');
  browser.aideUI.set('palette','comfort');assert.equal(attributes['data-palette'],'comfort');assert.equal(browser.aideUI.get('palette'),'comfort');
- assert.equal(browser.aideUI.set('background','modern'),'modern');assert.equal(browser.aideUI.get('background'),'modern');
+ assert.equal(browser.aideUI.set('background','modern'),'studio');assert.equal(browser.aideUI.get('background'),'studio');
  listeners.storage({key:'aide.ui',newValue:JSON.stringify({palette:'modern',paletteVersion:3,theme:'light',background:'modern'})});
- assert.equal(attributes['data-palette'],'modern');assert.equal(attributes['data-theme'],'light');assert.equal(browser.aideUI.get('background'),'modern');
+ assert.equal(attributes['data-palette'],'modern');assert.equal(attributes['data-theme'],'light');assert.equal(browser.aideUI.get('background'),'studio');
  const legacyBlue={'aide.ui':JSON.stringify({palette:'blue',paletteVersion:2,theme:'dark'})},legacyAttributes={};
  const legacyBrowser={localStorage:{getItem:k=>legacyBlue[k]??null,setItem:(k,v)=>legacyBlue[k]=v,removeItem:k=>delete legacyBlue[k]},navigator:{language:'zh-CN'},dispatchEvent(){},matchMedia:q=>({matches:q.includes('color-scheme: dark'),addEventListener(){}}),addEventListener(){}};
  vm.runInNewContext(fs.readFileSync('internal/server/web/settings-init.js','utf8'),{window:legacyBrowser,document:{documentElement:{setAttribute:(k,v)=>legacyAttributes[k]=v}},Event:class{}});

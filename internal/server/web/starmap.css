@@ -591,3 +591,8 @@ body:has(#ai-toggle[aria-expanded=true]) .detail-actions { position:static; }
 @media(max-width:720px) { body:has(#ai-toggle[aria-expanded=true]) .ai-panel { top:40vh; } }
 
 html[data-motion-profile="minimal"] *,html[data-motion-profile="minimal"] *::before,html[data-motion-profile="minimal"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+
+/* The opt-in embedded view draws the actual map without any explorer chrome. */
+html[data-starmap-backdrop] body > :not(#sky):not(#backdrop-trail) { display:none !important; }
+html[data-starmap-backdrop] #sky, html[data-starmap-backdrop] #backdrop-trail { pointer-events:none; }
+html[data-starmap-backdrop] #backdrop-trail { position:fixed;inset:0;width:100%;height:100%; }

@@ -136,6 +136,7 @@ async function refreshConfig({ modelConnectionsSaved = false } = {}) {
   const workspaceChanged=!!previousScope&&previousScope!==nextConfig.workspaceId;
   if(workspaceChanged){await persistChatDraft();recoveryReady=false;clearTimeout(recoveryTimer);++sessionSeq.value;}
   state.config = nextConfig;
+  window.AideBackground?.syncStarlink?.();
   state.xiaomiModelSettings = assistantModel;
   // Keep config-backed controls current without rebuilding the whole settings
   // sheet or disturbing unrelated controls the user may be editing.
