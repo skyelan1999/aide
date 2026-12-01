@@ -271,6 +271,8 @@ interface StarBackdropInput {
     const next = window.aideUI?.get('background') || 'studio';
     const strength = window.aideUI?.get('backgroundStrength');
     root.style?.setProperty('--wb-background-strength', String(typeof strength === 'number' && Number.isFinite(strength) ? Math.min(50, Math.max(10, strength)) / 100 : .22));
+    const transparency = window.aideUI?.get('chatSurfaceTransparency') ?? 0;
+    root.style?.setProperty('--wb-chat-surface-weight', (100 - transparency) + '%');
     if (next === mode && !force) { lifecycle(); refreshPanels(); return; }
     const ticket = ++generation;
     mode = next; release(); message = '';
@@ -329,6 +331,12 @@ interface StarBackdropInput {
     const value = document.createElement('output');
     intensity.append(intensityText, range, value);
     range.oninput = () => window.aideUI?.set('backgroundStrength', Number(range.value));
+    const chatSurface = document.createElement('label'); chatSurface.className = 'background-intensity';
+    const chatText = document.createElement('span'); chatText.textContent = t('对话背景透明度');
+    const chatRange = document.createElement('input'); chatRange.type = 'range'; chatRange.min = '0'; chatRange.max = '85'; chatRange.step = '1'; chatRange.setAttribute('aria-label', t('对话背景透明度'));
+    const chatValue = document.createElement('output');
+    chatSurface.append(chatText, chatRange, chatValue);
+    chatRange.oninput = () => window.aideUI?.set('chatSurfaceTransparency', Number(chatRange.value));
     const eyeSettings = document.createElement('div');
     eyeSettings.className = 'eye-rest-settings';
     const eyeNote = document.createElement('p');
@@ -357,6 +365,9 @@ interface StarBackdropInput {
       range.value = String(window.aideUI?.get('backgroundStrength') ?? 22);
       value.textContent = range.value + '%';
       range.setAttribute('aria-valuetext', value.textContent);
+      chatRange.value = String(window.aideUI?.get('chatSurfaceTransparency') ?? 0);
+      chatValue.textContent = chatRange.value + '%';
+      chatRange.setAttribute('aria-valuetext', chatValue.textContent);
       status.textContent = saving ? t('正在保存背景…') : message ? t(message) : mode === 'studio' ? t('静域 · 柔光与几何层次') : mode === 'starlink' ? t('StarLink · 知识星图在背景显示，沿当前会话的已索引证据回放') : record?.name || t('选择本地素材后自动启用');
     }};
     input.onchange = async (): Promise<void> => {
@@ -376,7 +387,7 @@ interface StarBackdropInput {
       catch (_) { message = '本地背景存储不可用'; }
       finally { saving = false; refreshPanels(); }
     };
-    picker.append(text, input); node.append(label, choices, picker, remove, status, note, intensity, eyeSettings);
+    picker.append(text, input); node.append(label, choices, picker, remove, status, note, intensity, eyeSettings, chatSurface);
     panels.add(panel); panel.update(); return node;
   }
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aide.background') : null;

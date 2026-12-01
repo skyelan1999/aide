@@ -137,6 +137,9 @@ def clean_preferences(raw):
     strength = raw.get('backgroundStrength')
     if type(strength) in (int, float) and 10 <= strength <= 50:
         result['backgroundStrength'] = round(strength)
+    transparency = raw.get('chatSurfaceTransparency')
+    if type(transparency) in (int, float) and 0 <= transparency <= 85:
+        result['chatSurfaceTransparency'] = round(transparency)
     return result
 
 
@@ -342,6 +345,9 @@ def preference_script(origin, saved):
           if (typeof ui.backgroundStrength === 'number'
               && ui.backgroundStrength >= 10 && ui.backgroundStrength <= 50)
             value.backgroundStrength = Math.round(ui.backgroundStrength);
+          if (typeof ui.chatSurfaceTransparency === 'number'
+              && ui.chatSurfaceTransparency >= 0 && ui.chatSurfaceTransparency <= 85)
+            value.chatSurfaceTransparency = Math.round(ui.chatSurfaceTransparency);
           const next = JSON.stringify(value);
           if (next !== last) {
             window.webkit.messageHandlers.aideSaveLinuxUI.postMessage(next);

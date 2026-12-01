@@ -326,9 +326,19 @@ async function loadEarlierSessionHistory() {
   state.historyScroll = true;
   const button = $('timeline').querySelector('.load-older-history');
   if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); button.textContent = t('正在加载更早的会话历史…'); }
-  try { await selectSession(id); } finally { sessionHistoryLoading = false; }
+  try { await selectSession(id); } finally {
+    sessionHistoryLoading = false;
+    if(state.session?.id===id){
+      state.historyScroll=false;
+      const currentButton=$('timeline').querySelector('.load-older-history') as HTMLButtonElement|null;
+      if(currentButton){currentButton.disabled=false;currentButton.removeAttribute('aria-busy');currentButton.textContent=t('加载更早的会话历史');}
+    }
+  }
 }
 function loadEarlierHistoryNearTop() {
+  // Assistant voice history may refresh while the trackpad is still moving.
+  // Keep loading older messages an explicit action there.
+  if (state.session?.kind === 'assistant') return;
   const conversation = $('conversation');
   if (conversation?.scrollTop <= 120) void action(loadEarlierSessionHistory)().catch(() => {});
 }
@@ -506,7 +516,7 @@ async function selectSession(id?: any) {
     if(loaded.kind==='assistant')window.aideAssistantLiveSync?.();
     refreshCompactInfo();
     schedulePoll();
-    $('prompt').focus(); // 不等待侧栏刷新即可继续输入
+    if (loaded.kind !== 'assistant' || !sameSession) $('prompt').focus({preventScroll:true}); // 刷新助理历史时不抢输入焦点
     if (typeof scheduleContextPreview === 'function') scheduleContextPreview();
     // Already-read sessions need no disk write. The global sessions-changed
     // event refreshes the list when appropriate; avoid another unconditional
@@ -2438,6 +2448,27 @@ window.aideStarlinkBackgroundSnapshot = () => {
   const scoped=run?.workspaceId === state.config?.workspaceId && !!run;
   return {workspace,scope:scoped ? JSON.stringify([session.id,run.id]) : '',uses:scoped ? run.toolUses ?? [] : []};
 };
+function assistantTimelinePatch(host: HTMLElement, next: HTMLElement[]): void {
+  const keep = new Set(next);
+  for (const row of Array.from(host.children)) if (!keep.has(row as HTMLElement)) row.remove();
+  let cursor = host.firstElementChild;
+  for (const row of next) {
+    if (row === cursor) cursor = cursor.nextElementSibling;
+    else host.insertBefore(row, cursor);
+  }
+}
+function assistantScrollAnchor(host: HTMLElement, scroller: HTMLElement) {
+  const top = scroller.getBoundingClientRect().top;
+  let left=0,right=host.children.length;
+  while(left<right){
+    const middle=(left+right)>>>1;
+    if(host.children[middle].getBoundingClientRect().bottom<=top)left=middle+1;
+    else right=middle;
+  }
+  const node=host.children[left];
+  const message=node?.classList.contains('load-older-history')?node.nextElementSibling:node;
+  return message?{node:message,offset:message.getBoundingClientRect().top-top}:null;
+}
 function renderSession() {
   window.AideBackground?.syncStarlink?.();
   const isAssistantSess = state.session?.kind === 'assistant';
@@ -2450,17 +2481,22 @@ function renderSession() {
     if (typeof refreshStrategyUI === 'function') refreshStrategyUI();
   }
   const conversation = $('conversation');
+  const host = $('timeline') as HTMLElement;
   const previousScroll = conversation.scrollTop;
   const previousHeight = conversation.scrollHeight;
   const preserveHistoryScroll = state.historyScroll;
   state.historyScroll = false;
-  const nearBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < 100;
-  const previousRuns = new Map<any, any>([...$('timeline').querySelectorAll('article.run[data-run]')]
+  const nearBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < (isAssistantSess ? 24 : 100);
+  const sameAssistant = isAssistantSess && host.dataset.assistantSession === state.session.id;
+  const anchor = sameAssistant && (!nearBottom || preserveHistoryScroll) ? assistantScrollAnchor(host,conversation) : null;
+  const nextAssistantRows: HTMLElement[] = [];
+  const target = isAssistantSess ? {append: (node: HTMLElement) => {nextAssistantRows.push(node);}} : host;
+  const previousRuns = new Map<any, any>([...host.querySelectorAll('article.run[data-run]')]
     .map((box?: any) => [box.dataset.run, { node: box, signature: box.dataset.renderSignature }]));
-  const previousAssistantMessages = new Map<any, any>([...$('timeline').querySelectorAll('.assistant-msg[data-message-index]')]
-    .filter((node?: any) => node.dataset.assistantSession === state.session?.id)
-    .map((node?: any) => [node.dataset.messageIndex, {node,signature:node.dataset.renderSignature}]));
-  const openDetails = new Set<any>([...$('timeline').querySelectorAll('details[open][data-key]')].map((d?: any) => d.dataset.key));
+  const previousAssistantMessages = new Map<any, any>([...host.querySelectorAll('.assistant-msg[data-message-key]')]
+    .filter((node?: any) => sameAssistant)
+    .map((node?: any) => [node.dataset.messageKey, {node,signature:node.dataset.renderSignature}]));
+  const openDetails = new Set<any>([...host.querySelectorAll('details[open][data-key]')].map((d?: any) => d.dataset.key));
   window.aideAssistantLiveUI?.();
   syncAssistantModeControls(!!isAssistantSess);
   syncSessionDerivationControls();
@@ -2469,19 +2505,20 @@ function renderSession() {
   $('session-title').textContent = state.session?.title || t("开始新的探索");
   // #62：小秘会话始终隐藏通用 welcome（及其 4 个快捷入口），改渲染小蜜专属时间线/空状态
   $('welcome').classList.toggle('hidden', isAssistantSess || !!state.session?.mcpDraftWorkspace || !!state.session?.runs?.length);
-  $('timeline').replaceChildren(); state.busy = false;
+  if (!isAssistantSess) { host.replaceChildren(); delete host.dataset.assistantSession; }
+  state.busy = false;
   if (state.session?.mcpDraftWorkspace) {
     const box = el('div','session-quote-attachments');
     box.setAttribute('role','status');
     box.append(el('strong','',t('MCP 任务草稿 · 未启动')),
       el('p','',state.session.pendingPrompt ? t('请先核对输入框中的任务内容，编辑后手动发送。发送仍遵循当前审批策略。') : t('草稿不可用。请解锁并切回原工作区。')));
-    $('timeline').append(box);
+    target.append(box);
   }
   if (state.session?.hasOlder) {
-    const older = el('button', 'quiet load-older-history', t('加载更早的会话历史'));
+    const older = (sameAssistant ? host.querySelector<HTMLButtonElement>('.load-older-history') : null) || el('button', 'quiet load-older-history', t('加载更早的会话历史'));
     older.type = 'button';
     older.onclick = action(loadEarlierSessionHistory);
-    $('timeline').append(older);
+    target.append(older);
   }
   // #62：小蜜空状态——历史为空时显示专属引导，绝不显示通用欢迎页
   if (isAssistantSess && !(state.session?.runs || []).length && !(state.session?.messages || []).length) {
@@ -2489,18 +2526,30 @@ function renderSession() {
     const readyIcon=el('div','assistant-empty-icon assistant-ready-icon');const mic=$('voice-btn')?.querySelector?.('svg')?.cloneNode(true);if(mic)readyIcon.append(mic);es.append(readyIcon);
     es.append(el('p', 'assistant-empty-title', state.session?.title || t('小秘')));
     es.append(el('p', 'assistant-empty-sub', t('我会自动统筹交办的工作、跟进进展；空闲时也可以和我聊聊。')));
-    $('timeline').append(es);
+    target.append(es);
+    assistantTimelinePatch(host,nextAssistantRows);host.dataset.assistantSession=state.session.id;
     return;
   }
 
   // #62扩展：小蜜会话渲染 messages 时间线（voice-in/text-in/voice-note/voice-ask）
   if (isAssistantSess && (state.session?.messages || []).length) {
-    for (const [index,msg] of state.session.messages.entries()) {
-      const key=String(index),signature=assistantMessageRenderSignature(msg,{language:window.aideI18n?.language()||'',markdownReady:markdownRendererReady()});
+    const occurrences=new Map<string,number>();
+    const messages=state.session.messages;
+    const view={language:window.aideI18n?.language()||'',markdownReady:markdownRendererReady()};
+    const rows=messages.map((msg: any,index: number)=>({msg,index,signature:assistantMessageRenderSignature(msg,view)}));
+    // Count duplicates from the end so prepending an older page retains row identity.
+    const keys=new Map<number,string>();
+    for(let i=rows.length-1;i>=0;i--){
+      const signature=rows[i].signature,count=occurrences.get(signature)||0;
+      occurrences.set(signature,count+1);keys.set(i,signature+':'+count);
+    }
+    for (const {msg,index,signature} of rows) {
+      const key=keys.get(index)!;
       const cached=previousAssistantMessages.get(key);
-      if(cached?.signature===signature){$('timeline').append(cached.node);continue;}
-      const row=renderAssistantMessage(msg);row.dataset.messageIndex=key;row.dataset.assistantSession=state.session.id;row.dataset.renderSignature=signature;
-      $('timeline').append(row);
+      const row=cached?.signature===signature?cached.node:renderAssistantMessage(msg);
+      row.dataset.messageIndex=String(index);row.dataset.messageKey=key;
+      row.dataset.assistantSession=state.session.id;row.dataset.renderSignature=signature;
+      target.append(row);
     }
   }
   for (const run of state.session?.runs || []) {
@@ -2512,7 +2561,7 @@ function renderSession() {
       ignoredProposal: ignoredProposals.has(run.id),
       markdownReady: typeof window.marked?.parse === 'function',
     });
-    if (appendCachedSessionRun(run, renderSignature, previousRuns, $('timeline'))) continue;
+    if (appendCachedSessionRun(run, renderSignature, previousRuns, target)) continue;
     const box = el('article', 'run'); box.dataset.run = run.id;box.append(renderTaskPrompt(run));
     // 非对话模式没有分段时间戳：插话紧随初始 prompt，仍排在回答之前。
     if (run.mode !== 'chat') renderSteerMessages(run, box);
@@ -2752,8 +2801,9 @@ function renderSession() {
       box.append(el('p', 'run-interruption', message));
     }
     if (run.error && run.status !== 'cancelled') box.append(el('p', 'task-error', run.error));
-    $('timeline').append(box);
+    target.append(box);
   }
+  if (isAssistantSess) { assistantTimelinePatch(host,nextAssistantRows); host.dataset.assistantSession=state.session.id; }
   for (const run of state.session?.runs || []) {
     if(run.pw){run.steps=run.steps||[];run.files=run.files||[];run.commands=run.commands||[];}
     if (run.status === 'running' && state.live[run.id]) scheduleLiveRender(run.id);
@@ -2762,9 +2812,19 @@ function renderSession() {
   setSendMode(state.busy);
   const c = $('conversation');
   const expandedHistoryDelta = Math.max(0, c.scrollHeight - previousHeight);
-  c.scrollTo({ top: preserveHistoryScroll ? previousScroll + expandedHistoryDelta : (nearBottom ? c.scrollHeight : previousScroll), behavior: 'instant' });
+  if (isAssistantSess) {
+    renderQueueBar();
+    const anchorShift = anchor && anchor.node.parentElement===host
+      ? anchor.node.getBoundingClientRect().top-c.getBoundingClientRect().top-anchor.offset : 0;
+    const top = !sameAssistant || (nearBottom&&!preserveHistoryScroll) ? c.scrollHeight-c.clientHeight
+      : anchor?.node.parentElement===host ? c.scrollTop+anchorShift
+      : preserveHistoryScroll ? previousScroll+expandedHistoryDelta : previousScroll;
+    if(Math.abs(Math.max(0,top)-c.scrollTop)>1)c.scrollTo({top,behavior:'instant'});
+  } else {
+    c.scrollTo({ top: preserveHistoryScroll ? previousScroll + expandedHistoryDelta : (nearBottom ? c.scrollHeight : previousScroll), behavior: 'instant' });
+    renderQueueBar();
+  }
   estimateContext();
-  renderQueueBar();
   updateJumpBtn();
   window.AidePluginPlans?.restoreFocus($('timeline'), pluginPlanFocus);
 }
@@ -13906,13 +13966,7 @@ function renderLocalMCPControl() {
   const modeLabel = el('label', 'dbg-row'); modeLabel.append(el('span', '', t('MCP 访问权限')), permissions);
   const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记提案和任务草稿，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
   const options = el('fieldset', 'dbg-card'); options.append(el('legend', '', t('为新令牌选择工具')));
-  const fileScope = document.createElement('textarea');
-  fileScope.rows = 3; fileScope.maxLength = 8199;
-  fileScope.setAttribute('aria-label', t('MCP 允许读取的文件或目录'));
-  const scopeBox = el('label','dbg-card');
-  scopeBox.append(el('span','',t('MCP 允许读取的文件或目录')),fileScope,
-    el('small','',t('每行一个工作区相对路径，最多 8 项。目录以 / 结尾（例如 图纸/），点号 . 表示整个当前工作区。目录允许读取其下级文件。不能访问隐藏路径、符号链接或引用源。')));
-  const fileList = () => fileScope.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const workspaceScope = el('p','section-desc',t('文件读取范围：当前工作区内允许访问的文件，无需填写路径。'));
   const draftKey = () => { const w = typeof state === 'undefined' ? '' : state.config?.workspaceId; return w ? 'aide:local-mcp:draft:v1:' + w : ''; };
   const draftWorkspace = draftKey();
   const readDraft = () => {
@@ -13922,9 +13976,8 @@ function renderLocalMCPControl() {
   const draft = readDraft();
   const saveDraft = () => {
     if (!draftWorkspace || draftWorkspace !== draftKey()) return;
-    try { localStorage.setItem(draftWorkspace, JSON.stringify({ tools:[...selected], paths:fileScope.value, connection:mode.value })); } catch { /* Optional local UI convenience only. */ }
+    try { localStorage.setItem(draftWorkspace, JSON.stringify({ tools:[...selected], connection:mode.value })); } catch { /* Optional local UI convenience only. */ }
   };
-  if (typeof draft?.paths === 'string') fileScope.value = draft.paths.slice(0,8199);
   const generate = el('button', 'quiet', t('生成临时令牌')) as HTMLButtonElement; generate.type = 'button';
   const revoke = el('button', 'quiet', t('立即吊销')) as HTMLButtonElement; revoke.type = 'button';
   const buttonRow = el('div', 'dbg-row'); buttonRow.append(generate, revoke);
@@ -13941,7 +13994,7 @@ function renderLocalMCPControl() {
   const syncConfig = () => { config.textContent = formatConfig(); };
   if (draft?.connection === 'docker') mode.value = 'docker';
   syncConfig(); mode.onchange = () => { syncConfig(); saveDraft(); };
-  body.append(modeLabel, options, scopeBox, buttonRow, tokenBox, mode, config, copyConfig,
+  body.append(modeLabel, options, workspaceScope, buttonRow, tokenBox, mode, config, copyConfig,
     el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
   body.hidden = true;
   let current: LocalMCPStatus | null = null, busy = false, generation = 0;
@@ -13983,11 +14036,8 @@ function renderLocalMCPControl() {
     toggle.checked = current?.enabled === true;
     toggle.disabled = busy || !current;
     body.hidden = !current?.enabled;
-    const scoped = selected.has('aide_read_workspace_file');
-    scopeBox.hidden = !scoped;
-    fileScope.disabled = busy;
-    const paths = fileList();
-    generate.disabled = busy || selected.size === 0 || scoped && (paths.length < 1 || paths.length > 8);
+    workspaceScope.hidden = !selected.has('aide_read_workspace_file');
+    generate.disabled = busy || selected.size === 0;
     revoke.disabled = busy || !current?.expiresAt;
     options.disabled = busy;
     permissions.disabled = busy || !current?.enabled;
@@ -14002,7 +14052,7 @@ function renderLocalMCPControl() {
     const allowed = new Set(result.availableTools);
     selected = new Set((hasDraft ? [...selected] : [...selected, ...result.authorizedTools]).filter(x => allowed.has(x)));
     options.replaceChildren(el('legend', '', t('为新令牌选择工具')));
-    for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_read_workspace_file', t('读取指定工作区文件')], ['aide_propose_workspace_task', t('提交本地工作区任务草稿')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
+    for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_read_workspace_file', t('读取工作区文件')], ['aide_propose_workspace_task', t('提交本地工作区任务草稿')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
       if (!allowed.has(id)) continue;
       const bit = document.createElement('input');
       bit.type = 'checkbox'; bit.checked = selected.has(id);
@@ -14041,18 +14091,13 @@ function renderLocalMCPControl() {
     if (next === 'read-write' && !window.confirm(writeWarning)) return;
     void mutate({ action: 'set_mode', mode: next, consent: next === 'read-write' });
   };
-  fileScope.oninput = () => { hasDraft = true; saveDraft(); show(); };
   generate.onclick = () => {
     if (draftWorkspace !== draftKey()) { toast(t('工作区已切换，请重新打开设置')); return; }
     const read = selected.has('aide_read_workspace_file');
-    const readFiles: string[] = [], readDirs: string[] = [];
-    if (read) for (const p of fileList()) {
-      if (p === '.') readDirs.push(p);
-      else if (p.endsWith('/')) readDirs.push(p.slice(0,-1));
-      else readFiles.push(p);
-    }
-    if (readDirs.length && !window.confirm(t('授权目录后，客户端可读取其中所有允许访问的下级文件，包括之后新增的文件。请确认目录里没有敏感资料。继续生成临时令牌？'))) return;
-    void mutate({ action: 'token', tools: [...selected], ...(read ? {readFiles, ...(readDirs.length ? {readDirs, consent:true, workspaceId:state.config?.workspaceId || ''} : {})} : {}) });
+    const workspaceId = state.config?.workspaceId || '';
+    if (read && !workspaceId) { toast(t('工作区已切换，请重新打开设置')); return; }
+    if (read && !window.confirm(t('此令牌可读取当前工作区内允许访问的文件，包括之后新增的文件。继续生成？'))) return;
+    void mutate({ action: 'token', tools: [...selected], ...(read ? {readDirs: ['.'], consent: true, workspaceId} : {}) });
   };
   revoke.onclick = () => { void mutate({ action: 'revoke' }); };
   copyToken.onclick = action(async () => {

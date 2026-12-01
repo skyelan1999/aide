@@ -1,0 +1,68 @@
+{
+  "id": "starlink-transit-doppler",
+  "request": "StarLink 跃迁方向呈现前蓝后红，到站淡出",
+  "baseline": "3a8cee082ce8b6b94eadd50b38cdd8469e64958c",
+  "initial_status": "",
+  "acceptance": [
+    "按真实路径的航向前蓝后红，反向航行时颜色位置随之反转。",
+    "抵达后蓝色约 400 毫秒退去，红色余迹约 680 毫秒逐渐缩短淡出。",
+    "不移动或染色底层节点，不改变减少动态效果行为。"
+  ],
+  "scope": [
+    "StarLink 工作台背景 Canvas 的路径回放。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认航向及抵达后的余辉。",
+      "evidence": [
+        "按真实路径的航向前蓝后红，反向航行时颜色位置随之反转。",
+        "抵达后蓝色约 400 毫秒退去，红色余迹约 680 毫秒逐渐缩短淡出。",
+        "不移动或染色底层节点，不改变减少动态效果行为。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用实证路径、有限长度渐变和连续衰减，只叠加在路径画布。",
+      "evidence": [
+        "StarLink 工作台背景 Canvas 的路径回放。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "添加方向光迹及不同消散时长。",
+      "evidence": [
+        "starmap.ts 与生成后的 starmap.js。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Chromium 逐帧取样确认双向颜色位置，抵达后红迹逐渐减弱直至归零。",
+      "evidence": [
+        "browser-workbench-stability.cjs、workbench-background.test.cjs、starmap-background.test.cjs 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录视觉效果、时长及非物理测量限制。",
+      "evidence": [
+        "docs/builtin-background.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时依赖链接，检查差异。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "独立分支本地提交，未推送、发布或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}
