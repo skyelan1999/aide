@@ -894,6 +894,30 @@ function matchesBackdropGraph(route: StarBackdropRoute): boolean {
  return route.nodes.every(id=>nodeByID.has(id)) &&
   route.edges.every(e=>index.has(JSON.stringify([e.from,e.to,e.kind])));
 }
+const backdropDopplerDecayMs=680;
+function drawBackdropDoppler(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, red: number, blue: number): void {
+ const distance=Math.hypot(dx,dy);
+ if(distance<2||(!red&&!blue))return;
+ const fx=dx/distance,fy=dy/distance;
+ const scale=Math.min(1,distance/110);
+ ctx.save();ctx.lineCap='round';
+ for(const [direction,power,color] of [[-1,red,'#ff746c'],[1,blue,'#65c3ff']] as const){
+  if(power<=.008)continue;
+  const span=(direction<0?78:48)*scale*(.25+.75*Math.sqrt(power));
+  const vx=fx*direction,vy=fy*direction,ox=x+vx*span,oy=y+vy*span;
+  const gradient=ctx.createLinearGradient(x,y,ox,oy);
+  gradient.addColorStop(0,color+'e0');gradient.addColorStop(.42,color+'a0');gradient.addColorStop(1,color+'00');
+  ctx.strokeStyle=gradient;ctx.shadowColor=color;ctx.shadowBlur=7;
+  ctx.globalAlpha=power*.82;ctx.lineWidth=2.4;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(ox,oy);ctx.stroke();
+  ctx.globalAlpha=power*.52;ctx.lineWidth=.9;
+  for(const offset of [-12,-6,6,12]){
+   const side=offset*scale;ctx.beginPath();
+   ctx.moveTo(x+vx*span*.20-fy*side*.34,y+vy*span*.20+fx*side*.34);
+   ctx.lineTo(x+vx*span*.84-fy*side,y+vy*span*.84+fx*side);ctx.stroke();
+  }
+ }
+ ctx.restore();
+}
 function drawBackdropRoute(now: number): void {
  const route=backdropRoute;
  if(!backdropTrail)return;
@@ -931,10 +955,16 @@ function drawBackdropRoute(now: number): void {
  if(travelling){
   const u=clamp((phase-.23)/.44,0,1), k=u*u*(3-2*u),a=pts[step],b=pts[step+1];
   x=a.x+(b.x-a.x)*k;y=a.y+(b.y-a.y)*k;
-  const tail=Math.min(k,23/Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)));
-  ctx.globalAlpha=.75;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.beginPath();
-  ctx.moveTo(x-(b.x-a.x)*tail,y-(b.y-a.y)*tail);ctx.lineTo(x,y);ctx.stroke();ctx.globalAlpha=1;
+  const gain=easing(clamp(u/.37,0,1))*(1-.38*easing(clamp((u-.52)/.48,0,1)));
+  drawBackdropDoppler(ctx,x,y,b.x-a.x,b.y-a.y,gain,gain);
  }else{
+  if(active>0){
+   const age=elapsed-((active-1)+.67)*backdropHopMs;
+   if(age>=0&&age<backdropDopplerDecayMs){
+    const incoming=pts[active-1], decay=(duration: number)=>.62*(1-clamp(age/duration,0,1))**2;
+    drawBackdropDoppler(ctx,x,y,x-incoming.x,y-incoming.y,decay(backdropDopplerDecayMs),decay(400));
+   }
+  }
   const pulse=clamp((phase-.67)/.33,0,1);
   ctx.globalAlpha=.74-pulse*.32;ctx.beginPath();ctx.arc(x,y,9+pulse*11,0,tau);ctx.stroke();ctx.globalAlpha=1;
   ctx.font='13px system-ui,sans-serif';ctx.fillStyle='#e0f6ff';

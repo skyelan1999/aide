@@ -41,6 +41,32 @@ const app=readAppSource();
   await frame.waitForFunction(()=>graph.nodes.length===2,undefined,{timeout:10000});
   assert.equal(context.pages().length,1,'the foreground Knowledge Map page was never opened');
   assert.equal(reads,3);assert.match(requests[2],/cursor=Afirst/);
+  const doppler=await frame.evaluate(()=>{
+   const restore={stars:cosmicStars,input:backdropInput,route:backdropRoute};
+   const {width:w,height:h}=document.querySelector('#backdrop-trail').getBoundingClientRect();
+   cosmicStars=[{n:{id:'left',name:'Left'},p:{x:w*.33,y:h*.43}},{n:{id:'right',name:'Right'},p:{x:w*.67,y:h*.43}}];
+   backdropInput={...backdropInput,motion:true};
+   function sample(phase,reverse=false){
+    backdropRoute={ids:reverse?['right','left']:['left','right'],started:1000};
+    drawBackdropRoute(1000+phase*1050);
+    cancelAnimationFrame(backdropFrame);backdropFrame=0;
+    const c=document.querySelector('#backdrop-trail'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    let red=0,rx=0,blue=0,bx=0;
+    for(let i=0;i<d.length;i+=4){
+     const alpha=d[i+3],x=(i/4)%c.width/c.width;
+     if(alpha<11)continue;
+     if(d[i]>1.3*d[i+2]){red+=alpha;rx+=x*alpha;}
+     if(d[i+2]>1.3*d[i]){blue+=alpha;bx+=x*alpha;}
+    }
+    return {red,redX:rx/red,blueX:bx/blue};
+   }
+   try{return {forward:sample(.45),reverse:sample(.45,true),arrival:sample(.68),fading:sample(.95),clear:sample(1.4)};}
+   finally{cosmicStars=restore.stars;backdropInput=restore.input;backdropRoute=restore.route;redraw();}
+  });
+  assert(doppler.forward.redX<.5 && doppler.forward.blueX>.5);
+  assert(doppler.reverse.redX>.5 && doppler.reverse.blueX<.5);
+  assert(doppler.arrival.red>doppler.fading.red && doppler.fading.red>0,'red trail survives arrival and gradually fades');
+  assert.equal(doppler.clear.red,0,'no red afterglow remains after the decay window');
   const card=page.locator('#verifier'),before=await card.evaluate(n=>[getComputedStyle(n).backgroundColor,getComputedStyle(n).color,getComputedStyle(n).opacity]);
   const slider=page.locator('input[type=range][aria-label="对话背景透明度"]');
   assert.equal(await slider.count(),1,await page.locator('#settings').innerText());
@@ -81,6 +107,6 @@ const app=readAppSource();
    };`});
   const scroll=await page.evaluate(()=>verifyScroll());
   assert(scroll.kept);assert.equal(scroll.atTop,0);assert.ok(Math.abs(scroll.y-scroll.afterAppend)<2);assert.ok(Math.abs(scroll.y-scroll.afterPrepend)<2);
-  console.log('PASS Chromium: one tab, 503 → stale → fresh Canvas, cursor reuse, persisted background-only transparency, and stable assistant scroll anchors');
+  console.log('PASS Chromium: one tab, 503 → stale → fresh Canvas, cursor reuse, directional transit colors and fading, persisted background-only transparency, and stable assistant scroll anchors');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
