@@ -76,6 +76,38 @@ test('native detached viewer accepts only the scoped route and closes with the w
  f.controller.close();assert.deepEqual(closed,['native-handle']);
 });
 
+test('Terminal windows with the same view name are isolated by port, and returned handles close only their own window',async()=>{
+ const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'graphics',kind:'viewer'}]}};
+ const f=fixture(response);f.activate();
+ const opened=[],closed=[];
+ f.window.AideNativeWorkbenchWindow={viewerOnly:true,async open(url){opened.push(url);return {id:'native-'+opened.length};},async close(id){closed.push(id);}};
+ await f.controller.open({...bridgePlugin,id:'terminal'},f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');
+ f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
+ const handshake=frame.contentWindow.messages[0],port=handshake.ports[0];
+ assert(handshake.data.capabilities.includes('terminal.viewer.close'));
+ f.services.api=async(url,options)=>{
+  if(options.method==='DELETE')return {};
+  const req=JSON.parse(options.body);
+  assert.equal(req.method,'window.open','window close is not forwarded to the server');
+  const prefix='/plugin-viewer/'+(req.arguments.viewerPort===5701?'a':'b').repeat(64);
+  return {requestId:req.requestId,status:'result',result:{protocol:1,url:prefix+'/window',fallbackUrl:prefix+'/websockify'}};
+ };
+ const open=(id,viewerPort)=>port.postMessage({protocol:1,requestId:id,method:'window.open',arguments:{view:'graphics',viewerPort}});
+ const close=(id,handle)=>port.postMessage({protocol:1,requestId:id,method:'terminal.viewer.close',arguments:{handle}});
+ await open('first',5701);const first=port.received.at(-1).result.terminalViewerHandle;
+ await open('second',5702);const second=port.received.at(-1).result.terminalViewerHandle;
+ assert(first&&second&&first!==second);
+ assert.deepEqual(closed,[]);
+ await close('forged','native-2');
+ assert.equal(port.received.at(-1).status,'error');
+ await close('closeFirst',first);
+ assert.deepEqual(closed,['native-1']);
+ await close('repeat',first);
+ assert.deepEqual(closed,['native-1']);
+ f.controller.close();assert.deepEqual(closed,['native-1','native-2']);
+});
+
 test('a busy Terminal reserves a one-use native viewer gesture, bound to view and port',async()=>{
  const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'graphics',kind:'viewer'}]}};
  const f=fixture(response),opened=[];
