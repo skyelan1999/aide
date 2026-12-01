@@ -60,6 +60,51 @@ static void compactChromeChecks(){
  if(aide_desktop::Chrome::contrast(aide_desktop::Chrome::readable(app.chrome.muted,app.chrome.background),app.chrome.background)<4.5)throw std::runtime_error("Inactive title contrast below 4.5");
  results["compact36DipStrip"]=true;results["windowAndShellIcons"]=true;results["perMonitorV2Manifest"]=true;results["inactiveTitleContrast"]=true;
 }
+static void quietTabsChecks(){
+ auto& app=*testApp;
+ auto& chrome=app.chrome;
+ const int count=TabCtrl_GetItemCount(app.bar);
+ RECT rail{},first{},last{},plus{};
+ GetClientRect(app.bar,&rail);
+ if(!TabCtrl_GetItemRect(app.bar,0,&first)||!TabCtrl_GetItemRect(app.bar,count-1,&last))throw std::runtime_error("Tab geometry unavailable");
+ int width=int(first.right-first.left);
+ if(rail.right-last.right>chrome.px(16)||last.right>rail.right+chrome.px(3)||aide_desktop::Chrome::scroller(app.bar))
+  throw std::runtime_error("Tabs did not share the available rail: count="+std::to_string(count)+" right="+std::to_string(rail.right)+" last="+std::to_string(last.right)+" scroll="+std::to_string(bool(aide_desktop::Chrome::scroller(app.bar))));
+ for(int i=1;i<count;i++){
+  RECT r{};TabCtrl_GetItemRect(app.bar,i,&r);
+  if(std::abs(int(r.right-r.left)-width)>1)throw std::runtime_error("Native tabs differ in width");
+ }
+ if(chrome.selectedMarker(count)!=(count>1))throw std::runtime_error("Single title shows selected marker");
+ HWND newTab=GetDlgItem(app.window,101);
+ GetWindowRect(newTab,&plus);
+ RECT client{};GetClientRect(app.window,&client);
+ POINT edge{plus.right,plus.top};ScreenToClient(app.window,&edge);
+ if(std::abs(int(client.right-edge.x)-chrome.px(4))>1)throw std::runtime_error("New tab does not stay at right edge");
+ bool hc=chrome.highContrast;
+ HWND oldFocus=GetFocus();
+ SetFocus(newTab);
+ SendMessageW(app.bar,WM_MOUSELEAVE,0,0);
+ if(!hc){
+  if(chrome.closeVisible(app.bar,0))throw std::runtime_error("Close visible on idle normal-theme tab");
+  POINT over{first.right-chrome.px(13),(first.top+first.bottom)/2};
+  SendMessageW(app.bar,WM_MOUSEMOVE,0,MAKELPARAM(over.x,over.y));
+  if(!chrome.closeVisible(app.bar,0))throw std::runtime_error("Hover did not reveal close");
+  SendMessageW(app.bar,WM_MOUSELEAVE,0,0);
+  SetFocus(app.bar);
+  int focused=TabCtrl_GetCurFocus(app.bar);
+  if(focused<0||!chrome.closeVisible(app.bar,focused))throw std::runtime_error("Keyboard focus did not reveal close");
+  if(chrome.controlFill(chrome.rail(),false)==chrome.controlFill(chrome.rail(),true))
+   throw std::runtime_error("Hover and press should differ in normal themes");
+ }
+ chrome.highContrast=true;
+ if(!chrome.closeVisible(app.bar,0)||chrome.controlFill(chrome.rail(),false)!=GetSysColor(COLOR_HIGHLIGHT)||
+    chrome.controlInk(GetSysColor(COLOR_HIGHLIGHT),true)!=GetSysColor(COLOR_HIGHLIGHTTEXT))
+  throw std::runtime_error("High contrast controls must use system colors");
+ chrome.highContrast=hc;
+ SetFocus(oldFocus);
+ results[count==1?"quietSingleTitleFillsRail":"quietMultipleTabsShareRail"]=true;
+ results["quietThemeHoverFocusAndHighContrast"]=true;
+}
 static void layoutCaptures(bool dark){
  auto& app=*testApp;RECT original{};GetWindowRect(app.window,&original);auto dpi=app.chrome.dpi;
  SetWindowPos(app.window,nullptr,original.left,original.top,640,480,SWP_NOZORDER|SWP_NOACTIVATE);
@@ -89,7 +134,7 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
     if(GetTickCount()-phaseStarted>12000)throw std::runtime_error("Plugin workbench tab did not receive the native viewer bridge");
     return;
    }
-   results["appTabs"]=testApp->tabs.size()==2;results["sharedStorageSandboxPort"]=true;results["pluginNativeBridgeBlocked"]=true;phase=22;
+   quietTabsChecks();results["appTabs"]=testApp->tabs.size()==2;results["sharedStorageSandboxPort"]=true;results["pluginNativeBridgeBlocked"]=true;phase=22;
    testApp->active()->web->ExecuteScript(L"window.fixturePopupViewer=null;AideNativeWorkbenchWindow.open('/plugin-viewer/'+'a'.repeat(64)+'/window').then(v=>window.fixturePopupViewer=v||{});",nullptr);
  });}
  else if(phase==22){
@@ -106,8 +151,8 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  else if(phase==2&&testApp->tabs.size()==1){results["closePluginKeepsMain"]=true;results["tabCloseClickWorks"]=true;phase=19;testApp->add(testApp->entry);}
  else if(phase==19&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixtureReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false))return;phase=18;clickCloseTab(0);});}
  else if(phase==18&&testApp->tabs.size()==1&&testApp->selected==0){results["closingInactiveTabPreservesActivePage"]=true;phase=20;testApp->active()->web->ExecuteScript(L"document.getElementById('theme').click()",nullptr);}
- else if(phase==20&&!testApp->chrome.dark&&testApp->chrome.selected==RGB(226,232,240)){results["nativeLightPalette"]=true;compactChromeChecks();capture(L"native-light.bmp");layoutCaptures(false);phase=21;testApp->active()->web->ExecuteScript(L"document.getElementById('theme').click()",nullptr);}
- else if(phase==21&&testApp->chrome.dark&&testApp->chrome.selected==RGB(52,66,82)){results["nativeDarkPalette"]=true;compactChromeChecks();capture(L"compact-dark.bmp");layoutCaptures(true);phase=3;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>true};true",[](const json&){testApp->close(testApp->active());});}
+ else if(phase==20&&!testApp->chrome.dark&&testApp->chrome.selected==RGB(226,232,240)){results["nativeLightPalette"]=true;compactChromeChecks();quietTabsChecks();capture(L"native-light.bmp");layoutCaptures(false);phase=21;testApp->active()->web->ExecuteScript(L"document.getElementById('theme').click()",nullptr);}
+ else if(phase==21&&testApp->chrome.dark&&testApp->chrome.selected==RGB(52,66,82)){results["nativeDarkPalette"]=true;compactChromeChecks();quietTabsChecks();capture(L"compact-dark.bmp");layoutCaptures(true);phase=3;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>true};true",[](const json&){testApp->close(testApp->active());});}
  else if(phase==3){HWND dialog=FindWindowW(L"#32770",L"Aide");if(dialog){PostMessageW(dialog,WM_COMMAND,IDNO,0);phase=4;phaseStarted=GetTickCount();}}
  else if(phase==4&&GetTickCount()-phaseStarted>600){if(testApp->tabs.size()!=1||testApp->closingAll)finish(false,"Cancelled dirty close lost main tab");else{results["dirtyCloseCancelPreservesTab"]=true;phase=5;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>false};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['fixture']));a.download='fixture.txt';a.click();true",[](const json&){});}}
  else if(phase==5){HWND dialog=FindWindowW(L"#32770",nullptr);if(dialog){PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);phase=6;phaseStarted=GetTickCount();}}

@@ -47,16 +47,11 @@ struct Desktop {
   if(!window)return;
   RECT bounds{};GetClientRect(window,&bounds);
   const int h=chrome.height(),button=chrome.px(28),gap=chrome.px(4),right=int(bounds.right),left=chrome.brandWidth(right);
-  const int count=bar?std::max(1,TabCtrl_GetItemCount(bar)):1;
-  const int available=std::max(0,right-left-button-2*gap);
-  const int tabWidth=std::min(available,chrome.px(8)+chrome.px(216)*count);
+  const int tabWidth=std::max(0,right-left-button-2*gap);
   bounds.top=h;
   for(auto& t:tabs)if(t->controller)t->controller->put_Bounds(bounds);
   if(bar){MoveWindow(bar,left,0,tabWidth,h,TRUE);chrome.layout(bar,tabWidth);}
-  RECT last{};int newX=left+tabWidth+gap;
-  if(bar&&!Chrome::scroller(bar)&&TabCtrl_GetItemRect(bar,count-1,&last)&&last.right<=tabWidth)
-   newX=std::max(left+gap,left+int(last.right)+gap);
-  MoveWindow(GetDlgItem(window,101),newX,(h-button)/2,button,button,TRUE);
+  MoveWindow(GetDlgItem(window,101),left+tabWidth+gap,(h-button)/2,button,button,TRUE);
   InvalidateRect(window,nullptr,FALSE);
  }
 

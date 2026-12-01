@@ -1,0 +1,68 @@
+{
+  "id": "windows-desktop-quiet-tabs",
+  "request": "采用已确认的极简 Windows 标签栏效果，并适配不同主题；验证后合入。",
+  "baseline": "0e074dea650f30eeb97aefa9a0dc3b47a4ccdc53",
+  "initial_status": "",
+  "acceptance": [
+    "单页铺满并不画选中标记；两页及以上平均分配可用宽度。",
+    "加号固定右侧，关闭图标只在悬停或焦点时显示；高对比度始终显示，保留系统标题栏、溢出和 DPI 适配。",
+    "Windows Desktop Check 验证构建与原生界面。"
+  ],
+  "scope": [
+    "Windows 原生标签轨布局和绘制、对应冒烟和文档；无产品数据迁移。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户审阅的极简渲染落实。",
+      "evidence": [
+        "单页标题、多页等宽，透明控制反馈。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留原生窗框和原生标签控件。",
+      "evidence": [
+        "系统高对比度保持选中可辨与关闭可发现。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "固定右侧加号，让标签分配可用空间，按主题派生交互颜色。",
+      "evidence": [
+        "native/windows-launcher/desktop_chrome.hpp",
+        "native/windows-launcher/desktop.hpp"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "本地便携检查与 Web 标签回归通过，Windows 原生验证随 PR 检查。",
+      "evidence": [
+        "66 portable checks",
+        "8 Web tab tests"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明单页、多页、主题和溢出行为。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未改生产应用或数据。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户同意做完、验证后合入 main；未要求客户端发布或设备部署。",
+  "rollback": "可独立还原标签样式提交；无数据迁移。",
+  "handoff": ""
+}
