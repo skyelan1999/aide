@@ -434,7 +434,7 @@ function sessionRevision(s) {
         sessionTextRevision(JSON.stringify(run?.pw || null)),
         sessionTextRevision(typeof run?.pendingQuestion === 'string' ? run.pendingQuestion : JSON.stringify(run?.pendingQuestion || null)),
     ].join(':')).join(';');
-    return [s.id, s.title, JSON.stringify(s.modelSelection || null), s.modelSelectionRevision, s.updated, s.compactedAt, s.compactedMessages, s.runsTotal ?? runs.length, s.runningRuns, s.messagesTotal ?? messages.length, state.historyLimit,
+    return [s.id, s.title, s.mcpDraftWorkspace, sessionTextRevision(s.pendingPrompt), JSON.stringify(s.modelSelection || null), s.modelSelectionRevision, s.updated, s.compactedAt, s.compactedMessages, s.runsTotal ?? runs.length, s.runningRuns, s.messagesTotal ?? messages.length, state.historyLimit,
         runs.length, messages.length, JSON.stringify(runs.map((run) => [run.id, run.steers || []])), runStates, lastRun?.id, lastRun?.status, lastRun?.pauseRequested, lastRun?.canResume,
         lastRun?.steps?.map((step) => step.name + ':' + step.status + ':' + sessionTextRevision(step.content) + ':' + sessionTextRevision(step.reasoning) + ':' + sessionTextRevision(JSON.stringify(step.outputSegments || []))).join(',')].join('|');
 }
@@ -3327,9 +3327,15 @@ function renderSession() {
     $('prompt').placeholder = isAssistantSess ? t('对{0}说点什么…', voiceAssistantDisplayName()) : '';
     $('session-title').textContent = state.session?.title || t("开始新的探索");
     // #62：小秘会话始终隐藏通用 welcome（及其 4 个快捷入口），改渲染小蜜专属时间线/空状态
-    $('welcome').classList.toggle('hidden', isAssistantSess || !!state.session?.runs?.length);
+    $('welcome').classList.toggle('hidden', isAssistantSess || !!state.session?.mcpDraftWorkspace || !!state.session?.runs?.length);
     $('timeline').replaceChildren();
     state.busy = false;
+    if (state.session?.mcpDraftWorkspace) {
+        const box = el('div', 'session-quote-attachments');
+        box.setAttribute('role', 'status');
+        box.append(el('strong', '', t('MCP 任务草稿 · 未启动')), el('p', '', state.session.pendingPrompt ? t('请先核对输入框中的任务内容，编辑后手动发送。发送仍遵循当前审批策略。') : t('草稿不可用。请解锁并切回原工作区。')));
+        $('timeline').append(box);
+    }
     if (state.session?.hasOlder) {
         const older = el('button', 'quiet load-older-history', t('加载更早的会话历史'));
         older.type = 'button';
@@ -5446,6 +5452,19 @@ $('task-form').onsubmit = action(async (event) => {
         toast(state.contextMeter?.draftNotice || t("上下文预算超限：请缩短任务或减少附件后再发送"));
         return;
     }
+    const mcpDraftReviewed = !!state.session?.mcpDraftWorkspace;
+    if (mcpDraftReviewed) {
+        if (!state.session.pendingPrompt) {
+            toast(t('草稿不可用。请解锁并切回原工作区。'));
+            return;
+        }
+        if (state.mode === 'pw') {
+            toast(t('请切换到对话或 AI 工作流后发送 MCP 草稿。'));
+            return;
+        }
+        if (!window.confirm(t('确定发送已核对的 MCP 任务草稿？这会启动 Aide，工具仍按当前权限和审批策略处理。')))
+            return;
+    }
     const sendMotion = window.aideExperience?.beginSend($('send'));
     state.submitting = true;
     updateSendEnabled(); // 先显示提交态，再等待创建会话/启动任务请求
@@ -5552,7 +5571,7 @@ $('task-form').onsubmit = action(async (event) => {
             voice.queuedOverride = null;
         }
         stopContextCompactionWatch = ensureContextCompactionWatch(target.id);
-        const submitted = await api(`/sessions/${target.id}/runs`, { method: 'POST', body: JSON.stringify({ prompt, autoReview, modelSelection: submittedSelection, parallelism: window.AideParallelChat?.value(state.mode, target.kind === 'assistant') || 1, mode: state.mode, attachments: submittedDraft.attachments, strategy, profile: strategy === 'auto' ? '' : submittedSelection.profile, queued, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
+        const submitted = await api(`/sessions/${target.id}/runs`, { method: 'POST', body: JSON.stringify({ prompt, ...(mcpDraftReviewed ? { mcpDraftReviewed: true } : {}), autoReview, modelSelection: submittedSelection, parallelism: window.AideParallelChat?.value(state.mode, target.kind === 'assistant') || 1, mode: state.mode, attachments: submittedDraft.attachments, strategy, profile: strategy === 'auto' ? '' : submittedSelection.profile, queued, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
         accepted = true;
         await stopContextCompactionWatch();
         stopContextCompactionWatch = null;
@@ -18847,9 +18866,16 @@ function renderLocalMCPControl() {
     }
     const modeLabel = el('label', 'dbg-row');
     modeLabel.append(el('span', '', t('MCP 访问权限')), permissions);
-    const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记提案，仍需在 Aide 中逐次审批。切换权限会立即吊销旧令牌。');
+    const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记提案和任务草稿，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
     const options = el('fieldset', 'dbg-card');
     options.append(el('legend', '', t('为新令牌选择工具')));
+    const fileScope = document.createElement('textarea');
+    fileScope.rows = 3;
+    fileScope.maxLength = 8199;
+    fileScope.setAttribute('aria-label', t('MCP 允许读取的精确文件路径'));
+    const scopeBox = el('label', 'dbg-card');
+    scopeBox.append(el('span', '', t('MCP 允许读取的精确文件路径')), fileScope, el('small', '', t('每行一个工作区相对文件路径，最多 8 个。不接受目录、通配符、符号链接或引用源。请勿授权含密钥、密码或隐私数据的文件。')));
+    const fileList = () => fileScope.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
     const generate = el('button', 'quiet', t('生成临时令牌'));
     generate.type = 'button';
     const revoke = el('button', 'quiet', t('立即吊销'));
@@ -18873,7 +18899,7 @@ function renderLocalMCPControl() {
     const syncConfig = () => { config.textContent = formatConfig(); };
     syncConfig();
     mode.onchange = syncConfig;
-    body.append(modeLabel, options, buttonRow, tokenBox, mode, config, copyConfig, el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
+    body.append(modeLabel, options, scopeBox, buttonRow, tokenBox, mode, config, copyConfig, el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
     body.hidden = true;
     let current = null, busy = false, generation = 0;
     let selected = new Set();
@@ -18888,7 +18914,11 @@ function renderLocalMCPControl() {
         toggle.checked = current?.enabled === true;
         toggle.disabled = busy || !current;
         body.hidden = !current?.enabled;
-        generate.disabled = busy || selected.size === 0;
+        const scoped = selected.has('aide_read_workspace_file');
+        scopeBox.hidden = !scoped;
+        fileScope.disabled = busy;
+        const paths = fileList();
+        generate.disabled = busy || selected.size === 0 || scoped && (paths.length < 1 || paths.length > 8);
         revoke.disabled = busy || !current?.expiresAt;
         options.disabled = busy;
         permissions.disabled = busy || !current?.enabled;
@@ -18904,7 +18934,7 @@ function renderLocalMCPControl() {
         const allowed = new Set(result.availableTools);
         selected = new Set([...selected, ...result.authorizedTools].filter(x => allowed.has(x)));
         options.replaceChildren(el('legend', '', t('为新令牌选择工具')));
-        for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
+        for (const [id, description] of [['get_current_datetime', t('当前日期与时间')], ['get_week_number', t('ISO 周数')], ['aide_read_workspace_file', t('读取指定工作区文件')], ['aide_propose_workspace_task', t('提交本地工作区任务草稿')], ['aide_propose_workspace_note', t('提交本地工作区笔记提案')]]) {
             if (!allowed.has(id))
                 continue;
             const bit = document.createElement('input');
@@ -18967,7 +18997,8 @@ function renderLocalMCPControl() {
             return;
         void mutate({ action: 'set_mode', mode: next, consent: next === 'read-write' });
     };
-    generate.onclick = () => { void mutate({ action: 'token', tools: [...selected] }); };
+    fileScope.oninput = show;
+    generate.onclick = () => { void mutate({ action: 'token', tools: [...selected], ...(selected.has('aide_read_workspace_file') ? { readFiles: fileList() } : {}) }); };
     revoke.onclick = () => { void mutate({ action: 'revoke' }); };
     copyToken.onclick = action(async () => {
         if (tokenField.value) {
