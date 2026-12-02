@@ -192,7 +192,7 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 	session.ApprovalMode = input.Mode
 	pending := []*Task{}
 	for _, task := range session.Runs {
-		task.AutoReview = a.sessionAutoReviewLocked(session, task.AssistantManaged)
+		task.AutoReview = task.FileAppliedFrom == "" && a.sessionAutoReviewLocked(session, task.AssistantManaged)
 		switch task.Status {
 		case "running", "awaiting_approval", "awaiting_clarification", "queued", "paused":
 			task.approvalGeneration++
@@ -258,7 +258,7 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	session := a.approvalSessionLocked(task)
-	if session == nil || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered {
+	if session == nil || task.FileAppliedFrom != "" || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered {
 		return
 	}
 	var question struct {
@@ -297,7 +297,7 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 func (a *App) autoApplySessionFiles(task *Task) {
 	a.mu.Lock()
 	session := a.approvalSessionLocked(task)
-	if session == nil || task.FileAudit != nil || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+	if session == nil || task.FileAudit != nil || task.FileAppliedFrom != "" || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_approval" || len(task.Files) == 0 {
 		a.mu.Unlock()
 		return
 	}

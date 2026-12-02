@@ -28,12 +28,16 @@ func (a *App) pendingNewFileRead(task *Task, p string, sources ...string) string
 // and append a distinctly identified, verified system receipt after review.
 // Lock in writer order and pin the workspace before reading actual bytes.
 func (a *App) recordReviewedFileResult(task *Task) {
+	a.recordFileApplicationResult(task, false)
+}
+
+func (a *App) recordFileApplicationResult(task *Task, automatic bool) {
 	a.filesMu.Lock()
 	defer a.filesMu.Unlock()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.approvalSessionLocked(task)
-	if s == nil || !task.AutoReview || len(task.Files) == 0 {
+	if s == nil || s.Deleted || (!task.AutoReview && !automatic) || len(task.Files) == 0 {
 		return
 	}
 	existing := -1
@@ -82,7 +86,7 @@ func (a *App) recordReviewedFileResult(task *Task) {
 		}
 	} else {
 		task.Steps = append(task.Steps, step)
-		s.Messages = append(s.Messages, Message{Role: "assistant", Content: content})
+		s.Messages = append(s.Messages, Message{Role: "assistant", Content: content, SourceRunID: task.ID})
 	}
 	if err := a.save(s); err != nil {
 		task.Error = "应用回执保存失败：" + err.Error()

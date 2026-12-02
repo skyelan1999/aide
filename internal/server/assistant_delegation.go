@@ -15,6 +15,9 @@ func assistantMessageType(managed bool) string {
 }
 
 func (a *App) taskAutoReviewLocked(task *Task) bool {
+	if task.FileAppliedFrom != "" {
+		return false
+	}
 	return a.sessionAutoReviewLocked(a.approvalSessionLocked(task), task.AssistantManaged)
 }
 

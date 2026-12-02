@@ -322,6 +322,14 @@ function setupGlobalEvents() {
             }
             catch { }
         });
+        sessionsEv.addEventListener('file-apply-followup', (event) => {
+            try {
+                const d = JSON.parse(event.data);
+                if (d.sessionId && d.sessionId === state.session?.id)
+                    refreshSessionSoon();
+            }
+            catch (_) { }
+        });
         sessionsEv.addEventListener('output-rate', (event) => {
             let d;
             try {
@@ -2190,8 +2198,12 @@ function refreshSessionSoon() {
         const s = await getSessionWindow(id);
         if (state.session?.id !== id || !current())
             return;
+        const known = new Set((state.session?.runs || []).map((r) => r.id));
+        const newLive = (s.runs || []).some((r) => ['running', 'awaiting_clarification'].includes(r.status) && !known.has(r.id));
         if (adoptSessionIfChanged(s))
             renderSession();
+        if (newLive)
+            schedulePoll();
     }), 250);
 }
 function schedulePoll() {
