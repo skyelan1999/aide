@@ -148,6 +148,25 @@ static bool foregroundPixels(HWND view){
  ReleaseDC(nullptr,dc);
  return matches>=3;
 }
+static void pollTerminalState(std::function<void(const json&)> done){
+ if(waiting||!testApp->active()||!testApp->active()->web)return;
+ waiting=true;
+ auto complete=aide_desktop::callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,HRESULT,LPCWSTR>(
+  [done](HRESULT code,LPCWSTR value){
+   waiting=false;if(finished)return S_OK;
+   try{
+    if(FAILED(code)||!value)throw std::runtime_error("Could not observe Terminal fixture state");
+    const auto response=json::parse(utf8(value));
+    if(response.contains("result")&&response.at("result").contains("value"))
+     done(response.at("result").at("value"));
+   }catch(const std::exception& e){finish(false,e.what());}
+   return S_OK;
+  });
+ const auto options=LR"({"expression":"window.fixtureTerminal","returnByValue":true,"userGesture":false})";
+ if(FAILED(testApp->active()->web->CallDevToolsProtocolMethod(L"Runtime.evaluate",options,complete.get()))){
+  waiting=false;finish(false,"Terminal fixture CDP state unavailable");
+ }
+}
 static void terminalPhase(){
  const auto hwnd=FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr);
  if(phase==94&&hwnd){
@@ -159,7 +178,7 @@ static void terminalPhase(){
    phase=95;
   }else SetForegroundWindow(hwnd);
  }
- pollScript(L"({...window.fixtureTerminal,active:navigator.userActivation.isActive})",[](const json& state){
+ pollTerminalState([](const json& state){
   if(!state.is_object())return;
   if(state.contains("error"))throw std::runtime_error("Terminal fixture: "+state.at("error").get<std::string>());
   if(!state.contains("view"))return;
@@ -176,7 +195,7 @@ static void terminalPhase(){
   else if(phase==92&&waitingPoll&&ready&&frame){phase=93;phaseStarted=GetTickCount();clickTerminal(view);}
   else if(phase==93&&trusted==2&&waitingPoll&&frame&&!ready&&GetTickCount()-phaseStarted>=6000&&!state.value("active",true)){
    results["terminalTrustedClickQueuedUntilActivationExpired"]=true;phase=94;
-   testApp->active()->web->ExecuteScript(L"releaseTerminalPoll()",nullptr);
+   testApp->active()->web->ExecuteScript(L"window.fixtureTerminal.releaseWhenInactive=true",nullptr);
   }else if(phase==95&&ready&&label=="切回图形分屏"){
    if(!state.contains("activationAtOpen")||state["activationAtOpen"]!=false)throw std::runtime_error("Delayed viewer still had transient activation");
    phase=96;clickTerminal(view);

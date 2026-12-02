@@ -147,11 +147,19 @@ setInterval(()=>{
 
 const terminalTestPage = `(() => {
  const stock=window.AidePluginWorkbench;
- const state=window.fixtureTerminal={stage:'idle',arm:false,pending:false,activationAtOpen:null,closes:0};
+ const state=window.fixtureTerminal={stage:'idle',arm:false,pending:false,active:false,releaseWhenInactive:false,activationAtOpen:null};
  // Mock only the HTTP boundary. Round trips under test use the real opaque
  // iframe, production MessageChannel host, and issued native viewer route.
  const session={id:'1'.repeat(24),name:'Synthetic X11',kind:'ssh',host:'127.0.0.1',port:1022,username:'fixture',cwd:'.',status:'running',x11Enabled:true,x11ViewerPort:5701};
  const tools=['poll','input','resize'].map(s=>'terminal_session_'+s);
+ // Passive sampling avoids a script-driving client accidentally synthesizing a gesture.
+ setInterval(()=>{
+  state.active=navigator.userActivation.isActive;
+  if(state.pending&&state.releaseWhenInactive&&!state.active){
+   state.releaseWhenInactive=false;
+   window.releaseTerminalPoll();
+  }
+ },50);
  const split='/plugin-viewer/'+'c'.repeat(64), detached='/plugin-viewer/'+'d'.repeat(64);
  addEventListener('message',e=>{
   const frame=document.querySelector('iframe');
