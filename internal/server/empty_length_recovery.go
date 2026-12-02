@@ -137,11 +137,7 @@ func (a *App) currentOutputLimitWorkspaceRead(task *Task, p, expected string, ro
 	if !valid {
 		return Change{}, false
 	}
-	preview := string(window.Preview)
-	if len(preview) > maxReadSnapshotPreview {
-		preview = preview[:maxReadSnapshotPreview]
-	}
-	return Change{Path: p, BaseHash: expected, Before: preview}, true
+	return Change{Path: p, BaseHash: expected, Before: workspaceReadPreview(window.Preview, window.Size)}, true
 }
 
 func outputLimitCallKey(name, args string) string {

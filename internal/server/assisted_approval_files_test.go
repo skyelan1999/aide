@@ -285,3 +285,89 @@ func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
 		})
 	}
 }
+
+func TestAssistedReviewRehydratesLargeWorkspacePreview(t *testing.T) {
+	a := testApp(t)
+	original := strings.Repeat("<n/>", 5900) + "old ending"
+	after := strings.TrimSuffix(original, "old ending") + "new ending"
+	path := "large.xml"
+	if err := os.WriteFile(filepath.Join(a.workPath, path), []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	task := &Task{ID: "large-review", Prompt: "Update large.xml ending", Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID()}
+	a.rememberWorkspaceRead(task, path, []byte(original))
+	f := task.readSnapshots[path]
+	f.Content = after
+	task.Files = []Change{f}
+	session := &Session{ID: "large-owner", Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[session.ID] = session
+	var checked atomic.Bool
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Messages []Message }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) < 2 {
+			t.Error("missing reviewer input")
+			return
+		}
+		var input struct{ Files []Change }
+		text := request.Messages[1].Content
+		if len(text) > 64000 || json.Unmarshal([]byte(text), &input) != nil || len(input.Files) != 1 ||
+			input.Files[0].Before != original || input.Files[0].Content != after || input.Files[0].BaseHash != hash([]byte(original)) {
+			t.Error("incomplete or oversized independent review evidence")
+		}
+		checked.Store(true)
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"exact authorized update"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.BaseURL, a.settings.Model = model.URL, "test"
+	a.reviewPendingFiles(context.Background(), task)
+	if !checked.Load() || task.ApprovalState != "recommended" || task.Applied {
+		t.Fatalf("expected independent review and normal application gate, got %s", task.ApprovalState)
+	}
+	// Change the bytes beyond the retained prefix, after the recommendation.
+	if err := os.WriteFile(filepath.Join(a.workPath, path), []byte(original+" changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a.applyRecommendedFiles(session.ID, task.ID, task.approvalGeneration)
+	b, err := os.ReadFile(filepath.Join(a.workPath, path))
+	if err != nil || string(b) != original+" changed" || task.Applied {
+		t.Fatal("overwrote a stale base")
+	}
+}
+
+func TestAssistedPreviewRequiresExactPrefixAndHash(t *testing.T) {
+	a := testApp(t)
+	original := strings.Repeat("a", maxReadSnapshotPreview-1) + "语尾"
+	p := "split.txt"
+	if err := os.WriteFile(filepath.Join(a.workPath, p), []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	preview := workspaceReadPreview([]byte(original), int64(len(original)))
+	base := hash([]byte(original))
+	for _, tc := range []struct {
+		before, digest string
+		valid          bool
+	}{
+		{preview, base, true}, {string([]rune(preview)), base, true},
+		{"b" + preview[1:], base, false}, {preview, hash([]byte("other")), false},
+		{strings.TrimSuffix(preview, readSnapshotTruncated), base, false},
+	} {
+		f, ok := a.prepareAssistedLocalProposalLocked(Change{Path: p, BaseHash: tc.digest, Before: tc.before})
+		if ok != tc.valid || ok && f.Before != original {
+			t.Fatalf("unexpected preparation: %t, want %t", ok, tc.valid)
+		}
+	}
+}
+
+func TestAssistedFileReviewRetainsTextSizeLimit(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "large-input", Prompt: "Create large.xml", Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID(), Files: []Change{{Path: "large.xml", Content: strings.Repeat("<n/>", 16001)}}}
+	s := &Session{ID: "owner", Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[s.ID] = s
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("oversized proposal reached the reviewer") }))
+	defer model.Close()
+	a.settings.BaseURL, a.settings.Model = model.URL, "test"
+	a.reviewPendingFiles(context.Background(), task)
+	if task.Applied || len(task.ApprovalReviews) != 1 || !strings.Contains(task.ApprovalReviews[0].Reason, "限额") {
+		t.Fatal("oversized proposal was not held for manual review")
+	}
+}

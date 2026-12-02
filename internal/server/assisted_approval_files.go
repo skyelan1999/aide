@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // File proposals use the same independent reviewer, then the normal versioned
@@ -39,7 +40,15 @@ func (a *App) prepareAssistedLocalProposalLocked(f Change) (Change, bool) {
 		return f, false
 	}
 	if f.Before != "" && !bytes.Equal([]byte(f.Before), original) {
-		return f, false
+		if len(original) <= maxReadSnapshotPreview {
+			return f, false
+		}
+		preview := workspaceReadPreview(original, int64(len(original)))
+		// JSON persistence replaces invalid UTF-8 when the byte preview
+		// ends inside a rune. Accept only the exact encoded preview.
+		if f.Before != preview && (utf8.ValidString(preview) || f.Before != string([]rune(preview))) {
+			return f, false
+		}
 	}
 	// Give the reviewer the exact original bytes whose digest will be checked
 	// again by the apply path; an omitted original is not treated as evidence.
@@ -172,9 +181,16 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		for i := range reviewerFiles {
 			reviewerFiles[i].ApprovalPurpose = nil
 		}
-		payload, _ := json.Marshal(map[string]any{"userRequest": prompt, "workingDirectory": cwd, "operation": "apply exact local workspace file proposals; configured document sources may create new files only", "executionIntent": fileApprovalExecutionIntent(files), "sandboxMode": sandbox, "workspaceMode": workspaceMode, "files": reviewerFiles, "documentDestination": "仅认可已记录的本地目标；已有工作区文件修改必须是用户明确要求，且 Before 与 BaseHash 对应将再次校验的原文"})
-		if len(payload) <= 64000 {
-			verdict, u := requestApprovalVerdict(ctx, cfg, []Message{{Role: "system", Content: assistedApprovalPolicy + "\n本次待审对象是 files 提案，不是 shell command。逐项判断路径、原文、完整新内容及用户授权。只有低/中风险且目标精确时才批准。"}, {Role: "user", Content: string(payload)}})
+		// This JSON is the reviewer's message text, never an HTML document.
+		var payload bytes.Buffer
+		encoder := json.NewEncoder(&payload)
+		encoder.SetEscapeHTML(false)
+		err := encoder.Encode(map[string]any{"userRequest": prompt, "workingDirectory": cwd, "operation": "apply exact local workspace file proposals; configured document sources may create new files only", "executionIntent": fileApprovalExecutionIntent(files), "sandboxMode": sandbox, "workspaceMode": workspaceMode, "files": reviewerFiles, "documentDestination": "仅认可已记录的本地目标；已有工作区文件修改必须是用户明确要求，且 Before 与 BaseHash 对应将再次校验的原文"})
+		reviewText := strings.TrimSuffix(payload.String(), "\n")
+		if err != nil {
+			reason = "无法编码完整的文件审核材料"
+		} else if len(reviewText) <= 64000 {
+			verdict, u := requestApprovalVerdict(ctx, cfg, []Message{{Role: "system", Content: assistedApprovalPolicy + "\n本次待审对象是 files 提案，不是 shell command。逐项判断路径、原文、完整新内容及用户授权。只有低/中风险且目标精确时才批准。"}, {Role: "user", Content: reviewText}})
 			approved, reason, risk, usage = verdict.approves(true), verdict.Reason, verdict.Risk, u
 		} else {
 			reason = "提案超出独立审核内容限额，请手动确认"

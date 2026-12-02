@@ -1192,21 +1192,27 @@ func (a *App) proposalBase(task *Task, p string, versions map[string]Change, roo
 	return v, ok, nil
 }
 
+const readSnapshotTruncated = "\n…（原文件预览截断；应用仍按完整内容哈希校验）"
+
+func workspaceReadPreview(content []byte, totalBytes int64) string {
+	prefix := content[:min(len(content), maxReadSnapshotPreview)]
+	if int64(len(prefix)) < totalBytes {
+		return string(prefix) + readSnapshotTruncated
+	}
+	return string(prefix)
+}
+
 func (a *App) rememberWorkspaceRead(task *Task, p string, content []byte) {
 	if task == nil || safePath(p) != nil || len(content) > 60<<10 {
 		return
 	}
 	p = path.Clean(p)
-	preview := content
-	if len(preview) > maxReadSnapshotPreview {
-		preview = append(append([]byte(nil), preview[:maxReadSnapshotPreview]...), []byte("\n…（原文件预览截断；应用仍按完整内容哈希校验）")...)
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if task.readSnapshots == nil {
 		task.readSnapshots = map[string]Change{}
 	}
-	change := Change{Path: p, BaseHash: hash(content), Before: string(preview)}
+	change := Change{Path: p, BaseHash: hash(content), Before: workspaceReadPreview(content, int64(len(content)))}
 	task.readSnapshots[p] = change
 	delete(task.restoredOutputLimitReads, p)
 }
@@ -1315,7 +1321,7 @@ func (a *App) storeReadSnapshotLocked(task *Task, key, p string, coverage readCo
 	}
 	before := coverage.Preview
 	if coverage.PreviewTruncated {
-		before += "\n…（原文件预览截断；应用仍按完整内容哈希校验）"
+		before += readSnapshotTruncated
 	}
 	task.readSnapshots[key] = Change{Path: p, BaseHash: coverage.Hash, Before: before}
 	delete(task.restoredOutputLimitReads, key)
