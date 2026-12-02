@@ -4571,6 +4571,42 @@ async function addCompareContextMenuItems(menu, before, file, target, selectedPa
     }
     menu.style.top = Math.max(8, Math.min(parseFloat(menu.style.top) || 8, innerHeight - Math.min(menu.offsetHeight, innerHeight - 16) - 8)) + 'px';
 }
+const activeFileExtractions = new Set();
+async function extractFileEntry(file, target) {
+    const workspace = state.config?.workspaceId;
+    const key = JSON.stringify([workspace, target.root, target.source, file.path]);
+    const status = $('file-extract-status');
+    const name = file.name || file.path.split('/').at(-1) || file.path;
+    const report = (message, phase) => {
+        status.textContent = message;
+        status.dataset.phase = phase;
+        status.hidden = false;
+    };
+    if (activeFileExtractions.has(key))
+        return;
+    activeFileExtractions.add(key);
+    status.dataset.task = key;
+    report(t('正在解压「{0}」…', name), 'running');
+    try {
+        const out = await api('/file/extract', { method: 'POST', body: JSON.stringify({ ...target, path: file.path }) });
+        if (state.config?.workspaceId !== workspace)
+            return;
+        const message = t('已解压到：') + out.path;
+        if (status.dataset.task === key)
+            report(message, 'success');
+        if (state.root === target.root && currentFileTarget().source === target.source) {
+            void loadFiles().catch(() => { });
+        }
+    }
+    catch (err) {
+        if (state.config?.workspaceId === workspace && status.dataset.task === key) {
+            report(t('解压失败：{0}', err.message || String(err)), 'error');
+        }
+    }
+    finally {
+        activeFileExtractions.delete(key);
+    }
+}
 function openFileContextMenu(ev, rowBtn, nameSpan, file) {
     closeFileContextMenu();
     const selectedPaths = state.fileEntries.filter((f) => state.fileSelection.has(f.path)).map((f) => f.path);
@@ -4658,14 +4694,7 @@ function openFileContextMenu(ev, rowBtn, nameSpan, file) {
     download.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); downloadFileEntry(file, !!file.dir, target); };
     copyTo.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); openFileTransferPicker('copy', selectedPaths, target); };
     moveTo.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); openFileTransferPicker('move', selectedPaths, target); };
-    extract.onclick = async (e) => { e.stopPropagation(); closeFileContextMenu(); try {
-        const out = await api('/file/extract', { method: 'POST', body: JSON.stringify({ ...target, path: file.path }) });
-        toast(t('已解压到：') + out.path);
-        loadFiles();
-    }
-    catch (err) {
-        toast(err.message || String(err));
-    } };
+    extract.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); void extractFileEntry(file, target); };
     ren.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); selectFileRow(rowBtn, file.path, state.fileEntries.indexOf(file)); beginInlineRename(rowBtn, nameSpan, file, target); };
     props.onclick = action(async (e) => { e.stopPropagation(); closeFileContextMenu(); await showFileProperties(file, target); });
     del.onclick = action(async (e) => { e.stopPropagation(); closeFileContextMenu(); await deleteFileEntry(file, target); });

@@ -81,9 +81,9 @@ func copyArchiveItem(ctx context.Context, w io.Writer, item archiveItem) error {
 	return errors.Join(copyErr, closeErr)
 }
 
-func writeExtractedFile(ctx context.Context, out transferFile, file extractedArchiveFile) error {
+func writeExtractedFile(ctx context.Context, out transferFile, file extractedArchiveFile, buf []byte) error {
 	if file.filePath == "" {
-		n, err := io.Copy(io.NewOffsetWriter(out, 0), &archiveContextReader{ctx: ctx, r: bytes.NewReader(file.data)})
+		n, err := io.CopyBuffer(io.NewOffsetWriter(out, 0), &archiveContextReader{ctx: ctx, r: bytes.NewReader(file.data)}, buf)
 		if err == nil && n != int64(len(file.data)) {
 			err = io.ErrShortWrite
 		}
@@ -93,7 +93,7 @@ func writeExtractedFile(ctx context.Context, out transferFile, file extractedArc
 	if err != nil {
 		return err
 	}
-	n, copyErr := io.Copy(io.NewOffsetWriter(out, 0), &archiveContextReader{ctx: ctx, r: input})
+	n, copyErr := io.CopyBuffer(io.NewOffsetWriter(out, 0), &archiveContextReader{ctx: ctx, r: input}, buf)
 	closeInputErr := input.Close()
 	if copyErr == nil && n != file.size {
 		copyErr = io.ErrUnexpectedEOF
