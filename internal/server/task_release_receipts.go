@@ -90,7 +90,7 @@ func (a *App) taskReleaseReceiptAPI(w http.ResponseWriter, r *http.Request) {
 		Snapshot string             `json:"snapshot"`
 		Receipt  taskReleaseReceipt `json:"receipt"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, releaseReceiptJSONBudget))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, int64(releaseReceiptJSONBudget)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		writeReleaseReceiptDecodeError(w, err)

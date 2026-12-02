@@ -34,12 +34,11 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "后台组件与渲染逻辑回归通过；完整场景未通过最终浏览器复跑。",
+      "status": "pass",
+      "summary": "Combined candidate: headless Chromium exercised actual workbench renderer with simulated task API.",
       "evidence": [
-        "node --test scripts/task-system-receipt.test.cjs scripts/outcome-{overview-lifecycle,pagination,request-ownership}.test.cjs scripts/session-timeline.test.cjs: 14 passed。",
-        "后台 Chrome 实际载入 Aide Web 资源，初态审批、0/1 写入、无验证及正文分离通过；变更场景遇到测试 /api/profiles 缺少数组，已修夹具。高宿主负载下未再开浏览器。",
-        "TypeScript 项目编译通过早期候选；最终局部文件由同配置的 TypeScript 生成，未重跑完整项目类型检查。"
+        "node --test scripts/task-system-receipt.test.cjs: four focused assertions pass.",
+        "node scripts/browser-task-system-receipt.cjs: headless narrow viewport, pending-to-written and artifact delivery, evidence navigation, scope and history pass. Synthetic task data; no production operations."
       ]
     },
     "documentation": {

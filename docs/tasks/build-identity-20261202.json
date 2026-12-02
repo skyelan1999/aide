@@ -34,11 +34,11 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "Behavioral contract and docs passed; complete real workbench browser check pending.",
+      "status": "pass",
+      "summary": "Headless Chromium and simulated-DOM behavior passed for the generated Settings control.",
       "evidence": [
-        "node scripts/test_software_update_identity.cjs (simulated DOM); python3 scripts/check_docs.py.",
-        "Headless Chromium attempt did not produce a result; no foreground layout claim."
+        "node scripts/test_software_update_identity.cjs: simulated DOM pass.",
+        "Same script with AIDE_TEST_CHROME using an isolated headless Chromium profile: real DOM, narrowed 310 px panel, build identity, matching version, stale market and independent API errors pass. Uses mock API, not production."
       ]
     },
     "documentation": {

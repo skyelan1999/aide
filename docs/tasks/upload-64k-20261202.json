@@ -37,12 +37,14 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "后台验证分版本记录；精确最终 Go 构建尚待 CI 或负载恢复后再跑。",
+      "status": "pass",
+      "summary": "合并候选在原生 Go 与前端回归中通过；真实工作区和发行未测试。",
       "evidence": [
         "最终代码 Node: outcome-request-ownership 与 outcome-pagination 通过；包含原始 300 KB 格式化文件、字符串空格及中文、无自动 POST、非法 token 和结构化超预算。",
         "中间稿（边界由 256 KiB 常量换为基于 schema 的预算之前）原生 Go: TestBatchUploadHasNoFileCountCap（1001 个文件）、TestBatchUploadHasNoTotalSizeCap（257 MiB）、两项 TestOutcomeRelease 通过。",
-        "中间稿隔离无头 Chromium 用真实 File 文件控件配合模拟 API，验证 300 KB 格式空白/预览/取消/确认/非法 JSON；未做前台、本机用户工作区、真实模型或新版本发布。"
+        "中间稿隔离无头 Chromium 用真实 File 文件控件配合模拟 API，验证 300 KB 格式空白/预览/取消/确认/非法 JSON；未做前台、本机用户工作区、真实模型或新版本发布。",
+        "Exact combined candidate after converting the schema budget to int64 for http.MaxBytesReader: native Go ./internal/server -run ^TestOutcomeRelease passed (6.240s).",
+        "Exact combined native Go passed the two receipt tests plus the 1001-file and 257 MiB streaming batch tests (13.526s)."
       ]
     },
     "documentation": {
