@@ -14,6 +14,16 @@ const state={session:{id:'s',runs:[run]},runPhase:{}};let calls=[];
 const ctx={state,$,el:(...a)=>new Node(...a),t:(s,...a)=>s.replace(/\{(\d+)\}/g,(_,i)=>a[i]),document:{querySelectorAll:()=>[]},composerControlRun:()=>state.session?.runs[0],clarificationSubmissions:new Set(),toast(){},refreshSessionSoon(){},schedulePoll(){},refreshConfig:async()=>{},api:async(path,args)=>calls.push({path,body:JSON.parse(args.body)})};vm.createContext(ctx);vm.runInContext(['currentSessionApprovalMode','sessionApprovalDenies','shellApprovalExecutionIntentForUI','renderApprovalPurpose','renderApprovalIntent','approvalValidityPicker','renderClarification','syncTaskActionHub'].map(fn).join('\n'),ctx);
 const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]);
 (async()=>{
+ const worker = {...run, autoReview:true, approvalState:'reviewing', pendingQuestion:{...run.pendingQuestion, approvalKind:'environment-shell', executionIntent:{workingDirectory:'/tmp/worker/work'}}};
+ const reviewing = new Node();
+ ctx.renderClarification(worker, reviewing, true);
+ assert(all(reviewing,'p').some(n=>n.textContent==='辅助审批中，无需操作'));
+ assert.equal(all(reviewing,'button').length,0);
+ assert.equal(all(reviewing,'pre')[0].textContent,worker.pendingQuestion.command);
+ const manual = new Node();
+ ctx.renderClarification({...worker, autoReview:false, approvalState:'manual'}, manual, true);
+ assert(all(manual,'button').some(n=>n.textContent==='确认，继续'));
+ assert(!all(manual,'button').some(n=>n.textContent==='记住并允许'));
  const history=new Node();ctx.renderClarification(run,history);assert.equal(all(history,'button').length,1);assert.equal(all(history,'pre').length,0,'history is a locator, not duplicate actions');
  ctx.syncTaskActionHub(run);const slot=$('run-action-content'),card=slot.children[0],command=all(card,'details')[0];assert.equal(all(card,'pre')[0].textContent,run.pendingQuestion.command);assert(!command.open,'full command is available on demand');
  assert(all(card,'p').some(n=>n.textContent==='要完成的结果：校验车身模型的关键尺寸'));

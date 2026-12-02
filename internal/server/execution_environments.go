@@ -1016,9 +1016,35 @@ func (a *App) loadEnvironmentPlugin(ctx context.Context, task *Task, id string) 
 	return nil
 }
 
+const environmentShellKind = "environment-shell"
+
+type environmentShellReviewKey struct{}
+
+// Kept in the live question context. A restored or user-generated question
+// cannot construct a binding to a running private executor.
+type environmentShellReview struct {
+	env        *executionEnvironment
+	sandbox    string
+	assignment string
+}
+
+func (task *Task) environmentShellReview(kind string) environmentShellReview {
+	if kind == environmentShellKind && task.approvalCtx != nil {
+		scope, _ := task.approvalCtx.Value(environmentShellReviewKey{}).(environmentShellReview)
+		return scope
+	}
+	return environmentShellReview{}
+}
+
+func (scope environmentShellReview) current(a *App, task *Task) bool {
+	env := scope.env
+	return env != nil && env.ctx.Err() == nil && env.pool.parent == a && env.pool.task == task &&
+		env.pool.workspaceID == a.wsID() && env.pool.revision == a.wsRevision
+}
+
 // An approval remains a real main-task question, including the private CWD.
 // Serialize child questions so late answers cannot approve another worker.
-func (a *App) environmentQuestion(ctx context.Context, q json.RawMessage) string {
+func (a *App) environmentQuestion(ctx context.Context, task *Task, q json.RawMessage) string {
 	p := a.executionEnvironment.pool
 	select {
 	case <-ctx.Done():
@@ -1028,10 +1054,14 @@ func (a *App) environmentQuestion(ctx context.Context, q json.RawMessage) string
 	defer func() { <-p.approval }()
 	var v map[string]any
 	_ = json.Unmarshal(q, &v)
-	v["environmentId"] = a.executionEnvironment.id
-	// Auxiliary shell review would otherwise review the main CWD. Always let
-	// the user see and approve this environment's original question verbatim.
+	env := a.executionEnvironment
+	v["environmentId"] = env.id
+	kind := v["approvalKind"]
 	v["approvalKind"] = "environment"
+	if kind == "shell" && env.ctx != nil && env.id != "" && env.root != "" && env.root == a.containerAbs && env.root == task.AgentRoot.ContainerAbs {
+		v["approvalKind"] = environmentShellKind
+		ctx = context.WithValue(ctx, environmentShellReviewKey{}, environmentShellReview{env: env, sandbox: sandboxMode(a.settings.SandboxMode), assignment: task.Prompt})
+	}
 	q, _ = json.Marshal(v)
 	return p.parent.awaitUserAnswer(context.WithValue(ctx, executionApprovalHeldKey{}, true), p.task, q)
 }

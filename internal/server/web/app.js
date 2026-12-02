@@ -2725,22 +2725,23 @@ function renderClarification(run, box, inTaskHub = false) {
         box.append(status);
         return;
     }
-    const assistedAction = ['shell', 'browser-site', 'browser-action', 'computer-app', 'computer-action'].includes(q.approvalKind);
+    const shellCommand = q.approvalKind === 'shell' || q.approvalKind === 'environment-shell';
+    const assistedAction = shellCommand || ['browser-site', 'browser-action', 'computer-app', 'computer-action'].includes(q.approvalKind);
     if (assistedAction && run.autoReview && ['reviewing', 'approved'].includes(run.approvalState)) {
         const status = el('div', 'approval-review');
         status.setAttribute('role', 'status');
         status.append(el('p', '', t(run.approvalState === 'approved' ? '已自动放行' : '辅助审批中，无需操作')));
         renderApprovalPurpose(status, q.approvalPurpose, true);
-        if (q.approvalKind === 'shell')
+        if (shellCommand)
             renderApprovalIntent(status, shellApprovalExecutionIntentForUI(run, q));
-        status.append(el('pre', 'approval-command', q.approvalKind === 'shell' ? q.command : q.question));
+        status.append(el('pre', 'approval-command', shellCommand ? q.command : q.question));
         box.append(status);
         return;
     }
-    const card = el('div', q.approvalKind === 'shell' ? 'clarify-card shell-approval-card' : 'clarify-card');
+    const card = el('div', shellCommand ? 'clarify-card shell-approval-card' : 'clarify-card');
     if (q.progressTotal)
         card.append(el('div', 'clarify-progress', t('澄清 {0}/{1}', q.progressCurrent || 1, q.progressTotal)));
-    if (q.approvalKind === 'shell') {
+    if (shellCommand) {
         card.append(el('div', 'clarify-question', t('执行命令前确认')));
         renderApprovalPurpose(card, q.approvalPurpose, true);
         renderApprovalIntent(card, shellApprovalExecutionIntentForUI(run, q));

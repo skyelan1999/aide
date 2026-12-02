@@ -63,7 +63,7 @@ func (a *App) autoDeclineSessionQuestion(task *Task) {
 	s := a.approvalSessionLocked(task)
 	kind := pendingExplicitApprovalKind(task)
 	if s == nil || s.Deleted || kind == "" || !sessionApprovalDenies(s.ApprovalMode) ||
-		s.ApprovalMode == sessionApprovalAssistedReject && task.AutoReview && task.approvalCtx != nil && (kind == "shell" || surfaceApprovalKind(kind)) {
+		s.ApprovalMode == sessionApprovalAssistedReject && task.AutoReview && task.approvalCtx != nil && reviewableApprovalKind(kind) {
 		a.mu.Unlock()
 		return
 	}

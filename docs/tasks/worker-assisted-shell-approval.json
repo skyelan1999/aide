@@ -1,0 +1,72 @@
+{
+  "id": "worker-assisted-shell-approval",
+  "request": "修复 #1075，使用真实子环境目录进行辅助 shell 审批，验证后推送。",
+  "baseline": "8b0bce2fcf3519029866b2a47f4c2828180a8a8f",
+  "initial_status": "",
+  "acceptance": [
+    "子环境 shell 在辅助通过模式中由独立审核器按实际临时目录和沙箱审核。",
+    "回执绑定当前 worker、命令和目录；拒绝、取消或工作区切换后不执行。",
+    "人工模式与普通澄清沿用原有交互。"
+  ],
+  "scope": [
+    "并行本地执行环境的 shell 审批、会话交互、对应回归测试与说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "10X 会话复现子环境命令等待人工确认。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1075"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留串行审批队列，在当前问题的运行时上下文绑定子环境，以真实目录独立审核并记录单次回执。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1075"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在子环境出题时绑定运行中的 worker。审核输入使用子任务描述、真实目录与沙箱，复查父工作区及 worker 的有效性。人工和自动回执共用单次作用域。",
+      "evidence": [
+        "internal/server/execution_environments.go",
+        "internal/server/assisted_approval.go",
+        "internal/server/session_approval.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Linux/arm64 在 race 检测下通过 23 个相关测试及子测试，含真实受限 shell 创建目录、明确拒绝、取消和工作区切换。独立 Chromium 页面验证辅助审批无确认按钮且手动审批不能记住规则。TypeScript 检查通过。",
+      "evidence": [
+        "internal/server/execution_environments_test.go::TestExecutionEnvironmentAssistedShellReview",
+        "internal/server/execution_environments_test.go::TestExecutionEnvironmentApprovalQueueUsesOriginalCWD",
+        "node scripts/task-action-hub.test.cjs",
+        "npm run typecheck"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充临时子环境的审批范围与回执说明，文档链接检查通过。",
+      "evidence": [
+        "docs/architecture/session-approval.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "差异仅包含修复、生成的前端运行文件、测试和说明。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次交付范围为修复分支和 PR。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本次提交，子环境恢复逐条人工确认。",
+  "handoff": "关联 #1075。现有安装的复现与修复版本的隔离验证分别记录；源代码合入和桌面安装包发布分开追踪。"
+}

@@ -390,9 +390,9 @@ func TestExecutionEnvironmentApprovalQueueUsesOriginalCWD(t *testing.T) {
 	second := &App{executionEnvironment: &executionEnvironment{pool: p, id: "second"}}
 	answers := make(chan string, 2)
 	q := json.RawMessage(`{"type":"confirm","approvalKind":"shell","command":"go test ./...","executionIntent":{"cwd":"/private/environment/work"}}`)
-	go func() { answers <- first.environmentQuestion(ctx, q) }()
+	go func() { answers <- first.environmentQuestion(ctx, task, q) }()
 	planAwait(t, "first environment approval", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return task.AnswerCh != nil })
-	go func() { answers <- second.environmentQuestion(ctx, q) }()
+	go func() { answers <- second.environmentQuestion(ctx, task, q) }()
 	a.mu.Lock()
 	question := append(json.RawMessage(nil), task.PendingQuestion...)
 	a.mu.Unlock()
@@ -513,5 +513,103 @@ func TestExecutionEnvironmentDaemonInstancesArePrivate(t *testing.T) {
 		if status.Status != "stopped" {
 			t.Fatal("worker started a parent daemon", status)
 		}
+	}
+}
+
+func TestExecutionEnvironmentAssistedShellReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, decision, answer                             string
+		changeWorkspace, cancelWorker, rejectMode, execute bool
+	}{
+		{name: "approve", decision: "approve", answer: "确认"},
+		{name: "uncertain", decision: "manual", answer: "拒绝"},
+		{name: "workspace changed during review", decision: "approve", answer: "拒绝", changeWorkspace: true},
+		{name: "worker cancelled during review", decision: "approve", answer: "拒绝", cancelWorker: true},
+		{name: "assisted reject only records recommendation", decision: "approve", answer: "拒绝", rejectMode: true},
+		{name: "execute in private directory", decision: "approve", answer: "确认", execute: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.execute {
+				if err := execsandbox.Available(); err != nil {
+					t.Skip(err)
+				}
+				if _, err := os.Stat("/bin/bash"); err != nil {
+					t.Skip("sandbox shell unavailable", err)
+				}
+			}
+			a, task, pool := environmentFixture(t, 2)
+			dir := t.TempDir()
+			work := filepath.Join(dir, "work")
+			if err := os.Mkdir(work, 0700); err != nil {
+				t.Fatal(err)
+			}
+			workerCtx, cancelWorker := context.WithCancel(pool.ctx)
+			defer cancelWorker()
+			var calls atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var request struct{ Messages []Message }
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) < 2 {
+					t.Error("missing review payload")
+					return
+				}
+				var payload struct{ WorkingDirectory, SandboxMode, WorkspaceMode, Command, UserRequest, DelegatedTask string }
+				if err := json.Unmarshal([]byte(request.Messages[1].Content), &payload); err != nil ||
+					payload.WorkingDirectory != work || payload.SandboxMode != "workspace-write" || payload.WorkspaceMode != "local" ||
+					payload.Command != "mkdir reports" || payload.DelegatedTask != "create a reports directory" || !strings.Contains(payload.UserRequest, task.Prompt) || strings.Contains(payload.UserRequest, payload.DelegatedTask) {
+					t.Errorf("wrong worker review scope: %+v", payload)
+				}
+				if tc.cancelWorker {
+					cancelWorker()
+				}
+				if tc.changeWorkspace {
+					a.mu.Lock()
+					a.wsRevision++
+					a.mu.Unlock()
+				}
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: fmt.Sprintf(`{"decision":%q,"risk":"low","withinWorkspace":true,"authorized":true,"reason":"fixture"}`, tc.decision)}}}})
+			}))
+			defer provider.Close()
+			a.settings.Model, a.settings.BaseURL = "test", provider.URL
+			a.settings.SandboxMode = "danger-full-access"
+			task.AutoReview = true
+			a.sessions["plan-session"].ApprovalMode = sessionApprovalAssistedAuto
+			if tc.rejectMode {
+				a.sessions["plan-session"].ApprovalMode = sessionApprovalAssistedReject
+			}
+			child, worker, _, err := pool.newRuntime(dir, work, &executionJob{ctx: workerCtx, result: ExecutionEnvironmentResult{ID: "worker-1", Assignment: "create a reports directory"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer child.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if tc.execute {
+				output, ran := child.approvedShell(ctx, worker, "mkdir reports", 0)
+				if !ran || !planExists(filepath.Join(work, "reports")) || planExists(filepath.Join(a.workPath, "reports")) {
+					t.Fatalf("worker executed=%v output=%q", ran, output)
+				}
+			} else {
+				question := json.RawMessage(`{"type":"confirm","approvalKind":"shell","command":"mkdir reports","executionIntent":{"workingDirectory":"/ignored"}}`)
+				if got := child.awaitUserAnswer(ctx, worker, question); got != tc.answer {
+					t.Fatalf("answer=%q want %q", got, tc.answer)
+				}
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("reviewer calls=%d", calls.Load())
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if len(task.ApprovalReviews) != 1 {
+				t.Fatalf("receipts=%d", len(task.ApprovalReviews))
+			}
+			receipt := task.ApprovalReviews[0]
+			if tc.rejectMode && receipt.Recommendation != "approve" {
+				t.Fatal("missing independent recommendation")
+			}
+			if receipt.Root.ContainerAbs != work || receipt.Root.ID != "worker-1" || receipt.Workspace != task.WorkspaceID || receipt.Kind != environmentShellKind || receipt.Fingerprint == approvalFingerprint("mkdir reports") || (receipt.Status == "approved") != (tc.answer == "确认") {
+				t.Fatalf("incorrect single-use worker receipt: %+v", receipt)
+			}
+		})
 	}
 }

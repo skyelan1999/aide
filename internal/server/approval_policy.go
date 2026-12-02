@@ -108,6 +108,10 @@ func (a *App) broadcastApprovalPolicy() {
 	}
 }
 
+func reviewableApprovalKind(kind any) bool {
+	return kind == "shell" || kind == environmentShellKind || surfaceApprovalKind(kind)
+}
+
 // hasPendingApproval reports whether switching the global reviewer should
 // update this task's visible approval state or schedule a review. Ordinary
 // running/paused work has no approval to review.
@@ -124,7 +128,7 @@ func hasPendingApproval(task *Task) bool {
 	var question struct {
 		Kind string `json:"approvalKind"`
 	}
-	return json.Unmarshal(task.PendingQuestion, &question) == nil && (question.Kind == "shell" || surfaceApprovalKind(question.Kind))
+	return json.Unmarshal(task.PendingQuestion, &question) == nil && reviewableApprovalKind(question.Kind)
 }
 
 func (a *App) changeGlobalApprovalMode(w http.ResponseWriter, enabled bool) {
