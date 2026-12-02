@@ -1,0 +1,67 @@
+{
+  "id": "pdf-font-name-preview-20261202",
+  "request": "Preserve multiword and long unembedded PDF font family names reported by Poppler",
+  "baseline": "274336958ec2f59ee3630b25b15c17995e886b44",
+  "initial_status": "On main 27433695, real Poppler pdffonts reports DejaVu Sans but Aide sends only DejaVu to fontconfig and declines a locally available exact family.",
+  "acceptance": [
+    "Preserve full names with spaces and names wider than the pdffonts display width.",
+    "Use the Poppler type/flag/ref columns to avoid mistaking flags or references for the font name.",
+    "Keep same-family verification and reject malformed inspection rather than selecting unverified originals."
+  ],
+  "scope": [
+    "Server PDF font-list parser, bounded existing preflight, regression tests and preview documentation."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Reproduced a false no-match with a synthetic nonembedded DejaVu Sans PDF, real Poppler and fontconfig.",
+      "evidence": [
+        "Real runtime inspection returned requested DejaVu, family DejaVu Sans, available false."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Parse the known Poppler table structure and preserve the name column.",
+      "evidence": [
+        "Upstream pdffonts.cc: minimum-width name, type and encoding columns, three flags and ref suffix."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Preserve names and fail closed on unrecognized font rows.",
+      "evidence": [
+        "internal/server/pdf_preview.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Parser and real Linux Poppler/fontconfig/PDF raster passed. Isolated AppKit workbench smoke is separate.",
+      "evidence": [
+        "Go linux/arm64 binary, tested inside isolated Aide runtime: TestPDFFontListPreservesMultiwordAndLongNames, TestPDFFontInspectionBoundsAndCancellation and TestPDFOriginalFontRuntime PASS; the last used the previously failing synthetic unembedded DejaVu Sans PDF.",
+        "Original DejaVu Sans fixture SHA-256 12c9c7ad57c7ddd7c87a855d581913554f14fadbafa695105b91b1dd2e5eae6d. Real renderer and fontconfig elected the exact family."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document exact-name matching and PDF.js fallback.",
+      "evidence": [
+        "docs/architecture/dwg-preview.md; python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Design and source changes isolated; only PDF parser/tests and preview documentation tracked. Synthetic test artifacts are ignored.",
+      "evidence": [
+        "git diff --check and python3 scripts/check_docs.py"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No release, push, or deployment in this task.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the focused PDF font-list commit; no data changes or migrations.",
+  "handoff": "Distinct from #1036 standalone macOS guard. No new upload/preview limits, no production restart."
+}
