@@ -57,11 +57,27 @@ func TestToolLoopStopsIdenticalRemoteProbesWithExplanation(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := sess.Runs[0]
-	if run.Status != "completed" || len(run.ToolUses) != 8 {
+	if run.Status != "paused" || !run.CanResume || run.Applied || len(run.ToolUses) != 8 {
 		t.Fatalf("repeat guard status=%s calls=%d", run.Status, len(run.ToolUses))
 	}
 	if !strings.Contains(run.ToolUses[2].Result, "相同工具、参数和结果已出现 3 次") || !strings.Contains(run.Steps[0].Content, "重复 8 次") {
 		t.Fatalf("repeat warning or explanation missing: %s / %s", run.ToolUses[2].Result, run.Steps[0].Content)
+	}
+	// The provider requested twelve probes in one response. Close the batch
+	// in the checkpoint and distinguish skipped calls from executed reads.
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	replies := map[string]string{}
+	for _, m := range a.sessions[s.ID].Runs[0].CheckpointMessages {
+		if m.Role == "tool" {
+			replies[m.ToolCallID] = m.Content
+		}
+	}
+	for i, call := range calls {
+		reply, ok := replies[call.ID]
+		if !ok || strings.HasPrefix(reply, "未执行：") != (i >= 8) {
+			t.Fatalf("incorrect checkpoint at probe %d: %q", i, reply)
+		}
 	}
 }
 

@@ -3525,7 +3525,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
 				}
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
-				return msg, input, nil
+				return msg, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 			}
 		}
 		if parallelReadBatch && ctx.Err() != nil {
