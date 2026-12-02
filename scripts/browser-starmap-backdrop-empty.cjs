@@ -1,0 +1,98 @@
+'use strict';
+// Real workbench backdrop controller and shipped StarMap page; synthetic API.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require(process.env.AIDE_PLAYWRIGHT_MODULE || './browser-runtime/node_modules/playwright');
+const web = path.resolve('internal/server/web');
+const origin = 'https://aide-backdrop-owned.test';
+const workspace = 'Fa12345678901';
+const fixtureToken = 'owned-fixture-backdrop-token';
+const hint = '尚未发现节点，请添加引用或检查工作区';
+const node = id => ({id,kind:'file',name:id+'.go',path:id+'.go',region:'workspace',root:'workspace',text:'fixture',size:7});
+const codeNodes = [node('visible-a'),node('visible-b')];
+const ownerNodes = [node('owner-only')];
+const edge = {from:'visible-a',to:'visible-b',kind:'contains'};
+const data = (revision, nodes, scope) => ({workspace, revision, reset:true, nodes, edges:revision==='Acode'?[edge]:[], sources:[], warnings:[], ...(scope?{scope}:{})});
+const host = `<!doctype html><meta charset="utf-8">
+<style>body{margin:0} main{width:100vw;height:100vh} iframe{position:fixed;top:0;height:100vh;border:0}</style>
+<main><article>Conversation fixture</article></main>
+<script>
+window.aideUI={get:k=>k==='background'?'starlink':undefined,subscribe(){}};
+window.fixtureSnapshot={workspace:'${workspace}',scope:'receipt:1',uses:[]};
+window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
+</script><script src="/workbench-background.js"></script>`;
+
+(async()=>{
+ const browser = await chromium.launch({headless:true,...(process.env.AIDE_CHROMIUM_EXECUTABLE?{executablePath:process.env.AIDE_CHROMIUM_EXECUTABLE}:{})});
+ let releaseCode;
+ try{
+  const context=await browser.newContext({viewport:{width:900,height:700},locale:'zh-CN'});
+  const errors=[],backdropRequests=[];
+  let ownerEmpty=false, codeReady=false;
+  await context.addInitScript(token=>{
+   localStorage.setItem('aide-token',token);
+   const fill=CanvasRenderingContext2D.prototype.fillText;
+   window.fixtureCanvasText=[];
+   CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+    if(this.canvas.id==='sky'&&window.fixtureCanvasText.length<2000)window.fixtureCanvasText.push(String(text));
+    return fill.call(this,text,...args);
+   };
+  },fixtureToken);
+  await context.route(origin+'/**', async route=>{
+   const req=route.request(),url=new URL(req.url());
+   const json=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
+   if(url.pathname==='/fixture.html')return route.fulfill({contentType:'text/html',body:host});
+   if(url.pathname==='/lock-cluster.js')return route.fulfill({contentType:'text/javascript',body:'/* fixture: unlocked */'});
+   if(url.pathname.startsWith('/api/')){
+    assert.equal(req.method(),'GET');
+    assert.equal(req.headers().authorization,'Bearer '+fixtureToken);
+    const isBackdrop=req.frame().url().endsWith('?backdrop=1');
+    if(isBackdrop){
+     assert.equal(url.pathname,'/api/knowledge-map/updates');
+     assert.equal(url.searchParams.get('scope'),'ai');
+     assert.equal(url.searchParams.get('background'),'1');
+     const code=url.searchParams.get('code');backdropRequests.push(code);
+     if(code==='0')return json(data('Adocs',[],'ai'));
+     if(!codeReady)await new Promise(resolve=>{releaseCode=()=>{codeReady=true;resolve();};});
+     return json(data('Acode',codeNodes,'ai'));
+    }
+    if(url.pathname.endsWith('/identity'))return json({workspace,epoch:'fixture',policy:'owner'});
+    if(url.pathname.endsWith('/updates'))return json(data(ownerEmpty?'Mempty':'Mowner',ownerEmpty?[]:ownerNodes));
+    return json({});
+   }
+   const target=path.resolve(web,'.'+url.pathname);
+   if(!target.startsWith(web+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile())return route.fulfill({status:404,body:''});
+   return route.fulfill({path:target});
+  });
+  const conversation=await context.newPage();conversation.on('pageerror',e=>errors.push(e.message));
+  const pendingCode=conversation.waitForRequest(r=>r.url().includes('/updates?scope=ai&background=1&code=1'));
+  await conversation.goto(origin+'/fixture.html',{waitUntil:'load'});
+  await pendingCode;
+  const map=conversation.frames().find(f=>f.url().endsWith('?backdrop=1'));
+  assert.ok(map);
+  await map.waitForFunction(()=>graph.workspace&&cosmicScene&&!cosmicScene.members.length&&lastPaint!==null);
+  assert.equal(await map.evaluate(hint=>window.fixtureCanvasText.includes(hint),hint),false,'standalone help must not paint in the conversation backdrop');
+  assert.ok(await map.evaluate(()=>{const c=document.querySelector('#sky');return c.getContext('2d').getImageData(0,0,1,1).data[3]>0;}),'decorative sky still paints');
+  assert.ok(await conversation.locator('iframe.workbench-starlink-map').evaluate(frame=>frame.inert));
+
+  const owner=await context.newPage();owner.on('pageerror',e=>errors.push(e.message));
+  await owner.goto(origin+'/starmap.html',{waitUntil:'load'});
+  await owner.waitForFunction(()=>nodeByID.has('owner-only'));
+  assert.ok(!await map.evaluate(()=>nodeByID.has('owner-only')),'manual-only owner node must not render in backdrop');
+  assert.deepEqual(backdropRequests,['0','1']);
+  assert.equal(typeof releaseCode,'function');
+  releaseCode();
+  await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'));
+  await conversation.evaluate(({workspace,edge})=>{
+   window.fixtureSnapshot={workspace,scope:'receipt:2',uses:[{tool:'starlink_path',result:JSON.stringify({workspace,revision:'Acode',codeMode:true,found:true,nodes:[{id:'visible-a'},{id:'visible-b'}],steps:[{edge,reversed:false}]})}]};
+   window.AideBackground.syncStarlink();
+  },{workspace,edge});
+  await map.waitForFunction(()=>backdropRoute?.ids.join(',')==='visible-a,visible-b');
+  assert.ok(!await map.evaluate(hint=>window.fixtureCanvasText.includes(hint),hint));
+  ownerEmpty=true;await owner.reload({waitUntil:'load'});
+  await owner.waitForFunction(hint=>window.fixtureCanvasText.includes(hint),hint);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: shipped backdrop canvas remains decorative during empty AI scope; separate manual map and verified AI route remain functional');
+ }finally{releaseCode?.();await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

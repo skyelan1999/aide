@@ -25,6 +25,10 @@ const update=(revision,nodes=[],meta={})=>({workspace:'w',scope:'ai',revision,re
  assert.equal(f.c.graph.nodes[0].id,'real-code-node');assert.equal(f.jobs.size,0);
  const g=fixture([update('doc'),update('code'),update('doc-ready',[{id:'newly-published'}])]);await g.start();await g.advance(0);await g.advance(15000);
  assert.equal(g.c.graph.nodes[0].id,'newly-published');assert.equal(g.jobs.size,0);
+ const staleEmpty=fixture([update('revoked',[],{stale:true}),update('code-ready',[{id:'visible-code-node'}])]);
+ staleEmpty.c.graph={workspace:'w',nodes:[{id:'old-node'}]};staleEmpty.c.backdropCursor='old';
+ await staleEmpty.start();assert.equal(staleEmpty.c.graph.nodes.length,0,'An AI-scoped empty reset must replace the old graph immediately');
+ await staleEmpty.advance(0);assert.equal(staleEmpty.c.graph.nodes[0].id,'visible-code-node');
  const h=fixture([update('foreign',[{id:'not-this-workspace'}],{workspace:'other'})]);await h.start();
  assert.equal(h.c.graph.nodes.length,0);assert.equal(h.jobs.size,0);
  const j=fixture([update('manual',[{id:'not-ai-visible'}],{scope:'manual'})]);await j.start();
