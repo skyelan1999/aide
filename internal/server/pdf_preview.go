@@ -38,6 +38,9 @@ func rasterPDFPage(ctx context.Context, input []byte, page, size int) ([]byte, e
 }
 
 func rasterPDFFile(ctx context.Context, inPath string, page, size int) ([]byte, error) {
+	if err := requireBoundedPreviewRuntime("PDF 兼容预览"); err != nil {
+		return nil, err
+	}
 	converter, err := exec.LookPath("pdftoppm")
 	if err != nil {
 		return nil, dwgError(503, "PDF 兼容预览组件未安装，请更新标准 Aide 构建。")
@@ -237,6 +240,9 @@ func canonicalPDFFont(name string) string {
 }
 
 func runPDFFontTool(ctx context.Context, dir, tool string, args []string, capBytes int64) ([]byte, error) {
+	if err := requireBoundedPreviewRuntime("PDF 字体预览"); err != nil {
+		return nil, err
+	}
 	program, err := exec.LookPath(tool)
 	if err != nil {
 		return nil, dwgError(503, "PDF 字体预览组件不可用。")

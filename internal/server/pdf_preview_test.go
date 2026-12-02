@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,10 @@ func TestPDFFontInspectionRequiresActualFamilyAndPreservesInput(t *testing.T) {
 	dwgWrite(t, a, "font.pdf", input)
 	u := "/api/file/pdf-preview?path=font.pdf&format=fonts"
 	w := request(a, "GET", u, nil)
+	if runtime.GOOS == "darwin" {
+		assertDarwinPreviewUnavailable(t, w)
+		return // Embedded-font PDF.js rendering does not call this native helper.
+	}
 	var result pdfFontInspection
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
 		t.Fatal(w.Code, w.Body.String())
@@ -87,6 +92,9 @@ func TestPDFFontInspectionBoundsAndCancellation(t *testing.T) {
 	}
 	if _, err := parsePDFFontList([]byte(list.String())); err == nil {
 		t.Fatal("font budget bypass")
+	}
+	if runtime.GOOS == "darwin" {
+		return // The parser limit above is portable; cancellation needs a converter.
 	}
 	pdfFakeFontTools(t, "time.sleep(30)", "print('SimSun')")
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
@@ -146,10 +154,12 @@ func TestPDFPreviewAuthorizationBoundsAndReadonly(t *testing.T) {
 	dwgWrite(t, a, "page.pdf", input)
 	u := "/api/file/pdf-preview?path=page.pdf&page=1&size=1024"
 	w := request(a, "GET", u, nil)
-	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "no-store" {
+	if runtime.GOOS == "darwin" {
+		assertDarwinPreviewUnavailable(t, w)
+	} else if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if _, err := png.Decode(bytes.NewReader(w.Body.Bytes())); err != nil {
+	if _, err := png.Decode(bytes.NewReader(w.Body.Bytes())); runtime.GOOS != "darwin" && err != nil {
 		t.Fatal(err)
 	}
 	b, _ := a.workspace.ReadFile("page.pdf")
@@ -183,6 +193,9 @@ func TestPDFPreviewAuthorizationBoundsAndReadonly(t *testing.T) {
 }
 
 func TestPDFPreviewCancellationAndMalformedOutput(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("bounded converter execution requires the Linux Aide backend")
+	}
 	input := []byte("%PDF-1.4\noriginal")
 	pdfFakeRaster(t, "time.sleep(30)")
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
@@ -202,6 +215,9 @@ func TestPDFPreviewCancellationAndMalformedOutput(t *testing.T) {
 }
 
 func TestPDFPreviewSourceRevokedDuringRaster(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("bounded converter execution requires the Linux Aide backend")
+	}
 	a := testApp(t)
 	marker := filepath.Join(t.TempDir(), "started")
 	pdfFakeRaster(t, "pathlib.Path("+fmtPythonString(marker)+").write_text('started');time.sleep(.2)")

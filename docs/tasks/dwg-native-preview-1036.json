@@ -1,0 +1,71 @@
+{
+  "id": "dwg-native-preview-1036",
+  "request": "Fix native macOS converter bootstrap #1036 with fail-closed supported Linux-renderer fallback for bounded DWG and PDF, and verify separately.",
+  "baseline": "e17fdaace208da3ba1fa4cc7e7aa8571752e7fc8",
+  "initial_status": "Issue #1036 open at e17fdaa. macOS ARM64 Python 3.9.6 and 3.12.14 both reject RLIMIT_AS=512 MiB (ValueError); normal macOS desktop connects to a Linux Aide backend.",
+  "acceptance": [
+    "Valid DWG on the standalone macOS Go backend returns 503 with the supported Docker backend or original-download guidance, not a damaged-file error; a converter/launcher marker proves no unbounded execution.",
+    "PDF compatibility raster and font-probe endpoints separately show the same resource-based fallback; embedded-font PDF.js path is unchanged.",
+    "Linux bounded conversion, cancellation, and access checks continue to pass; enforce the inherited address-space limit in a real subprocess."
+  ],
+  "scope": [
+    "Standalone macOS Go backend and existing bounded DWG/PDF subprocess helpers",
+    "Synthetic regression tests and preview operation documentation; no new limit or default runtime change"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Separate unsupported resource-isolation runtime from damaged documents.",
+      "evidence": [
+        "GitHub #1036; maintain the existing limits."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Refuse only the standalone Darwin converter bootstrap where its address-space contract cannot be guaranteed.",
+      "evidence": [
+        "Go runtime gate keeps all Linux conversion arguments and limits unchanged. No workspace widening or unbounded retry."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Shared 503 fallback used by raw/detail DWG and PDF compatibility/font probes.",
+      "evidence": [
+        "Standalone Darwin path fails before exec; normal desktop uses Linux Docker."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Standalone macOS API and separate Linux converter paths exercised headlessly. No desktop/foreground validation or deployment.",
+      "evidence": [
+        "On macOS ARM64 before the change, TestDWGPreviewReadonlyAndLimits and TestPDFPreviewAuthorizationBoundsAndReadonly separately reproduced HTTP 422 for valid conversion fixtures.",
+        "Mac ARM64, Go 1.26.0: go test -mod=vendor ./internal/server -run '^(TestDWGPreview|TestPDFPreview|TestPDFFont|TestPDFOriginalFont)' -count=1 -v passed in 14.172 seconds with Linux-specific expected skips. Native fixture asserts 503, actionable backend guidance and no bootstrap/converter invocation for DWG/raw, DWG/SVG, PDF/raster and PDF/fonts.",
+        "Cross-compiled the changed package's linux/arm64 test binary and ran it in an isolated no-network Aide Docker runtime (image 4f6233373ef7). Linux admission, cancellation, source revocation, direct allocation refusal above the existing address-space limit, actual LibreDWG conversion and actual ezdxf SVG/API passed with LibreDWG 0.14 upstream 2000/Line.dwg.",
+        "Real PDF probe and raster passed separately with Poppler and a synthetic nonembedded Carlito PDF. Initial DejaVu Sans fixture independently exposed pre-existing Linux multiword pdffonts name handling: parser reported DejaVu, so fontconfig's DejaVu Sans was marked unavailable. Not changed in this backend bootstrap scope.",
+        "python3 scripts/check_docs.py and git diff --check passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented distinction between macOS desktop and standalone Darwin Go server; ordinary PDF.js unaffected.",
+      "evidence": [
+        "docs/architecture/dwg-preview.md; scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Only focused preview implementation, tests and docs staged. Synthetic fixtures/test binary held under ignored scratch directory for repeat verification.",
+      "evidence": [
+        "git diff --check; git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No publish, push, merge, install, restart, or deployment in this task.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the focused source commit; no version, storage or process changes were applied.",
+  "handoff": "Keep #1036 open until the standard user entry point is accepted. Linux Docker preview remains the supported rendering path, not an automatic migration."
+}
