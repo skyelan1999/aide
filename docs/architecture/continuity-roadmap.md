@@ -347,7 +347,7 @@ A directed restore-then-edit fixture reproduced the same ownership loss in file 
 
 已保存的发布卡展开后显示发布来源 URL，并将不含凭据、查询参数或片段的 HTTPS 地址作为独立链接打开；禁止窗口 opener 和来源页引用信息。异常或旧记录中的不安全地址保留为普通文本，不能执行。来源入口不改变操作者记录的核验边界。
 
-接口：`POST /api/sessions/{id}/runs/{run}/outcome/releases`，沿用鉴权，载荷为 `{snapshot, receipt}`，请求上限64 KiB。快照不匹配409，最多50条，相同摘要幂等；持久保存失败回滚内存记录。服务器来源、摘要、记录时间不能由导入者指定。字段定义和生成方式见 [发布记录说明](../reviews/release-receipts-20261010.md)。
+接口：`POST /api/sessions/{id}/runs/{run}/outcome/releases`，沿用鉴权，载荷为 `{snapshot, receipt}`。文件选择器分段读取并压缩 JSON 字符串以外的格式空白，不以原始文件的 64 KiB 拒绝导入。接口以资产数、字段长度及 JSON 最坏转义开销计算结构化处理预算，浏览器使用同一预算；它不是项目文件或单个发布资产的上传限额。快照不匹配 409，最多 50 条，相同摘要幂等；持久保存失败回滚内存记录。服务器来源、摘要、记录时间不能由导入者指定。字段定义和生成方式见 [发布记录说明](../reviews/release-receipts-20261010.md)。
 
 ### 自动保存的陈旧回调隔离（2026-10-10，待验收）
 

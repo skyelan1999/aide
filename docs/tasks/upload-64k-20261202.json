@@ -1,0 +1,71 @@
+{
+  "id": "upload-64k-20261202",
+  "request": "不要做各种奇奇怪怪的大小和数量的限制，不想上传文件的时候被卡64KB",
+  "baseline": "e17fdaace208da3ba1fa4cc7e7aa8571752e7fc8",
+  "initial_status": "e17fdaa 干净独立工作树。范围为可复现的 64 KiB 发布记录导入错误；用户实际遇到的入口未知，不能把此次定位称为所有文件上传统一错误。",
+  "acceptance": [
+    "合法 schema-1 发布记录不会因原始 JSON 文件超过 64 KiB 被文件选择器拒绝；可预览、取消或明确确认，UTF-8 和字符串内容原样保留。",
+    "支持大于旧 64 KiB 的合法结构化 API 请求；保留工作区认证、快照、幂等、字段和服务器来源校验。",
+    "阅读原始文件时不在内存保留任意数量格式空白；结构化数据使用从最大合法记录推导且服务端统一公布的有界预算。",
+    "区分普通工作区传输、对话上传/模型附件处理、插件包与 STEP 分块，不把未证实入口称为已修复。"
+  ],
+  "scope": [
+    "成果舱的发布记录浏览器导入、相应 API、局部回归和说明；文件管理与对话上传代码不改。",
+    "不移除字段、权限、预览/模型及系统资源边界，不运行线上部署或原生前台。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "已确认发布记录选择器和 API 有 64 KiB 门槛；这个特殊入口不是通用上传。",
+      "evidence": [
+        "task-outcome.ts 与 task_release_receipts.go 的历史 guard；构造在合法资产字段范围内却超过 64 KiB 的测试请求。",
+        "对话拖放和兼容普通上传经过 legacyLargeUpload 的有界分块；文件面板走可续传分块。每轮发送至模型的附件数、提取及上下文是另一层。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "浏览器逐块保留 JSON 字符串，合并字符串外连续格式空白且保留 token 分隔；共享并公布从合法 schema 推导的紧凑数据预算。",
+      "evidence": [
+        "原始格式空白不会随长度增长额外内存占用，保留同快照确认后写入及服务端字段校验。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "变更限于成果舱导入和 API。",
+      "evidence": [
+        "Go 最坏转义/字段与重复资产业务校验；超过结构化请求预算返回 413；TypeScript 保留按实际快照/当前文件和视图绑定的确认。"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "后台验证分版本记录；精确最终 Go 构建尚待 CI 或负载恢复后再跑。",
+      "evidence": [
+        "最终代码 Node: outcome-request-ownership 与 outcome-pagination 通过；包含原始 300 KB 格式化文件、字符串空格及中文、无自动 POST、非法 token 和结构化超预算。",
+        "中间稿（边界由 256 KiB 常量换为基于 schema 的预算之前）原生 Go: TestBatchUploadHasNoFileCountCap（1001 个文件）、TestBatchUploadHasNoTotalSizeCap（257 MiB）、两项 TestOutcomeRelease 通过。",
+        "中间稿隔离无头 Chromium 用真实 File 文件控件配合模拟 API，验证 300 KB 格式空白/预览/取消/确认/非法 JSON；未做前台、本机用户工作区、真实模型或新版本发布。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "同步发布记录规则并纠正旧上传接口文档。",
+      "evidence": [
+        "python3 scripts/check_docs.py: 594 Markdown、2596 本地链接、JPEG 签名与 FR-01..100 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只提交与本任务有关的源码、生成资产和文档。",
+      "evidence": [
+        "git diff --check；临时依赖链接移除。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "独立本地变更交协调者；未推送或发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回滚对应提交即可；未改数据格式或既有记录。",
+  "handoff": "确认最终 Go 测试 go test -mod=vendor ./internal/server -run TestOutcomeRelease -count=1，以及 TS CI 生成内容；如用户现场报错并非“导入发布记录”，需按实际界面与报错继续定位。"
+}

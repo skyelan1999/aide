@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -42,5 +44,55 @@ func TestOutcomeReleaseAcceptsItsReadSnapshot(t *testing.T) {
 	defer a.mu.Unlock()
 	if len(task.ReleaseReceipts) != 1 || task.ReleaseReceipts[0].Source != "operator_import" || task.ReleaseReceipts[0].RecordedAt == "" {
 		t.Fatal("duplicate import or missing server provenance")
+	}
+}
+
+func TestOutcomeReleaseAcceptsLargerValidJSONEnvelope(t *testing.T) {
+	a := testApp(t)
+	s := createSession(t, a)
+	a.mu.Lock()
+	task := &Task{ID: "run", Mode: "chat", Prompt: "fixture", Status: "completed"}
+	a.sessions[s.ID].Runs = []*Task{task}
+	a.mu.Unlock()
+	base := "/api/sessions/" + s.ID + "/runs/run/outcome"
+	w := request(a, http.MethodGet, base, nil)
+	requireStatus(t, w, http.StatusOK)
+	var outcome struct {
+		Snapshot string
+		Release  struct{ ImportJSONBudget int }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &outcome); err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Release.ImportJSONBudget != releaseReceiptJSONBudget {
+		t.Fatalf("response advertised %d bytes, backend uses %d", outcome.Release.ImportJSONBudget, releaseReceiptJSONBudget)
+	}
+	const baseTag = "v0.1.19.0-RC"
+	const baseURL = "https://example.invalid/"
+	receipt := taskReleaseReceipt{
+		Schema: 1, Tag: baseTag + strings.Repeat("1", taskReleaseMaxTag-len(baseTag)), Commit: strings.Repeat("1", 40),
+		URL: baseURL + strings.Repeat("&", taskReleaseMaxURL-len(baseURL)), ObservedAt: "2026-12-02T00:00:00.123456789+00:00", Deployment: "reported_deployed",
+	}
+	for i := 0; i < taskReleaseMaxArtifacts; i++ {
+		// HTML-safe Go JSON encodes each ampersand as a six-byte escape.
+		receipt.Artifacts = append(receipt.Artifacts, taskReleaseArtifact{
+			Name: strings.Repeat("&", taskReleaseMaxArtifactName-len("00.zip")) + fmt.Sprintf("%02d.zip", i), SHA256: strings.Repeat("2", 64), Bytes: 1,
+		})
+	}
+	envelope := map[string]any{"snapshot": outcome.Snapshot, "receipt": receipt}
+	body, err := json.Marshal(envelope)
+	if err != nil || len(body) <= 64<<10 || len(body) >= releaseReceiptJSONBudget {
+		t.Fatalf("fixture does not cross the old guard: length=%d, err=%v", len(body), err)
+	}
+	requireStatus(t, request(a, http.MethodPost, base+"/releases", envelope), http.StatusOK)
+	envelope["snapshot"] = strings.Repeat("a", releaseReceiptJSONBudget)
+	requireStatus(t, request(a, http.MethodPost, base+"/releases", envelope), http.StatusRequestEntityTooLarge)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(task.ReleaseReceipts) != 1 || len(task.ReleaseReceipts[0].Artifacts) != len(receipt.Artifacts) {
+		t.Fatal("expected one complete receipt and no write for the rejected request")
+	}
+	if task.ReleaseReceipts[0].Artifacts[taskReleaseMaxArtifacts-1] != receipt.Artifacts[taskReleaseMaxArtifacts-1] {
+		t.Fatal("last artifact did not round-trip")
 	}
 }

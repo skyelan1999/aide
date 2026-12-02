@@ -840,23 +840,22 @@
                 receiptFile.click();
             } };
             receiptFile.onchange = async () => {
-                const file = receiptFile.files?.[0];
+                const file = receiptFile.files?.[0], snapshot = data.snapshot;
                 if (!file || !valid() || stale)
                     return;
+                const current = () => valid() && !stale && data.snapshot === snapshot && receiptFile.isConnected && receiptFile.files?.[0] === file;
                 try {
-                    if (file.size > 65536)
-                        throw new Error(t('发布记录超过64 KiB'));
-                    const receipt = JSON.parse(await file.text());
-                    if (!valid() || stale)
+                    const receipt = await readReleaseReceipt(file, data.release.importJSONBudget, current, t);
+                    if (!current())
                         return;
                     const preview = node('div', 'outcome-boundary');
                     preview.append(node('p', '', t('此记录由操作者提供，导入不代表远端发布或生产部署已核验。')), node('pre', '', JSON.stringify(receipt, null, 2)));
                     const confirm = node('button', 'quiet', t('确认导入发布记录')), cancel = node('button', 'quiet', t('取消'));
                     confirm.type = cancel.type = 'button';
                     cancel.onclick = () => preview.remove();
-                    confirm.onclick = async () => { if (!valid() || stale || !preview.isConnected)
+                    confirm.onclick = async () => { if (!current() || !preview.isConnected)
                         return; confirm.disabled = true; try {
-                        await api(base + '/releases', { method: 'POST', body: JSON.stringify({ snapshot: data.snapshot, receipt }) });
+                        await api(base + '/releases', { method: 'POST', body: JSON.stringify({ snapshot, receipt }) });
                         if (valid())
                             await reloadRecords();
                     }
@@ -870,7 +869,7 @@
                     gaps.append(preview);
                 }
                 catch (e) {
-                    if (valid())
+                    if (current())
                         error?.(e.message);
                 }
             };
@@ -902,6 +901,58 @@
             }
         }
         return { close: stop };
+    }
+    // Match the structured JSON allowance in task_release_receipts.go. The
+    // raw file can be larger due to formatting; read it incrementally instead
+    // of retaining unbounded input. Preserve one space between tokens so e.g.
+    // "1 2" does not become "12"; never normalize the contents of a JSON string.
+    async function readReleaseReceipt(file, budget, current, t) {
+        if (!Number.isSafeInteger(budget) || budget <= 0)
+            throw new Error(t("无法读取发布记录的导入预算"));
+        const compact = new Uint8Array(budget), reader = file.stream().getReader();
+        let length = 0, quoted = false, escaped = false, space = false, done = false;
+        function append(byte) {
+            if (length === compact.length)
+                throw new Error(t('发布记录的 JSON 数据超过处理预算'));
+            compact[length++] = byte;
+        }
+        try {
+            while (current()) {
+                const part = await reader.read();
+                if (!current())
+                    return;
+                if (part.done) {
+                    done = true;
+                    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(compact.subarray(0, length)));
+                }
+                for (const byte of part.value) {
+                    // Space, tab, line feed and carriage return are the only JSON whitespace.
+                    if (!quoted && (byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d)) {
+                        if (!space)
+                            append(0x20);
+                        space = true;
+                        continue;
+                    }
+                    space = false;
+                    append(byte);
+                    if (quoted) {
+                        if (escaped)
+                            escaped = false;
+                        else if (byte === 0x5c)
+                            escaped = true;
+                        else if (byte === 0x22)
+                            quoted = false;
+                    }
+                    else if (byte === 0x22)
+                        quoted = true;
+                }
+            }
+        }
+        finally {
+            if (!done)
+                await reader.cancel().catch(() => { });
+            reader.releaseLock();
+        }
     }
     function refreshSession(sessionId) { if (active?.sessionId && (!sessionId || sessionId === active.sessionId))
         return active.refresh?.(); }
