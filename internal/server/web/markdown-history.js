@@ -14,7 +14,7 @@
             suffix++;
         const middleA = n - prefix - suffix, middleB = m - prefix - suffix;
         let ops = Array.from({ length: prefix }, (_, i) => ({ kind: 'equal', before: a[i], after: b[i] }));
-        if (middleA * middleB <= 250000) {
+        if (middleA && middleB && (middleA + 1) * (middleB + 1) <= 250000) {
             const width = middleB + 1, dp = Array.from({ length: middleA + 1 }, () => new Uint32Array(width));
             for (let i = middleA - 1; i >= 0; i--)
                 for (let j = middleB - 1; j >= 0; j--)
@@ -51,18 +51,105 @@
         }
         else {
             for (let i = 0; i < middleA || i < middleB; i++)
-                ops.push({ kind: i < middleA && i < middleB ? 'changed' : i < middleA ? 'removed' : 'added', before: a[prefix + i] || '', after: b[prefix + i] || '' });
+                ops.push({ kind: i < middleA && i < middleB ? 'changed' : i < middleA ? 'removed' : 'added', before: i < middleA ? a[prefix + i] : '', after: i < middleB ? b[prefix + i] : '' });
         }
         for (let i = suffix; i > 0; i--)
             ops.push({ kind: 'equal', before: a[n - i], after: b[m - i] });
+        const budget = { chars: 100000, cells: 600000, parts: 12000 };
+        const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : undefined;
+        for (const op of ops) {
+            if (op.kind === 'changed')
+                op.inline = inlineDiff(op.before, op.after, budget, segmenter);
+        }
         return ops;
     }
-    function renderDiff(pre, ops, side) { for (const op of ops) {
-        const line = document.createElement('span'), text = side === 'before' ? op.before : op.after;
-        line.className = 'md-history-line' + (op.kind === 'equal' ? '' : ' md-history-line-' + (op.kind === 'changed' ? 'changed' : side === 'before' ? 'removed' : 'added'));
-        line.textContent = text || '\u00a0';
-        pre.append(line);
-    } }
+    function graphemes(text, segmenter) {
+        // Keep emoji, combining marks and CJK grapheme clusters intact. Code points
+        // are the compatibility fallback for browsers without Intl.Segmenter.
+        return segmenter ? Array.from(segmenter.segment(text), part => part.segment) : Array.from(text);
+    }
+    function inlineDiff(before, after, budget, segmenter) {
+        const chars = before.length + after.length;
+        // Keep the extra character diff and resulting DOM bounded per row and per
+        // comparison. A skipped row still shows its complete text and line tint.
+        if (before === after || chars > 4096 || chars > budget.chars || !budget.parts)
+            return;
+        budget.chars -= chars;
+        const a = graphemes(before, segmenter), b = graphemes(after, segmenter);
+        let first = 0, tail = 0;
+        while (first < a.length && first < b.length && a[first] === b[first])
+            first++;
+        while (tail < a.length - first && tail < b.length - first && a[a.length - 1 - tail] === b[b.length - 1 - tail])
+            tail++;
+        const n = a.length - first - tail, m = b.length - first - tail;
+        const rows = { before: [], after: [] };
+        const push = (parts, text, changed) => {
+            if (!text)
+                return;
+            const last = parts[parts.length - 1];
+            if (last?.changed === changed)
+                last.text += text;
+            else
+                parts.push({ text, changed });
+        };
+        const equal = (text) => { push(rows.before, text, false); push(rows.after, text, false); };
+        equal(a.slice(0, first).join(''));
+        if (!n || !m) {
+            push(rows.before, a.slice(first, first + n).join(''), true);
+            push(rows.after, b.slice(first, first + m).join(''), true);
+        }
+        else {
+            const width = m + 1, cells = (n + 1) * width;
+            if (cells > 64000 || cells > budget.cells)
+                return;
+            budget.cells -= cells;
+            const dp = new Uint16Array(cells);
+            for (let i = n - 1; i >= 0; i--)
+                for (let j = m - 1; j >= 0; j--) {
+                    dp[i * width + j] = a[first + i] === b[first + j] ? dp[(i + 1) * width + j + 1] + 1 : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+                }
+            let i = 0, j = 0;
+            while (i < n || j < m) {
+                if (i < n && j < m && a[first + i] === b[first + j]) {
+                    equal(a[first + i]);
+                    i++;
+                    j++;
+                }
+                else if (j < m && (i === n || dp[i * width + j + 1] >= dp[(i + 1) * width + j]))
+                    push(rows.after, b[first + j++], true);
+                else
+                    push(rows.before, a[first + i++], true);
+            }
+        }
+        if (tail)
+            equal(a.slice(a.length - tail).join(''));
+        const parts = rows.before.length + rows.after.length;
+        if (parts > budget.parts)
+            return;
+        budget.parts -= parts;
+        return rows;
+    }
+    function renderDiff(pre, ops, side) {
+        for (const op of ops) {
+            const line = document.createElement('span'), text = op[side];
+            line.className = 'md-history-line' + (op.kind === 'equal' ? '' : ' md-history-line-' + (op.kind === 'changed' ? 'changed' : side === 'before' ? 'removed' : 'added'));
+            if (op.inline && text) {
+                for (const part of op.inline[side]) {
+                    if (!part.changed) {
+                        line.append(document.createTextNode(part.text));
+                        continue;
+                    }
+                    const span = document.createElement('span');
+                    span.className = 'md-history-inline md-history-inline-' + (side === 'before' ? 'removed' : 'added');
+                    span.textContent = part.text;
+                    line.append(span);
+                }
+            }
+            else
+                line.textContent = text || '\u00a0';
+            pre.append(line);
+        }
+    }
     function syncComparison(left, right) { let syncing = false; const sync = (source, target) => { if (syncing)
         return; syncing = true; const from = source.scrollHeight - source.clientHeight, to = target.scrollHeight - target.clientHeight; target.scrollTop = from > 0 ? source.scrollTop / from * Math.max(0, to) : 0; requestAnimationFrame(() => { syncing = false; }); }; left.addEventListener('scroll', () => sync(left, right), { passive: true }); right.addEventListener('scroll', () => sync(right, left), { passive: true }); }
     function bind({ button, editor, getContext, api, t, error, isDirty = () => false, onRestored = () => { } }) {
@@ -159,7 +246,7 @@
                                     n.removed++;
                                     n.added++;
                                 } return n; }, { removed: 0, added: 0 });
-                                summary.textContent += ' · −' + counts.removed + ' / +' + counts.added + ' · ' + t('红色为删除，绿色为新增，琥珀色为修改；两侧自动同步滚动。');
+                                summary.textContent += ' · −' + counts.removed + ' / +' + counts.added + ' · ' + t('红色为删除，绿色为新增，琥珀色为修改；两侧自动同步滚动。') + ' ' + t('修改行内，加深的片段是具体变化。');
                             }
                             for (const [label, side] of [[t('历史正文'), 'before'], [t('当前正文'), 'after']]) {
                                 const column = document.createElement('div'), heading = document.createElement('strong'), pre = document.createElement('pre');
