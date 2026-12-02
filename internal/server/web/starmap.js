@@ -331,6 +331,24 @@ function sourceCoverageLabel(source) {
     const status = c.refreshProgress ? '' : c.progressive ? ((c.pending && !c.discoveryBlocked || c.materialPending) ? uiTextStarmap('；分批扫描与复核中，保留上一轮已知节点') : c.reasons?.length ? uiTextStarmap('；本轮队列已结束，仍有未覆盖范围') : uiTextStarmap('；本轮限定范围扫描完成')) : c.reasons?.length ? '' : uiTextStarmap('；限定目录范围内扫描完成');
     return progress + (c.materialPending > 0 ? uiTextStarmap("；{0} 个条目等待复核", c.materialPending) : '') + (c.readPending > 0 ? uiTextStarmap("；{0} 个文件等待内容复核", c.readPending) : '') + (c.readErrors > 0 ? uiTextStarmap("；{0} 个文件正文暂不可读", c.readErrors) : '') + (c.scopePaths?.length ? uiTextStarmap('；索引范围：') + c.scopePaths.join('、') : '') + uiTextStarmap("；文本仅前 {0} KiB；全库总数未统计", c.textBytesPerFile / 1024) + limits + status;
 }
+// Translate server-owned index notes, not source names, file paths or document text.
+function sourceIndexMessage(message) {
+    if (typeof message !== 'string' || window.aideI18n?.language() !== 'en')
+        return message;
+    const exact = uiTextStarmap(message.trim());
+    if (exact !== message.trim())
+        return exact;
+    return message.trim().replace(/(?=部分旧摘要\/消息)/g, '；').split(/；/).map(part => {
+        const note = part.trim();
+        const pending = /^(\d+) 个条目等待分批复核，未复核区域保留上次观察$/.exec(note);
+        if (pending)
+            return uiTextStarmap('{0} 个条目等待分批复核，未复核区域保留上次观察', pending[1]);
+        const unreadable = /^(\d+) 个文件正文暂不可读取，已继续索引其他文件$/.exec(note);
+        if (unreadable)
+            return uiTextStarmap('{0} 个文件正文暂不可读取，已继续索引其他文件', unreadable[1]);
+        return uiTextStarmap(note);
+    }).filter(Boolean).join('; ');
+}
 function nodeSource(n) { const s = sourceByRegion.get(n.region); return { id: s?.id || n.source || n.region, name: s?.name || n.sourceName || fallbackSourceName(n.region), type: s?.type || n.sourceType || (n.region === 'sessions' ? 'session' : ''), state: s?.state || '', message: s?.message || '' }; }
 function nodeSourceLabel(n) { const s = nodeSource(n); return [s.name, s.type ? sourceTypeLabel(s.type) : '', n.format].filter(Boolean).join(' · '); }
 function syncNodeSourceChrome() {
@@ -435,7 +453,7 @@ async function pollLive() {
             liveFailures++;
             stellarLogbook.interrupted();
             if (liveFailures === 1)
-                say(uiTextStarmap('自动同步暂不可用，保留当前星图并稍后重试。'));
+                sayIndexFailure(e, !!cursor, true);
         }
     }
     finally {
@@ -627,7 +645,18 @@ function settlePanels() { for (const [el, a] of panelAnimations) {
         el.hidden = true;
 } panelAnimations.clear(); }
 function openAI() { revealPanel($('ai-body'), true); $('ai-toggle').setAttribute('aria-expanded', 'true'); }
-function say(s) { $('status').textContent = s; }
+let localizedIndexStatus = null;
+function say(s) { localizedIndexStatus = typeof s === 'function' ? s : null; $('status').textContent = localizedIndexStatus ? localizedIndexStatus() : s; }
+function sayIndexFailure(error, hasSnapshot, automatic = false) {
+    const detail = String(error?.message || '');
+    const busy = error?.status === 503 && (detail === '资料更新扫描繁忙；尚无可用的完整快照，请稍后重试' || detail === '资料更新扫描繁忙；保留当前星图，稍后重试');
+    if (busy)
+        say(() => uiTextStarmap(hasSnapshot ? '索引扫描繁忙 · 正在显示已有星图，将自动重试。' : '索引扫描繁忙 · 当前索引视图尚无快照，将自动重试。'));
+    else if (automatic)
+        say(() => uiTextStarmap('自动同步暂不可用，保留当前星图并稍后重试。'));
+    else
+        say(() => uiTextStarmap(detail));
+}
 // @ts-expect-error -- 独立页面脚本；api 仅在星图页面加载，与 mobile-capture 不同页
 async function api(p, options = {}) { const r = await fetch('/api/knowledge-map' + p, { ...options, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } }); const d = await r.json(); if (!r.ok) {
     window.AideCrash?.reportServer(d);
@@ -2963,7 +2992,7 @@ function syncGraphChrome() {
         button.dataset.count = r ? String(s.nodeCount) : String(graph.nodes.length);
         button.lastChild.textContent = r ? state : uiTextStarmap('已索引节点，非文件总数');
         button.lastChild.hidden = false;
-        button.title = r ? [s.name, meta, uiTextStarmap('来源 #') + s.id, sourceCoverageLabel(s), s.message].filter(Boolean).join(' · ') : uiTextStarmap('查看全部已索引来源');
+        button.title = r ? [s.name, meta, uiTextStarmap('来源 #') + s.id, sourceCoverageLabel(s), sourceIndexMessage(s.message)].filter(Boolean).join(' · ') : uiTextStarmap('查看全部已索引来源');
         button.setAttribute('aria-label', r ? s.name + '，' + meta + uiTextStarmap('，来源 ') + s.id : s.name);
         button.setAttribute('aria-pressed', String(region === r));
         keep.add(button);
@@ -2985,7 +3014,7 @@ function syncGraphChrome() {
         item.classList.toggle('source-current', s.region === region);
         item.children[0].textContent = s.name;
         item.children[1].textContent = uiTextStarmap("{0} · {1} · {2} 颗星 · 来源 #{3}", sourceTypeLabel(s.type), s.detached ? uiTextStarmap('已移除') : sourceStateLabel(s.state), s.nodeCount, s.id) + (s.region === region ? uiTextStarmap(' · 当前筛选') : '');
-        item.children[2].textContent = [sourceCoverageLabel(s), s.message].filter(Boolean).join('。') || (s.type === 'mcp' ? uiTextStarmap('仅已保存的工具名称与说明；不调用工具，也不读取工具执行结果。') : s.state === 'ready' && !s.nodeCount ? uiTextStarmap('当前来源尚无可索引节点。') : '');
+        item.children[2].textContent = [sourceCoverageLabel(s), sourceIndexMessage(s.message)].filter(Boolean).join(' · ') || (s.type === 'mcp' ? uiTextStarmap('仅已保存的工具名称与说明；不调用工具，也不读取工具执行结果。') : s.state === 'ready' && !s.nodeCount ? uiTextStarmap('当前来源尚无可索引节点。') : '');
         item.children[2].hidden = !item.children[2].textContent;
         retained.add(item);
         if (catalog.children[i] !== item)
@@ -3101,7 +3130,7 @@ function applyLiveUpdate(update, initial = false) {
         search();
         const progress = progressiveSummary(graph);
         if (progress)
-            say(progress);
+            say(() => progressiveSummary(graph));
         return;
     }
     const incoming = new Map(update.nodes.map((n) => [n.id, n])), removed = new Set(update.removedNodes || []), oldNodes = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -3150,7 +3179,7 @@ function applyLiveUpdate(update, initial = false) {
     graph.code = update.code;
     syncGraphChrome();
     if (!changed.length && !removed.size && !edgesChanged) {
-        say(progressiveSummary(graph) || (update.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : uiTextStarmap('已同步')));
+        say(() => progressiveSummary(graph) || (update.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : uiTextStarmap('已同步')));
         if (!cosmicScene?.members.length)
             redraw();
         return;
@@ -3228,7 +3257,7 @@ function applyLiveUpdate(update, initial = false) {
         renderCodeInsight(selected);
     }
     liveAnimationUntil = motion ? now + (added.length ? Math.min(added.length - 1, 20) * 32 + 680 : 380) : 0;
-    say(progressiveSummary(graph) || (update.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : uiTextStarmap('已同步')) + (added.length ? ' · ' + added.length + uiTextStarmap(' 颗新星') : '') + (removed.size ? ' · ' + removed.size + uiTextStarmap(' 个节点移出') : '') + (changed.length > added.length ? ' · ' + (changed.length - added.length) + uiTextStarmap(' 个节点更新') : ''));
+    say(() => progressiveSummary(graph) || (update.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : uiTextStarmap('已同步')) + (added.length ? ' · ' + added.length + uiTextStarmap(' 颗新星') : '') + (removed.size ? ' · ' + removed.size + uiTextStarmap(' 个节点移出') : '') + (changed.length > added.length ? ' · ' + (changed.length - added.length) + uiTextStarmap(' 个节点更新') : ''));
     redraw();
 }
 async function load() {
@@ -3268,7 +3297,7 @@ async function load() {
             applyLiveUpdate({ ...cached.graph, workspace: cached.workspace, revision: cached.revision, reset: true, removedNodes: [], removedEdges: [] }, graph.workspace !== cached.workspace);
             generation = graphGeneration;
             liveCursor = cached.revision;
-            say(uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));
+            say(() => uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));
         }
         const update = await api('/updates?background=1&code=' + (mode ? '1' : '0') + (liveCursor ? '&cursor=' + encodeURIComponent(liveCursor) : ''), { signal: loadAbort.signal });
         if (locked || generation !== graphGeneration || mode !== codeView)
@@ -3321,13 +3350,13 @@ async function load() {
         liveFailures = 0;
         scheduleGraphCache();
         if (update.stale)
-            say(uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
+            say(() => uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
     }
     catch (e) {
         if (!locked && e.name !== 'AbortError') {
             liveFailures++;
             stellarLogbook.interrupted();
-            say(e.message);
+            sayIndexFailure(e, !!liveCursor);
         }
     }
     finally {
@@ -3694,8 +3723,10 @@ function setLocked(value) {
     knowledgeTimeline.lock(value);
     if (value)
         stellarLogbook.lock();
-    if (value)
+    if (value) {
         clearEvidencePath(uiTextStarmap('星图已锁定。'), true);
+        say(() => uiTextStarmap('星图已锁定。'));
+    }
     if (value) {
         clearTimeout(recoveryTimer);
         clearTimeout(cacheWriteTimer);
@@ -3817,6 +3848,9 @@ window.addEventListener('aide:language', () => {
     syncMotion();
     syncCodeView();
     syncGraphChrome();
+    syncCosmicNav();
+    if (localizedIndexStatus)
+        $('status').textContent = localizedIndexStatus();
     if (selected)
         select(selected, false);
     if (retrievalMode() === 'nodes')
