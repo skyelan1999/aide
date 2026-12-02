@@ -27,6 +27,16 @@ python3 scripts/benchmarks/run-workspace-drill-api.py /path/to/candidate-aide --
 
 [2026-12-02 的 3 轮集成样本](../reviews/2026-12-02/workspace-drill-api.json)：约 25 MiB 历史。首次进程就绪 911.1 ms，后两次 518.2/513.9 ms；12 条历史首屏 API 4.7–20.5 ms；9 次切换 API 加文件树与目标文件读取 32.1–55.1 ms，原始摘要未变。这是单机隔离观察，不设性能门槛，也不等同浏览器 UI 耗时。
 
+## 浏览器流式滚动冒烟
+
+在准备好 Playwright、Chromium 和 OpenSSL 的开发环境执行：
+
+```sh
+python3 scripts/benchmarks/run-workspace-drill-stream.py /path/to/candidate-aide
+```
+
+可用 `AIDE_PLAYWRIGHT_MODULE` 和 `AIDE_CHROMIUM_PATH` 指定已有依赖。运行器启动自有的回环 Aide 和确定性模拟提供商，浏览器只访问该实例。它验证 EventSource 真实流、滚回历史不跳位、回底后跟随和最终正文落盘；不测真实提供商、帧延迟或 1X/10X。[本次样本](../reviews/2026-12-02/workspace-drill-stream.json)中流式期间位置保持 9040 px，回底距底部 0 px，最终正文完整落盘。此坐标是单次正确性证据，不是速度基准。
+
 ## 四个检查
 
 | 项目 | 统一计时端点 | 验收与证据 |

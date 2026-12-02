@@ -34,16 +34,18 @@
       "evidence": [
         "scripts/benchmarks/prepare-workspace-drill.py",
         "scripts/benchmarks/test-prepare-workspace-drill.py",
-        "scripts/benchmarks/run-workspace-drill-api.py"
+        "scripts/benchmarks/run-workspace-drill-api.py",
+        "scripts/benchmarks/run-workspace-drill-stream.py"
       ]
     },
     "verification": {
       "status": "pass",
-      "summary": "夹具测试及 3 次真实 Aide 隔离 API：进程就绪、合成历史分页、A/B/A 切换、原件摘要；未运行带真实 SSE 的滚动演练和真实模型。",
+      "summary": "三次隔离 API 回归和一次真实 Aide 浏览器 SSE 冒烟；历史分页、切换、原始摘要、滚动锚点及最终正文落盘通过。未测帧延迟、1X/10X 或真实提供商。",
       "evidence": [
         "可重复摘要、真实文件字节计数、完成轮次与首末标记、工作区哨兵、不覆盖已有目录。",
-        "第一版在高负载时只跑夹具测试；本次独立运行器补测上述 API，未测浏览器 SSE 或 provider。",
-        "docs/reviews/2026-12-02/workspace-drill-api.json"
+        "隔离运行器使用本机回环，不读取真实历史或接入真实提供商。",
+        "docs/reviews/2026-12-02/workspace-drill-api.json",
+        "docs/reviews/2026-12-02/workspace-drill-stream.json"
       ]
     },
     "documentation": {
@@ -70,5 +72,5 @@
   },
   "release_authorization": "",
   "rollback": "仅开发测试及文档，可单提交回退。",
-  "handoff": "API 已有可复跑样本。下一步在隔离的本地模拟提供商中补流式滚动和 1X/10X；真实模型调用另行获准。"
+  "handoff": "API 和模拟提供商的真实浏览器 SSE 已有可复跑样本；下一步测 1X/10X 并记录多轮帧间隔；真实模型调用另行获准。"
 }

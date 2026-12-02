@@ -1,0 +1,22 @@
+{
+  "SSE": "pass",
+  "streamObserved": true,
+  "oldScroll": 9040,
+  "oldScrollDuringStream": 9040,
+  "followBottomGap": 0,
+  "completion": "completed",
+  "fullTextPersisted": true,
+  "network": "isolated mock provider only",
+  "sourceCommit": "eda27dbf2959193976ecb1d1a02c3809e44e8061",
+  "samples": 1,
+  "fixture": {
+    "sessions": 24,
+    "turnsPerSession": 64,
+    "historyBytes": 26034231
+  },
+  "viewport": {
+    "width": 1280,
+    "height": 850
+  },
+  "scope": "Chromium over pinned loopback HTTPS; deterministic local provider; no timing metric"
+}
