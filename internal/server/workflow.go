@@ -238,6 +238,8 @@ type Task struct {
 	Files                []Change             `json:"files"`
 	WithdrawnProposals   []proposalWithdrawal `json:"withdrawnProposals,omitempty"`
 	FileAudit            *groupedFileAudit    `json:"fileAudit,omitempty"`
+	FileAppliedFrom      string               `json:"fileAppliedFrom,omitempty"`
+	FileApplyFollowupID  string               `json:"fileApplyFollowupId,omitempty"`
 	Commands             []string             `json:"commands"`
 	Error                string               `json:"error,omitempty"`
 	Failures             int                  `json:"failures,omitempty"` // 工具失败累计次数（失败反馈循环）
@@ -1945,8 +1947,15 @@ func (a *App) applyTaskWithGuard(w http.ResponseWriter, r *http.Request, guard f
 	}
 }
 
+// applyTaskGuarded is the internal approved route (review, recommendation,
+// full-auto or an exact remembered approval). Manual HTTP approval calls
+// applyTaskAudited directly and does not start a continuation.
 func (a *App) applyTaskGuarded(w http.ResponseWriter, r *http.Request, guard func(*Task) error) {
-	a.applyTaskAudited(w, r, "", 0, guard)
+	response := &fileApplyFollowupResponse{ResponseWriter: w}
+	a.applyTaskAudited(response, r, "", 0, guard)
+	if response.status == http.StatusOK {
+		a.continueSuccessfulFileApply(r.PathValue("id"), r.PathValue("run"))
+	}
 }
 
 func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot string, revision int, guard func(*Task) error) {
@@ -6121,9 +6130,11 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	a.mu.Unlock()
 	a.publishStream(task.ID, streamEvent{Event: "clarification", Question: string(question)})
 	a.autoDeclineSessionQuestion(task)
-	go a.autoAnswerFullApproval(task)
-	go a.reviewPendingCommand(task)
-	go a.reviewPendingSurfaceAction(task)
+	if task.FileAppliedFrom == "" {
+		go a.autoAnswerFullApproval(task)
+		go a.reviewPendingCommand(task)
+		go a.reviewPendingSurfaceAction(task)
+	}
 	var answer string
 	waitStarted := time.Now()
 	select {

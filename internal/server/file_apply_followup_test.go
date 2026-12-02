@@ -1,0 +1,289 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func newFileApplyFollowupFixture(a *App, mode string) (*Session, *Task) {
+	task := &Task{ID: "source-run", Mode: "chat", Model: "test", Prompt: "Create saved.txt and verify it; draft a report if needed.",
+		Status: "awaiting_approval", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(),
+		Files:      []Change{{Path: "saved.txt", Content: "verified bytes"}},
+		AutoReview: mode == sessionApprovalAssistedAuto,
+	}
+	s := &Session{ID: "apply-followup", ApprovalMode: mode, Runs: []*Task{task},
+		Messages: []Message{{Role: "user", Content: task.Prompt, SourceRunID: task.ID}}}
+	a.sessions[s.ID] = s
+	return s, task
+}
+
+func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string) *Task {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		a.mu.Lock()
+		if len(session.Runs) == 2 && session.Runs[1].Status == wanted {
+			out := *session.Runs[1]
+			a.mu.Unlock()
+			return &out
+		}
+		a.mu.Unlock()
+		time.Sleep(time.Millisecond * 10)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var stat []string
+	for _, run := range session.Runs {
+		stat = append(stat, run.Status+":"+run.Error)
+	}
+	t.Fatalf("missing continuation status %s: %v", wanted, stat)
+	return nil
+}
+
+func TestFileApplyFollowupReadsSavedBytesAndKeepsNewProposalManual(t *testing.T) {
+	a := testApp(t)
+	provider := newToolProvider(t, []func() (string, []ToolCall){
+		func() (string, []ToolCall) {
+			return "", []ToolCall{readCall("read_file", `{"path":"saved.txt"}`)}
+		},
+		func() (string, []ToolCall) {
+			call := readCall("write_file", `{"path":"report.txt","content":"new reviewable proposal"}`)
+			call.ID = "call-2"
+			return "", []ToolCall{call}
+		},
+		func() (string, []ToolCall) { return "Saved file verified; proposed a report.", nil },
+	})
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, task := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+	a.reviewPendingFiles(context.Background(), task)
+	child := waitFileApplyFollowup(t, a, s, "awaiting_approval")
+	if child.FileAppliedFrom != task.ID || child.AutoReview || child.Applied || len(child.Files) != 1 ||
+		child.Files[0].Path != "report.txt" || child.Files[0].Applied {
+		t.Fatalf("unsafe follow-up result: %+v", child)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.workPath, "saved.txt")); err != nil || string(b) != "verified bytes" {
+		t.Fatalf("original patch not applied: %q %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(a.workPath, "report.txt")); !os.IsNotExist(err) {
+		t.Fatalf("follow-up proposal auto-applied: %v", err)
+	}
+	foundReceipt, foundRead := false, false
+	for _, messages := range provider.snapshotRequests() {
+		for _, m := range messages {
+			if m.Role == "user" && strings.Contains(m.Content, "approved_files_applied_and_verified") &&
+				strings.Contains(m.Content, hash([]byte("verified bytes"))) && strings.Contains(m.Content, "saved.txt") && !strings.Contains(m.Content, "verified bytes") {
+				foundReceipt = true
+			}
+			if m.Role == "tool" && strings.Contains(m.Content, "verified bytes") {
+				foundRead = true
+			}
+		}
+	}
+	if !foundReceipt || !foundRead {
+		t.Fatalf("model did not receive separate apply receipt and tool read: receipt=%v read=%v", foundReceipt, foundRead)
+	}
+	a.startFileApplyFollowup(s.ID, task.ID) // duplicated signal must never dispatch again
+	a.mu.Lock()
+	if len(s.Runs) != 2 || task.FileApplyFollowupID != child.ID || task.Status != "completed" {
+		count := len(s.Runs)
+		a.mu.Unlock()
+		t.Fatalf("follow-up was duplicated or changed source status: %d", count)
+	}
+	foundSystem := false
+	for _, step := range task.Steps {
+		if step.Name == "file_application_receipt" && strings.Contains(step.Content, "读回一致") {
+			foundSystem = true
+		}
+	}
+	a.mu.Unlock()
+	if !foundSystem {
+		t.Fatal("full-auto missing verified system receipt")
+	}
+	modelRequests := len(provider.snapshotRequests())
+	a.Close()
+	restarted, err := New(a.workPath, a.reference.Name(), a.dataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	restarted.startFileApplyFollowup(s.ID, task.ID)
+	restarted.mu.Lock()
+	restored := restarted.sessionLocked(s.ID)
+	count, linked := len(restored.Runs), restored.Runs[0].FileApplyFollowupID
+	restarted.mu.Unlock()
+	if count != 2 || linked != child.ID || len(provider.snapshotRequests()) != modelRequests {
+		t.Fatal("persisted reservation did not survive restart")
+	}
+}
+
+func TestFileApplyFollowupDoesNotRunForDeniedStaleFailedOrManualApply(t *testing.T) {
+	for _, scenario := range []string{"denied", "stale", "failed", "manual", "manual in assisted mode", "readback changed", "stopped before follow-up", "newer run active", "switched to assisted reject", "switched to reject all"} {
+		t.Run(scenario, func(t *testing.T) {
+			a := testApp(t)
+			var requests atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"deny","risk":"high","withinWorkspace":true,"authorized":false,"reason":"fixture rejects"}`}}}})
+			}))
+			defer provider.Close()
+			a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+			mode := sessionApprovalFullAuto
+			if scenario == "denied" || scenario == "manual in assisted mode" {
+				mode = sessionApprovalAssistedAuto
+			}
+			if scenario == "manual" {
+				mode = ""
+			}
+			s, task := newFileApplyFollowupFixture(a, mode)
+			apply := func(code int) {
+				requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/apply", nil), code)
+			}
+			switch scenario {
+			case "denied":
+				a.reviewPendingFiles(context.Background(), task)
+			case "stale":
+				if err := os.WriteFile(filepath.Join(a.workPath, "saved.txt"), []byte("someone else's file"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				apply(409)
+			case "failed":
+				a.settings.SandboxMode = "read-only"
+				apply(403)
+			case "manual", "manual in assisted mode":
+				apply(200)
+			case "newer run active":
+				if err := os.WriteFile(filepath.Join(a.workPath, "saved.txt"), []byte(task.Files[0].Content), 0644); err != nil {
+					t.Fatal(err)
+				}
+				task.Applied, task.Files[0].Applied, task.Status = true, true, "completed"
+				s.Runs = append(s.Runs, &Task{ID: "newer", Status: "running"})
+				a.startFileApplyFollowup(s.ID, task.ID)
+			case "switched to assisted reject", "switched to reject all":
+				if err := os.WriteFile(filepath.Join(a.workPath, "saved.txt"), []byte(task.Files[0].Content), 0644); err != nil {
+					t.Fatal(err)
+				}
+				task.Applied, task.Files[0].Applied, task.Status = true, true, "completed"
+				s.ApprovalMode = sessionApprovalAssistedReject
+				if scenario == "switched to reject all" {
+					s.ApprovalMode = sessionApprovalRejectAll
+				}
+				a.startFileApplyFollowup(s.ID, task.ID)
+			case "stopped before follow-up":
+				if err := os.WriteFile(filepath.Join(a.workPath, "saved.txt"), []byte(task.Files[0].Content), 0644); err != nil {
+					t.Fatal(err)
+				}
+				task.Applied, task.Files[0].Applied, task.Status, task.StopRequested = true, true, "completed", true
+				a.startFileApplyFollowup(s.ID, task.ID)
+			case "readback changed":
+				if err := os.WriteFile(filepath.Join(a.workPath, "saved.txt"), []byte("different after application"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				task.Applied, task.Files[0].Applied, task.Status = true, true, "completed"
+				a.startFileApplyFollowup(s.ID, task.ID)
+			}
+			a.Close() // drain registered continuations before observing effects.
+			expected := int32(0)
+			if scenario == "denied" {
+				expected = 1
+			}
+			wantRuns := 1
+			if scenario == "newer run active" {
+				wantRuns = 2
+			}
+			if requests.Load() != expected || len(s.Runs) != wantRuns {
+				t.Fatalf("unexpected model follow-up/review: requests=%d runs=%d", requests.Load(), len(s.Runs))
+			}
+			if scenario == "denied" || scenario == "failed" {
+				if _, err := os.Stat(filepath.Join(a.workPath, "saved.txt")); !os.IsNotExist(err) {
+					t.Fatalf("wrote after denied/failed: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestFileApplyFollowupAssistedApprovalDoesNotCarryOverToTestCommand(t *testing.T) {
+	a := testApp(t)
+	var reviewerRequests, continuationRequests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Messages []Message `json:"messages"`
+			Tools    []any     `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		var out Message
+		out.Role = "assistant"
+		if len(in.Tools) == 0 {
+			isReview := false
+			for _, m := range in.Messages {
+				if m.Role == "system" && strings.Contains(m.Content, "本次待审对象是 files 提案") {
+					isReview = true
+				}
+			}
+			if isReview {
+				reviewerRequests.Add(1)
+				out.Content = `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"exact authorized file"}`
+			} else {
+				out.Content = "Fixture subject"
+			}
+		} else {
+			switch continuationRequests.Add(1) {
+			case 1:
+				found := false
+				for _, m := range in.Messages {
+					if strings.Contains(m.Content, "approved_files_applied_and_verified") {
+						found = true
+					}
+				}
+				if !found {
+					t.Error("missing verified application result after assisted approval")
+				}
+				out.ToolCalls = []ToolCall{readCall("run_shell", `{"command":"touch unauthorized.txt"}`)}
+			default:
+				out.Content = "File was saved; the additional shell operation was declined."
+			}
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": out}}})
+	}))
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, original := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	a.reviewPendingFiles(context.Background(), original)
+	paused := waitFileApplyFollowup(t, a, s, "awaiting_clarification")
+	if paused.ApprovalState != "manual" || paused.AutoReview || continuationRequests.Load() < 1 || reviewerRequests.Load() != 1 {
+		t.Fatalf("a follow-up shell command did not stay in normal explicit approval: %#v (%d/%d)", paused.ApprovalState, reviewerRequests.Load(), continuationRequests.Load())
+	}
+	if _, err := os.Stat(filepath.Join(a.workPath, "unauthorized.txt")); !os.IsNotExist(err) {
+		t.Fatalf("unapproved follow-up wrote: %v", err)
+	}
+	var question struct {
+		QuestionID    string `json:"questionId"`
+		ApprovalRound string `json:"approvalRound"`
+	}
+	if err := json.Unmarshal(paused.PendingQuestion, &question); err != nil {
+		t.Fatal(err)
+	}
+	route := "/api/sessions/" + s.ID + "/runs/" + paused.ID + "/answer"
+	requireStatus(t, request(a, "POST", route, map[string]any{"answer": "拒绝", "questionId": question.QuestionID, "round": question.ApprovalRound}), 200)
+	waitFileApplyFollowup(t, a, s, "completed")
+	if continuationRequests.Load() < 2 || reviewerRequests.Load() != 1 {
+		t.Fatalf("unexpected follow-up request count: %d/%d", continuationRequests.Load(), reviewerRequests.Load())
+	}
+	if _, err := os.Stat(filepath.Join(a.workPath, "unauthorized.txt")); !os.IsNotExist(err) {
+		t.Fatalf("declined command wrote: %v", err)
+	}
+}

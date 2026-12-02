@@ -273,6 +273,12 @@ function setupGlobalEvents() {
       scheduleSessionsRefresh();window.AideManagement?.refresh();
       try{const changed=JSON.parse(event.data);if(typeof changed.sessionId==='string'){window.AideTaskOutcome?.refreshSession(changed.sessionId);if(state.session?.kind==='assistant'&&changed.sessionId===state.session.id)void refreshAssistantResults();}}catch{}
     });
+    sessionsEv.addEventListener('file-apply-followup', (event: MessageEvent) => {
+      try {
+        const d = JSON.parse(event.data);
+        if (d.sessionId && d.sessionId === state.session?.id) refreshSessionSoon();
+      } catch (_) {}
+    });
     sessionsEv.addEventListener('output-rate', (event?: any) => {
       let d: any; try { d = JSON.parse(event.data); } catch { return; }
       if (!d.sessionId || d.sessionId !== state.session?.id) return;
@@ -1555,7 +1561,10 @@ function refreshSessionSoon() {
   refreshSoonTimer = setTimeout(action(async () => {
     const id = state.session?.id; if (!id||!current()) return;
     const s = await getSessionWindow(id); if (state.session?.id !== id||!current()) return;
+    const known = new Set((state.session?.runs || []).map((r: any) => r.id));
+    const newLive = (s.runs || []).some((r: any) => ['running', 'awaiting_clarification'].includes(r.status) && !known.has(r.id));
     if (adoptSessionIfChanged(s)) renderSession();
+    if (newLive) schedulePoll();
   }), 250);
 }
 function schedulePoll() {
