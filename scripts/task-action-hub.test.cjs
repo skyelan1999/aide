@@ -11,7 +11,7 @@ class Node {
 const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id)};
 const run={id:'r',prompt:'生成汽车模型',status:'awaiting_clarification',pendingQuestion:{type:'confirm',approvalKind:'shell',command:'printf safe\n'.repeat(200),approvalPurpose:{goal:'校验车身模型的关键尺寸',reason:'确认图纸要求的轴距已经实现'},questionId:'q1',approvalRound:'round1'}};
 const state={session:{id:'s',runs:[run]},runPhase:{}};let calls=[];
-const ctx={state,$,el:(...a)=>new Node(...a),t:(s,...a)=>s.replace(/\{(\d+)\}/g,(_,i)=>a[i]),document:{querySelectorAll:()=>[]},composerControlRun:()=>state.session?.runs[0],clarificationSubmissions:new Set(),toast(){},refreshSessionSoon(){},schedulePoll(){},refreshConfig:async()=>{},api:async(path,args)=>calls.push({path,body:JSON.parse(args.body)})};vm.createContext(ctx);vm.runInContext(['shellApprovalExecutionIntentForUI','renderApprovalPurpose','renderApprovalIntent','approvalValidityPicker','renderClarification','syncTaskActionHub'].map(fn).join('\n'),ctx);
+const ctx={state,$,el:(...a)=>new Node(...a),t:(s,...a)=>s.replace(/\{(\d+)\}/g,(_,i)=>a[i]),document:{querySelectorAll:()=>[]},composerControlRun:()=>state.session?.runs[0],clarificationSubmissions:new Set(),toast(){},refreshSessionSoon(){},schedulePoll(){},refreshConfig:async()=>{},api:async(path,args)=>calls.push({path,body:JSON.parse(args.body)})};vm.createContext(ctx);vm.runInContext(['currentSessionApprovalMode','sessionApprovalDenies','shellApprovalExecutionIntentForUI','renderApprovalPurpose','renderApprovalIntent','approvalValidityPicker','renderClarification','syncTaskActionHub'].map(fn).join('\n'),ctx);
 const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]);
 (async()=>{
  const history=new Node();ctx.renderClarification(run,history);assert.equal(all(history,'button').length,1);assert.equal(all(history,'pre').length,0,'history is a locator, not duplicate actions');
@@ -41,5 +41,22 @@ const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]
    await buttons.find(b=>b.textContent===label).onclick();
    assert.equal(calls.at(-1).body.answer,answer);assert.equal(calls.at(-1).body.questionId,'site-'+answer);
  }
+ const neverPost=calls.length;
+ run.pendingQuestion={type:'confirm',approvalKind:'computer-app',question:'允许 TextEdit？',app:'TextEdit',appRule:'bundle:com.apple.TextEdit',questionId:'new-scope',approvalRound:'5'};
+ state.session.approvalMode='';
+ ctx.syncTaskActionHub(run);
+ const cachedAllow=all(slot,'button').find(b=>b.textContent==='仅本次允许');
+ assert(cachedAllow,'normal policy still exposes its manual control');
+ for(const [mode, status] of [['assisted_reject','辅助审核仅留痕，本次操作不会放行'],['reject_all','当前会话拒绝所有审批，不执行此操作']]){
+   state.session.approvalMode=mode;
+   await cachedAllow.onclick();
+   assert.equal(calls.length,neverPost,'old manual controls cannot submit after entering a reject mode');
+   ctx.syncTaskActionHub(run);
+   assert.deepEqual(all(slot,'button'),[],'only changing the policy invalidates cached manual controls');
+   assert(all(slot,'p').some(n=>n.textContent===status));
+ }
+ run.pendingQuestion={type:'input',question:'Which file?',questionId:'clarify',approvalRound:'6'};
+ ctx.syncTaskActionHub(run);
+ assert(all(slot,'input').length===1 && all(slot,'button').some(b=>b.textContent==='发送'),'ordinary clarification still has an answer action');
  console.log('Task action hub PASS: unique decision UI, exact command, stable disclosure, scoped approval, dedupe, session switch and live activity');
 })().catch(e=>{console.error(e);process.exitCode=1});

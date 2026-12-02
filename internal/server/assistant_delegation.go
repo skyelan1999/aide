@@ -45,6 +45,7 @@ func (a *App) refreshAssistantReviewsLocked() {
 			}
 			if hasPendingApproval(task) {
 				go func(t *Task) {
+					a.autoDeclineSessionQuestion(t)
 					a.autoAnswerFullApproval(t)
 					a.reviewPendingCommand(t)
 					a.reviewPendingSurfaceAction(t)

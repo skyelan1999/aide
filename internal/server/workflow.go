@@ -1753,6 +1753,10 @@ func (a *App) answerTaskGuarded(w http.ResponseWriter, r *http.Request, guard fu
 				fail(w, 409, errors.New("当前问题信息无效，请刷新后重试"))
 				return
 			}
+			if sessionApprovalDenies(s.ApprovalMode) && currentQuestion.Kind != "" && in.Answer != "拒绝" {
+				fail(w, 409, errors.New(sessionApprovalDeniedMessage))
+				return
+			}
 			if (currentQuestion.Kind != "" || currentQuestion.Type == "confirm") && (currentQuestion.ID == "" || in.QuestionID == "" || in.Round == "") {
 				fail(w, 409, errors.New("审批必须绑定当前问题和轮次，请刷新审批卡片"))
 				return
@@ -1967,6 +1971,10 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 	}
 	if sandboxMode(a.settings.SandboxMode) == "read-only" {
 		fail(w, 403, errors.New("沙箱模式 read-only：不能应用文件写入提案"))
+		return
+	}
+	if sessionApprovalDenies(s.ApprovalMode) {
+		fail(w, 409, errors.New(sessionApprovalDeniedMessage))
 		return
 	}
 	if task.Status != "awaiting_approval" {
@@ -6112,6 +6120,7 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	}
 	a.mu.Unlock()
 	a.publishStream(task.ID, streamEvent{Event: "clarification", Question: string(question)})
+	a.autoDeclineSessionQuestion(task)
 	go a.autoAnswerFullApproval(task)
 	go a.reviewPendingCommand(task)
 	go a.reviewPendingSurfaceAction(task)

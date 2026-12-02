@@ -176,6 +176,12 @@ func (a *App) reviewPendingCommand(task *Task) {
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
 	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == sandbox && a.workspaceMode() == workspaceMode
+	if a.finishAssistedRejectQuestionLocked(s, task, round, gen, record, index, approved && current, reason) {
+		a.mu.Unlock()
+		a.broadcastSessionsChanged(s.ID)
+		return
+	}
+
 	status := "manual"
 	if !current {
 		status = "aborted"

@@ -56,6 +56,8 @@ PUT 替换整个策略文档，字段必须齐全，拒绝未知字段、null、
 
 接口：`GET /api/approval-policy` 返回模式、修订号及记忆数量；`PUT` 接受 `enabled`；`DELETE /api/approval-policy/rules` 撤销全部规则。旧任务级 approval-mode 接口仍可调用，但现在改变全局模式。answer/apply 接受可选 `remember`，只记录服务器当前待审操作，命令同时校验审批轮次。
 
+独立会话的自动通过／拒绝模式及既有待批请求确认，见[会话级自动审批](session-approval.md)。
+
 本次构建与静态检查通过；跨标签页、重启持久化、真实模型和人工按钮交互尚未运行验收，生产实例未替换。见[全局审批任务](../tasks/approval-global-memory-20261009.json)。
 
 

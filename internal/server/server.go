@@ -498,7 +498,7 @@ type Session struct {
 	FollowNote             string                 `json:"followNote,omitempty"`          // 小秘跟进备注
 	Plan                   []PlanItem             `json:"plan,omitempty"`                // 会话级任务与规划：用户自然语言任务 + aide 拆解步骤
 	PlanClosed             []string               `json:"planClosed,omitempty"`          // 已关闭的 aide 步骤键（runId:step），不删除记录
-	ApprovalMode           string                 `json:"approvalMode,omitempty"`        // 仅当前会话：assisted_auto=辅助审核后自动处理；full_auto=全部自动通过
+	ApprovalMode           string                 `json:"approvalMode,omitempty"`        // 仅当前会话：assisted_auto / full_auto / assisted_reject / reject_all
 }
 
 // sessionHistoryView adds pagination metadata to the regular Session JSON shape.

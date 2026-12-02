@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	sessionApprovalAssistedAuto = "assisted_auto"
-	sessionApprovalFullAuto     = "full_auto"
-	sessionApprovalRiskPhrase   = "我熟知并已确认风险"
+	sessionApprovalAssistedAuto   = "assisted_auto"
+	sessionApprovalFullAuto       = "full_auto"
+	sessionApprovalAssistedReject = "assisted_reject"
+	sessionApprovalRejectAll      = "reject_all"
+	sessionApprovalRiskPhrase     = "我熟知并已确认风险"
 )
 
 type sessionApprovalGrant struct {
@@ -30,12 +32,16 @@ func sessionApprovalModeElevated(mode string) bool {
 	return mode == sessionApprovalAssistedAuto || mode == sessionApprovalFullAuto
 }
 
+func sessionApprovalDenies(mode string) bool {
+	return mode == sessionApprovalAssistedReject || mode == sessionApprovalRejectAll
+}
+
 func (a *App) sessionAutoReviewLocked(session *Session, assistantManaged bool) bool {
 	if session != nil {
 		switch session.ApprovalMode {
-		case sessionApprovalAssistedAuto:
+		case sessionApprovalAssistedAuto, sessionApprovalAssistedReject:
 			return true
-		case sessionApprovalFullAuto:
+		case sessionApprovalFullAuto, sessionApprovalRejectAll:
 			return false
 		}
 	}
@@ -124,12 +130,13 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 		Mode             string `json:"mode"`
 		Grant            string `json:"grant"`
 		RiskConfirmation string `json:"riskConfirmation"`
+		ConfirmPending   bool   `json:"confirmPending"`
 	}
 	if err := decode(w, r, &input); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if input.Mode != "" && !sessionApprovalModeElevated(input.Mode) {
+	if input.Mode != "" && !sessionApprovalModeElevated(input.Mode) && !sessionApprovalDenies(input.Mode) {
 		fail(w, http.StatusBadRequest, errors.New("未知会话审批模式"))
 		return
 	}
@@ -160,7 +167,20 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, http.StatusOK, map[string]any{"ok": true, "mode": input.Mode})
 		return
 	}
-	if err = a.approvalAudit.append(approvalAuditEntry{Action: "session_approval_mode_changed", SessionID: session.ID, AuthMethod: method, FromMode: previous, Mode: input.Mode, Detail: "仅当前会话生效；高风险模式已核对风险确认和一次性主身份授权"}); err != nil {
+	if sessionApprovalDenies(input.Mode) && !input.ConfirmPending {
+		for _, task := range session.Runs {
+			if hasPendingApproval(task) || pendingExplicitApprovalKind(task) != "" {
+				a.mu.Unlock()
+				fail(w, http.StatusConflict, errors.New("启用该模式会自动拒绝当前仍待审批的操作，请明确确认后重试"))
+				return
+			}
+		}
+	}
+	detail := "仅当前会话生效；切换已记录"
+	if sessionApprovalModeElevated(input.Mode) {
+		detail = "仅当前会话生效；高风险模式已核对风险确认和一次性主身份授权"
+	}
+	if err = a.approvalAudit.append(approvalAuditEntry{Action: "session_approval_mode_changed", SessionID: session.ID, AuthMethod: method, FromMode: previous, Mode: input.Mode, Detail: detail}); err != nil {
 		a.mu.Unlock()
 		fail(w, http.StatusServiceUnavailable, fmt.Errorf("审计日志不可写，审批模式未更改: %w", err))
 		return
@@ -179,7 +199,7 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 			if task.approvalCancel != nil {
 				task.approvalCancel()
 			}
-			if hasPendingApproval(task) {
+			if hasPendingApproval(task) || sessionApprovalDenies(input.Mode) && pendingExplicitApprovalKind(task) != "" {
 				pending = append(pending, task)
 			}
 		}
@@ -197,6 +217,7 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 	for _, task := range pending {
 		task := task
 		go func() {
+			a.autoDeclineSessionQuestion(task)
 			a.autoAnswerFullApproval(task)
 			a.reviewPendingCommand(task)
 			a.reviewPendingSurfaceAction(task)
