@@ -1985,6 +1985,9 @@ function renderClarification(run?: any, box?: any, inTaskHub = false) {
   const refresh = () => { if (state.session?.id === sessionId) refreshSessionSoon(); schedulePoll(); };
   const answer = async (text?: any, remember = false, expiresAt: any = '') => {
     const current = state.session?.runs?.find((item?: any) => item.id === run.id);
+    if (q.approvalKind && state.session?.id === sessionId && sessionApprovalDenies()) {
+      toast(t('问题状态已变化，正在同步会话')); refresh(); return;
+    }
     if (state.pendingSessionId || (typeof lockScreen !== 'undefined' && lockScreen.locked) || (typeof recoveryScope === 'function' && recoveryScope() !== questionScope) || state.session?.id !== sessionId || current?.status !== 'awaiting_clarification' || JSON.stringify(current.pendingQuestion) !== pendingSnapshot) {
       toast(t('问题状态已变化，正在同步会话')); refresh(); return;
     }
@@ -4613,7 +4616,7 @@ function syncTaskActionHub(run?: any) {
     const article = [...document.querySelectorAll<HTMLElement>('#timeline .run')].find((node?: any) => node.dataset.run === run?.id);
     article?.scrollIntoView({block:'start',behavior:window.aideUI?.scrollBehavior?.() ?? 'instant'});
   };
-  const signature = JSON.stringify([typeof recoveryScope === 'function' ? recoveryScope() : '', typeof window !== 'undefined' ? window.aideI18n?.language() : '', state.session?.id, run?.id, run?.status, run?.pendingQuestion, run?.approvalState, run?.autoReview]);
+  const signature = JSON.stringify([typeof recoveryScope === 'function' ? recoveryScope() : '', typeof window !== 'undefined' ? window.aideI18n?.language() : '', state.session?.id, currentSessionApprovalMode(), run?.id, run?.status, run?.pendingQuestion, run?.approvalState, run?.autoReview]);
   if (slot.dataset.signature === signature) return;
   slot.dataset.signature = signature;
   slot.replaceChildren();
