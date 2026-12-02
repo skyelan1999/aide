@@ -566,8 +566,13 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		first = append(append([]Message{}, history...), Message{Role: "user", Content: instruction})
 	}
 
+	replayDeepSeek := deepSeekReplaysReasoning(cfg, tools)
 	for i := historyStart; i < len(history)-1; i++ {
 		addHistoryComponent(&bd, history[i])
+		if replayDeepSeek && deepSeekReasoningMatches(cfg, history[i]) {
+			bd.HistoryAssistant.addText(history[i].DeepSeekReasoning.Text)
+			bd.ContentBlocks++
+		}
 	}
 	bd.HistoryMessages = historyCount
 	bd.Prompt.addText(prompt)
