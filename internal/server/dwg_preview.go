@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -31,6 +32,16 @@ type dwgPreviewError struct {
 
 func (e *dwgPreviewError) Error() string        { return e.message }
 func dwgError(status int, message string) error { return &dwgPreviewError{status, message} }
+
+// The native desktop normally uses the Linux Aide service. The standalone
+// Darwin backend cannot guarantee the inherited address-space ceiling for
+// these subprocesses; do not run them unbounded or blame a healthy input.
+func requireBoundedPreviewRuntime(feature string) error {
+	if runtime.GOOS == "darwin" {
+		return dwgError(http.StatusServiceUnavailable, feature+"在 macOS 原生后端不可用：无法保证转换进程内存上限。请使用标准 Aide Docker 后端，或下载原文件查看。")
+	}
+	return nil
+}
 
 // The converter receives only a private copy, never a workspace path. Limits
 // apply before exec and are inherited by the separate LibreDWG process.
@@ -61,6 +72,9 @@ func convertDWG(ctx context.Context, input []byte) ([]byte, error) {
 	}
 	if len(input) < 24 || !bytes.HasPrefix(input, []byte("AC10")) || input[4] < '0' || input[4] > '9' || input[5] < '0' || input[5] > '9' {
 		return nil, dwgError(422, "无法识别 DWG 文件，请确认文件完整且未加密；可下载原文件用 CAD 检查。")
+	}
+	if err := requireBoundedPreviewRuntime("DWG 预览"); err != nil {
+		return nil, err
 	}
 	converter, err := dwgConverter()
 	if err != nil {
@@ -135,6 +149,12 @@ var cadPreviewFonts string
 // The optional detailed preview uses the already pinned runtime ezdxf package.
 // SVG is delivered as an image, never inserted as drawing-controlled DOM.
 func renderDWGSVG(ctx context.Context, dxf []byte) ([]byte, error) {
+	if ctx.Err() != nil {
+		return nil, dwgError(504, "DWG 预览已超时或取消。可重试，或下载原文件用 CAD 打开。")
+	}
+	if err := requireBoundedPreviewRuntime("DWG 详细预览"); err != nil {
+		return nil, err
+	}
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		return nil, dwgError(503, "DWG 详细预览组件不可用，请更新标准 Aide 构建。")

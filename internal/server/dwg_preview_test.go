@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -33,12 +35,66 @@ func dwgWrite(t *testing.T, a *App, name string, data []byte) {
 	}
 }
 
+func assertDarwinPreviewUnavailable(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	if response.Code != 503 || !strings.Contains(response.Body.String(), "标准 Aide Docker 后端") ||
+		response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(response.Code, response.Body.String())
+	}
+}
+
+func TestDWGPreviewDarwinDoesNotStartUnboundedConverters(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("standalone macOS fallback")
+	}
+	a := testApp(t)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "started")
+	for _, name := range []string{"python3", "dwg2dxf", "pdftoppm", "pdffonts"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nprintf started > "+fmtPythonString(marker)+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("AIDE_DWG_CONVERTER", filepath.Join(dir, "dwg2dxf"))
+	dwgWrite(t, a, "drawing.dwg", dwgTestInput())
+	dwgWrite(t, a, "page.pdf", []byte("%PDF-1.4\noriginal"))
+	for _, url := range []string{
+		"/api/file/dwg-preview?path=drawing.dwg",
+		"/api/file/dwg-preview?path=drawing.dwg&format=svg",
+		"/api/file/pdf-preview?path=page.pdf&page=1&size=1024",
+		"/api/file/pdf-preview?path=page.pdf&format=fonts",
+	} {
+		assertDarwinPreviewUnavailable(t, request(a, "GET", url, nil))
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("native fallback ran a converter or bootstrap: %v", err)
+	}
+}
+
+func TestDWGPreviewLinuxAddressSpaceRemainsBounded(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux converter address-space limit")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 required for converter")
+	}
+	probe := "import resource\nassert resource.getrlimit(resource.RLIMIT_AS) == (512 << 20, 512 << 20)\ntry:\n bytearray(512 << 20)\nexcept MemoryError:\n pass\nelse:\n raise RuntimeError('address space limit was not enforced')"
+	out, err := exec.Command(python, "-c", dwgLimitBootstrap, fmt.Sprint(dwgOutputLimit), python, "-c", probe).CombinedOutput()
+	if err != nil {
+		t.Fatalf("resource bootstrap test: %v, %s", err, out)
+	}
+}
+
 func TestDWGPreviewReadonlyAndLimits(t *testing.T) {
 	a := testApp(t)
 	dwgFakeConverter(t, "out.write_text("+fmtPythonString(dwgTestDXF)+")\n")
 	dwgWrite(t, a, "drawing.dwg", dwgTestInput())
 	w := request(a, "GET", "/api/file/dwg-preview?path=drawing.dwg", nil)
-	if w.Code != 200 || w.Body.String() != dwgTestDXF || w.Header().Get("Cache-Control") != "no-store" {
+	if runtime.GOOS == "darwin" {
+		assertDarwinPreviewUnavailable(t, w)
+	} else if w.Code != 200 || w.Body.String() != dwgTestDXF || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	b, _ := a.workspace.ReadFile("drawing.dwg")
@@ -84,6 +140,9 @@ func TestDWGPreviewRejectsSpecialAndStaleSources(t *testing.T) {
 			t.Fatal(p, w.Code)
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		return // Native admission was checked above; converter races run on Linux.
+	}
 	// Change identity while the subprocess is running, then reject its result.
 	marker := filepath.Join(t.TempDir(), "started")
 	dwgFakeConverter(t, "pathlib.Path("+fmtPythonString(marker)+").write_text('started')\ntime.sleep(0.2)\nout.write_text("+fmtPythonString(dwgTestDXF)+")\n")
@@ -109,6 +168,9 @@ func TestDWGPreviewRejectsSpecialAndStaleSources(t *testing.T) {
 }
 
 func TestDWGPreviewConverterFailureCancelAndOutputBounds(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("bounded converter execution requires the Linux Aide backend")
+	}
 	for _, tc := range []struct{ name, body string }{
 		{"failed", "sys.exit(1)\n"},
 		{"incomplete", "out.write_text('0\\nSECTION\\n')\n"},
@@ -137,6 +199,9 @@ func TestDWGPreviewConverterFailureCancelAndOutputBounds(t *testing.T) {
 // Reproduce expansion beyond the old 4 MiB cap and LibreDWG's zero-exit
 // truncation behavior without committing customer drawings.
 func TestDWGPreviewExpandedOutputAndFileCap(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("bounded converter execution requires the Linux Aide backend")
+	}
 	for _, tc := range []struct {
 		name               string
 		size, exit, status int
@@ -214,7 +279,9 @@ func TestDWGPreviewReadonlyReferenceAndRevocation(t *testing.T) {
 	a.sourceRegistry.Sources = append(a.sourceRegistry.Sources, Source{ID: "drawing-ref", Name: "readonly drawing", Type: "local", Enabled: true, Config: SourceConfig{Path: "/context"}})
 	a.mu.Unlock()
 	w := request(a, "GET", "/api/file/dwg-preview?source=drawing-ref&path=reference.dwg", nil)
-	if w.Code != 200 {
+	if runtime.GOOS == "darwin" {
+		assertDarwinPreviewUnavailable(t, w)
+	} else if w.Code != 200 {
 		t.Fatal("read-only source not previewable", w.Code, w.Body.String())
 	}
 	a.mu.Lock()
@@ -224,7 +291,7 @@ func TestDWGPreviewReadonlyReferenceAndRevocation(t *testing.T) {
 		}
 	}
 	a.mu.Unlock()
-	if w = request(a, "GET", "/api/file/dwg-preview?source=drawing-ref&path=reference.dwg", nil); w.Code == 200 {
+	if w = request(a, "GET", "/api/file/dwg-preview?source=drawing-ref&path=reference.dwg", nil); w.Code == 200 || w.Code == 503 {
 		t.Fatal("disabled reference accepted")
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "reference.dwg"))
