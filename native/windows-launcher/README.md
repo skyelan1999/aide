@@ -125,7 +125,12 @@ of temporary containers. Directory timeout markers additionally require the same
 stopped controller generation. Successful recovery archives the original marker
 as `host-stop-required.recovered-<pid>-<tick>` alongside a durable JSON audit; it
 does not delete data, volumes, image markers or update journals. Start can then
-be retried. Unknown/unattached-child or legacy unsafe-update markers remain
+be retried. After a source build verifies both outputs and the desktop exits
+normally, `build.bat` uses the same full-stop proof for a recognized
+assigned-Job marker, before updating the compiled launcher receipt or starting
+the candidate. A clean build handoff keeps its ordinary graceful runtime
+switch; unrelated, directory-apply and update blockers are not auto-cleared.
+Unknown/unattached-child or legacy unsafe-update markers remain
 blocked for inspection. Docker unavailable, unreadable process state, active
 workers/containers, or failed audit/archive writes also retain the blocker.
 

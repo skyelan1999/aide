@@ -1,0 +1,72 @@
+{
+  "id": "windows-build-stop-recovery-20261202",
+  "request": "Windows build.bat 编译成功后，被可恢复的旧停机标记挡住；手动 stop/start 可恢复。",
+  "baseline": "a8f0955959c90d999f0c263a4ae7b2fa7908c575",
+  "initial_status": "",
+  "acceptance": [
+    "Observed Job marker is recovered automatically only after verified desktop/host/runtime stop.",
+    "Unknown marker, active update, active runtime, or operator cancellation refuse the automatic handoff.",
+    "A build without a blocker uses the existing graceful runtime switch."
+  ],
+  "scope": [
+    "Windows native source-build activation, existing stop recovery and isolated synthetic Docker/Win32 fixtures; no live device restart."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Build succeeds but activation asks for a separate stop/start.",
+      "evidence": [
+        "User report; screenshot records source and host verification before the refusal."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Share full-stop verification and audit before switching launcher receipt.",
+      "evidence": [
+        "Windows archived assigned-Job timeout marker and confirmed stop in launcher log.",
+        "Normal start/stop and unknown marker behavior preserved."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Use existing owned stop and recovery checks under the source build lifecycle locks.",
+      "evidence": [
+        "native/windows-launcher/lifecycle_commands.hpp",
+        "native/windows-launcher/stop_recovery.hpp"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Local portable/startup-entry checks pass; actual Windows fixture is pending.",
+      "evidence": [
+        "python3 scripts/test_windows_native_host.py (35 checks)",
+        "python3 scripts/test_windows_bat_entrypoints.py",
+        "python3 -m py_compile scripts/ci/windows_stop_recovery.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document automatic recovery and refusal conditions.",
+      "evidence": [
+        "native/windows-launcher/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Only source, test and docs touched; no real installation data modified.",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Source bugfix; no full release or deployment.",
+      "evidence": [
+        "No release dispatch."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert this fix through main; stop/start remains available under the existing recovery policy.",
+  "handoff": "Windows hosted fixture covers the guarded handoff. Real Docker Desktop build.bat run on the reporting device remains separate."
+}

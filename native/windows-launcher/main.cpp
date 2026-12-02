@@ -205,6 +205,8 @@ bool runtime(const json& m,const std::string& platform,bool allowSource=false){
 }
 #include "native_http.hpp"
 #include "desktop.hpp"
+class Launcher;
+inline void nativePrepareBuiltActivation(Launcher& app);
 class Launcher {
 public:
  fs::path root,docker,composeExe;bool noBrowser=false,force=false,offline=false,deferHelpers=false,allowDesktop=true,reusedRunning=false,openExisting=false;std::string platform,image;std::map<std::string,std::string> settings;
@@ -732,7 +734,7 @@ int wmain(int argc,wchar_t** argv){
    else if(action==L"clean-cache")app.cleanCache(dryRun);
    else if(action==L"docker_clean")app.dockerClean();
    else if(action==L"release")app.release();
-   else if(action==L"build"||action==L"clean"){app.requireSource();if(action==L"clean")app.dockerClean();fs::remove(nativeStopPath);observeNativeStop=true;builtHost=app.buildSource();nativeStopController();fs::remove(nativeStopPath);}
+   else if(action==L"build"||action==L"clean"){app.requireSource();if(action==L"clean")app.dockerClean();fs::remove(nativeStopPath);observeNativeStop=true;builtHost=app.buildSource();fs::remove(nativeStopPath);}
 
    else if(action==L"refresh-helpers"){nativeCheckPreviousAgent(app);observeNativeStop=true;app.engine(false);auto cid=app.container();auto m=app.d({L"inspect",wide(cid),L"--format",L"{{.Image}}"});app.required(m,"Cannot resolve running image");app.image=trim(m.out);setenvw(L"AIDE_IMAGE",wide(app.image));app.helpers();}
    else{nativeCheckPreviousAgent(app);nativeRestoreInterruptedMarker(app);fs::remove(nativeStopPath);observeNativeStop=true;app.deferHelpers=true;app.start(action==L"start-built");if(!app.reusedRunning||app.messageLanHelperNeedsRefresh()||!nativeControllerStatus().value("running",false)){app.say("Refreshing Windows host helpers for the current launcher version.");write(stateRoot/L"helper-refresh",std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));}}

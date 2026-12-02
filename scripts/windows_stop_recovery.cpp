@@ -77,6 +77,16 @@ static int ownedDesktopFixture(const fs::path& root){
  MSG msg{};BOOL result;while((result=GetMessageW(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
  return result<0?1:0;
 }
+// Exercise the production post-build handoff with real Windows locks, exit
+// observation and receipts; the Docker test double owns no live workload.
+static void builtActivationFixture(const fs::path& root){
+ Launcher app(root);stateRoot=app.root/L".aide-data/native";nativeStopPath=stateRoot/L"stop";observeNativeStop=true;
+ NativeLock control(stateRoot/L"control.lock"),startup(stateRoot/L"startup.lock");
+ check(control.owns()&&startup.owns(),"fixture lifecycle locks");
+ app.restore();app.engine(false);
+ nativePrepareBuiltActivation(app);
+ check(observeNativeStop,"stop cancellation mode not restored");
+}
 int wmain(int argc,wchar_t** argv){
- try{if(module().filename()==L"docker.exe")return dockerFixture(argc,argv);if(argc>2&&std::wstring(argv[1])==L"--sleep"){Sleep(DWORD(std::stoul(argv[2])));return argc>3?int(std::stoul(argv[3])):0;}if(argc==3&&std::wstring(argv[1])==L"--owned-desktop")return ownedDesktopFixture(argv[2]);if(argc!=2)return 2;faultTests(argv[1]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+ try{if(module().filename()==L"docker.exe")return dockerFixture(argc,argv);if(argc>2&&std::wstring(argv[1])==L"--sleep"){Sleep(DWORD(std::stoul(argv[2])));return argc>3?int(std::stoul(argv[3])):0;}if(argc==3&&std::wstring(argv[1])==L"--owned-desktop")return ownedDesktopFixture(argv[2]);if(argc==3&&std::wstring(argv[1])==L"--prepare-built-activation"){builtActivationFixture(argv[2]);return 0;}if(argc!=2)return 2;faultTests(argv[1]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
