@@ -296,6 +296,27 @@ func pluginSchemaName(t any) string {
 	return n
 }
 
+// Match discovery intent rather than disclosing StarLink for every coding task.
+func starlinkDiscoveryIntent(query string) bool {
+	query = strings.ToLower(query)
+	for _, term := range []string{"starlink", "星图", "调用链", "调用关系", "依赖链", "call graph", "call chain", "dependency graph", "what calls", "where is this defined", "where is this implemented"} {
+		if routeContains(query, term) {
+			return true
+		}
+	}
+	for _, action := range []string{"搜索", "查找", "找一下", "在哪", "定位", "检索", "find", "locate", "search", "trace"} {
+		if !routeContains(query, action) {
+			continue
+		}
+		for _, object := range []string{"代码", "仓库", "跨文件", "项目文件", "工程文件", "符号", "函数", "定义", "入口", "文件名", "codebase", "repository", "symbol", "source code", "function", "entry point", "filename"} {
+			if routeContains(query, object) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Caller holds a.mu. This changes disclosure, never execution authority.
 func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) []any {
 	if task == nil {
@@ -352,6 +373,15 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		}
 	}
 
+	if routingOffered && starlinkDiscoveryIntent(query) && len(surface.tools["starlink"]) > 0 {
+		for _, p := range a.pluginRegistry.Plugins {
+			if p.ID == "starlink" && p.Enabled && !surface.failed[p.ID] {
+				activatePluginRoute(task, p.ID)
+				break
+			}
+		}
+	}
+
 	out := []any{}
 	seen := map[string]bool{}
 	for _, schema := range tools {
@@ -378,6 +408,9 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		for _, schema := range surface.tools[id] {
 			name := pluginSchemaName(schema)
 			if !seen[name] && !toolDeniedIn(a.settings.DisabledTools, name) {
+				if id == "starlink" && name == "starlink_search" {
+					schema = starlinkDiscoveryGuidance(schema)
+				}
 				out = append(out, schema)
 				task.pluginRouteToolNames[name] = true
 				seen[name] = true
@@ -392,6 +425,31 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		return m
 	}()))
 }
+
+// Only attach the guidance to an offered StarLink schema. Older plugin
+// versions get the decision rule without being asked for unsupported arguments.
+func starlinkDiscoveryGuidance(schema any) any {
+	wrapper, _ := schema.(map[string]any)
+	fn, _ := wrapper["function"].(map[string]any)
+	if fn == nil {
+		return schema
+	}
+	desc, _ := fn["description"].(string)
+	if strings.Contains(desc, "limit=8") {
+		return schema
+	}
+	wrapped, decorated := map[string]any{}, map[string]any{}
+	for k, v := range wrapper {
+		wrapped[k] = v
+	}
+	for k, v := range fn {
+		decorated[k] = v
+	}
+	decorated["description"] = desc + " Prefer one focused StarLink search for cross-file discovery and symbol/relationship navigation; use a small result limit (around 8). Read known files directly. For exact text, regex, or incomplete/unavailable indexes, use one narrowly scoped code search instead of repeatedly retrying or scanning the entire project."
+	wrapped["function"] = decorated
+	return wrapped
+}
+
 func validRouteQuery(query string) bool {
 	return strings.TrimSpace(query) != "" && len(query) <= 2048 && strings.IndexFunc(query, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) < 0
 }

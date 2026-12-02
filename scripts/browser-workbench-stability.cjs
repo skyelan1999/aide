@@ -9,12 +9,15 @@ const app=readAppSource();
  try {
   const context=await browser.newContext({viewport:{width:1120,height:780}});
   const indexed=(id,name)=>({id,name,path:name+'.md',kind:'file',region:'workspace',root:'workspace'});
+  const longNodes=Array.from({length:131},(_,i)=>indexed('L'+i,'Chain '+i));
+  const longEdges=longNodes.slice(1).map((n,i)=>({from:'L'+i,to:n.id,kind:'mention'}));
   let reads=0; const requests=[];
   const base={scope:'ai',workspace:current,sources:[],warnings:[],removedNodes:[],removedEdges:[]};
   await context.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin!=='https://aide-workbench-fixture.test')return route.abort();
    if(u.pathname==='/api/knowledge-map/updates'){
+    if(u.searchParams.get('code')==='1') return route.fulfill({json:{...base,revision:'Along',reset:true,stale:false,nodes:longNodes,edges:longEdges}});
     reads++;requests.push(u.searchParams.toString());
     if(reads===1)return route.fulfill({status:503,json:{error:'fixture index still scanning'}});
     if(reads===2)return route.fulfill({json:{...base,revision:'Afirst',reset:true,stale:true,nodes:[indexed('F1','First')],edges:[]}});
@@ -124,6 +127,30 @@ const app=readAppSource();
    };`});
   const scroll=await page.evaluate(()=>verifyScroll());
   assert(scroll.kept);assert.equal(scroll.atTop,0);assert.ok(Math.abs(scroll.y-scroll.afterAppend)<2);assert.ok(Math.abs(scroll.y-scroll.afterPrepend)<2);
-  console.log('PASS Chromium: one tab, 503 → stale → fresh Canvas, cursor reuse, directional transit colors and fading, persisted background-only transparency, and stable assistant scroll anchors');
+  const search={workspace:current,revision:'Aready',codeMode:false,totalMatches:2,
+   results:[{node:{id:'F1'},excerpt:'Do not forward'},{node:{id:'F2'},match:{line:8,text:'Do not forward'}}],
+   trace:{examined:43,regions:[{region:'workspace',examined:43}],hits:['unreturned','F2','F1']}};
+  const long={workspace:current,revision:'Along',codeMode:true,found:true,nodes:[{id:'L0'},{id:'L1'}],
+   steps:[{edge:longEdges[0],reversed:false}],page:{offset:0,total:130,nextOffset:1},
+   playback:{from:'L0',to:'L130',hops:130,undirected:false,includeStructure:false}};
+  const send=uses=>page.evaluate(({workspace,uses})=>{
+   window.aideStarlinkBackgroundSnapshot=()=>({workspace,scope:'search-journey',uses});
+   window.AideBackground.syncStarlink();
+  },{workspace:current,uses:uses.map(([tool,result])=>({tool,result:JSON.stringify(result)}))});
+  await send([['starlink_search',search]]);
+  await frame.waitForFunction(()=>backdropRoute?.search?.examined===43&&backdropRoute.last!==null);
+  assert.deepEqual(await frame.evaluate(()=>backdropRoute.ids),['F2','F1'],'use real scan encounter order, never display unreturned hits');
+  await frame.evaluate(()=>{window.searchStageForTest=backdropRoute;});
+  await send([['starlink_search',search],['starlink_path',long]]);
+  assert.equal(await frame.evaluate(()=>window.searchStageForTest===backdropRoute&&backdropJobs.length===1),true,'a new tool result must queue behind in-flight search');
+  await frame.evaluate(()=>{backdropRoute.elapsed=3000;});
+  await frame.waitForFunction(()=>backdropRoute?.ids.length===131&&backdropRoute.last!==null);
+  assert.deepEqual(await frame.evaluate(()=>[backdropRoute.ids[0],backdropRoute.ids.at(-1)]),['L0','L130']);
+  await frame.evaluate(()=>{backdropRoute.elapsed=129.4*backdropHopMs;});
+  await frame.waitForFunction(()=>backdropRoute?.framedStep===129);
+  assert.equal(await frame.evaluate(()=>backdropRoute.ids.length),131,'late camera window must not truncate the long route');
+  await send([]);
+  await frame.waitForFunction(()=>!backdropRoute&&!backdropJobs.length);
+  console.log('PASS Chromium: one tab, 503 → stale → fresh Canvas, cursor reuse, directional transit colors and fading, persisted background-only transparency, stable assistant scroll anchors, real hit ordering, append-only playback, and a 130-hop evidence route');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,0 +1,72 @@
+{
+  "id": "starlink-search-journey",
+  "request": "回放真实搜索过程、搜索命中触发跃迁、路径不限24跳，优先更快更准确且节省 token 的工程检索",
+  "baseline": "49c9b18886d2a940eafd650c75fa500847477029",
+  "initial_status": "",
+  "acceptance": [
+    "Aide 在跨文件/符号/调用链检索中选择性披露已启用 StarLink；模型先取小结果，已知文件直读，精确字面量/正则/未索引内容回到定向代码搜索。",
+    "工作台按实际工具完成顺序回放命中和节点查看；字段命中可标注行号，独立匹配不伪造索引边。",
+    "插件路径和宿主路径浏览不再使用固定总跳数上限；页大小有界，修订必须一致。",
+    "区分实测查询耗时/响应体积与未实测的模型 token 用量、全量 rg 表现。"
+  ],
+  "scope": [
+    "Aide 插件路由与工作台/知识星图回放；独立公开 StarLink 插件的搜索、路径行为与工具指引。不改权限、工作区数据、默认模型或正在运行的桌面。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "以真实检索过程和结果为主，不把最短路径等同检索轨迹。",
+      "evidence": [
+        "Aide 在跨文件/符号/调用链检索中选择性披露已启用 StarLink；模型先取小结果，已知文件直读，精确字面量/正则/未索引内容回到定向代码搜索。",
+        "工作台按实际工具完成顺序回放命中和节点查看；字段命中可标注行号，独立匹配不伪造索引边。",
+        "插件路径和宿主路径浏览不再使用固定总跳数上限；页大小有界，修订必须一致。",
+        "区分实测查询耗时/响应体积与未实测的模型 token 用量、全量 rg 表现。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "可选模式与简报；按同一索引修订分页；资产逐次显示命中，长路径窗口随当前段落移动。",
+      "evidence": [
+        "搜索 trace 只载计数和本页已返回节点编号，作为工具回执播放，并非实时推理。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "插件、路由与工作台在两个本地分支实现；锁屏、隐藏、系统减少动态和 AI 可见范围保持。",
+      "evidence": [
+        "Aide feat/starlink-search-journey；StarLink 插件 feat/search-journey。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "分别验证真实图和可重现的长链样本。",
+      "evidence": [
+        "实际现有工作区 48,758 节点，以 Aide 引用的 5,737 个文件为查询范围；示例 background 搜索：旧通用查询约 2.80 s / 9,881 B，专用文件名 brief 约 73 ms / 4,835 B；同版本缓存约 0.15 ms。单次本地查询，不含取索引和模型耗时，不是 rg 对比或 token 实测。",
+        "实际工作台在隔离 Chromium 使用候选脚本，8 个真实命中按发现顺序播放，后续节点访问没有打断搜索；没有另开星图页。",
+        "插件 Node 23 项；Aide TypeScript 构建、Go 路由和路径用例、Node 及 Chromium 回归通过。130 跳分页以及晚段窗口、失败数据和无障碍行为通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录选择依据、边界与本页回放语义。",
+      "evidence": [
+        "docs/builtin-background.md；插件 README；check_docs.py。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只提交任务文件，临时依赖链接移除。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未合入、未发布插件、未部署桌面。候选使用现有服务的隔离浏览器和插件源码测试，并非正式编译包的模型端到端验收。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "未部署；不合入这两个变更即可。",
+  "handoff": "正式上线应合入宿主并发布/升级配套 StarLink 插件，然后跑真实模型有/无插件 A/B，记录搜索耗时、工具轮次、检索正确率和实际 token。"
+}

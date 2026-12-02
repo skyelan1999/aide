@@ -43,6 +43,6 @@ assert.equal(layer.levels.get('b6'),6,'call/request view dropped part of the HTT
  answer.revision='r';await vm.runInContext('queryEvidencePath()',c);
  c.api=()=>new Promise(r=>resolve=r);const pending=vm.runInContext('queryEvidencePath()',c);vm.runInContext("clearEvidencePath('锁定',true)",c);resolve(answer);await pending;assert.equal(el('path-status').textContent,'锁定');assert.equal(el('path-steps').children.length,0);assert.equal(el('path-from').value,'');
  c.api=async()=>({...answer,revision:'wrong'});await vm.runInContext('queryEvidencePath()',c);assert.match(el('path-status').textContent,/版本不一致/);
- c.api=async()=>({...answer,found:false,nodes:[],steps:[],truncated:true,limited:true});await vm.runInContext('queryEvidencePath()',c);assert.match(el('path-status').textContent,/索引不完整/);assert.match(el('path-status').textContent,/32步/);
+ c.api=async()=>({...answer,found:false,nodes:[],steps:[],truncated:true,limited:true});await vm.runInContext('queryEvidencePath()',c);assert.match(el('path-status').textContent,/索引不完整/);assert.match(el('path-status').textContent,/未能遍历完整索引/);
  console.log('PASS: selection, rendering, cancellation, stale response, bounded no-path');
 })().catch(e=>{console.error(e);process.exitCode=1});

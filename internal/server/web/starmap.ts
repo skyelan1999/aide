@@ -46,22 +46,33 @@ function pathSourceLink(n: any,line?: any){
 }
 function renderEvidencePath(result: any){
  $('path-steps').replaceChildren();
- $('path-status').textContent=result.found?uiTextStarmap("{0} 步 · 当前索引证据路径{1}", result.steps.length, result.truncated?uiTextStarmap(' · 索引仍有缺口'):''):uiTextStarmap("当前索引及规则下未找到路径{0}{1}。不代表没有真实联系。", result.limited?uiTextStarmap(' · 搜索达到32步或16000节点限制'):'', result.truncated?uiTextStarmap(' · 索引不完整'):'');
+ $('path-status').textContent=result.found?uiTextStarmap("{0} 步 · 当前索引证据路径{1}", result.page?.total??result.steps.length, result.truncated?uiTextStarmap(' · 索引仍有缺口'):''):uiTextStarmap("当前索引及规则下未找到路径{0}{1}。不代表没有真实联系。", result.limited?uiTextStarmap(' · 搜索未能遍历完整索引'):'', result.truncated?uiTextStarmap(' · 索引不完整'):'');
  const labels: any={call_typed:uiTextStarmap('快照类型绑定'),call_candidate:uiTextStarmap('静态名称候选'),dom_event:uiTextStarmap('按钮事件候选'),event_callback:uiTextStarmap('事件回调绑定'),http_request:uiTextStarmap('HTTP请求声明'),http_route:uiTextStarmap('HTTP路由候选'),route_handler:uiTextStarmap('路由处理函数候选'),defines:uiTextStarmap('源码声明'),imports:uiTextStarmap('导入路径'),mention:uiTextStarmap('文本提及'),attachment:uiTextStarmap('会话附件'),contains:uiTextStarmap('目录归属')};
+ const byID=new Map(result.nodes.map((node: any)=>[node.id,node]));
  for(const [i,n] of result.nodes.entries()){
   const row: any=document.createElement('li'),button: any=document.createElement('button');button.type='button';button.className='code-relation';button.textContent=n.name+' · '+n.id;button.onclick=()=>{const current=nodeByID.get(n.id);if(current)select(current);};row.append(button);
   const link=pathSourceLink(n);if(link){const a: any=document.createElement('a');a.dataset.filePreview='';a.href=link;a.target='_blank';a.rel='noopener';a.textContent=uiTextStarmap('打开原文件 ↗');row.append(a);}
   const step=result.steps[i];if(step){const e=step.edge,p: any=document.createElement('p');p.textContent=`${step.reversed?uiTextStarmap('逆向探索 ←'):uiTextStarmap('沿关系 →')} ${labels[e.kind]||e.kind}${e.confidence&&evidenceConfidenceLabel(e.confidence)!==labels[e.kind]?' · '+(evidenceConfidenceLabel(e.confidence)||uiTextStarmap('静态证据')):''}${e.line?' · L'+e.line+(e.column?':'+e.column:''):''}`+(e.evidence?' · '+e.evidence:uiTextStarmap(' · 此关系未提供源位置证据'));row.append(p);
-   const origin=result.nodes.find((node: any)=>node.id===e.from),href=e.line&&pathSourceLink(origin,e.line);if(href){const a: any=document.createElement('a');a.dataset.filePreview='';a.href=href;a.target='_blank';a.rel='noopener';a.textContent=uiTextStarmap('查看关系源位置 ↗');row.append(a);}}
+   const origin=byID.get(e.from),href=e.line&&pathSourceLink(origin,e.line);if(href){const a: any=document.createElement('a');a.dataset.filePreview='';a.href=href;a.target='_blank';a.rel='noopener';a.textContent=uiTextStarmap('查看关系源位置 ↗');row.append(a);}}
   $('path-steps').append(row);
  }
+ if(result.page&&(result.page.offset>0||result.page.nextOffset!=null)){
+  const paging=document.createElement('li');
+  const add=(label:string,offset:number)=>{
+   const button=document.createElement('button');button.type='button';button.textContent=uiTextStarmap(label);
+   button.onclick=()=>void queryEvidencePath(offset);paging.append(button);
+  };
+  if(result.page.offset>0)add('上一段路径',Math.max(0,result.page.offset-64));
+  if(result.page.nextOffset!=null)add('下一段路径',result.page.nextOffset);
+  $('path-steps').append(paging);
+ }
 }
-async function queryEvidencePath(){
+async function queryEvidencePath(offset=0){
  if(locked||loading||!liveCursor)return;
  clearEvidencePath(uiTextStarmap('正在寻找当前索引中的证据路径…'));
  const gen=pathGeneration,revision=liveCursor,workspace=graph.workspace,mode=codeView,controller=new AbortController();pathAbort=controller;$('path-run').disabled=true;
  const timeout=setTimeout(()=>controller.abort(),6000);
- try{const result=await api('/paths',{method:'POST',signal:controller.signal,body:JSON.stringify({workspace,revision,code:mode,from:$('path-from').value.trim(),to:$('path-to').value.trim(),undirected:$('path-undirected').checked,includeStructure:$('path-structure').checked})});
+ try{const result=await api('/paths',{method:'POST',signal:controller.signal,body:JSON.stringify({workspace,revision,code:mode,offset,limit:64,from:$('path-from').value.trim(),to:$('path-to').value.trim(),undirected:$('path-undirected').checked,includeStructure:$('path-structure').checked})});
   if(locked||gen!==pathGeneration||revision!==liveCursor||workspace!==graph.workspace||mode!==codeView)return;
   if(result.revision!==revision||result.workspace!==workspace)throw Error(uiTextStarmap('路径版本不一致，请重新查询。'));
   pathResult=result;renderEvidencePath(result);redraw();
@@ -838,51 +849,113 @@ function edgeInView(e: any){const a=e.a,b=e.b;return a&&b&&Math.max(a.x,b.x)>=-7
  // topology, projection, and optics. Only the evidence playback is different.
 let backdropInput: StarBackdropInput | undefined, backdropRead: AbortController | undefined;
 let backdropRoute: {
- ids: string[]; last: number | null; elapsed: number;
+ ids: string[]; last: number | null; elapsed: number; search?: StarBackdropRoute['search']; framedStep?: number;
  sceneStars?: any[]; endpoints?: any[];
 } | undefined;
 let backdropFrame=0,backdropLast=0,backdropRetry=0;
-let backdropCursor='';
+let backdropCursor='',backdropEpoch=0,backdropBusy=false;
+let backdropJobs: StarBackdropRoute[]=[];
 const backdropHopMs=1050;
+const backdropStages=(input: StarBackdropInput) => input.journey ?? (input.route?[input.route]:[]);
 function syncBackdrop(input: StarBackdropInput): void {
  if(!backdropMode||!/^F[a-f0-9]{12}$/.test(input?.workspace))return;
- const old=backdropInput,route=input.route;
- backdropInput=input;backdropRoute=undefined;redraw();
- cancelAnimationFrame(backdropFrame);backdropFrame=0;drawBackdropRoute(performance.now());
+ const old=backdropInput, next=backdropStages(input), previous=old?backdropStages(old):[];
+ backdropInput=input;
+ if(old?.workspace===input.workspace&&old.scope===input.scope&&old.motion===input.motion&&
+     previous.length<=next.length&&previous.every((stage,i)=>JSON.stringify(stage)===JSON.stringify(next[i]))){
+  backdropJobs.push(...next.slice(previous.length));startBackdropJob();return;
+ }
+ backdropEpoch++;
+ backdropJobs=input.motion?next.slice():[];
+ backdropBusy=false;backdropRoute=undefined;
+ cancelAnimationFrame(backdropFrame);backdropFrame=0;
  clearTimeout(backdropRetry);backdropRead?.abort();backdropRead=undefined;
  if(old?.workspace!==input.workspace)resetBackdropGraph();
- const code=route?.code ?? (graph.workspace===input.workspace && codeView);
+ drawBackdropRoute(performance.now());redraw();
+ if(backdropJobs.length)startBackdropJob();
+ else loadBackdropGraph(undefined);
+}
+function startBackdropJob(): void {
+ if(backdropBusy||backdropRoute||!backdropInput?.motion||document.hidden)return;
+ const route=backdropJobs.shift();
+ if(route)loadBackdropGraph(route);
+}
+function stopBackdropRoute(): void {
+ backdropRoute=undefined;
+ startBackdropJob();
+}
+function resolveBackdropPath(route: StarBackdropRoute): StarBackdropRoute | undefined {
+ const p=route.resolve;
+ if(!p)return route;
+ if(p.revision!==backdropCursor||p.hops>=graph.nodes.length||!nodeByID.has(p.from)||!nodeByID.has(p.to))return;
+ type Step = {next: string; edge: StarBackdropRoute['edges'][number]; key: string};
+ const adjacent=new Map<string,Step[]>();
+ const add=(from:string,step:Step) => {const row=adjacent.get(from);if(row)row.push(step);else adjacent.set(from,[step]);};
+ for(const e of graph.edges){
+  if((e.kind==='contains'&&!p.includeStructure)||!nodeByID.has(e.from)||!nodeByID.has(e.to)||e.from===e.to)continue;
+  const key=JSON.stringify([e.from,e.to,e.kind]);
+  add(e.from,{next:e.to,edge:e,key});
+  if(p.undirected)add(e.to,{next:e.from,edge:e,key});
+ }
+ const previous=new Map<string,{id:string;edge:Step['edge']}|null>([[p.from,null]]);
+ const queue=[p.from];
+ for(let head=0;head<queue.length&&!previous.has(p.to);head++){
+  const id=queue[head], items=adjacent.get(id)||[];
+  items.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+  for(const {next,edge} of items)if(!previous.has(next)){previous.set(next,{id,edge});queue.push(next);}
+ }
+ if(!previous.has(p.to))return;
+ const nodes=[p.to], edges: StarBackdropRoute['edges']=[];
+ for(let step=previous.get(p.to);step;step=previous.get(step.id)){
+  nodes.push(step.id);edges.push({from:step.edge.from,to:step.edge.to,kind:step.edge.kind});
+ }
+ if(edges.length!==p.hops)return;
+ return {code:route.code,nodes:nodes.reverse(),edges:edges.reverse()};
+}
+function loadBackdropGraph(route?: StarBackdropRoute): void {
+ const input=backdropInput;
+ if(!input)return;
+ const epoch=backdropEpoch,workspace=input.workspace;
+ const code=route?.code ?? (graph.workspace===workspace && codeView);
+ backdropBusy=true;
  let played=false;
  async function read(attempt: number): Promise<void> {
-  if(backdropInput!==input||document.hidden)return;
+  if(epoch!==backdropEpoch||document.hidden)return;
   const controller=new AbortController();backdropRead=controller;
   const timeout=setTimeout(()=>controller.abort(),15000);
   let pending=false;
   try {
-   const cursor=graph.workspace===input.workspace&&codeView===code?backdropCursor:'';
+   const cursor=graph.workspace===workspace&&codeView===code?backdropCursor:'';
    const update=await api('/updates?scope=ai&background=1&code='+(code?'1':'0')+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal:controller.signal});
-   if(backdropInput!==input||controller.signal.aborted)return;
-   if(update.workspace!==input.workspace){resetBackdropGraph();return;}
+   if(epoch!==backdropEpoch)return;
+   if(controller.signal.aborted){pending=true;return;}
+   if(update.workspace!==workspace){resetBackdropGraph();return;}
    const hasNodes=Array.isArray(update.nodes)&&update.nodes.length>0;
    pending=!!update.stale||!!progressiveSummary({nodes:update.nodes||[],sources:update.sources});
-   // Keep the already rendered graph while a different mode is still cold.
    if((hasNodes||!pending)&&update.revision!==cursor&&Array.isArray(update.edges)){
     codeView=code;
     applyLiveUpdate(update,true);
     backdropCursor=/^[A-Za-z0-9_-]{1,128}$/.test(update.revision)?update.revision:'';
    }
-   if(route&&!played&&input.motion&&codeView===code&&matchesBackdropGraph(route)){
-    played=true;yaw=0;pitch=.1;zoom=1;cosmicAimX=0;cosmicAimY=0;
-    backdropRoute={ids:route.nodes,last:null,elapsed:0};redraw();
+   if(route&&!played&&backdropInput?.motion&&codeView===code){
+    const checked=resolveBackdropPath(route);
+    if(checked&&matchesBackdropGraph(checked)){
+     played=true;
+     yaw=0;pitch=.1;zoom=1;cosmicAimX=0;cosmicAimY=0;
+     backdropRoute={ids:checked.nodes,last:null,elapsed:0,...(checked.search?{search:checked.search}:{})};redraw();
+    }
    }
   }catch(error: any){
-   // Only retry background scan contention and transient connection failures.
    pending=error?.status===503||error?.status===409||!error?.status;
   }finally{
-   clearTimeout(timeout);if(backdropRead===controller)backdropRead=undefined;
+   clearTimeout(timeout);
+   if(backdropRead===controller)backdropRead=undefined;
+   if(epoch===backdropEpoch){
+    if(!played&&pending&&!document.hidden&&attempt<9&&(!backdropJobs.length||!!route))
+     backdropRetry=setTimeout(()=>void read(attempt+1),Math.min(12000,1000*2**attempt));
+    else {backdropBusy=false;startBackdropJob();}
+   }
   }
-  if(pending&&backdropInput===input&&!document.hidden&&attempt<9)
-   backdropRetry=setTimeout(()=>void read(attempt+1),Math.min(12000,1000*2**attempt));
  }
  void read(0);
 }
@@ -940,55 +1013,77 @@ function drawBackdropRoute(now: number): void {
    if(wanted.delete(star.n.id))found.set(star.n.id,star);
    if(!wanted.size)break;
   }
-  if(wanted.size){backdropRoute=undefined;return;}
+  if(wanted.size){stopBackdropRoute();return;}
   route.sceneStars=cosmicStars;
   route.endpoints=route.ids.map(id=>found.get(id));
  }
  const endpoints=route.endpoints!;
- if(route.last===null){
-  // Frame the actual projected nodes, without overriding the map's layout.
-  const xs=endpoints.map(s=>s.p.x),ys=endpoints.map(s=>s.p.y);
-  const mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
-  const span=Math.max((Math.max(...xs)-Math.min(...xs))/(width*.47),(Math.max(...ys)-Math.min(...ys))/(height*.32));
-  zoom=clamp(1/Math.max(.3,span),.64,3);
-  const z=endpoints.reduce((sum,s)=>sum+s.z,0)/endpoints.length;
-  cosmicAimX=(width*.57-mx)*z/width+(width*.68-width*.57)*z/(width*zoom);
-  cosmicAimY=(height*.5-my)*z/height+(height*.35-height*.5)*z/(height*zoom);
-  route.last=now;
-  redraw();return;
- }
- // A delayed frame can slow the playback, but must not skip over a hop
- // or its afterglow while the background Canvas is busy.
- route.elapsed+=clamp(now-route.last,0,1000/15);
- route.last=Math.max(route.last,now);
- const elapsed=route.elapsed, length=route.ids.length, steps=length-1;
- if(elapsed>steps*backdropHopMs+1450){backdropRoute=undefined;return;}
+ const steps=endpoints.length-1;
+ const wide=steps>16||!!route.search;
+ const elapsed=route.elapsed+clamp(route.last===null?0:now-route.last,0,1000/15);
  const step=Math.min(Math.max(0,steps-1),Math.floor(elapsed/backdropHopMs));
+ if(route.last===null||wide&&route.framedStep!==step){
+  if(wide){
+   const a=endpoints[step],b=endpoints[Math.min(steps,step+1)];
+   const z=(a.z+b.z)/2, span=Math.max(Math.abs(a.x-b.x)/.43,Math.abs(a.y-b.y)/.29)/z;
+   zoom=clamp(1/Math.max(.36,span),.60,2.7);
+   cosmicAimX=-(a.x+b.x)/2+(width*.68-width*.57)*z/(width*zoom);
+   cosmicAimY=-(a.y+b.y)/2+(height*.35-height*.5)*z/(height*zoom);
+  }else{
+   const xs=endpoints.map(s=>s.p.x),ys=endpoints.map(s=>s.p.y);
+   const mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
+   const span=Math.max((Math.max(...xs)-Math.min(...xs))/(width*.47),(Math.max(...ys)-Math.min(...ys))/(height*.32));
+   zoom=clamp(1/Math.max(.3,span),.64,3);
+   const z=endpoints.reduce((sum,s)=>sum+s.z,0)/endpoints.length;
+   cosmicAimX=(width*.57-mx)*z/width+(width*.68-width*.57)*z/(width*zoom);
+   cosmicAimY=(height*.5-my)*z/height+(height*.35-height*.5)*z/(height*zoom);
+  }
+  route.framedStep=step;route.elapsed=elapsed;route.last=now;redraw();return;
+ }
+ // Slower frames must not skip a station or its afterglow.
+ route.elapsed=elapsed;
+ route.last=Math.max(route.last,now);
+ if(elapsed>steps*backdropHopMs+1450){stopBackdropRoute();return;}
  const phase=(elapsed-step*backdropHopMs)/backdropHopMs, travelling=steps>0&&phase>.23&&phase<.67;
  const active=steps===0?0:phase>=.67?step+1:step;
- const pts=endpoints.map(s=>s.p), ink='#96ddff';
+ const pt=(i:number)=>endpoints[i].p, ink='#96ddff';
  ctx.save();ctx.strokeStyle=ink;ctx.lineWidth=1.4;ctx.globalAlpha=.64;
  ctx.beginPath();
- for(let i=0;i<active;i++){ctx.moveTo(pts[i].x,pts[i].y);ctx.lineTo(pts[i+1].x,pts[i+1].y);}
+ if(!route.search)for(let i=Math.max(0,active-16);i<active;i++){ctx.moveTo(pt(i).x,pt(i).y);ctx.lineTo(pt(i+1).x,pt(i+1).y);}
  ctx.stroke();ctx.globalAlpha=1;
- let {x,y}=pts[active];
+ let {x,y}=pt(active);
  if(travelling){
-  const u=clamp((phase-.23)/.44,0,1), k=u*u*(3-2*u),a=pts[step],b=pts[step+1];
-  x=a.x+(b.x-a.x)*k;y=a.y+(b.y-a.y)*k;
-  const gain=easing(clamp(u/.37,0,1))*(1-.38*easing(clamp((u-.52)/.48,0,1)));
-  drawBackdropDoppler(ctx,x,y,b.x-a.x,b.y-a.y,gain,gain);
+  const u=clamp((phase-.23)/.44,0,1), k=u*u*(3-2*u),a=pt(step),b=pt(step+1);
+  if(route.search){
+   const end=u>=.5?b:a;
+   x=end.x;y=end.y;
+   const pulse=Math.sin(Math.PI*(u<.5?2*u:2*u-1));
+   ctx.globalAlpha=.35+.45*pulse;ctx.strokeStyle=u<.5?'#ff746c':'#65c3ff';ctx.beginPath();ctx.arc(x,y,8+12*pulse,0,tau);ctx.stroke();ctx.globalAlpha=1;
+  }else{
+   x=a.x+(b.x-a.x)*k;y=a.y+(b.y-a.y)*k;
+   const gain=easing(clamp(u/.37,0,1))*(1-.38*easing(clamp((u-.52)/.48,0,1)));
+   drawBackdropDoppler(ctx,x,y,b.x-a.x,b.y-a.y,gain,gain);
+  }
  }else{
-  if(active>0){
+  if(active>0&&!route.search){
    const age=elapsed-((active-1)+.67)*backdropHopMs;
    if(age>=0&&age<backdropDopplerDecayMs){
-    const incoming=pts[active-1], decay=(duration: number)=>.62*(1-clamp(age/duration,0,1))**2;
+    const incoming=pt(active-1), decay=(duration: number)=>.62*(1-clamp(age/duration,0,1))**2;
     drawBackdropDoppler(ctx,x,y,x-incoming.x,y-incoming.y,decay(backdropDopplerDecayMs),decay(400));
    }
   }
   const pulse=clamp((phase-.67)/.33,0,1);
   ctx.globalAlpha=.74-pulse*.32;ctx.beginPath();ctx.arc(x,y,9+pulse*11,0,tau);ctx.stroke();ctx.globalAlpha=1;
   ctx.font='13px system-ui,sans-serif';ctx.fillStyle='#e0f6ff';
-  ctx.fillText(endpoints[active].n.drawLabel||endpoints[active].n.name,clamp(x+13,8,Math.max(8,width-140)),clamp(y-13,16,height-12),130);
+  const hitLine=route.search?.lines?.[route.ids[active]];
+  const label=(endpoints[active].n.drawLabel||endpoints[active].n.name)+(hitLine?' · L'+hitLine:'');
+  ctx.fillText(label,clamp(x+13,8,Math.max(8,width-140)),clamp(y-13,16,height-12),130);
+ }
+ if(route.search){
+  ctx.font='12px system-ui,sans-serif';ctx.fillStyle='#d5eeff';
+  ctx.fillText(uiTextStarmap('搜索命中回放 · 本页 {0}/{1}',active+1,endpoints.length),18,28);
+  if(route.search.cached)ctx.fillText(uiTextStarmap('复用同版本搜索结果'),18,46);
+  else if(route.search.examined)ctx.fillText(uiTextStarmap('本次检查 {0} 个节点 · {1} 个区域',route.search.examined,route.search.regions),18,46);
  }
  ctx.shadowBlur=travelling?13:23;ctx.shadowColor=ink;ctx.fillStyle='#e2f9ff';
  ctx.beginPath();ctx.arc(x,y,travelling?3:4,0,tau);ctx.fill();
@@ -1367,7 +1462,7 @@ if(backdropMode){
  // The workbench owns the lock and destroys the frame when it locks. The
  // existing authenticated index endpoint is still the authority on reads.
  locked=false; window.AideStarMapBackdrop=syncBackdrop;
- addEventListener('pagehide',()=>{backdropInput=undefined;clearTimeout(backdropRetry);backdropRead?.abort();});
+ addEventListener('pagehide',()=>{backdropEpoch++;backdropInput=undefined;backdropJobs=[];clearTimeout(backdropRetry);backdropRead?.abort();});
 }else if(window.LockCluster){LockCluster.on('effective',setLocked);LockCluster.onReady().then(()=>setLocked(LockCluster.effectiveLocked()));}else setLocked(false);
 for(const event of ['pointerdown','pointermove','keydown','wheel'])addEventListener(event,()=>{if(!locked)window.LockCluster?.noteActivity();},{passive:true});
 redraw();

@@ -330,3 +330,52 @@ func TestPluginRoutingBrowser(t *testing.T) {
 	}
 	t.Log(string(out))
 }
+
+func TestStarLinkDiscoveryIsSelectiveAndRespectsToolAccess(t *testing.T) {
+	a, _ := routingFixture(t)
+	a.pluginRegistry.Plugins = []PluginManifest{{ID: "starlink", Name: "StarLink", Enabled: true}}
+	a.pluginSurface = []byte(`{"plugins":[{"id":"starlink","tools":[{"name":"starlink_search","executable":true}]}]}`)
+	find := func(query string, phase []any, task *Task) bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, s := range a.routedPluginSchemasLocked(task, phase, query) {
+			if pluginSchemaName(s) == "starlink_search" {
+				desc, _ := s.(map[string]any)["function"].(map[string]any)["description"].(string)
+				if !strings.Contains(desc, "one focused StarLink search") || !strings.Contains(desc, "regex") {
+					t.Errorf("StarLink discovery guidance missing: %q", desc)
+				}
+				return true
+			}
+		}
+		return false
+	}
+	all := a.contextTools()
+	for _, q := range []string{"帮我找一下支付回调入口", "在仓库搜索错误码", "find the symbol in the codebase", "看一下整个工程的调用链"} {
+		if !find(q, all, routingTask(a)) {
+			t.Errorf("no StarLink offer for %q", q)
+		}
+	}
+	for _, q := range []string{"打开 README.md", "给我写一段周报", "读一下 src/app.ts"} {
+		if find(q, all, routingTask(a)) {
+			t.Errorf("unnecessary StarLink offer for %q", q)
+		}
+	}
+	if find("定位符号", nil, routingTask(a)) {
+		t.Fatal("tool-free phase acquired StarLink")
+	}
+	task := routingTask(a)
+	task.AgentToolsSet = true
+	task.AgentTools = []string{"read_file", "route_plugins"}
+	if find("查找符号", all, task) {
+		t.Fatal("restricted agent acquired StarLink")
+	}
+	a.settings.DisabledTools = []string{"starlink_search"}
+	if find("查找符号", all, routingTask(a)) {
+		t.Fatal("disabled tool was exposed")
+	}
+	a.settings.DisabledTools = nil
+	a.pluginRegistry.Plugins[0].Enabled = false
+	if find("查找符号", all, routingTask(a)) {
+		t.Fatal("disabled plugin was exposed")
+	}
+}
