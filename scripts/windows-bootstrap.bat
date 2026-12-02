@@ -66,7 +66,7 @@ if errorlevel 1 goto bootstrap_failed
 set "AIDE_BOOT_STAGE=activate-exe"
 move /y "%AIDE_BOOT_EXE%" "%~dp0..\aide-launcher.exe" >nul
 if errorlevel 1 goto bootstrap_failed
-call :bootstrap_cleanup
+call :bootstrap_cleanup recycle
 if errorlevel 1 exit /b 1
 exit /b 0
 
@@ -87,6 +87,7 @@ docker.exe container rm "%AIDE_BOOT_CID%" >nul 2>nul
 if errorlevel 1 (echo Owned bootstrap container cleanup pending; preserve the CID receipt. & exit /b 1)
 if exist "%AIDE_BOOT_CIDFILE%" del "%AIDE_BOOT_CIDFILE%"
 :cleanup_builder
+if "%~1"=="recycle" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows-build-source.ps1" -RecycleBootstrapCache
 docker.exe buildx stop "%AIDE_BOOT_BUILDER%" >nul 2>nul
 docker.exe image rm "%AIDE_BOOT_IMAGE%" >nul 2>nul
 exit /b 0

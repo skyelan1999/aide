@@ -76,6 +76,37 @@
   write(stateRoot/L"compiled-launcher.json",json{{"version",1},{"file",utf8(destination.filename().wstring())},{"sha256",hash},{"source",source}}.dump());
   setting(root,"AIDE_IMAGE",ref);setting(root,"AIDE_INSTALLATION_KIND","source");settings["AIDE_IMAGE"]=ref;setenvw(L"AIDE_IMAGE",wide(ref));setenvw(L"AIDE_INSTALLATION_KIND",L"source");image=built.value("Id","");say("Source and native host verified; starting the compiled installation.");return destination;
  }
+ // Run only after start-built has verified a healthy, owned runtime. Ask
+ // BuildKit to discard old reusable layers, never remove the state volume.
+ void tryRecycleBuildCache(){
+  try{
+   if(nativeInterrupted()||!env(L"DOCKER_HOST").empty())return;
+   auto scope=buildScope();if(buildOwner(scope).is_null())return;
+   auto cid=container();if(!std::regex_match(cid,std::regex("[a-f0-9]{12,64}")))return;
+   auto running=d({L"inspect",wide(cid),L"--format",L"{{json .}}"},15000);if(running.code)return;
+   auto current=parseJson(running.out);auto active=inspect("aide:source-"+scope);
+   auto actual=current.value("Image","");
+   if(!imageId(actual)||active.is_null()||active.value("Id","")!=actual||label(active,"aide.installation")!=scope||
+      label(active,"aide.build-role")!="runtime"||label(active,"aide.runtime-profile")!="source"||
+      !aide_installation::owns(root,label(current,"com.docker.compose.project.working_dir"))||
+      !current.contains("State")||!current["State"].value("Running",false)||!healthy())return;
+   auto contextResult=d({L"context",L"show"},10000);auto context=trim(contextResult.out);
+   if(contextResult.code||!std::regex_match(context,std::regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}")))return;
+   auto contextInfo=d({L"context",L"inspect",wide(context),L"--format",L"{{.Endpoints.docker.Host}}"},10000);
+   if(contextInfo.code||trim(contextInfo.out).rfind("npipe:////./pipe/",0)!=0)return;
+   auto inventory=d({L"buildx",L"ls",L"--format",L"json"},15000);
+   if(inventory.code||inventory.out.size()>1024*1024)return;
+   std::vector<json> builders;std::istringstream lines(inventory.out);std::string line;
+   while(std::getline(lines,line)){if(!trim(line).empty())builders.push_back(parseJson(line));}
+   auto name="aide-"+scope;
+   if(!aide_build_cache::runningBuilder(builders,name,context)||nativeInterrupted())return;
+   auto result=d({L"buildx",L"prune",L"--builder",wide(name),L"--force",L"--filter",L"type=regular",L"--filter",L"until=24h",L"--max-used-space",L"20GB"},60000);
+   if(result.code)say("Build cache cleanup skipped or incomplete; the verified Aide runtime is retained.");
+   else say("Old build cache recycled; recent layers, cache mounts and outputs retained.");
+  }catch(const std::exception&){
+   say("Could not verify automatic build cache cleanup; no shared Docker cleanup was attempted.");
+  }
+ }
  void dockerClean(){
   engine(false);auto scope=buildScope();auto owner=buildOwner(scope);auto listed=compose({L"ps",L"-aq"});required(listed,"Cannot inspect this installation containers");std::set<std::string> images;std::istringstream containers(listed.out);std::string cid;
   while(containers>>cid){if(!std::regex_match(cid,std::regex("[a-f0-9]{12,64}")))throw std::runtime_error("Invalid owned container identity");auto current=d({L"inspect",wide(cid),L"--format",L"{{json .}}"});required(current,"Cannot verify cleanup ownership");auto value=parseJson(current.out);if(!aide_installation::owns(root,label(value,"com.docker.compose.project.working_dir")))throw std::runtime_error("Foreign installation in cleanup project");auto id=value.value("Image","");if(!imageId(id))throw std::runtime_error("Invalid cleanup image identity");images.insert(id);}
