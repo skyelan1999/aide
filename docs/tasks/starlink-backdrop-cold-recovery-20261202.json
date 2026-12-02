@@ -6,7 +6,8 @@
   "acceptance": [
     "资料索引返回暂不可用时，在第二次请求就检查同一工作区 AI 可见的代码索引。",
     "两视图都未就绪时交替、限速重试；已授权的证据路径依旧播放。",
-    "不读取独立星图的人工范围，不渲染异工作区或未授权拓扑。"
+    "不读取独立星图的人工范围，不渲染异工作区或未授权拓扑。",
+    "同一内嵌页刷新且工作区、会话回执未改时，完整恢复已授权的背景图。"
   ],
   "scope": [
     "StarLink 装饰背景冷启动调度、测试及说明；不改变索引扫描、动画、权限或独立星图。"
@@ -30,7 +31,8 @@
       "status": "pass",
       "summary": "保留有效空图及权限变化处理，只调整空图或暂时失败时的重试顺序。",
       "evidence": [
-        "starmap.ts、生成脚本、静态资源版本 84。"
+        "starmap.ts、生成脚本、静态资源版本 84。",
+        "workbench-background.ts 在当前 iframe 的 load 事件重置跨文档签名；生成脚本版本 23。"
       ]
     },
     "verification": {
@@ -39,7 +41,9 @@
       "evidence": [
         "六组 starmap-* VM 回归。",
         "browser-starmap-backdrop-empty.cjs：本地独立 Chromium 两种条件（正常空响应、503），实际前端、模拟 API；未运行用户 Windows 实机。",
-        "TypeScript 生成及类型检查；python3 scripts/check_docs.py。"
+        "TypeScript 生成及类型检查；python3 scripts/check_docs.py。",
+        "旧版 workbench-background.js 在原 iframe 同地址刷新后 3 秒内无图；候选在原 iframe 恢复相同 AI 节点并继续路径回放。",
+        "go test ./internal/server -run ^TestIssue796AIUpdatesVisibilityAndCursorReset$ -count=1：通过。"
       ]
     },
     "documentation": {

@@ -65,6 +65,7 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
     return json({});
    }
    if(url.pathname==='/starmap.js'&&process.env.AIDE_STARMAP_FIXTURE_JS)return route.fulfill({path:process.env.AIDE_STARMAP_FIXTURE_JS,contentType:'text/javascript'});
+   if(url.pathname==='/workbench-background.js'&&process.env.AIDE_BACKDROP_FIXTURE_JS)return route.fulfill({path:process.env.AIDE_BACKDROP_FIXTURE_JS,contentType:'text/javascript'});
    const target=path.resolve(web,'.'+url.pathname);
    if(!target.startsWith(web+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile())return route.fulfill({status:404,body:''});
    return route.fulfill({path:target});
@@ -93,6 +94,14 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
   assert.equal(typeof releaseCode,'function');
   releaseCode();
   await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'));
+  // Same iframe element, same workspace and payload. A new receiver must
+  // receive the initial snapshot again when this child document reloads.
+  await conversation.evaluate(()=>{window.fixtureOriginalFrame=document.querySelector('iframe.workbench-starlink-map');});
+  await map.goto(map.url(),{waitUntil:'load'});
+  assert.ok(await conversation.evaluate(()=>window.fixtureOriginalFrame===document.querySelector('iframe.workbench-starlink-map')));
+  await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'),undefined,{timeout:3000});
+  assert.equal(await conversation.evaluate(()=>window.fixtureSnapshot.scope),'receipt:1');
+  assert.deepEqual(backdropRequests,['0','1','0','1']);
   await conversation.evaluate(({workspace,edge})=>{
    window.fixtureSnapshot={workspace,scope:'receipt:2',uses:[{tool:'starlink_path',result:JSON.stringify({workspace,revision:'Acode',codeMode:true,found:true,nodes:[{id:'visible-a'},{id:'visible-b'}],steps:[{edge,reversed:false}]})}]};
    window.AideBackground.syncStarlink();
