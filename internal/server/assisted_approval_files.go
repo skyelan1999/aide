@@ -174,21 +174,8 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		}
 		payload, _ := json.Marshal(map[string]any{"userRequest": prompt, "workingDirectory": cwd, "operation": "apply exact local workspace file proposals; configured document sources may create new files only", "executionIntent": fileApprovalExecutionIntent(files), "sandboxMode": sandbox, "workspaceMode": workspaceMode, "files": reviewerFiles, "documentDestination": "仅认可已记录的本地目标；已有工作区文件修改必须是用户明确要求，且 Before 与 BaseHash 对应将再次校验的原文"})
 		if len(payload) <= 64000 {
-			out, _, u, err := complete(ctx, cfg, []Message{{Role: "system", Content: assistedApprovalPolicy + "\n本次待审对象是 files 提案，不是 shell command。逐项判断路径、原文、完整新内容及用户授权。只有低/中风险且目标精确时才批准。"}, {Role: "user", Content: string(payload)}}, ProfileParams{MaxTokens: 512, Temperature: fp(0)}, nil, nil)
-			usage = u
-			var v struct {
-				Decision        string
-				Risk            string
-				WithinWorkspace bool
-				Authorized      bool
-				Reason          string
-			}
-			if err == nil && json.Unmarshal(approvalDecisionJSON(out), &v) == nil && strings.TrimSpace(v.Reason) != "" {
-				reason, risk = v.Reason, v.Risk
-				approved = v.Decision == "approve" && (v.Risk == "low" || v.Risk == "medium") && v.WithinWorkspace && v.Authorized
-			} else {
-				reason = "文件提案审核失败或响应格式无效，请手动确认"
-			}
+			verdict, u := requestApprovalVerdict(ctx, cfg, []Message{{Role: "system", Content: assistedApprovalPolicy + "\n本次待审对象是 files 提案，不是 shell command。逐项判断路径、原文、完整新内容及用户授权。只有低/中风险且目标精确时才批准。"}, {Role: "user", Content: string(payload)}})
+			approved, reason, risk, usage = verdict.approves(true), verdict.Reason, verdict.Risk, u
 		} else {
 			reason = "提案超出独立审核内容限额，请手动确认"
 		}

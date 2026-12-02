@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -239,5 +240,48 @@ func TestManualApplyRefreshesPendingDocumentReceipt(t *testing.T) {
 	}
 	if len(task.Steps) != 1 || !strings.Contains(task.Steps[0].Content, "读回一致") || strings.Contains(task.Steps[0].Content, "尚未全部应用") {
 		t.Fatalf("manual application left stale receipt: %+v", task.Steps)
+	}
+}
+
+func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
+	const approve = `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"requested local edit"}`
+	for _, tc := range []struct {
+		name, first, second string
+		calls               int32
+		applied             bool
+	}{
+		{"truncated", "", approve, 2, true},
+		{"invalid-twice", "{", "{", 2, false},
+		{"reject", `{"decision":"reject","reason":"out of scope","risk":"high"}`, approve, 1, false},
+		{"outside", `{"decision":"approve","reason":"outside","risk":"low","authorized":true,"withinWorkspace":false}`, approve, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t)
+			task := &Task{ID: "file-review", Prompt: "Create example.txt in the workspace", Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID(), Files: []Change{{Path: "example.txt", Content: "example"}}}
+			s := &Session{ID: "file-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+			a.sessions[s.ID] = s
+			var n atomic.Int32
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				text := tc.first
+				if n.Add(1) > 1 {
+					text = tc.second
+				}
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"finish_reason": "length", "message": Message{Role: "assistant", Content: text}}}})
+			}))
+			defer model.Close()
+			a.settings.Model, a.settings.BaseURL = "test", model.URL
+			a.reviewPendingFiles(context.Background(), task)
+			b, err := os.ReadFile(filepath.Join(a.workPath, "example.txt"))
+			if n.Load() != tc.calls || task.Applied != tc.applied || len(task.ApprovalReviews) != 1 {
+				t.Fatalf("calls %d, applied %v, receipts %d", n.Load(), task.Applied, len(task.ApprovalReviews))
+			}
+			if tc.applied {
+				if err != nil || string(b) != "example" || task.ApprovalReviews[0].Risk != "low" {
+					t.Fatalf("file or receipt mismatch: %q %v %+v", b, err, task.ApprovalReviews[0])
+				}
+			} else if !os.IsNotExist(err) || task.ApprovalReviews[0].Status != "declined" {
+				t.Fatalf("file was not declined: %v %+v", err, task.ApprovalReviews[0])
+			}
+		})
 	}
 }
