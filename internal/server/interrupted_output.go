@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Only public response text belongs in conversation history, never reasoning,
-// proposal JSON, tool arguments/results or auxiliary worker output.
+// Only public response text belongs in visible conversation history, never
+// reasoning, proposal JSON, tool arguments/results or auxiliary worker output.
 func visibleTaskOutput(task *Task) string {
 	var parts []string
 	for _, step := range task.Steps {

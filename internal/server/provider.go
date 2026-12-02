@@ -72,23 +72,24 @@ func (w *streamIdleWatch) stop() {
 
 // TokenUsage 一次模型调用的用量（FR-90）；Estimated 表示上游未返回 usage 时的估算值。
 type TokenUsage struct {
-	responseOutput *openAIResponse
-	firstOutputAt  time.Time
-	lastOutputAt   time.Time
-	ProviderID     string `json:"providerId,omitempty"`
-	KeyID          string `json:"keyId,omitempty"`
-	KeyLabel       string `json:"keyLabel,omitempty"`
-	ReasoningKnown bool   `json:"reasoningKnown,omitempty"`
-	Reasoning      bool   `json:"reasoning,omitempty"`
-	Prompt         int    `json:"prompt"`
-	CacheHit       int    `json:"cacheHit,omitempty"`
-	CacheMiss      int    `json:"cacheMiss,omitempty"`
-	CacheKnown     bool   `json:"cacheKnown,omitempty"`
-	Completion     int    `json:"completion"`
-	Total          int    `json:"total"`
-	Estimated      bool   `json:"estimated,omitempty"`
-	Model          string `json:"model,omitempty"`
-	Provider       string `json:"provider,omitempty"` // R08：调用归属的 provider（baseURL 快照）
+	responseOutput    *openAIResponse
+	deepSeekReasoning *deepSeekReasoning
+	firstOutputAt     time.Time
+	lastOutputAt      time.Time
+	ProviderID        string `json:"providerId,omitempty"`
+	KeyID             string `json:"keyId,omitempty"`
+	KeyLabel          string `json:"keyLabel,omitempty"`
+	ReasoningKnown    bool   `json:"reasoningKnown,omitempty"`
+	Reasoning         bool   `json:"reasoning,omitempty"`
+	Prompt            int    `json:"prompt"`
+	CacheHit          int    `json:"cacheHit,omitempty"`
+	CacheMiss         int    `json:"cacheMiss,omitempty"`
+	CacheKnown        bool   `json:"cacheKnown,omitempty"`
+	Completion        int    `json:"completion"`
+	Total             int    `json:"total"`
+	Estimated         bool   `json:"estimated,omitempty"`
+	Model             string `json:"model,omitempty"`
+	Provider          string `json:"provider,omitempty"` // R08：调用归属的 provider（baseURL 快照）
 }
 
 func applyProviderRequestTiming(snapshot *RequestSnapshot, started time.Time, usage TokenUsage) {
@@ -296,6 +297,7 @@ func buildChatBody(cfg Settings, messages []Message, params ProfileParams, tools
 		}
 	}
 	adaptQwenChatBody(cfg, body)
+	adaptDeepSeekChatBody(cfg, messages, body)
 	return body
 }
 
@@ -348,7 +350,7 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	}
 	cacheText, cacheCalls, cacheSuccess := "", []ToolCall(nil), false
 	defer func() { cacheLease.finish(cacheSuccess, cacheText, cacheCalls) }()
-	promptEstimate := estimateProviderPromptTokens(messages, tools)
+	promptEstimate := estimateProviderRequestPromptTokens(cfg, messages, tools)
 	b, err := json.Marshal(body)
 	if err != nil {
 		return "", nil, TokenUsage{}, err
@@ -419,8 +421,9 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
-				Content   string     `json:"content"`
-				ToolCalls []ToolCall `json:"tool_calls"`
+				Content          string     `json:"content"`
+				ReasoningContent string     `json:"reasoning_content"`
+				ToolCalls        []ToolCall `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage providerUsage `json:"usage"`
@@ -434,10 +437,11 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	msg := out.Choices[0].Message
 	usage := TokenUsage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens, Total: out.Usage.TotalTokens, Model: cfg.Model, Provider: cfg.BaseURL}
 	applyPromptCacheUsage(&usage, out.Usage)
+	captureDeepSeekReasoning(cfg, &usage, msg.ReasoningContent)
 	if usage.Total == 0 {
 		// 上游未返回 usage → 使用与上下文卡相同的完整请求估算并标记。
 		usage.Prompt = promptEstimate
-		usage.Completion = contextMessageTokens(Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})
+		usage.Completion = contextMessageTokens(Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls}) + deepSeekReasoningTokens(usage.deepSeekReasoning)
 		usage.Total = usage.Prompt + usage.Completion
 		usage.Estimated = true
 	}
@@ -533,7 +537,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	defer func() { cacheLease.finish(cacheSuccess, cacheText, cacheCalls) }()
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
-	promptEstimate := estimateProviderPromptTokens(messages, tools)
+	promptEstimate := estimateProviderRequestPromptTokens(cfg, messages, tools)
 	send := func(bodyBytes []byte) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(streamCtx, "POST", strings.TrimRight(cfg.BaseURL, "/")+endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
@@ -606,8 +610,9 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			Choices []struct {
 				FinishReason string `json:"finish_reason"`
 				Message      struct {
-					Content   string     `json:"content"`
-					ToolCalls []ToolCall `json:"tool_calls"`
+					Content          string     `json:"content"`
+					ReasoningContent string     `json:"reasoning_content"`
+					ToolCalls        []ToolCall `json:"tool_calls"`
 				} `json:"message"`
 			} `json:"choices"`
 			Usage providerUsage `json:"usage"`
@@ -619,14 +624,18 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			return "", nil, TokenUsage{}, "", errors.New("模型没有返回内容")
 		}
 		msg := out.Choices[0].Message
+		if onReasoning != nil && msg.ReasoningContent != "" {
+			onReasoning(msg.ReasoningContent)
+		}
 		if onDelta != nil && msg.Content != "" {
 			onDelta(msg.Content)
 		}
 		usage := TokenUsage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens, Total: out.Usage.TotalTokens, Model: cfg.Model, Provider: cfg.BaseURL}
 		applyPromptCacheUsage(&usage, out.Usage)
+		captureDeepSeekReasoning(cfg, &usage, msg.ReasoningContent)
 		if usage.Total == 0 {
 			usage.Prompt = promptEstimate
-			usage.Completion = contextMessageTokens(Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})
+			usage.Completion = contextMessageTokens(Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls}) + deepSeekReasoningTokens(usage.deepSeekReasoning)
 			usage.Total = usage.Prompt + usage.Completion
 			usage.Estimated = true
 		}
@@ -640,7 +649,8 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		return msg.Content, msg.ToolCalls, usage, out.Choices[0].FinishReason, nil
 	}
 
-	var content strings.Builder
+	var content, deepSeekReason strings.Builder
+	keepDeepSeekReason := deepSeekThinking(cfg)
 	toolCallsByIndex := map[int]*ToolCall{}
 	toolArgumentsByIndex := map[int]*strings.Builder{}
 	var finishReason string
@@ -707,6 +717,9 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			finishReason = fr // 记录最后一个非空 finish_reason，空响应时据此给出可解释原因
 		}
 		if delta.ReasoningContent != "" {
+			if keepDeepSeekReason {
+				deepSeekReason.WriteString(delta.ReasoningContent)
+			}
 			markOutput(delta.ReasoningContent)
 			rateMeter.add(delta.ReasoningContent)
 			// 思考链：只实时透传给前端折叠区，不并入最终正文 content
@@ -780,9 +793,10 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		tu.Total = usage.TotalTokens
 		applyPromptCacheUsage(&tu, *usage)
 	}
+	captureDeepSeekReasoning(cfg, &tu, deepSeekReason.String())
 	if tu.Total == 0 && !emptyOutput {
 		tu.Prompt = promptEstimate
-		tu.Completion = contextMessageTokens(Message{Role: "assistant", Content: text, ToolCalls: calls})
+		tu.Completion = contextMessageTokens(Message{Role: "assistant", Content: text, ToolCalls: calls}) + deepSeekReasoningTokens(tu.deepSeekReasoning)
 		tu.Total = tu.Prompt + tu.Completion
 		tu.Estimated = true
 	}

@@ -16,7 +16,7 @@ func usesOpenAIResponses(cfg Settings) bool {
 }
 
 func providerAssistantMessage(cfg Settings, text string, calls []ToolCall, usage TokenUsage) Message {
-	m := Message{Role: "assistant", Content: text, ToolCalls: calls}
+	m := Message{Role: "assistant", Content: text, ToolCalls: calls, DeepSeekReasoning: usage.deepSeekReasoning}
 	if usesOpenAIResponses(cfg) && usage.responseOutput != nil {
 		m.ResponseItems = usage.responseOutput.Output
 		m.ResponseModel = cfg.Model
