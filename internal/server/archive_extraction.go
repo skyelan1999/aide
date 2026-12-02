@@ -69,6 +69,7 @@ func writeExtractedArchiveContext(ctx context.Context, fs *transferFS, dest stri
 			err = errors.Join(err, removeArchiveStage(fs, stage))
 		}
 	}()
+	var relayBuffer []byte
 	for _, file := range files {
 		if err = ctx.Err(); err != nil {
 			return err
@@ -87,7 +88,13 @@ func writeExtractedArchiveContext(ctx context.Context, fs *transferFS, dest stri
 		if openErr != nil {
 			return openErr
 		}
-		writeErr := writeExtractedFile(ctx, out, file)
+		if fs.relay != nil && relayBuffer == nil {
+			// Each relay WriteAt authenticates a separate request. Reuse the
+			// transfer chunk size rather than sending one request per io.Copy
+			// buffer. This bounds memory, not the extracted size.
+			relayBuffer = make([]byte, transferChunkSize)
+		}
+		writeErr := writeExtractedFile(ctx, out, file, relayBuffer)
 		if writeErr == nil && fs.root != nil {
 			if chmod, ok := out.(interface{ Chmod(os.FileMode) error }); ok {
 				writeErr = chmod.Chmod(0644)
