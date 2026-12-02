@@ -49,6 +49,7 @@ interface Window {
       const before=comparison.before.content,after=right==='draft'?draft:comparison.after.content,plain=exceedsLines(before)||exceedsLines(after),ops=plain?null:lineDiff(before,after);
       summary.textContent=before===after?t('两侧正文相同。'):t('两侧正文有差异。');
       if(plain)summary.textContent+=' '+t('内容较长，显示完整正文，不逐行着色。');
+      else if(before!==after)summary.textContent+=' '+t('修改行内，加深的片段是具体变化。');
       if(right==='draft')summary.textContent+=' '+t('右侧是点击比较时的编辑器正文，包含未保存修改。');
       if(!comparison.before.exists)summary.textContent+=' '+t('基准版本不存在此文件。');
       if(right!=='draft'&&!comparison.after.exists)summary.textContent+=' '+t('目标版本不存在此文件。');

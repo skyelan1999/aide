@@ -3820,6 +3820,7 @@ window.aideEnglish = {
   "目标版本不存在此文件。": "The file does not exist in the target version.",
   "无正文差异。": "No content differences.",
   "Git 历史读取失败：": "Failed to read Git history: ",
+  "修改行内，加深的片段是具体变化。": "Within modified lines, stronger highlights mark the exact edits.",
   "内容较长，显示完整正文，不逐行着色。": "Long content is shown in full without per-line coloring.",
   "所有者：{0} · 所属组：{1} · 权限：{2}": "Owner: {0} · Group: {1} · Permissions: {2}",
   "并行": "Parallel",

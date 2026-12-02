@@ -1,0 +1,70 @@
+{
+  "id": "history-inline-diff",
+  "request": "版本历史及 Markdown 历史在差异行里高亮具体变化",
+  "baseline": "0121422e57b8bb9746c8bb0b7fc3fa963fb90657",
+  "initial_status": "Aide History shows row-level changes in Git/code and Markdown snapshot comparisons, but not the changed text within modified rows.",
+  "acceptance": [
+    "Both History entry points show changed fragments within paired modified rows while preserving the original row tint, original text, and added/removed rows.",
+    "CJK, grapheme clusters, punctuation and whitespace changes render literally and safely; skip inline work within explicit budgets without dropping any file content.",
+    "Git comparison remains read-only and the optional unified patch remains verbatim; Markdown restore still requires its existing explicit flow."
+  ],
+  "scope": [
+    "Shared history comparison renderer, impact text and styles; normal Git and Markdown histories only.",
+    "No backend API, persistence, source file, restore or deployment changes."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Show exact inline edits in both code and Markdown history.",
+      "evidence": [
+        "Keep the optional Git unified patch verbatim."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Reusable grapheme comparison for paired changed rows only.",
+      "evidence": [
+        "LCS trims unchanged edge text, then applies per-row and per-comparison limits for text, matrix and fragments; existing row-level fallback retains content."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Retain row classes and emit stronger, side-specific inline tint and strokes.",
+      "evidence": [
+        "Use text nodes and textContent; whitespace stays unchanged when selected or copied."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Actual Mac Chromium production workbench with synthetic API revisions, plus focused Node checks.",
+      "evidence": [
+        "tsc emit; scripts/history-inline-diff.test.cjs; scripts/git-history.test.cjs; scripts/markdown-history-writable.test.cjs; scripts/check_docs.py; git diff --check passed.",
+        "scripts/browser-history-inline-diff.cjs passed; light 1280px Git/code editor and dark 640px Markdown snapshot editor, exact Chinese edits, space vs tab (both visible), literal markup, composed emoji, paired and unpaired rows, unchanged raw Git patch, and zero file write requests; visually inspected both screenshots."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document the two history comparison paths, fallback and raw patch.",
+      "evidence": [
+        "docs/architecture/markdown-editing-export.md; docs/plugins/markdown-history.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Only renderer, tests, assets and docs changed.",
+      "evidence": [
+        "No user files or live app touched."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Local worktree only.",
+      "evidence": [
+        "No push, merge or deployment."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert this commit; no stored data changes or migration.",
+  "handoff": "Mac Chromium used real workbench assets and synthetic history API. No Windows, live-user deployment, browser transport or server validation claimed."
+}

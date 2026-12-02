@@ -1743,6 +1743,12 @@ body.file-nav-dragging{cursor:grabbing;user-select:none}
 
 
 
+/* Inline tint and a baseline stroke make whitespace-only edits visible
+   without inserting characters into selection/copy or changing alignment. */
+.md-history-inline{border-bottom:1px solid currentColor}
+.md-history-inline-removed{background:color-mix(in srgb,#ef4444 31%,transparent);border-bottom-style:dashed}
+.md-history-inline-added{background:color-mix(in srgb,#22c55e 34%,transparent)}
+
 .git-history-panel .md-history-comparison pre{overflow:auto;max-height:50vh;white-space:pre;font:12px/1.7 ui-monospace,SFMono-Regular,monospace}.git-history-panel .md-history-line{display:block;min-height:1.7em}.git-history-panel .md-history-line-added{background:color-mix(in srgb,#22c55e 14%,transparent)}.git-history-panel .md-history-line-removed{background:color-mix(in srgb,#ef4444 14%,transparent)}.git-history-panel .md-history-line-changed{background:color-mix(in srgb,#f59e0b 16%,transparent)}
 
 /* Unix ownership stays a quiet second line; name-only rename is unchanged. */

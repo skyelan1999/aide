@@ -153,9 +153,11 @@ Stage 1 adds a read-only API scoped to the selected file within a local workspac
 3. 选择基准及目标版本。支持 HEAD、提交列表中的完整提交、暂存区与磁盘正文；目标还可选择“编辑器正文（含未保存）”。窗口中的 HEAD 固定为读取列表时的提交编号，避免比较时分支移动而标题仍显示旧编号。没有提交的新仓库默认比较暂存区与编辑器正文。
 4. 点击“比较版本”。双栏用红／绿／琥珀标记删除／新增／修改，正文滚动联动；窄屏上下排列。编辑器目标使用点击时的正文快照，明确标记可能未保存；不上传草稿，不把 Git 返回的磁盘补丁冒充草稿补丁。选择非草稿目标时可展开 unified diff。
 
+左右对照保留整行差异色；成对的修改行再标出行内删除与新增的片段，包括空格和制表符。长文本超出行内对比预算时仍保留正文和整行差异色（Git 原有超长文件纯文本模式不变）。历史快照与 Git 比较复用相同渲染；可展开的 Unified diff 仍是原始可复制补丁。
+
 每侧超过约 6000 行时显示完整正文而不展开逐行着色节点，避免超长文本造成 DOM 爆炸；正文仍受 2 MiB 限制。切换版本／来源标签会清除过期比较并中止请求，返回 Git 标签后可重新比较。关闭窗口、锁屏、切换文件或工作区会阻止旧响应展示。`probe=1` 只检测仓库，不读取提交列表。
 
-The history entry remains available for Markdown snapshots and appears for other text files only after a scoped Git probe. The existing snapshot restore/backup workflow stays separate from Git's read-only comparison. The editor target uses the buffer captured when Compare was clicked, including unsaved edits, without uploading it. HEAD is pinned to the commit shown in the selector. Disk/index/commit comparisons can show a unified patch; draft comparisons never reuse a disk patch. Large line counts fall back to full plain text, and stale/closed/locked contexts cannot repaint the dialog.
+The history entry remains available for Markdown snapshots and appears for other text files only after a scoped Git probe. The existing snapshot restore/backup workflow stays separate from Git's read-only comparison. The editor target uses the buffer captured when Compare was clicked, including unsaved edits, without uploading it. HEAD is pinned to the commit shown in the selector. Disk/index/commit comparisons can show a unified patch; draft comparisons never reuse a disk patch. Both Markdown snapshots and Git comparisons add inline highlights to paired modified lines, including spaces and tabs, while leaving the raw unified patch unchanged. Inline work is bounded; larger rows retain their exact text and line-level tint. Large line counts fall back to full plain text, and stale/closed/locked contexts cannot repaint the dialog.
 
 ### 分块交付与验收 / Incremental delivery and validation
 

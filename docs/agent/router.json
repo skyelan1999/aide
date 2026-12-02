@@ -520,6 +520,10 @@
       ],
       [
         "node",
+        "scripts/history-inline-diff.test.cjs"
+      ],
+      [
+        "node",
         "scripts/file-unix-metadata.test.cjs"
       ],
       [

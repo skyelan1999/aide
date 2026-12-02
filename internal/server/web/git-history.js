@@ -104,6 +104,8 @@
                         summary.textContent = before === after ? t('两侧正文相同。') : t('两侧正文有差异。');
                         if (plain)
                             summary.textContent += ' ' + t('内容较长，显示完整正文，不逐行着色。');
+                        else if (before !== after)
+                            summary.textContent += ' ' + t('修改行内，加深的片段是具体变化。');
                         if (right === 'draft')
                             summary.textContent += ' ' + t('右侧是点击比较时的编辑器正文，包含未保存修改。');
                         if (!comparison.before.exists)
