@@ -27,8 +27,8 @@ type TaskDelivery struct {
 }
 
 var artifactLink = regexp.MustCompile(`!?\[[^\]\n]*\]\(<?([^\s<>\)]+)>?\)`)
-var artifactExtension = regexp.MustCompile(`(?i)\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip)\b`)
-var fileDeliveryAction = regexp.MustCompile(`(?i)(生成|制作|创建|导出|保存|输出|交付|generate|create|export|save|deliver).{0,60}\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip)\b`)
+var artifactExtension = regexp.MustCompile(`(?i)\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip|mxl)\b`)
+var fileDeliveryAction = regexp.MustCompile(`(?i)(生成|制作|创建|导出|保存|输出|交付|generate|create|export|save|deliver).{0,60}\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip|mxl)\b`)
 
 func proposalMatchesRequestedArtifact(prompt, filePath string) bool {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filePath)), ".")
@@ -146,6 +146,10 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 			valid = (ext == "mp3" || ext == "wav") && mediaFileMatches(b, ext)
 		}
 		if valid && !seen[p] && scope.deliveryIsCurrent(task, p, f, info, &remaining, &pathEntries) {
+			if strings.EqualFold(filepath.Ext(p), ".mxl") && !validCompressedMusicXML(f, info.Size(), &remaining) {
+				f.Close()
+				continue
+			}
 			after, statErr := f.Stat()
 			linked, linkErr := scope.root.Lstat(p)
 			if statErr == nil && linkErr == nil && os.SameFile(info, after) && os.SameFile(info, linked) &&
