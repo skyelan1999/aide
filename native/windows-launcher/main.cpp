@@ -625,6 +625,24 @@ int delegateNative(const fs::path& executable,const Args& args){
 BOOL WINAPI nativeConsoleControl(DWORD event){
  if(event==CTRL_C_EVENT||event==CTRL_BREAK_EVENT||event==CTRL_CLOSE_EVENT){if(!nativeStopPath.empty()){HANDLE file=CreateFileW(nativeStopPath.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);}return TRUE;}return FALSE;
 }
+void stopOwnedDesktop(const fs::path& root){
+ auto base=fs::absolute(root)/L".aide-data/native";auto directory=base/L"desktop";auto identityFile=directory/L"identity";auto ownerFile=base/L"desktop-status.json";realPath(root/L".aide-data");realPath(base);realPath(directory);realPath(identityFile);realPath(ownerFile);
+ if(!fs::exists(directory))return;if(!fs::exists(identityFile)){auto identity=fs::weakly_canonical(root).wstring();if(!identity.empty())CharLowerBuffW(identity.data(),DWORD(identity.size()));write(identityFile,utf8(identity));}auto name=L"AideDesktop_"+wide(sha256(identityFile));Handle process;DWORD ownerPid=0;
+ if(fs::exists(ownerFile)){
+  auto owner=parseJson(read(ownerFile,4096));if(!owner.is_object()||owner.value("version",0)!=1||!owner.contains("pid")||!owner["pid"].is_number_unsigned()||!owner.contains("created")||!owner["created"].is_number_unsigned())throw std::runtime_error("Invalid Aide desktop process receipt; refusing to close an unverified process");
+  ownerPid=owner["pid"].get<DWORD>();auto ownerCreated=owner["created"].get<uint64_t>();process.h=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,ownerPid);
+  if(process.valid()){if(nativeIdentity(process.h,ownerPid)["created"]!=ownerCreated){CloseHandle(process.h);process.h=INVALID_HANDLE_VALUE;ownerPid=0;fs::remove(ownerFile);}}
+  else if(GetLastError()==ERROR_INVALID_PARAMETER){ownerPid=0;fs::remove(ownerFile);}else throw winFailure("Cannot inspect the Aide desktop process",GetLastError());
+ }
+ auto started=GetTickCount64(),deadline=started+90000;HWND lastWindow=nullptr;
+ while(GetTickCount64()<deadline){
+  auto window=FindWindowW(name.c_str(),nullptr);if(window){DWORD windowPid=0;GetWindowThreadProcessId(window,&windowPid);if(!ownerPid||windowPid==ownerPid){if(lastWindow!=window){lastWindow=window;if(IsIconic(window))ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);if(!PostMessageW(window,WM_CLOSE,0,0)&&IsWindow(window))throw winFailure("Cannot request Aide desktop close",GetLastError());}}}
+  if(process.valid()&&WaitForSingleObject(process.h,100)==WAIT_OBJECT_0){fs::remove(ownerFile);return;}
+  if(!process.valid()&&(!lastWindow||!IsWindow(lastWindow))&&GetTickCount64()-started>=2000)return;
+  Sleep(100);
+ }
+ throw std::runtime_error("Aide desktop did not exit within 90 seconds. Resolve any unsaved-edit prompt, then retry.");
+}
 int wmain(int argc,wchar_t** argv){
  SetConsoleOutputCP(CP_UTF8);WSADATA data{};if(WSAStartup(MAKEWORD(2,2),&data))return 1;
  bool pause=false,desktopAction=false;DWORD ids[2];if(GetConsoleProcessList(ids,2)==1)pause=true;
@@ -643,30 +661,14 @@ int wmain(int argc,wchar_t** argv){
    else if(a==L"--licenses"){std::cout<<embedded_json_license<<'\n'<<embedded_miniz_license<<'\n'<<embedded_helper_licenses;return 0;}
    else if(a==L"desktop"||a==L"desktop-stop"||a==L"start-built"||a==L"build"||a==L"clean"||a==L"docker_clean"||a==L"verify"||a==L"release"||a==L"start"||a==L"stop"||a==L"status"||a==L"host-status"||a==L"host-stop"||a==L"recover-stop"||a==L"supervise"||a==L"worker-port"||a==L"worker-update"||a==L"open"||a==L"refresh-helpers"||a==L"clean-cache"||a==L"choose-directory"||a==L"confirm-directory-restart")action=a;
    else if(a==L"--launcher-contract"){std::cout<<"aide-launcher-contract=2\n";return 0;}
+   else if(a==L"--windows-desktop-stop-contract"){std::cout<<"aide-windows-desktop-stop=1\n";return 0;}
    else if(a==L"--windows-terminal-viewer-contract"){std::cout<<"aide-windows-terminal-viewer=1\n";return 0;}
    else if(a==L"--windows-lan-remote-access-contract"){std::cout<<"aide-windows-lan-remote-access=1\n";return 0;}
    else if(a==L"--help"){std::cout<<"aide-launcher.exe [start|stop|build|clean|docker_clean|verify|release|status|host-status|host-stop|recover-stop|supervise|open|clean-cache] [--root DIR] [--project NAME] [--no-browser] [--force-build] [--dry-run] [--licenses]\n";return 0;}
    else throw std::runtime_error("Unknown launcher argument");
   }
   desktopAction=action==L"desktop";
-  if(action==L"desktop-stop"){
-   auto base=fs::absolute(root)/L".aide-data/native";auto directory=base/L"desktop";auto identityFile=directory/L"identity";auto ownerFile=base/L"desktop-status.json";realPath(root/L".aide-data");realPath(base);realPath(directory);realPath(identityFile);realPath(ownerFile);
-   if(!fs::exists(directory))return 0;if(!fs::exists(identityFile)){auto identity=fs::weakly_canonical(root).wstring();if(!identity.empty())CharLowerBuffW(identity.data(),DWORD(identity.size()));write(identityFile,utf8(identity));}auto name=L"AideDesktop_"+wide(sha256(identityFile));Handle process;DWORD ownerPid=0;
-   if(fs::exists(ownerFile)){
-    auto owner=parseJson(read(ownerFile,4096));if(!owner.is_object()||owner.value("version",0)!=1||!owner.contains("pid")||!owner["pid"].is_number_unsigned()||!owner.contains("created")||!owner["created"].is_number_unsigned())throw std::runtime_error("Invalid Aide desktop process receipt; refusing to replace the running program");
-    ownerPid=owner["pid"].get<DWORD>();auto ownerCreated=owner["created"].get<uint64_t>();process.h=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,ownerPid);
-    if(process.valid()){if(nativeIdentity(process.h,ownerPid)["created"]!=ownerCreated){CloseHandle(process.h);process.h=INVALID_HANDLE_VALUE;ownerPid=0;fs::remove(ownerFile);}}
-    else if(GetLastError()==ERROR_INVALID_PARAMETER){ownerPid=0;fs::remove(ownerFile);}else throw winFailure("Cannot inspect the Aide desktop process",GetLastError());
-   }
-   auto started=GetTickCount64(),deadline=started+90000;HWND lastWindow=nullptr;
-   while(GetTickCount64()<deadline){
-    auto window=FindWindowW(name.c_str(),nullptr);if(window){DWORD windowPid=0;GetWindowThreadProcessId(window,&windowPid);if(!ownerPid||windowPid==ownerPid){if(lastWindow!=window){lastWindow=window;if(IsIconic(window))ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);if(!PostMessageW(window,WM_CLOSE,0,0)&&IsWindow(window))throw winFailure("Cannot request Aide desktop close",GetLastError());}}}
-    if(process.valid()&&WaitForSingleObject(process.h,100)==WAIT_OBJECT_0){fs::remove(ownerFile);return 0;}
-    if(!process.valid()&&(!lastWindow||!IsWindow(lastWindow))&&GetTickCount64()-started>=2000)return 0;
-    Sleep(100);
-   }
-   throw std::runtime_error("Aide desktop did not exit within 90 seconds. Resolve any unsaved-edit prompt, then retry the build; the previous program was not replaced.");
-  }
+  if(action==L"desktop-stop"){stopOwnedDesktop(root);return 0;}
   auto compiledRoot=fs::absolute(root)/L".aide-data/native";auto compiledReceipt=compiledRoot/L"compiled-launcher.json";
   realPath(root/L".aide-data");realPath(compiledRoot);realPath(compiledReceipt);
   if(fs::exists(compiledReceipt)&&!dryRun&&action!=L"build"&&action!=L"clean"&&action!=L"host-stop"&&action!=L"recover-stop"){
@@ -678,6 +680,7 @@ int wmain(int argc,wchar_t** argv){
     stateRoot=compiledRoot;
     auto supports=[&](const wchar_t* flag,const char* expected){auto probe=run(target,{flag},5000);return !probe.code&&trim(probe.out)==expected;};
     bool compatible=supports(L"--launcher-contract","aide-launcher-contract=2");
+    if(compatible&&action==L"stop")compatible=supports(L"--windows-desktop-stop-contract","aide-windows-desktop-stop=1");
     if(compatible&&(action==L"start"||action==L"start-built"||action==L"refresh-helpers"))
      compatible=supports(L"--windows-lan-remote-access-contract","aide-windows-lan-remote-access=1");
     // Entry points that can create a desktop must not silently select a cached
@@ -715,7 +718,11 @@ int wmain(int argc,wchar_t** argv){
   if(action==L"status"||action==L"open"){NativeLock lifecycle(stateRoot/L"startup.lock");if(!lifecycle.owns())throw std::runtime_error("Lifecycle is busy; use host-status for nonblocking task status");app.restore();app.engine(false);if(!app.healthy())return 1;if(action==L"status")app.noBrowser=true;app.browser();return 0;}
   std::unique_ptr<NativeLock> control;
   if(action==L"stop"||action==L"recover-stop"||action==L"host-stop"||action==L"clean"||action==L"docker_clean"){
-   for(int i=0;i<150;i++){write(nativeStopPath,"");control=std::make_unique<NativeLock>(stateRoot/L"control.lock");if(control->owns())break;control.reset();Sleep(100);}if(!control)throw std::runtime_error("Another explicit host action has not stopped yet");nativeStopController();
+   for(int i=0;i<150;i++){if(action!=L"stop"||i>0)write(nativeStopPath,"");control=std::make_unique<NativeLock>(stateRoot/L"control.lock");if(control->owns())break;control.reset();Sleep(100);}if(!control)throw std::runtime_error("Another explicit host action has not stopped yet");
+   // Keep the backend available while the desktop handles its normal
+   // unsaved-edit prompts, then proceed only after the owned process exits.
+   if(action==L"stop"){stopOwnedDesktop(app.root);write(nativeStopPath,"");}
+   nativeStopController();
   }else{control=std::make_unique<NativeLock>(stateRoot/L"control.lock");if(!control->owns())throw std::runtime_error("Another explicit native host action is active");}
   if(action==L"host-stop")return 0;
   fs::path builtHost;

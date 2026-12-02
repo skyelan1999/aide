@@ -2100,7 +2100,7 @@ let backdropRoute;
 let backdropFrame = 0, backdropLast = 0, backdropRetry = 0;
 let backdropCursor = '', backdropEpoch = 0, backdropBusy = false;
 let backdropJobs = [];
-const backdropHopMs = 1050;
+const backdropHopMs = 1050, backdropEmptyRefreshMs = 15000;
 const backdropStages = (input) => input.journey ?? (input.route ? [input.route] : []);
 function syncBackdrop(input) {
     if (!backdropMode || !/^F[a-f0-9]{12}$/.test(input?.workspace))
@@ -2188,16 +2188,22 @@ function loadBackdropGraph(route) {
     if (!input)
         return;
     const epoch = backdropEpoch, workspace = input.workspace;
-    const code = route?.code ?? (graph.workspace === workspace && codeView);
+    const initialCode = route?.code ?? (graph.workspace === workspace && codeView);
+    clearTimeout(backdropRetry);
+    backdropRetry = 0;
     backdropBusy = true;
     let played = false;
-    async function read(attempt) {
-        if (epoch !== backdropEpoch || document.hidden)
+    async function read(attempt, code) {
+        if (epoch !== backdropEpoch)
             return;
+        if (document.hidden) {
+            backdropBusy = false;
+            return;
+        }
         const controller = new AbortController();
         backdropRead = controller;
         const timeout = setTimeout(() => controller.abort(), 15000);
-        let pending = false;
+        let pending = false, empty = false;
         try {
             const cursor = graph.workspace === workspace && codeView === code ? backdropCursor : '';
             const update = await api('/updates?scope=ai&background=1&code=' + (code ? '1' : '0') + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { signal: controller.signal });
@@ -2211,9 +2217,18 @@ function loadBackdropGraph(route) {
                 resetBackdropGraph();
                 return;
             }
-            const hasNodes = Array.isArray(update.nodes) && update.nodes.length > 0;
-            pending = !!update.stale || !!progressiveSummary({ nodes: update.nodes || [], sources: update.sources });
-            if ((hasNodes || !pending) && update.revision !== cursor && Array.isArray(update.edges)) {
+            // A full, restricted view can legitimately have no nodes (or no edges).
+            // An unchanged cursor, on the other hand, is not an empty snapshot.
+            if (update.reset) {
+                update.nodes ??= [];
+                update.edges ??= [];
+            }
+            if (update.scope !== 'ai' || !Array.isArray(update.nodes) || !Array.isArray(update.edges))
+                return;
+            const hasNodes = update.nodes.length > 0;
+            pending = !!update.stale || !!progressiveSummary({ nodes: update.nodes, sources: update.sources });
+            empty = update.reset && !hasNodes || !update.reset && !hasNodes && !graph.nodes.length;
+            if ((hasNodes || !pending) && update.revision !== cursor) {
                 codeView = code;
                 applyLiveUpdate(update, true);
                 backdropCursor = /^[A-Za-z0-9_-]{1,128}$/.test(update.revision) ? update.revision : '';
@@ -2241,7 +2256,14 @@ function loadBackdropGraph(route) {
                 backdropRead = undefined;
             if (epoch === backdropEpoch) {
                 if (!played && pending && !document.hidden && attempt < 9 && (!backdropJobs.length || !!route))
-                    backdropRetry = setTimeout(() => void read(attempt + 1), Math.min(12000, 1000 * 2 ** attempt));
+                    backdropRetry = setTimeout(() => void read(attempt + 1, code), Math.min(12000, 1000 * 2 ** attempt));
+                else if (!route && !backdropJobs.length && !document.hidden && !graph.nodes.length && (empty || pending)) {
+                    // The standalone map may be in code mode, or finish its scan after this
+                    // frame saw an empty snapshot. Try the other mode, then check gently.
+                    // Never substitute the manual (unfiltered) graph for this AI view.
+                    backdropBusy = false;
+                    backdropRetry = setTimeout(() => { backdropBusy = true; void read(0, !code); }, !code && attempt === 0 && empty && !pending ? 0 : backdropEmptyRefreshMs);
+                }
                 else {
                     backdropBusy = false;
                     startBackdropJob();
@@ -2249,7 +2271,7 @@ function loadBackdropGraph(route) {
             }
         }
     }
-    void read(0);
+    void read(0, initialCode);
 }
 function resetBackdropGraph() {
     backdropCursor = '';
@@ -3719,6 +3741,14 @@ if (backdropMode) {
     locked = false;
     window.AideStarMapBackdrop = syncBackdrop;
     addEventListener('pagehide', () => { backdropEpoch++; backdropInput = undefined; backdropJobs = []; clearTimeout(backdropRetry); backdropRead?.abort(); });
+    addEventListener('visibilitychange', () => {
+        if (!document.hidden && !backdropBusy && backdropInput && !graph.nodes.length) {
+            if (backdropJobs.length)
+                startBackdropJob();
+            else
+                loadBackdropGraph();
+        }
+    });
 }
 else if (window.LockCluster) {
     LockCluster.on('effective', setLocked);
