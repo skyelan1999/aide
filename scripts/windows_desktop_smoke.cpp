@@ -2,6 +2,12 @@
 #define wmain production_launcher_main
 #include "../native/windows-launcher/main.cpp"
 #undef wmain
+namespace aide_desktop {
+// MinGW does not specialize __uuidof for this callback in the pinned SDK.
+template<> inline const IID& iid<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>() {
+ return IID_ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
+}
+}
 using aide_desktop::Desktop;
 static Desktop* testApp=nullptr;
 static fs::path reportPath,viewerReceipt,terminalReceipt;
