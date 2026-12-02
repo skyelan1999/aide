@@ -421,7 +421,7 @@ function cosmicTexture(depth: any,variant: any=0){
  g.globalCompositeOperation='destination-out';for(let i=0;i<12;i++){const x=54+i*23,y=185+Math.sin(i*.57+variant)*24,r=14+seeded(key+'dark'+i)*15,f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,'#00000099');f.addColorStop(1,'#00000000');g.fillStyle=f;g.fillRect(x-r,y-r,r*2,r*2);}g.globalCompositeOperation='source-over';
  cosmicTextureCache.set(key,c);while(cosmicTextureCache.size>12)cosmicTextureCache.delete(cosmicTextureCache.keys().next().value);return c;
 }
-function cosmicLabel(depth: any){return cosmos?.levels?.[depth]||[uiTextStarmap('知识宇宙'),uiTextStarmap('超星系团'),uiTextStarmap('星系团'),uiTextStarmap('星系群'),uiTextStarmap('银河'),uiTextStarmap('旋臂'),uiTextStarmap('恒星系统'),uiTextStarmap('节点')][depth];}
+function cosmicLabel(depth: any){return cosmos?.levels?.[depth]||[uiTextStarmap('宇宙'),uiTextStarmap('超星系团'),uiTextStarmap('星系团'),uiTextStarmap('星系群'),uiTextStarmap('银河'),uiTextStarmap('旋臂'),uiTextStarmap('恒星系统'),uiTextStarmap('节点')][depth];}
 function cosmicEmptyMessage(){
  const text=(value: any)=>globalThis.aideI18n?.t(value)||value;
  const source=region?sourceByRegion.get(region):null;
@@ -495,7 +495,7 @@ function syncCosmicNav(){
  const hud=$('cosmic-nav');if(!hud)return;hud.hidden=!cosmicScene;document.body.classList.toggle('cosmic-mode',cosmicEnabled);document.body.classList.remove('cosmic-legacy');
  if(!cosmicScene){$('cosmic-title').textContent=uiTextStarmap('知识星域');$('cosmic-meta').textContent=uiTextStarmap('等待索引');return;}
  const counts=cosmicScene.scaleCounts||[],units: any=[];for(let depth=1;depth<7;depth++)if(counts[depth])units.push(counts[depth]+' '+cosmicLabel(depth));
- const calls=structure?.entry('calls'),hasCalls=cosmicScene.members.some((id: any)=>calls?.levels.has(id));$('cosmic-title').textContent=cosmicScene.group.nodeID?cosmicScene.group.label:cosmicScene.group.parent?cosmicScene.group.label+' · '+cosmicLabel(cosmicScene.depth):uiTextStarmap('知识宇宙');
+ const calls=structure?.entry('calls'),hasCalls=cosmicScene.members.some((id: any)=>calls?.levels.has(id));$('cosmic-title').textContent=cosmicScene.group.nodeID?cosmicScene.group.label:cosmicScene.group.parent?cosmicScene.group.label+' · '+cosmicLabel(cosmicScene.depth):uiTextStarmap('宇宙');
  $('cosmic-meta').textContent=(units.length?units.join(' · ')+' · ':'')+cosmicScene.members.length+uiTextStarmap(' 个真实节点 · ')+(hasCalls?uiTextStarmap('星色按关联数 · 星等按调用层'):uiTextStarmap('星色与光晕按有效关联数'));
  canvas.setAttribute('aria-label',uiTextStarmap('知识星域。拖动环顾，滚轮靠近；恒星系统近景可点击跃迁门前往已连接星域。双击进入，滚轮远离或 Alt 加左方向键返回。'));
 }

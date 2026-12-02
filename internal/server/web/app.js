@@ -20477,7 +20477,7 @@ $('open-starmap').onclick = () => {
     const sky = window.open('/starmap.html?channel=' + encodeURIComponent(nonce), '_blank');
     if (!sky) {
         bridge.close();
-        toast(t('请允许弹出知识星图窗口'));
+        toast(t('请允许弹出星图窗口'));
         return;
     }
     let inserting = false;

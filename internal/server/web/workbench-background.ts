@@ -407,7 +407,7 @@ interface StarBackdropInput {
       chatRange.value = String(window.aideUI?.get('chatSurfaceTransparency') ?? 0);
       chatValue.textContent = chatRange.value + '%';
       chatRange.setAttribute('aria-valuetext', chatValue.textContent);
-      status.textContent = saving ? t('正在保存背景…') : message ? t(message) : mode === 'studio' ? t('静域 · 柔光与几何层次') : mode === 'starlink' ? t('StarLink · 知识星图在背景显示，沿当前会话的已索引证据回放') : record?.name || t('选择本地素材后自动启用');
+      status.textContent = saving ? t('正在保存背景…') : message ? t(message) : mode === 'studio' ? t('静域 · 柔光与几何层次') : mode === 'starlink' ? t('StarLink · 星图在背景显示，沿当前会话的已索引证据回放') : record?.name || t('选择本地素材后自动启用');
     }};
     input.onchange = async (): Promise<void> => {
       const file = input.files?.[0]; input.value = ''; if (!file || saving) return;

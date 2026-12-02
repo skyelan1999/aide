@@ -15184,7 +15184,7 @@ $('open-starmap').onclick = () => {
   const originalSession = state.session?.id || '';
   const bridge = new BroadcastChannel('aide-stars-' + nonce);
   const sky = window.open('/starmap.html?channel=' + encodeURIComponent(nonce), '_blank');
-  if (!sky) { bridge.close(); toast(t('请允许弹出知识星图窗口')); return; }
+  if (!sky) { bridge.close(); toast(t('请允许弹出星图窗口')); return; }
   let inserting = false;
   bridge.onmessage = async (event?: any) => {
     if (event.data?.type === 'sessions') {

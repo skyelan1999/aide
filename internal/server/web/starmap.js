@@ -829,7 +829,7 @@ function cosmicTexture(depth, variant = 0) {
         cosmicTextureCache.delete(cosmicTextureCache.keys().next().value);
     return c;
 }
-function cosmicLabel(depth) { return cosmos?.levels?.[depth] || [uiTextStarmap('知识宇宙'), uiTextStarmap('超星系团'), uiTextStarmap('星系团'), uiTextStarmap('星系群'), uiTextStarmap('银河'), uiTextStarmap('旋臂'), uiTextStarmap('恒星系统'), uiTextStarmap('节点')][depth]; }
+function cosmicLabel(depth) { return cosmos?.levels?.[depth] || [uiTextStarmap('宇宙'), uiTextStarmap('超星系团'), uiTextStarmap('星系团'), uiTextStarmap('星系群'), uiTextStarmap('银河'), uiTextStarmap('旋臂'), uiTextStarmap('恒星系统'), uiTextStarmap('节点')][depth]; }
 function cosmicEmptyMessage() {
     const text = (value) => globalThis.aideI18n?.t(value) || value;
     const source = region ? sourceByRegion.get(region) : null;
@@ -1000,7 +1000,7 @@ function syncCosmicNav() {
         if (counts[depth])
             units.push(counts[depth] + ' ' + cosmicLabel(depth));
     const calls = structure?.entry('calls'), hasCalls = cosmicScene.members.some((id) => calls?.levels.has(id));
-    $('cosmic-title').textContent = cosmicScene.group.nodeID ? cosmicScene.group.label : cosmicScene.group.parent ? cosmicScene.group.label + ' · ' + cosmicLabel(cosmicScene.depth) : uiTextStarmap('知识宇宙');
+    $('cosmic-title').textContent = cosmicScene.group.nodeID ? cosmicScene.group.label : cosmicScene.group.parent ? cosmicScene.group.label + ' · ' + cosmicLabel(cosmicScene.depth) : uiTextStarmap('宇宙');
     $('cosmic-meta').textContent = (units.length ? units.join(' · ') + ' · ' : '') + cosmicScene.members.length + uiTextStarmap(' 个真实节点 · ') + (hasCalls ? uiTextStarmap('星色按关联数 · 星等按调用层') : uiTextStarmap('星色与光晕按有效关联数'));
     canvas.setAttribute('aria-label', uiTextStarmap('知识星域。拖动环顾，滚轮靠近；恒星系统近景可点击跃迁门前往已连接星域。双击进入，滚轮远离或 Alt 加左方向键返回。'));
 }

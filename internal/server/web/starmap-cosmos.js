@@ -3,7 +3,7 @@
 // Celestial scale describes established groups, never accumulated leaf volume.
 // One permanent universe contains the real snapshot. Missing scales are skipped.
 window.AideStarCosmos = Object.freeze({ build(nodes, edges) {
-        const levels = Object.freeze([uiTextStarmapCosmos('知识宇宙'), uiTextStarmapCosmos('超星系团'), uiTextStarmapCosmos('星系团'), uiTextStarmapCosmos('本星系群'), uiTextStarmapCosmos('银河系'), uiTextStarmapCosmos('旋臂'), uiTextStarmapCosmos('恒星系统'), uiTextStarmapCosmos('节点行星')]);
+        const levels = Object.freeze([uiTextStarmapCosmos('宇宙'), uiTextStarmapCosmos('超星系团'), uiTextStarmapCosmos('星系团'), uiTextStarmapCosmos('本星系群'), uiTextStarmapCosmos('银河系'), uiTextStarmapCosmos('旋臂'), uiTextStarmapCosmos('恒星系统'), uiTextStarmapCosmos('节点行星')]);
         // A parent needs this many distinct established units of the immediately lower
         // scale, within an actual source boundary. The universe itself is a container.
         const thresholds = Object.freeze([null, 2, 2, 2, 2, 3, 4, null]);
@@ -128,7 +128,7 @@ window.AideStarCosmos = Object.freeze({ build(nodes, edges) {
             }
             return group;
         }
-        const root = create(null, 0, 'universe', uiTextStarmapCosmos('全部已索引知识'), '', uiTextStarmapCosmos('永久知识宇宙容器。其他天体只有在真实下一级分组达到门槛时成立；单个银河不能因节点多而变成星系团。'), uiTextStarmapCosmos('真实索引快照'));
+        const root = create(null, 0, 'universe', uiTextStarmapCosmos('全部已索引知识'), '', uiTextStarmapCosmos('永久宇宙容器。其他天体只有在真实下一级分组达到门槛时成立；单个银河不能因节点多而变成星系团。'), uiTextStarmapCosmos('真实索引快照'));
         const sourceNames = new Map();
         for (const node of byID.values()) {
             const scope = JSON.stringify([node.region || node.root || 'workspace', node.root || '', node.source || '']);
