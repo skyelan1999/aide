@@ -160,6 +160,9 @@ interface Window {
     if(!Array.isArray(views)||views.length>8||views.some((view: any)=>typeof view?.id!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(view.id)||!['static','viewer'].includes(view.kind)))throw Error('Invalid workbench window views');
     const windowViews=new Map<any,any>(views.map(({id,kind}: any)=>[id,kind]) as any);
     if(windowViews.size!==views.length)throw Error('Duplicate workbench window view');
+    // The native WebView may install its bridge after this message-port handshake.
+    // Advertise the message shape, not native availability, which is checked at use.
+    const terminalViewerIntent=plugin.id==='terminal'&&views.some((view: any)=>view.kind==='viewer');
     item.toolReady=(e: any): void=>{if(invalid()||item.port||e.source!==frame.contentWindow||e.data?.type!=='aide.workbench.ready'||e.data?.protocol!==1)return;
      const channel=new MessageChannel();item.port=channel.port1;const seen=new Set<any>(),sequenced=e.data.requestIds==='monotonic';let highest=0,busy=false,requests=0,renewed=Date.now();
      // Reserve a native viewer gesture before a Terminal request waits on the
@@ -170,7 +173,7 @@ interface Window {
      item.port.onmessage=async(event: any): Promise<void>=>{const m=event.data;if(invalid()){close(true);return;}
       if(m?.protocol===1&&m.method==='terminal.viewer.intent'){
        const candidate=nativeViewer();
-       if(plugin.id==='terminal'&&candidate?.viewerOnly===true&&typeof candidate.open==='function'&&
+       if(terminalViewerIntent&&candidate?.viewerOnly===true&&typeof candidate.open==='function'&&
           navigator.userActivation?.isActive&&windowViews.get(m.view)==='viewer'&&viewerPort(m.viewerPort)&&
           typeof m.nonce==='string'&&/^[a-f0-9]{32}$/.test(m.nonce)){
         viewerIntent={nonce:m.nonce,view:m.view,port:m.viewerPort,expires:Date.now()+15000};
@@ -354,7 +357,7 @@ interface Window {
       if(saved.result.warning)services.toast(saved.result.warning);
      }catch(error: any){if(!invalid())services.toast(error.message);}finally{item.inflight=null;busy=false;documentSave.disabled=false;}};
      const sendDocumentEvent=(result: any): void=>{if(!invalid())item.port?.postMessage({protocol:1,event:'document.saved',result});};
-     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(plugin.id==='terminal'&&nativeViewer()?.viewerOnly===true&&views.some((view: any)=>view.kind==='viewer')?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save',...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
+     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save',...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
     };
    }
    frame.src=result.url;return true;

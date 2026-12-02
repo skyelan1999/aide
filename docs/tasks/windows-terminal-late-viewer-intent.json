@@ -1,0 +1,70 @@
+{
+  "id": "windows-terminal-late-viewer-intent",
+  "request": "Windows #1044：已连接的 Terminal X11 分屏能够切换到独立窗口；不干预真实 SSH 和桌面，前台验收另排。",
+  "baseline": "e17fdaace208da3ba1fa4cc7e7aa8571752e7fc8",
+  "initial_status": "干净的隔离工作树，基线与线上 main 一致。",
+  "acceptance": [
+    "Terminal 声明图形视图时，即使 WebView2 原生桥在握手后安装，仍可在真实点击时预留一次切出窗口的意图。",
+    "原生桥未注入、手势失效、端口不匹配、重放或超时均不能获得延迟打开权限；失败保持原图形分屏。"
+  ],
+  "scope": [
+    "Aide Terminal 工作台桥接握手、前端资源缓存键及回归；不更改原生权限、窗口票据或 Terminal 1.8.14 插件。",
+    "不打开真实 SSH、不操作 Windows 前台、不进行发布或部署。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Windows 已连接图形分屏切换独立窗口时失败回退。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1044"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "区分消息协议和原生可用性：协议在握手时公告，调用时仍检查原生桥、瞬时用户激活、声明视图、匹配端口和一次性随机数。",
+      "evidence": [
+        "desktop.hpp 会在工作台弹出页导航完成后补装仅 viewer 的原生桥；基线在插件握手时将当时的桥可用性固化。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Terminal 仅在获准声明 viewer 视图时公告意图消息；保留现有运行检查并更新脚本缓存版本。",
+      "evidence": [
+        "internal/server/web/plugin-workbench.ts 及生成 JS；index.html。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "通过隔离后台回归；用户 Windows WebView2 和真实 SSH/X11 尚未实机验证，现场根因未确认。",
+      "evidence": [
+        "基线的晚注入回归在能力公告断言失败；补丁后 node --test scripts/plugin-workbench.test.cjs scripts/plugin-workbench-tabs.test.cjs scripts/plugin-workbench-client.test.cjs 48/48 通过。",
+        "Terminal 1.8.14 工作台与模拟 RFB 的 headless Chromium：7 个 viewer 模式、双会话隔离、输出回退及 5.5 秒排队后无即时激活的点击预留均通过；原生 HWND 未执行。",
+        "npm run build:web、python3 scripts/test_windows_desktop.py（3/3）、python3 scripts/test_windows_bootstrap_cache.py、python3 scripts/check_docs.py、git diff --check 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明原生桥晚装时的切换行为和保留分屏策略。",
+      "evidence": [
+        "native/windows-launcher/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时依赖链接，不改变用户工作区。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未合并、推送、发布或部署。",
+      "evidence": [
+        "仅本地后台验证；由主处理者单独核实合并和 CI。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退握手兼容补丁即可；无用户数据迁移。",
+  "handoff": "合并后再择时在配套版本的 Windows 测试真实 SSH/X11：连上分屏、繁忙时切独立窗、切回原分屏，确认 SSH 保持且错误不会使原画面丢失。未实测前不要关闭 #1044。"
+}

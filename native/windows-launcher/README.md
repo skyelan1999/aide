@@ -48,7 +48,11 @@ can use the plugin's split view. Updating only the Terminal plugin or server
 won't add native windows to an older desktop executable. Use a matching Windows
 package, or run `build.bat` for a source checkout when it is safe to restart.
 A viewer-capable launcher checks `--windows-terminal-viewer-contract` before
-delegating any desktop-opening action to a cached launcher.
+delegating any desktop-opening action to a cached launcher. Terminal's workbench
+negotiates the viewer-intent message even if WebView2 is still installing the
+native bridge. Only a trusted activation after the native bridge becomes
+available can reserve an intent. If opening the independent view fails, the
+existing split remains connected.
 
 ## One distributed executable, concurrent tasks
 

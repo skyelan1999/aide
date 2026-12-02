@@ -108,10 +108,9 @@ test('Terminal windows with the same view name are isolated by port, and returne
  f.controller.close();assert.deepEqual(closed,['native-1','native-2']);
 });
 
-test('a busy Terminal reserves a one-use native viewer gesture, bound to view and port',async()=>{
+test('a busy Terminal with a late native bridge reserves a one-use gesture, bound to view and port',async()=>{
  const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,windows:[{id:'graphics',kind:'viewer'}]}};
  const f=fixture(response),opened=[];
- f.window.AideNativeWorkbenchWindow={viewerOnly:true,async open(route){opened.push(route);return {id:'native'};},async close(){}};
  await f.controller.open({...bridgePlugin,id:'terminal'},f.services);
  const frame=f.nodes.find(n=>n.tag==='iframe');
  f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
@@ -128,6 +127,11 @@ test('a busy Terminal reserves a one-use native viewer gesture, bound to view an
  };
  const reserve=()=>port.postMessage({protocol:1,method:'terminal.viewer.intent',view:'graphics',viewerPort:5700,nonce});
  const send=(id,viewerPort=5700)=>port.postMessage({protocol:1,requestId:id,method:'window.open',arguments:{view:'graphics',viewerPort},viewerIntent:nonce});
+ // The native WebView bridge can be installed after the iframe handshake.
+ f.activate();await reserve();f.activate(false);
+ f.window.AideNativeWorkbenchWindow={viewerOnly:true,async open(route){opened.push(route);return {id:'native'};},async close(){}};
+ await send('beforeBridge');
+ assert.equal(port.received.at(-1).result.windowOpened,false);
  await reserve();
  await send('withoutGesture');
  assert.equal(port.received.at(-1).result.windowOpened,false);
