@@ -2668,6 +2668,24 @@ func takeSteer(task *Task) (string, bool) {
 	}
 }
 
+// Empty worker collections report transient queue state. Count a streak of
+// polls separately so productive work can take place between checks.
+type toolRepeatCounts struct {
+	bySignature      map[string]int
+	emptyCollections int
+}
+
+func (c *toolRepeatCounts) observe(call ToolCall, result string) int {
+	if call.Function.Name == "environment_collect_ready" && result == "[]" {
+		c.emptyCollections++
+		return c.emptyCollections
+	}
+	c.emptyCollections = 0
+	signature := call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result
+	c.bySignature[signature]++
+	return c.bySignature[signature]
+}
+
 // toolLoop 与模型交互并执行工具调用（≤10 轮）；写操作只生成提案（P2/P3 原则保留）。
 // 返回最终答复与该步骤的完整对话链（含工具调用与原始结果，R05 证据链跨步骤保留）。
 // 每轮实际发出的请求体以快照记录（R08-04：预览与真实请求的可比证据）。
@@ -2769,7 +2787,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	if environmentPool != nil {
 		environmentPool.toolBudget = maxToolCalls
 	}
-	repeatedCallResults := map[string]int{}
+	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
 	a.mu.Lock()
@@ -3455,10 +3473,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				result = a.executeToolCall(context.WithValue(ctx, pluginImageKey{}, imageSink), call, task, versions)
 				close(hbStop)
 			}
-			signature := call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result
-			repeatedCallResults[signature]++
-			repeats := repeatedCallResults[signature]
-			if repeats >= 3 {
+			repeats := repeatCounts.observe(call, result)
+			if repeats >= 3 && repeatCounts.emptyCollections > 0 {
+				result += "\n\n[系统提示] 连续收取没有就绪的 worker。如果只需等待正在运行的任务，请用 environment_collect_ready(wait=true) 等待下一项结果；如果没有未完成的任务，请继续主任务。"
+			} else if repeats >= 3 {
 				result += fmt.Sprintf("\n\n[系统提示] 相同工具、参数和结果已出现 %d 次；请停止原样重试，复用当前结果，换一种排查方法或向用户说明阻碍。", repeats)
 			}
 			// 失败反馈循环：检测工具是否返回错误结果，连续失败时注入明确提示
@@ -3521,6 +3539,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			if repeats >= 8 && !parallelReadBatch {
 				msg := "同一工具调用的参数与结果已重复 8 次，本步骤已暂停重复探测；请点击「继续」换一种方法，或核查远端路径与命令。"
+				if repeatCounts.emptyCollections > 0 {
+					msg = "连续 8 次收取均无就绪的工作环境，本步骤已暂停空轮询。继续后请检查队列；有未结束任务时，用 environment_collect_ready(wait=true) 等待。"
+				}
 				for _, skipped := range calls[callIndex+1:] {
 					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
 				}

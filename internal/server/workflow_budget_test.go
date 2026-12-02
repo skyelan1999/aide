@@ -92,3 +92,26 @@ func TestToolCallBudgetFollowsConfiguredRounds(t *testing.T) {
 		t.Fatalf("maximum configured call budget=%d", got)
 	}
 }
+
+func TestEmptyWorkerCollectionsCountConsecutivePolls(t *testing.T) {
+	counts := toolRepeatCounts{bySignature: make(map[string]int)}
+	poll := readCall("environment_collect_ready", `{"wait":false}`)
+	read := readCall("read_file", `{"path":"notes.txt"}`)
+	for i := 1; i <= 10; i++ {
+		if got := counts.observe(poll, "[]"); got != 1 {
+			t.Fatalf("empty poll after independent work counted %d", got)
+		}
+		if got := counts.observe(read, "unchanged"); got != i {
+			t.Fatalf("ordinary duplicate count %d, want %d", got, i)
+		}
+	}
+	for i := 1; i <= 8; i++ {
+		if got := counts.observe(poll, "[]"); got != i {
+			t.Fatalf("consecutive empty poll count %d, want %d", got, i)
+		}
+	}
+	counts.observe(poll, `[{"result":{"status":"completed"}}]`)
+	if got := counts.observe(poll, "[]"); got != 1 {
+		t.Fatalf("newly collected work did not reset empty streak: %d", got)
+	}
+}

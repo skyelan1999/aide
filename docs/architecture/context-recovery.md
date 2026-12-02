@@ -54,4 +54,4 @@ For explicitly independent existing local code-file edits, the [parallel file-dr
 
 For streamed Chat Completions, Aide budgets SSE framing separately from decoded text, reasoning and tool deltas. The wire ceiling scales from 8 to 32 MiB with the requested output budget. Decoded output remains capped at 8 MiB and each event line at 1 MiB.
 
-Eight identical tool calls with identical results pause the unfinished step. Its checkpoint retains the completed reads and identifies skipped calls in the same batch.
+Eight identical tool calls with identical results pause the unfinished step. Empty worker collections count consecutively. A successful collection or another tool operation resets the empty streak. Repeated empty polls prompt the executor to use a cancelable blocking collection when it has no independent work. Its checkpoint retains the completed reads and identifies skipped calls in the same batch.
