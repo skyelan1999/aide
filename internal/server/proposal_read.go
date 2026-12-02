@@ -10,7 +10,7 @@ import (
 
 var proposalReadTool = map[string]any{"type": "function", "function": map[string]any{
 	"name":        "read_proposal",
-	"description": "Inspect file candidates in this same chat and workspace without applying them. Omit path to list a bounded page, or supply runId and path to read the exact candidate in UTF-8 byte chunks. read_file reads disk, not pending candidates. Returned hashes identify candidate bytes only; normal approval and disk version checks still apply.",
+	"description": "Inspect file candidates in this same chat and workspace without applying them. Omit path to list a bounded page, or supply runId and path to read the exact candidate in UTF-8 byte chunks. read_file reads disk, not pending candidates. Returned hashes identify candidate bytes only; normal approval and disk version checks still apply. When a reply includes reviewTiming, finish the current response once the candidates are ready.",
 	"parameters": map[string]any{"type": "object", "properties": map[string]any{
 		"runId":  map[string]any{"type": "string", "description": "Optional run in this chat; omitted lists all chat runs, or reads current run."},
 		"path":   map[string]any{"type": "string"},
@@ -69,13 +69,25 @@ func (a *App) readProposal(task *Task, args map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encode := func(value any) (string, error) { b, e := json.Marshal(value); return string(b), e }
+	// Signal the review boundary only for a pending candidate actually returned
+	// from this running task. Historical and already applied rows can coexist.
+	currentPending := func(r *Task, f Change) bool {
+		return r == task && r.Status == "running" && !r.Applied && !f.Applied && !f.HistoryPending
+	}
+	encode := func(value map[string]any, pending bool) (string, error) {
+		if pending {
+			value["reviewTiming"] = "File review for this run starts after you finish the current response. When the candidates are ready, end the response, then use the application receipt for on-disk verification."
+		}
+		b, err := json.Marshal(value)
+		return string(b), err
+	}
 	if path == "" {
 		limit, err := proposalReadNumber(args, "limit", 20, 50)
 		if err != nil || limit == 0 {
 			return "", errors.New("list limit must be 1..50")
 		}
 		rows := []map[string]any{}
+		pageHasCurrentPending := false
 		seen, foundRun := 0, runID == ""
 		for i := len(session.Runs) - 1; i >= 0; i-- {
 			r := session.Runs[i]
@@ -91,6 +103,7 @@ func (a *App) readProposal(task *Task, args map[string]any) (string, error) {
 					continue
 				}
 				if seen >= offset && len(rows) < limit {
+					pageHasCurrentPending = pageHasCurrentPending || currentPending(r, f)
 					rows = append(rows, map[string]any{"runId": r.ID, "path": f.Path, "source": f.Source, "sha256": hash([]byte(f.Content)), "bytes": len(f.Content), "applied": f.Applied || r.Applied, "historyPending": f.HistoryPending, "runStatus": r.Status})
 				}
 				seen++
@@ -102,7 +115,7 @@ func (a *App) readProposal(task *Task, args map[string]any) (string, error) {
 		if offset > seen {
 			return "", errors.New("list offset exceeds candidate count")
 		}
-		return encode(map[string]any{"candidates": rows, "offset": offset, "nextOffset": offset + len(rows), "done": offset+len(rows) >= seen, "total": seen, "boundary": "candidate records only; not current disk state or verified artifacts"})
+		return encode(map[string]any{"candidates": rows, "offset": offset, "nextOffset": offset + len(rows), "done": offset+len(rows) >= seen, "total": seen, "boundary": "candidate records only; not current disk state or verified artifacts"}, pageHasCurrentPending)
 	}
 	if runID == "" {
 		runID = task.ID
@@ -133,7 +146,7 @@ func (a *App) readProposal(task *Task, args map[string]any) (string, error) {
 			if end == offset && end != len(f.Content) {
 				return "", errors.New("limit cannot hold the next UTF-8 character")
 			}
-			return encode(map[string]any{"runId": r.ID, "path": path, "source": source, "sha256": digest, "content": f.Content[offset:end], "offset": offset, "nextOffset": end, "done": end == len(f.Content), "bytes": len(f.Content), "applied": f.Applied || r.Applied, "historyPending": f.HistoryPending, "boundary": "candidate text; does not read disk or satisfy a disk base-version check"})
+			return encode(map[string]any{"runId": r.ID, "path": path, "source": source, "sha256": digest, "content": f.Content[offset:end], "offset": offset, "nextOffset": end, "done": end == len(f.Content), "bytes": len(f.Content), "applied": f.Applied || r.Applied, "historyPending": f.HistoryPending, "boundary": "candidate text; does not read disk or satisfy a disk base-version check"}, currentPending(r, f))
 		}
 	}
 	return "", errors.New("candidate not found in this chat and workspace")

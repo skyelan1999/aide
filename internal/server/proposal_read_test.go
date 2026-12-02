@@ -91,3 +91,24 @@ func TestReadProposalScopeAndPaging(t *testing.T) {
 		t.Fatal("workspace switch accepted")
 	}
 }
+
+func TestReadProposalReviewTimingTracksReturnedCurrentCandidates(t *testing.T) {
+	a, old, current := proposalReadFixture(t)
+	current.Status = "running"
+	current.Files = []Change{{Path: "new.txt", Content: "ready"}}
+	for _, args := range []map[string]any{{"limit": float64(1)}, {"path": "new.txt"}} {
+		receipt := proposalReadJSON(t, a, current, args)
+		if timing, _ := receipt["reviewTiming"].(string); !strings.Contains(timing, "finish the current response") {
+			t.Fatalf("missing handoff on current candidate: %v", receipt)
+		}
+	}
+	for _, args := range []map[string]any{{"offset": float64(1)}, {"runId": old.ID, "path": "draft.py"}} {
+		if _, ok := proposalReadJSON(t, a, current, args)["reviewTiming"]; ok {
+			t.Fatal("a historical candidate was presented as pending in this response")
+		}
+	}
+	current.Files[0].Applied = true
+	if _, ok := proposalReadJSON(t, a, current, map[string]any{"path": "new.txt"})["reviewTiming"]; ok {
+		t.Fatal("applied file requested a second review")
+	}
+}
