@@ -285,7 +285,7 @@ func (a *App) applyRememberedFiles(task *Task) bool {
 	a.mu.Lock()
 	s := a.approvalSessionLocked(task)
 	payload := approvalFilesFingerprint(task.Files)
-	matched := s != nil && !s.Deleted && task.FileAudit == nil && task.Status == "awaiting_approval" && len(task.Files) > 0 && a.rememberedApprovalLocked(task, "files", payload)
+	matched := s != nil && !s.Deleted && task.FileAudit == nil && task.FileAppliedFrom == "" && task.Status == "awaiting_approval" && len(task.Files) > 0 && a.rememberedApprovalLocked(task, "files", payload)
 	a.mu.Unlock()
 	if !matched {
 		return false

@@ -146,7 +146,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		return err.Error(), false
 	}
 	remembered := false
-	if !readOnlyAllowed(command) {
+	if !readOnlyAllowed(command) && task.FileAppliedFrom == "" {
 		var err error
 		remembered, err = a.approveRememberedShell(task, command, approvalPurposeFromContext(ctx))
 		if err != nil {

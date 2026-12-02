@@ -31,6 +31,18 @@ func (a *App) broadcastSessionsChanged(sessionID string) {
 	}
 }
 
+// A persisted linked run may appear after the source's stream has closed.
+func (a *App) broadcastFileApplyFollowup(sessionID string) {
+	a.eventMu.RLock()
+	defer a.eventMu.RUnlock()
+	for ch := range a.globalSubs {
+		select {
+		case ch <- "file-apply-followup:" + sessionID:
+		default:
+		}
+	}
+}
+
 // publishSessionOutputRate uses the active run stream while it exists. If a
 // background session request outlives that stream (for example title
 // generation), it falls back to the session-level global event channel so the
@@ -151,6 +163,8 @@ func (a *App) globalEvents(w http.ResponseWriter, r *http.Request) {
 				event = "runtime-stopping"
 			} else if parts[0] == "approval" {
 				event = "approval-policy-changed"
+			} else if parts[0] == "file-apply-followup" {
+				event = "file-apply-followup"
 			}
 			if parts[0] == "output-rate" {
 				fmt.Fprintf(w, "event: output-rate\ndata: %s\n\n", sid)

@@ -78,7 +78,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		a.broadcastSessionsChanged(session.ID)
 		return
 	}
-	if task.FileAudit != nil {
+	if task.FileAudit != nil || task.FileAppliedFrom != "" {
 		a.mu.Unlock()
 		return
 	}
