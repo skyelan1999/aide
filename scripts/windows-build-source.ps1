@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Continue'
 if ($RecycleBootstrapCache) {
     # Same process and receipt as the completed bootstrap. Never touch a
     # default/shared builder or wake a previously stopped builder just to GC.
+    $stage = 'ownership receipt'
     try {
         $name = $env:AIDE_BOOT_BUILDER
         if ($env:DOCKER_HOST -or $name -cnotmatch '^aide-bootstrap-[a-f0-9]{12}$') { exit 0 }
@@ -14,14 +15,26 @@ if ($RecycleBootstrapCache) {
         if ($LASTEXITCODE -ne 0 -or $context -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$') { exit 0 }
         $endpoint = (& docker.exe context inspect $context --format '{{.Endpoints.docker.Host}}' 2>$null | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $endpoint -cnotmatch '^npipe:////\./pipe/') { exit 0 }
-        $inventory = @(& docker.exe buildx ls --format '{{json .}}' 2>$null)
-        if ($LASTEXITCODE -ne 0) { exit 0 }
+        $stage = 'builder inventory'
+        # Literal json emits one record per builder; a Go template can also render its nodes.
+        $inventory = @(& docker.exe buildx ls --format json 2>$null)
+        if ($LASTEXITCODE -ne 0 -or ($inventory -join "`n").Length -gt 1048576) {
+            Write-Host '[Aide] Bootstrap cache cleanup skipped: builder inventory unavailable.'
+            exit 0
+        }
         $entries = @($inventory | Where-Object { $_ } | ForEach-Object { ConvertFrom-Json -InputObject $_ -ErrorAction Stop } | Where-Object { $_.Name -ceq $name })
-        if ($entries.Count -ne 1) { exit 0 }
+        if ($entries.Count -ne 1) {
+            Write-Host '[Aide] Bootstrap cache cleanup skipped: could not identify one owned builder.'
+            exit 0
+        }
         $builder = $entries[0]
         $nodes = @($builder.Nodes)
-        if ($builder.Driver -cne 'docker-container' -or $builder.Dynamic -ne $false -or $nodes.Count -ne 1 -or
-            $nodes[0].Endpoint -cne $context -or $nodes[0].Name -cne ($name + '0') -or $nodes[0].Status -cne 'running') { exit 0 }
+        if ($builder.Driver -cne 'docker-container' -or $builder.Dynamic -isnot [bool] -or $builder.Dynamic -or $nodes.Count -ne 1 -or
+            $nodes[0].Endpoint -cne $context -or $nodes[0].Name -cne ($name + '0') -or $nodes[0].Status -cne 'running') {
+            Write-Host '[Aide] Bootstrap cache cleanup skipped: the owned builder node was not verified.'
+            exit 0
+        }
+        $stage = 'prune invocation'
         $cli = (Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
         # No input values containing whitespace are passed to ProcessStartInfo.
         $start = New-Object System.Diagnostics.ProcessStartInfo
@@ -39,7 +52,7 @@ if ($RecycleBootstrapCache) {
             }
         } finally { $proc.Dispose() }
     } catch {
-        Write-Host '[Aide] Could not verify automatic bootstrap cache cleanup.'
+        Write-Host "[Aide] Could not verify automatic bootstrap cache cleanup ($stage; $($_.Exception.GetType().Name))."
     }
     exit 0
 }

@@ -22,6 +22,7 @@ assert 'call :bootstrap_cleanup recycle' in bootstrap and 'bootstrap_failed\ncal
 assert 'buildx prune --builder $name --force --filter type=regular --filter until=24h --max-used-space 5GB' in wrapper
 assert 'app.start(action==L"start-built");if(action==L"start-built")app.tryRecycleBuildCache();' in launcher
 scoped = lifecycle.split(' void tryRecycleBuildCache(){',1)[1].split(' void dockerClean(){',1)[0]
+assert 'buildx ls --format json' in wrapper and 'L"buildx",L"ls",L"--format",L"json"' in scoped
 assert scoped.index('!healthy()') < scoped.index('L"prune"')
 assert 'L"until=24h"' in scoped and 'L"type=regular"' in scoped and 'L"20GB"' in scoped
 assert 'L"volume"' not in scoped and 'L"rm"' not in scoped and 'L"stop"' not in scoped

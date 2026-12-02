@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 #ifdef FIXTURE_REG
@@ -37,8 +38,12 @@ int wmain(int argc,wchar_t** argv){
  if(first==L"context"&&second==L"show"){std::cout<<"desktop-linux\n";return 0;}
  if(first==L"context"&&second==L"inspect"){std::cout<<(env(L"FIXTURE_CACHE_REMOTE")==L"1"?"ssh://foreign":"npipe:////./pipe/dockerDesktopLinuxEngine")<<"\n";return 0;}
  if(first==L"buildx"&&second==L"ls"){
+  if(argc!=5||std::wstring(argv[3])!=L"--format"||std::wstring(argv[4])!=L"json")return 29;
   const auto name=utf8(env(L"AIDE_BOOT_BUILDER"));
-  std::cout<<"{\"Name\":\""<<name<<"\",\"Driver\":\"docker-container\",\"Dynamic\":false,\"Nodes\":[{\"Name\":\""<<name<<"0\",\"Endpoint\":\"desktop-linux\",\"Status\":\"running\"}]}\n";
+  std::ostringstream row;
+  row<<"{\"Name\":\""<<name<<"\",\"Driver\":\"docker-container\",\"Dynamic\":false,\"Nodes\":[{\"Name\":\""<<name<<"0\",\"Endpoint\":\"desktop-linux\",\"Status\":\"running\"}]}\n";
+  std::cout<<row.str();
+  if(env(L"FIXTURE_CACHE_DUPLICATE")==L"1")std::cout<<row.str();
   return 0;
  }
  if(first==L"buildx"&&second==L"prune"){

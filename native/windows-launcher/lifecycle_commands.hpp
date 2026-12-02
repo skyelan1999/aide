@@ -94,7 +94,7 @@
    if(contextResult.code||!std::regex_match(context,std::regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}")))return;
    auto contextInfo=d({L"context",L"inspect",wide(context),L"--format",L"{{.Endpoints.docker.Host}}"},10000);
    if(contextInfo.code||trim(contextInfo.out).rfind("npipe:////./pipe/",0)!=0)return;
-   auto inventory=d({L"buildx",L"ls",L"--format",L"{{json .}}"},15000);
+   auto inventory=d({L"buildx",L"ls",L"--format",L"json"},15000);
    if(inventory.code||inventory.out.size()>1024*1024)return;
    std::vector<json> builders;std::istringstream lines(inventory.out);std::string line;
    while(std::getline(lines,line)){if(!trim(line).empty())builders.push_back(parseJson(line));}

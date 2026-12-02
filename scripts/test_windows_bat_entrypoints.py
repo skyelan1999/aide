@@ -75,7 +75,7 @@ def check(binary, folder, installation):
         ('explicit',dict(HTTPS_PROXY='http://user:synthetic-secret@proxy.example:18800',NO_PROXY='keep.local'),dict(FIXTURE_PROXY_ENABLE='1',FIXTURE_PROXY_SERVER='ignored.example:80'),dict(HTTPS_PROXY='http://user:synthetic-secret@proxy.example:18800',NO_PROXY='keep.local')),
     ):
         root=fixture('proxy-'+name,exe=folder/'old.exe');calls.write_text('')
-        environment={k:v for k,v in env.items() if k.upper() not in ('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY')}
+        environment={k:v for k,v in env.items() if k.upper() not in ('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','DOCKER_HOST','DOCKER_CONTEXT')}
         environment.update(explicit);environment.update(system)
         environment.update(FIXTURE_CHECK_PROXY='1',FIXTURE_EXPECT_HTTP=expected.get('HTTP_PROXY',''),
                            FIXTURE_EXPECT_HTTPS=expected.get('HTTPS_PROXY',''),FIXTURE_EXPECT_NO=expected.get('NO_PROXY',''))
@@ -84,7 +84,7 @@ def check(binary, folder, installation):
         assert log.count('proxy:inherited')>=4,log
         assert 'synthetic-secret' not in result.stdout+result.stderr
         assert log.count('docker:buildx:create')==1,log
-        assert log.count('cache:scoped')==1 and log.index('native:host-stop') < log.index('cache:scoped') < log.index('docker:buildx:stop'),log
+        assert log.count('cache:scoped')==1 and log.index('native:host-stop') < log.index('cache:scoped') < log.index('docker:buildx:stop'),(log,result.stdout,result.stderr)
         # Repeat with the stale host to exercise reuse of the same owned cache.
         shutil.copy2(folder/'old.exe',root/'aide-launcher.exe');calls.write_text('')
         run(root,'build',args='',env=environment)
@@ -104,7 +104,11 @@ def check(binary, folder, installation):
         calls.write_text('')
         run(root,'build',args='',env=dict(environment,FIXTURE_CACHE_REMOTE='1'))
         assert 'docker:buildx:prune' not in calls.read_text()
-        calls.write_text('')
+        shutil.copy2(folder/'old.exe',root/'aide-launcher.exe');calls.write_text('')
+        duplicate=run(root,'build',args='',env=dict(environment,FIXTURE_CACHE_DUPLICATE='1'))
+        assert 'docker:buildx:ls' in calls.read_text() and 'docker:buildx:prune' not in calls.read_text()
+        assert 'could not identify one owned builder' in duplicate.stdout,duplicate.stdout
+        shutil.copy2(folder/'old.exe',root/'aide-launcher.exe');calls.write_text('')
         incomplete=run(root,'build',args='',env=dict(environment,FIXTURE_PRUNE_FAIL='1'))
         assert 'cache:scoped' in calls.read_text() and 'cache cleanup did not finish' in incomplete.stdout
     # Execute the production first-build PowerShell wrapper through actual CMD.
@@ -123,7 +127,7 @@ def check(binary, folder, installation):
         log=calls.read_text()
         assert log.count('docker:buildx:build')==attempts,(kind,log,result.stdout,result.stderr)
         assert ('native:build' in log)==(expected==0),(kind,log)
-        assert ('cache:scoped' in log)==(expected==0),(kind,log)
+        assert ('cache:scoped' in log)==(expected==0),(kind,log,result.stdout,result.stderr)
         if expected:
             assert (root/'aide-launcher.exe').read_bytes()==(folder/'old.exe').read_bytes()
         else:
@@ -132,7 +136,7 @@ def check(binary, folder, installation):
 
     for pac in (False,True):
         root=fixture('proxy-refusal-'+str(pac),exe=folder/'old.exe');calls.write_text('')
-        environment={k:v for k,v in env.items() if k.upper() not in ('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY')}
+        environment={k:v for k,v in env.items() if k.upper() not in ('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','DOCKER_HOST','DOCKER_CONTEXT')}
         if pac:
             environment['FIXTURE_PROXY_PAC']='https://pac.example/proxy.pac'
         else:
