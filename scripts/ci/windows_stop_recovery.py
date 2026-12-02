@@ -9,6 +9,7 @@ import platform
 import shutil
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 KNOWN = 'Native child termination unconfirmed; action stopped'
@@ -71,6 +72,29 @@ def main():
 
         case('explicit-recovery', success=True)
         case('ordinary-stop', action='stop', success=True)
+        def desktop_fixture(root):
+            child = subprocess.Popen([str(fixture), '--owned-desktop', str(root)])
+            owned_desktops.append(child)
+            receipt = root / '.aide-data/native/desktop-status.json'
+            deadline = time.monotonic() + 10
+            while not receipt.is_file() and time.monotonic() < deadline:
+                assert child.poll() is None, child.returncode
+                time.sleep(0.05)
+            assert receipt.is_file(), root
+        owned_desktops = []
+        try:
+            desktop_fixture(base / 'unrelated-desktop')
+            owner = base / 'desktop-before-runtime/.aide-data/native/desktop-status.json'
+            case('desktop-before-runtime', action='stop', success=True,
+                 extra={'AIDE_FIXTURE_DESKTOP_MUST_EXIT': str(owner)},
+                 prepare=lambda root, _state: desktop_fixture(root))
+            assert owned_desktops[1].wait(timeout=5) == 0 and not owner.exists()
+            assert owned_desktops[0].poll() is None, 'stop closed a different installation'
+        finally:
+            for child in owned_desktops:
+                if child.poll() is None:
+                    child.terminate()
+                child.wait(timeout=10)
         case('new-job-diagnostic', marker='Native process tree termination unconfirmed (Windows error 5, observation error 0); stop required', success=True)
         case('unknown-marker', marker='Unattached native child termination unconfirmed')
         case('active-update', prepare=lambda root, state: ((state / 'update').mkdir(), (state / 'update/transaction.json').write_text('{}')))

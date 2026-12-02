@@ -11,7 +11,11 @@ static int dockerFixture(int argc,wchar_t** argv){
  if(args[0]==L"compose"){
   if(args.size()>1&&args[1]==L"version"){std::cout<<"Docker Compose fixture";return 0;}
   if(args.size()>1&&args[1]==L"config"){std::cout<<R"({"name":"aide-fixture","services":{"aide":{"volumes":[]}}})";return 0;}
-  if(args.size()>1&&args[1]==L"stop")return mode==L"stop-fail"?1:0;
+  if(args.size()>1&&args[1]==L"stop"){
+   auto owner=env(L"AIDE_FIXTURE_DESKTOP_MUST_EXIT");
+   if(!owner.empty()&&fs::exists(owner))return 92;
+   return mode==L"stop-fail"?1:0;
+  }
  }else if(args[0]==L"ps"){
   for(auto& arg:args)if(arg==L"label=com.docker.compose.project=aide-fixture")std::cout<<std::string(64,'a');
   return 0;
@@ -53,6 +57,26 @@ static void faultTests(const fs::path& root){
  auto result=run(module(),{L"--sleep",L"10000",L"0"},50);check(result.code==124,"run timeout did not return 124");
  write(root/L"fault-results.json",json({{"unknownBlockerPreserved",true},{"atomicSharingRetry",true},{"atomicFailurePreservesState",true},{"concurrentStateReaders",true},{"naturalExitRace",true},{"liveProcessRefused",true},{"descendantsChecked",true},{"invalidJobRefused",true},{"timeoutConfirmed",true}}).dump(2));
 }
+static LRESULT CALLBACK stopWindow(HWND window,UINT message,WPARAM w,LPARAM l){
+ if(message==WM_CLOSE){DestroyWindow(window);return 0;}
+ if(message==WM_DESTROY){PostQuitMessage(0);return 0;}
+ return DefWindowProcW(window,message,w,l);
+}
+static int ownedDesktopFixture(const fs::path& root){
+ auto base=root/L".aide-data/native",directory=base/L"desktop",identityFile=directory/L"identity";
+ fs::create_directories(directory);auto identity=fs::weakly_canonical(root).wstring();
+ CharLowerBuffW(identity.data(),DWORD(identity.size()));write(identityFile,utf8(identity));
+ auto name=L"AideDesktop_"+wide(sha256(identityFile));
+ auto instance=GetModuleHandleW(nullptr);WNDCLASSW wc{};wc.hInstance=instance;wc.lpszClassName=name.c_str();wc.lpfnWndProc=stopWindow;
+ check(RegisterClassW(&wc)!=0,"register isolated desktop");
+ check(CreateWindowExW(0,name.c_str(),L"Aide stop test",WS_OVERLAPPED,0,0,100,100,nullptr,nullptr,instance,nullptr)!=nullptr,"create isolated desktop");
+ FILETIME created{},exited{},kernel{},user{};
+ check(GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user),"desktop fixture process identity");
+ auto creation=(uint64_t(created.dwHighDateTime)<<32)|created.dwLowDateTime;
+ write(base/L"desktop-status.json",json{{"version",1},{"pid",GetCurrentProcessId()},{"created",creation}}.dump());
+ MSG msg{};BOOL result;while((result=GetMessageW(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+ return result<0?1:0;
+}
 int wmain(int argc,wchar_t** argv){
- try{if(module().filename()==L"docker.exe")return dockerFixture(argc,argv);if(argc>2&&std::wstring(argv[1])==L"--sleep"){Sleep(DWORD(std::stoul(argv[2])));return argc>3?int(std::stoul(argv[3])):0;}if(argc!=2)return 2;faultTests(argv[1]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+ try{if(module().filename()==L"docker.exe")return dockerFixture(argc,argv);if(argc>2&&std::wstring(argv[1])==L"--sleep"){Sleep(DWORD(std::stoul(argv[2])));return argc>3?int(std::stoul(argv[3])):0;}if(argc==3&&std::wstring(argv[1])==L"--owned-desktop")return ownedDesktopFixture(argv[2]);if(argc!=2)return 2;faultTests(argv[1]);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

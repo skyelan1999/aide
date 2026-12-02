@@ -181,7 +181,10 @@ acceptance; no claim that every Windows computer is supported follows from a
 successful build.
 
 The root BAT shortcuts use `scripts/windows-entrypoint.bat` to display results and
-retain an Explorer-style CMD window until acknowledgement. Set
+retain an Explorer-style CMD window until acknowledgement. `stop.bat` requests
+the current installation's desktop to close normally before stopping its
+backend, so unsaved plugin edits can still be resolved. It neither force-quits
+the desktop nor targets a different installation. Set
 `AIDE_LAUNCHER_NO_PAUSE=1` for unattended automation; exit codes are preserved.
 Retired PowerShell is archived under `scripts/fixtures/legacy-windows/` for tests
 only and is excluded from runtime packages. The Windows SDK test now executes
