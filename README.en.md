@@ -67,7 +67,7 @@ Cloud models receive the context, images and tool results sent to their configur
 
 ## Documentation and versions
 
-[**v0.1.19.0-RC2 prerelease**](https://github.com/skyelan1999/aide/releases/tag/v0.1.19.0-RC2) was published on **2026-11-12** from **`a9f8f412`**. It includes both runtime architectures, development SDKs, checksums and validation reports. The [publication receipt](docs/reviews/2026-11-12-release-preparation/publication-rc2.json) records verification and limits. Follow the [migration guide](docs/en/release-guide-0.1.19.md); check installed packages and the running instance separately.
+Use [GitHub Releases](https://github.com/skyelan1999/aide/releases) to determine the latest public installer. The main branch, public installer and running build may differ. Use Settings → System → Software Updates to compare the running build and public release. See the [0.1.19 release and migration guide](docs/release-guide-0.1.19.md).
 
 [Documentation center](docs/README.md) · [Architecture/API](docs/architecture.md) · [Plugin protocol](docs/plugin-protocol.md) · [Requirements](docs/PRD.md) · [Version history](version.md).
 

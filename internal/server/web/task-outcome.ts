@@ -86,7 +86,14 @@ interface OutcomeMountOptions {
   error?: (message: string) => void;
   renderMarkdown?: MarkdownRenderer;
 }
+interface TaskReceiptOptions {
+  t: Translate;
+  ignored: boolean;
+  openDetails: ReadonlySet<string>;
+  openOutcome: () => void;
+}
 interface AideTaskOutcomeApi {
+  renderReceipt: (run: OutcomeRun, options: TaskReceiptOptions) => HTMLElement | null;
   mount: (content: HTMLElement, options: OutcomeMountOptions) => Promise<{ close: () => void } | undefined>;
   sessionOverview: (content: HTMLElement, options: SessionOverviewOptions) => { close: () => void; ready: Promise<void> };
   close: () => void;
@@ -100,6 +107,57 @@ interface Window {
  'use strict';
  let generation=0,active: ActiveOutcomePanel | null=null;
  const node=<K extends keyof HTMLElementTagNameMap>(tag: K,cls?: string,text?: unknown): HTMLElementTagNameMap[K]=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=String(text);return e;};
+ // Use persisted task fields only. Model prose, command text and a successful
+ // task status do not prove that a file was applied or that a test passed.
+ function renderReceipt(run: OutcomeRun, {t, ignored, openDetails, openOutcome}: TaskReceiptOptions): HTMLElement | null {
+  const files=run.files || [];
+  const applied=files.filter(file=>file?.applied === true).length;
+  const pending=run.status === 'awaiting_approval';
+  let reports=0, commandResults=0;
+  for(const use of run.toolUses || []) {
+   if(use?.tool === 'record_verification') reports++;
+   if(use?.tool === 'run_shell' && use.result) commandResults++;
+  }
+  const systemSteps=(run.steps || []).filter(step=>step?.name === 'file_application_receipt');
+  if (!files.length && !pending && !run.commands?.length && !reports && !commandResults && !run.delivery && !systemSteps.length) return null;
+  const receipt=node('section','task-system-receipt');
+  const title=node('strong','',t('任务系统回执'));
+  receipt.setAttribute('aria-label',title.textContent || '');
+  const list=node('dl','task-receipt-statuses');
+  const add=(name: string,value: string)=> {
+   const field=node('div');
+   field.append(node('dt','',t(name)),node('dd','',value));
+   list.append(field);
+  };
+  if (pending) add('审批',t(ignored && !run.fileAudit ? '本窗口已忽略' : '待审批或应用'));
+  if (files.length) {
+   add('文件写入', run.applied === true && applied < files.length
+    ? t('标记已应用，逐文件回执不完整') : t('已记录写入 {0}/{1} 个文件',applied,files.length));
+   if (files.some(file=>file?.historyPending === true)) add('版本历史',t('历史快照待补录'));
+  }
+  add('验证',reports ? t('有 {0} 条验证报告调用，不代表通过',reports) :
+   commandResults ? t('有 {0} 条命令工具返回，未判定测试结果',commandResults) : t('无验证报告，请查看实际命令结果'));
+  switch(run.delivery?.state) {
+   case 'delivered':
+    add('制品交付', run.delivery.artifacts?.length ? t('系统已核验交付制品') : t('未记录可核对的制品')); break;
+   case 'pending_approval': add('制品交付',t('等待审批应用')); break;
+   case 'pending_execution': add('制品交付',t('待生成或核验制品')); break;
+   case 'missing': add('制品交付',t('交付缺口')); break;
+   default: if(run.delivery) add('制品交付',t('未记录可核对的制品'));
+  }
+  const details=node('button','quiet task-receipt-evidence',t('查看任务证据'));
+  details.type='button';details.onclick=openOutcome;
+  receipt.append(title,list,details);
+  if (run.delivery?.reason) receipt.append(node('p','muted task-receipt-detail',run.delivery.reason));
+  systemSteps.forEach((step,index)=>{
+   const record=node('details','task-receipt-detail');
+   record.dataset.key=run.id + ':system-file-receipt:' + index;
+   record.open=openDetails.has(record.dataset.key);
+   record.append(node('summary','',t(step.status === 'failed' ? '系统应用回执（有失败）' : '系统应用回执')),node('p','muted',step.content || ''));
+   receipt.append(record);
+  });
+  return receipt;
+ }
  const releaseSource=(value: unknown): HTMLElement=>{
   const text=String(value||'');
   try{
@@ -358,11 +416,13 @@ interface Window {
     const receiptFile=node('input');receiptFile.type='file';receiptFile.accept='.json,application/json';receiptFile.hidden=true;
     const importReceipt=node('button','quiet',t('导入发布记录'));importReceipt.type='button';importReceipt.disabled=stale;
     importReceipt.onclick=()=>{if(valid()&&!stale){receiptFile.value='';receiptFile.click();}};
-    receiptFile.onchange=async()=>{const file=receiptFile.files?.[0];if(!file||!valid()||stale)return;try{if(file.size>65536)throw new Error(t('发布记录超过64 KiB'));const receipt=JSON.parse(await file.text());if(!valid()||stale)return;
+    receiptFile.onchange=async()=>{const file=receiptFile.files?.[0],snapshot=data.snapshot;if(!file||!valid()||stale)return;
+     const current=()=>valid()&&!stale&&data.snapshot===snapshot&&receiptFile.isConnected&&receiptFile.files?.[0]===file;
+     try{const receipt=await readReleaseReceipt(file,data.release.importJSONBudget,current,t);if(!current())return;
       const preview=node('div','outcome-boundary');preview.append(node('p','',t('此记录由操作者提供，导入不代表远端发布或生产部署已核验。')),node('pre','',JSON.stringify(receipt,null,2)));
       const confirm=node('button','quiet',t('确认导入发布记录')),cancel=node('button','quiet',t('取消'));confirm.type=cancel.type='button';cancel.onclick=()=>preview.remove();
-      confirm.onclick=async()=>{if(!valid()||stale||!preview.isConnected)return;confirm.disabled=true;try{await api(base+'/releases',{method:'POST',body:JSON.stringify({snapshot:data.snapshot,receipt})});if(valid())await reloadRecords();}catch(e){if(valid()){error?.((e as Error).message);confirm.disabled=false;}}};preview.append(confirm,cancel);gaps.append(preview);
-     }catch(e){if(valid())error?.((e as Error).message);}};
+      confirm.onclick=async()=>{if(!current()||!preview.isConnected)return;confirm.disabled=true;try{await api(base+'/releases',{method:'POST',body:JSON.stringify({snapshot,receipt})});if(valid())await reloadRecords();}catch(e){if(valid()){error?.((e as Error).message);confirm.disabled=false;}}};preview.append(confirm,cancel);gaps.append(preview);
+     }catch(e){if(current())error?.((e as Error).message);}};
     gaps.append(importReceipt,receiptFile);
 
     const actions=node('div','outcome-actions');const exportButton=node('button','quiet',t('导出成果 JSON'));exportButton.disabled=stale;exportButton.onclick=()=>{if(!valid()||stale)return;const blob=new Blob([JSON.stringify({...data,files,executions,writeTargets,exportScope:{kind:'summary',snapshot:data.snapshot||null,consistentSnapshot:!!data.snapshot&&!stale,allPagesLoaded:!data.page.filesMore&&!data.page.executionsMore,rawEvidenceIncluded:false,outputTextComplete:!(data.outputs||[]).some((r: OutcomeStep)=>r.truncated||(r.segmentsOmitted??0)>0||(r.segments||[]).some((s: OutcomeSegment)=>s.truncated)),textTruncated:(data.outputs||[]).some((r: OutcomeStep)=>r.truncated||(r.segmentsOmitted??0)>0||(r.segments||[]).some((s: OutcomeSegment)=>s.truncated))||!!data.goalTruncated||executions.some(e=>e.truncated)||data.verification.some((r: any)=>r.truncated)||(data.systemReceipts||[]).some((r: any)=>r.truncated)}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='aide-outcome-'+runId+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};actions.append(exportButton);content.append(actions);
@@ -371,6 +431,47 @@ interface Window {
    try{data=await api(base);if(!valid())return;files=data.files;executions=data.executions;writeTargets=data.writeTargets||[];render();syncPolling();}catch(e){if(valid()){content.replaceChildren(node('p','task-error',(e as Error).message));}}
    return {close:stop};
  }
+ // Match the structured JSON allowance in task_release_receipts.go. The
+ // raw file can be larger due to formatting; read it incrementally instead
+ // of retaining unbounded input. Preserve one space between tokens so e.g.
+ // "1 2" does not become "12"; never normalize the contents of a JSON string.
+ async function readReleaseReceipt(file: File,budget:number,current:()=>boolean,t:Translate): Promise<unknown>{
+   if (!Number.isSafeInteger(budget) || budget<=0) throw new Error(t("无法读取发布记录的导入预算"));
+   const compact=new Uint8Array(budget),reader=file.stream().getReader();
+   let length=0,quoted=false,escaped=false,space=false,done=false;
+   function append(byte:number):void{
+     if(length===compact.length)throw new Error(t('发布记录的 JSON 数据超过处理预算'));
+     compact[length++]=byte;
+   }
+   try{
+     while(current()){
+       const part=await reader.read();
+       if(!current())return;
+       if(part.done){
+         done=true;
+         return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(compact.subarray(0,length)));
+       }
+       for(const byte of part.value){
+         // Space, tab, line feed and carriage return are the only JSON whitespace.
+         if(!quoted&&(byte===0x20||byte===0x09||byte===0x0a||byte===0x0d)){
+           if(!space)append(0x20);
+           space=true;
+           continue;
+         }
+         space=false;
+         append(byte);
+         if(quoted){
+           if(escaped)escaped=false;
+           else if(byte===0x5c)escaped=true;
+           else if(byte===0x22)quoted=false;
+         }else if(byte===0x22)quoted=true;
+       }
+     }
+   }finally{
+     if(!done)await reader.cancel().catch(()=>{});
+     reader.releaseLock();
+   }
+ }
  function refreshSession(sessionId?: string): Promise<void>|undefined{if(active?.sessionId&&(!sessionId||sessionId===active.sessionId))return active.refresh?.();}
- window.AideTaskOutcome={mount,sessionOverview,close,refreshSession};
+ window.AideTaskOutcome={mount,sessionOverview,close,refreshSession,renderReceipt};
 })();

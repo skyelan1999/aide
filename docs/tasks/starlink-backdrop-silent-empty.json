@@ -1,0 +1,68 @@
+{
+  "id": "starlink-backdrop-silent-empty",
+  "request": "Windows StarLink 装饰背景不应把独立星图空态提示画在会话主体，并保持授权索引恢复",
+  "baseline": "52b058907482fb9fa2167c8490071da2b2861e3e",
+  "initial_status": "",
+  "acceptance": [
+    "工作台 StarLink 装饰背景在空 AI 索引中仍绘制星空，不覆盖独立星图空态提示。",
+    "同一工作区在可见代码图就绪时自动恢复；只读取 AI 范围，独立星图不改变；实际能播放索引验证的轨迹。",
+    "AI 范围的空全量结果立即替换旧图，保留正常后台重试。"
+  ],
+  "scope": [
+    "工作台背景及共用星图 Canvas 空态和恢复",
+    "不改变宿主鉴权、工作区身份、资料可见性或独立星图"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "独立星图可用时，装饰背景不应将自己的空态提示画到会话上。",
+      "evidence": [
+        "用户 Windows 截图及说明"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留共用 Canvas；只在独立星图绘制交互式文案。",
+      "evidence": [
+        "AI-only 请求及工作区校验保留"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "装饰帧抑制空态指导，仅绘制星空；空全量清旧图，待扫文档视图可先试代码图。",
+      "evidence": [
+        "starmap.ts 和生成脚本，版本 82"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "后台测试并确认原版同浏览器用例失败。",
+      "evidence": [
+        "node scripts/starmap-backdrop-empty.test.cjs",
+        "node scripts/browser-starmap-backdrop-empty.cjs：隔离 Chromium、真实工作台背景控制器和星图页面、合成 API；不含 Windows 实机"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录独立与装饰视图范围差异及空态行为。",
+      "evidence": [
+        "docs/builtin-background.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅提交本任务文件。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本地候选，未推送、合并、发布或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "若必要，回滚本任务提交并重建；无运行数据迁移。",
+  "handoff": "检查安装更新后实际 Windows 工作区背景与独立星图；两视图可见性不同不证明索引损坏。"
+}

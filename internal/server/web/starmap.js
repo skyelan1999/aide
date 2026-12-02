@@ -829,7 +829,7 @@ function cosmicTexture(depth, variant = 0) {
         cosmicTextureCache.delete(cosmicTextureCache.keys().next().value);
     return c;
 }
-function cosmicLabel(depth) { return cosmos?.levels?.[depth] || [uiTextStarmap('知识宇宙'), uiTextStarmap('超星系团'), uiTextStarmap('星系团'), uiTextStarmap('星系群'), uiTextStarmap('银河'), uiTextStarmap('旋臂'), uiTextStarmap('恒星系统'), uiTextStarmap('节点')][depth]; }
+function cosmicLabel(depth) { return cosmos?.levels?.[depth] || [uiTextStarmap('宇宙'), uiTextStarmap('超星系团'), uiTextStarmap('星系团'), uiTextStarmap('星系群'), uiTextStarmap('银河'), uiTextStarmap('旋臂'), uiTextStarmap('恒星系统'), uiTextStarmap('节点')][depth]; }
 function cosmicEmptyMessage() {
     const text = (value) => globalThis.aideI18n?.t(value) || value;
     const source = region ? sourceByRegion.get(region) : null;
@@ -1000,7 +1000,7 @@ function syncCosmicNav() {
         if (counts[depth])
             units.push(counts[depth] + ' ' + cosmicLabel(depth));
     const calls = structure?.entry('calls'), hasCalls = cosmicScene.members.some((id) => calls?.levels.has(id));
-    $('cosmic-title').textContent = cosmicScene.group.nodeID ? cosmicScene.group.label : cosmicScene.group.parent ? cosmicScene.group.label + ' · ' + cosmicLabel(cosmicScene.depth) : uiTextStarmap('知识宇宙');
+    $('cosmic-title').textContent = cosmicScene.group.nodeID ? cosmicScene.group.label : cosmicScene.group.parent ? cosmicScene.group.label + ' · ' + cosmicLabel(cosmicScene.depth) : uiTextStarmap('宇宙');
     $('cosmic-meta').textContent = (units.length ? units.join(' · ') + ' · ' : '') + cosmicScene.members.length + uiTextStarmap(' 个真实节点 · ') + (hasCalls ? uiTextStarmap('星色按关联数 · 星等按调用层') : uiTextStarmap('星色与光晕按有效关联数'));
     canvas.setAttribute('aria-label', uiTextStarmap('知识星域。拖动环顾，滚轮靠近；恒星系统近景可点击跃迁门前往已连接星域。双击进入，滚轮远离或 Alt 加左方向键返回。'));
 }
@@ -1852,7 +1852,8 @@ function drawCosmos(now, t) {
         ctx.fillStyle = skyMuted();
         ctx.fillText(r.group.members.length + uiTextStarmap(' 个真实节点'), r.p.x + 15, r.p.y);
     }
-    if (!cosmicScene.members.length) {
+    // A decorative backdrop has no controls for the standalone map guidance.
+    if (!backdropMode && !cosmicScene.members.length) {
         ctx.font = '13px -apple-system,sans-serif';
         ctx.fillStyle = skyText();
         const maxWidth = Math.max(1, Math.min(520, width - 32)), labelX = Math.min(Math.max(cx, 16 + maxWidth / 2), width - 16 - maxWidth / 2);
@@ -2228,7 +2229,9 @@ function loadBackdropGraph(route) {
             const hasNodes = update.nodes.length > 0;
             pending = !!update.stale || !!progressiveSummary({ nodes: update.nodes, sources: update.sources });
             empty = update.reset && !hasNodes || !update.reset && !hasNodes && !graph.nodes.length;
-            if ((hasNodes || !pending) && update.revision !== cursor) {
+            // An empty reset in the confirmed AI scope is authoritative even while a
+            // scan is stale. Do not keep the old graph when visibility may have changed.
+            if ((update.reset || hasNodes || !pending) && update.revision !== cursor) {
                 codeView = code;
                 applyLiveUpdate(update, true);
                 backdropCursor = /^[A-Za-z0-9_-]{1,128}$/.test(update.revision) ? update.revision : '';
@@ -2255,14 +2258,19 @@ function loadBackdropGraph(route) {
             if (backdropRead === controller)
                 backdropRead = undefined;
             if (epoch === backdropEpoch) {
-                if (!played && pending && !document.hidden && attempt < 9 && (!backdropJobs.length || !!route))
+                if (!route && !code && attempt === 0 && empty && !backdropJobs.length && !document.hidden) {
+                    // The code view may already be ready even while a document scan is
+                    // pending. Try it once without waiting through the document retry budget.
+                    backdropRetry = setTimeout(() => void read(0, true), 0);
+                }
+                else if (!played && pending && !document.hidden && attempt < 9 && (!backdropJobs.length || !!route))
                     backdropRetry = setTimeout(() => void read(attempt + 1, code), Math.min(12000, 1000 * 2 ** attempt));
                 else if (!route && !backdropJobs.length && !document.hidden && !graph.nodes.length && (empty || pending)) {
                     // The standalone map may be in code mode, or finish its scan after this
                     // frame saw an empty snapshot. Try the other mode, then check gently.
                     // Never substitute the manual (unfiltered) graph for this AI view.
                     backdropBusy = false;
-                    backdropRetry = setTimeout(() => { backdropBusy = true; void read(0, !code); }, !code && attempt === 0 && empty && !pending ? 0 : backdropEmptyRefreshMs);
+                    backdropRetry = setTimeout(() => { backdropBusy = true; void read(0, !code); }, backdropEmptyRefreshMs);
                 }
                 else {
                     backdropBusy = false;

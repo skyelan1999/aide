@@ -392,10 +392,10 @@ function sessionRunRenderSignature(run?: any, view: any = {}) {
     run.modelRoutes || [], run.environments || null, run.parallelism, [run?.parallel?.phase, run?.parallel?.reason, run?.parallel?.parts?.map((part?: any) => [part.title, part.status])],
     run.pw, run.mode, run.model, run.prompt, run.status, run.created, run.error, run.applied,
 
-    run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
+    run.delivery, run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
     run.pendingQuestion, run.canResume, run.pauseRequested, run.stopRequested, run.attachments, run.steers,
     run.steps?.map((step?: any) => [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
-    run.files?.map((file?: any) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied]),
+    run.files?.map((file?: any) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied, file.historyPending]),
     run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady,
   ];
   return sessionValueFingerprint(rendered);
@@ -2573,6 +2573,11 @@ function renderSession() {
       meta.append(el('span', 'run-status', t('正在暂停任务…')));
     }
     box.append(meta);
+    const receiptSessionId = state.session.id;
+    const receipt = window.AideTaskOutcome?.renderReceipt?.(run, {
+      t, ignored: ignoredProposals.has(run.id), openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
+    });
+    if (receipt) box.append(receipt);
     renderApprovalReviews(run, box);
     if (['running','awaiting_clarification'].includes(run.status) && state.runPhase[run.id]) renderRunStatusInto(box, run.id);
     renderClarification(run, box);
@@ -2597,6 +2602,7 @@ function renderSession() {
     const steps = run.steps || [];
     if (!run.pw && !steps.length && run.status === 'running') box.append(el('p', 'muted', t("正在准备模型请求…")));
     steps.forEach((step?: any, index?: any) => {
+      if (receipt && step.name === 'file_application_receipt') return;
       if (run.mode === 'chat') {
         renderStepThinking(box, run, step, index);
         // 按真实时间排列：初始 prompt → 插话 → 分段回答。插话因此落在它
@@ -5469,6 +5475,57 @@ function renderSoftwareUpdates() {
   const check = el('button', 'primary', t('检查更新'));
   const status = el('div', 'software-update-status', t('点击检查官方 Release'));
   top.append(status, check);
+  const identity = el('dl', 'software-update-identity');
+  function identityFact(label: string, value: string) {
+    const data = el('dd', '', value);
+    identity.append(el('dt', '', label), data);
+    return data;
+  }
+  const build = state.config?.buildCommit;
+  identityFact(t('运行中的 Aide'), state.config?.buildVersion || state.config?.version || t('未知版本'));
+  identityFact(t('运行构建提交'), typeof build === 'string' && build ? build : t('未记录构建提交'));
+  const runtimeMode = identityFact(t('运行来源'), t('尚未核对'));
+  const publicRelease = identityFact(t('公开安装包'), t('尚未核对'));
+  const pluginVersions = el('details', 'software-update-plugin-versions');
+  pluginVersions.append(el('summary', '', t('已安装插件与市场版本')));
+  const catalogStatus = el('p', 'muted', t('尚未核对'));
+  catalogStatus.setAttribute('role', 'status');
+  const pluginRows = el('ul');
+  pluginVersions.append(catalogStatus, pluginRows);
+  let pluginCheckEpoch = 0;
+
+  async function checkPluginVersions() {
+    const checkEpoch = ++pluginCheckEpoch;
+    catalogStatus.textContent = t('正在核对插件版本…');
+    pluginRows.replaceChildren();
+    const [localResult, marketResult] = await Promise.allSettled([
+      api('/plugins'), api('/plugin-market?refresh=1'),
+    ]);
+    if (checkEpoch !== pluginCheckEpoch) return;
+    const local = localResult.status === 'fulfilled' ? localResult.value : null;
+    const market = marketResult.status === 'fulfilled' ? marketResult.value : null;
+    catalogStatus.textContent = market
+      ? t(market.stale || market.refreshError ? '市场刷新未确认；显示已校验的目录快照' : '已核对官方市场目录')
+      : t('市场目录不可用');
+    if (!local) {
+      pluginRows.append(el('li', '', t('无法读取本机插件清单')));
+      return;
+    }
+    const listed = new Map<string, any>((market?.plugins || []).map((entry: any) => [entry.id, entry]));
+    const installed = local.plugins || [];
+    if (!installed.length) {
+      pluginRows.append(el('li', '', t('未安装插件')));
+      return;
+    }
+    for (const plugin of installed) {
+      const entry = listed.get(plugin.id);
+      const installedVersion = plugin.version || t('未知版本');
+      const published = entry?.version || (market ? t('不在此目录快照中') : t('不可核对'));
+      const decision = entry?.compatible === false && entry.incompatibility ? ' · ' + t(entry.incompatibility)
+        : entry?.contentDiffers && installedVersion === entry.installedVersion ? ' · ' + t('版本相同，包内容不同') : '';
+      pluginRows.append(el('li', '', t('{0}：本机 {1}，市场 {2}', plugin.name || plugin.id, installedVersion, published) + decision));
+    }
+  }
   const detail = el('div', 'software-update-detail');
   const slots = el('div', 'software-update-slots');
   const slotsTitle = el('div', 'software-update-slots-title');
@@ -5495,7 +5552,7 @@ function renderSoftwareUpdates() {
   const packageHint = el('small', '', t('完整发行包同时包含各平台启动器与一个校验过的 Docker 镜像。可用同一 ZIP 首次启动，也可上传到非活动槽；宿主启动代理负责切换，数据卷共用。'));
   slotsTitle.hidden = true; slots.hidden = true; uploadRow.hidden = true; slotStatus.hidden = true; selection.hidden = true;
   uploadRow.append(zipPicker, folderPicker, upload);
-  wrap.append(intro, modeNotice, top, detail, slotsTitle, slots, uploadRow, slotStatus, progress,
+  wrap.append(identity, pluginVersions, intro, modeNotice, top, detail, slotsTitle, slots, uploadRow, slotStatus, progress,
     selection, packageHint);
 
   function renderSwitchProgress(pending?: any) {
@@ -5576,6 +5633,7 @@ function renderSoftwareUpdates() {
   async function loadSlots() {
     const result = await api('/updates/slots');
     const sourceMode = result.runtimeMode === 'source';
+    runtimeMode.textContent = t(sourceMode ? '源码构建' : result.runtimeMode === 'release-image' ? '发行镜像' : '尚未核对');
     modeNotice.hidden = !sourceMode;
     modeNotice.textContent = sourceMode ? t('当前由源代码启动；源码更新无需应用内升级。通过 git pull 更新代码，再运行 build 编译并启动。A/B 软件槽只适用于 Release 镜像。') : '';
     intro.textContent = sourceMode ? t('此处可检查公开 Release。当前由源代码启动，更新时运行 git pull，再运行 build 编译并启动。') : releaseIntro;
@@ -5684,13 +5742,17 @@ function renderSoftwareUpdates() {
     check.disabled = true;
     status.textContent = t('正在检查…');
     detail.replaceChildren();
+    const plugins = checkPluginVersions();
     try {
       const result = await api('/updates');
+      publicRelease.textContent = 'v' + result.latestVersion;
       status.textContent = result.updateAvailable
         ? t('发现新版本：{0}（当前 {1}）', 'v' + result.latestVersion, 'v' + (result.currentVersion || 'dev'))
         : result.currentAhead
-          ? t('当前版本 {0} 比公开 Release 更新', 'v' + result.currentVersion)
-          : t('当前已是最新版本：{0}', 'v' + (result.currentVersion || 'dev'));
+          ? t('运行中的版本号 {0} 高于公开安装包', 'v' + result.currentVersion)
+          : result.runtimeMode === 'source'
+            ? t('版本号与公开安装包相同；源码构建内容请核对提交')
+            : t('当前已是最新版本：{0}', 'v' + (result.currentVersion || 'dev'));
       const header = el('div', 'software-update-release');
       const link = el('a', '', t('查看 Release 页面'));
       link.href = result.releaseURL; link.target = '_blank'; link.rel = 'noopener noreferrer';
@@ -5756,8 +5818,10 @@ function renderSoftwareUpdates() {
         detail.append(el('h4', '', t('在线安装 Release（无需先下载到本机）')), onlineRow);
       }
     } catch (error: any) {
+      publicRelease.textContent = t('当前无法核对公开安装包');
       status.textContent = t('检查更新失败：{0}', error.message);
     } finally {
+      await plugins;
       check.disabled = false;
     }
   });
@@ -15120,7 +15184,7 @@ $('open-starmap').onclick = () => {
   const originalSession = state.session?.id || '';
   const bridge = new BroadcastChannel('aide-stars-' + nonce);
   const sky = window.open('/starmap.html?channel=' + encodeURIComponent(nonce), '_blank');
-  if (!sky) { bridge.close(); toast(t('请允许弹出知识星图窗口')); return; }
+  if (!sky) { bridge.close(); toast(t('请允许弹出星图窗口')); return; }
   let inserting = false;
   bridge.onmessage = async (event?: any) => {
     if (event.data?.type === 'sessions') {

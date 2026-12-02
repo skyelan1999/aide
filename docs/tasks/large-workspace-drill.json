@@ -1,0 +1,76 @@
+{
+  "id": "large-workspace-drill",
+  "request": "固定大工作区冷启动、会话打开、切换和流式滚动性能演练",
+  "baseline": "c869fbc0f1e5cab32f80bb7d2a9d9b465e450d74",
+  "initial_status": "",
+  "acceptance": [
+    "生成独立可复现的会话历史和 A/B 工作区，拒绝覆盖既有目录。",
+    "定义四项演练真实计时端点、正确性验证和证据范围。",
+    "给出模型路由、1X/10X 的配对计量方法，区分模拟和真实 token。"
+  ],
+  "scope": [
+    "合成夹具、轻量回归测试与演练文档；不变更产品限制、用户数据或服务。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "持久历史、切换与流式滚动分别检验。",
+      "evidence": [
+        "生成独立可复现的会话历史和 A/B 工作区，拒绝覆盖既有目录。",
+        "定义四项演练真实计时端点、正确性验证和证据范围。",
+        "给出模型路由、1X/10X 的配对计量方法，区分模拟和真实 token。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "固定可调语料与指纹，四项指标各有起止和正确性。",
+      "evidence": [
+        "docs/testing/large-workspace-drill.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增不覆盖的流式会话夹具生成器和端到端演练手册。",
+      "evidence": [
+        "scripts/benchmarks/prepare-workspace-drill.py",
+        "scripts/benchmarks/test-prepare-workspace-drill.py",
+        "scripts/benchmarks/run-workspace-drill-api.py",
+        "scripts/benchmarks/run-workspace-drill-stream.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "三次隔离 API 回归和一次真实 Aide 浏览器 SSE 冒烟；历史分页、切换、原始摘要、滚动锚点及最终正文落盘通过。未测帧延迟、1X/10X 或真实提供商。",
+      "evidence": [
+        "可重复摘要、真实文件字节计数、完成轮次与首末标记、工作区哨兵、不覆盖已有目录。",
+        "隔离运行器使用本机回环，不读取真实历史或接入真实提供商。",
+        "docs/reviews/2026-12-02/workspace-drill-api.json",
+        "docs/reviews/2026-12-02/workspace-drill-stream.json"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录启动配置、验证口径和现有样本的限制。",
+      "evidence": [
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未触碰生产，临时依赖链接已解除。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未推送合并。",
+      "evidence": [
+        "本地提交交主任务。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅开发测试及文档，可单提交回退。",
+  "handoff": "API 和模拟提供商的真实浏览器 SSE 已有可复跑样本；下一步测 1X/10X 并记录多轮帧间隔；真实模型调用另行获准。"
+}

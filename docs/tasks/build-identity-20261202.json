@@ -1,0 +1,67 @@
+{
+  "id": "build-identity-20261202",
+  "request": "P0 统一版本面板和构建身份显示，区分运行中构建、已发布宿主和插件目录",
+  "baseline": "e17fdaace208da3ba1fa4cc7e7aa8571752e7fc8",
+  "initial_status": "Clean dedicated worktree at matching main e17fdaa; no live configuration or working session changed.",
+  "acceptance": [
+    "Distinguish running version, full build identity, public installer, and installed vs market plugin versions.",
+    "Show unavailable or stale evidence explicitly; equal version numbers must not imply equal source content.",
+    "Keep update action read-only with respect to installation, slot activation, and model use."
+  ],
+  "scope": [
+    "Settings > System > Software Updates, existing authenticated config/release/plugin reads, locale and docs. Current release gate unchanged."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Separate publish, install, and running identities.",
+      "evidence": [
+        "Acceptance and scope above."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Reuse existing update and plugin APIs; no new remote privileges.",
+      "evidence": [
+        "/api/config, /api/updates/slots, /api/updates, /api/plugins and /api/plugin-market."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Build summary, separate market status and installed/market comparison.",
+      "evidence": [
+        "Generated app and locale assets; source/installer comparisons retain uncertainty."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Headless Chromium and simulated-DOM behavior passed for the generated Settings control.",
+      "evidence": [
+        "node scripts/test_software_update_identity.cjs: simulated DOM pass.",
+        "Same script with AIDE_TEST_CHROME using an isolated headless Chromium profile: real DOM, narrowed 310 px panel, build identity, matching version, stale market and independent API errors pass. Uses mock API, not production."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Update README release guidance and upgrade architecture.",
+      "evidence": [
+        "README.md, README.en.md, docs/architecture/software-updates.md."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Isolated worktree; reviewed diff; no service or account changes.",
+      "evidence": [
+        "git diff --check."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Local candidate only; no publish or deployment.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "No persisted schema changes; revert candidate commit if required.",
+  "handoff": "Rerun TypeScript generation after combination with other UI candidates, complete headless/narrow workbench acceptance and CI. Current distribution policy stays unchanged."
+}

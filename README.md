@@ -88,7 +88,7 @@ bash scripts/install.sh --source
 
 ## 文档与版本
 
-已于 **2026-11-12** 公开 [**v0.1.19.0-RC2 预发布**](https://github.com/skyelan1999/aide/releases/tag/v0.1.19.0-RC2)，发行源码为 **`a9f8f412`**。双架构运行包、开发 SDK、摘要与验收报告见该 Release；[发布回执](docs/reviews/2026-11-12-release-preparation/publication-rc2.json)记录实际验证及限制。升级步骤见 [0.1.19 使用与迁移](docs/release-guide-0.1.19.md)，安装包与正在运行的实例须分别核对。
+可下载版本以 [GitHub Releases](https://github.com/skyelan1999/aide/releases) 的公开条目为准。主线、公开安装包与当前运行中的构建可能不同；在「设置 → 系统 → 软件更新」可核对运行构建和公开版本。升级与迁移见 [0.1.19 使用与迁移](docs/release-guide-0.1.19.md)。
 
 | 文档 | 内容 |
 | --- | --- |

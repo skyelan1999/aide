@@ -1,0 +1,67 @@
+{
+  "id": "task-receipt-authority",
+  "request": "任务顶部独立显示审批、写入、验证和交付系统回执",
+  "baseline": "e17fdaace208da3ba1fa4cc7e7aa8571752e7fc8",
+  "initial_status": "clean detached worktree promoted to fix/task-receipt-authority from e17fdaa",
+  "acceptance": [
+    "模型正文上方区分系统审批、逐文件写入、验证记录与制品交付。",
+    "模型自述、建议命令和任务完成不推导测试通过或文件交付；旧记录不编造逐文件回执。",
+    "只变更交付状态时卡片也更新；历史应用回执独立保留并可打开成果证据。"
+  ],
+  "scope": [
+    "会话卡与已有任务成果 UI，现有结构化字段与语言资源；不改任务、审批、执行、交付或授权机制。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户接受的 P0 当前状态与回执方向，补足会话卡入口。",
+      "evidence": [
+        "会话记录可同时含历史回答和后续应用结果。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用 task-outcome 模块，直接投影已有持久化字段。",
+      "evidence": [
+        "Task.Delivery、Change.Applied、Change.HistoryPending、ToolUse 及 file_application_receipt。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "独立状态块、证据跳转、仅交付字段变更时卡片失效。",
+      "evidence": [
+        "内部 Web TS 及生成 JS；新布局和 EN 文本。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Combined candidate: headless Chromium exercised actual workbench renderer with simulated task API.",
+      "evidence": [
+        "node --test scripts/task-system-receipt.test.cjs: four focused assertions pass.",
+        "node scripts/browser-task-system-receipt.cjs: headless narrow viewport, pending-to-written and artifact delivery, evidence navigation, scope and history pass. Synthetic task data; no production operations."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "用户手册说明系统状态与审核口径。",
+      "evidence": [
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离 worktree；仅提交列明的 UI、测试、文档。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未推送、合并、发版和部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤销本提交即可还原界面；无数据迁移。",
+  "handoff": "未推送、合并或部署。可在 Mac 负载恢复后重跑隔离后台 Chromium 脚本；真实 Provider、持久化写入、原生桌面前台未执行。"
+}

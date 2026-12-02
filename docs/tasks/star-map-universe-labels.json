@@ -1,0 +1,70 @@
+{
+  "id": "star-map-universe-labels",
+  "request": "额外的把知识星图知识宇宙改成星图 宇宙",
+  "baseline": "52b058907482fb9fa2167c8490071da2b2861e3e",
+  "initial_status": "从指定 main 基线创建独立工作区，编辑前工作树干净。",
+  "acceptance": [
+    "项目文件入口、弹窗、锁屏和原生标签对应的网页标题显示「星图」。",
+    "星图中根层级及标题显示「宇宙」；英文界面仍能正常切换并显示对应名称。",
+    "不改变打开路径、通信通道、星图 API、配置、数据和交互。"
+  ],
+  "scope": [
+    "Aide 工作台、星图与 StarLink 背景可见文案，英文目录、生成资产和现行操作说明。",
+    "仅提交独立分支，不合入、发布、安装或更换实际实例。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确将「知识星图」「知识宇宙」缩短为「星图」「宇宙」。",
+      "evidence": [
+        "用户原话记录在 request。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用已有本地化、弹窗和原生标题更新路径；无协议或数据变更。",
+      "evidence": [
+        "native/windows-launcher/desktop.hpp：WebView2 DocumentTitleChanged 更新标签和活动窗口标题。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "更新入口、标题、提示和宇宙层级，配套生成 JS 和静态资源版本。",
+      "evidence": [
+        "internal/server/web/index.html、starmap.html、starmap.ts、starmap-cosmos.ts 和对应资源。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "在独立 Chromium 环境通过工作台点击实际打开星图页，验证 1440 px 中文浅色、390 px 英文深色下的入口、标签标题、根层级和锁屏文案。浏览器使用实际产品资产和模拟 API/锁定边界；未在实际 Windows WebView2 上运行。",
+      "evidence": [
+        "Chromium：/ → 项目文件 → 星图 → /starmap.html?channel=…，两种语言均无 pageerror。",
+        "TypeScript 编译；node scripts/test_i18n.cjs；node scripts/test_i18n_coverage.cjs；node --test scripts/i18n-lazy.test.cjs scripts/starmap-background.test.cjs scripts/starmap-workspace-scene.test.cjs。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "同步现行操作说明和架构页。",
+      "evidence": [
+        "python3 scripts/check_docs.py。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只纳入范围内文件。",
+      "evidence": [
+        "git diff --check；无运行中生产实例改动。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "独立本地分支待集成；没有推送或发版。",
+      "evidence": [
+        "Windows 真机未验；浏览器网页标题是原生复用来源。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本提交即可；无迁移。",
+  "handoff": "如与更新的网页资产合并，保留最新基线的其他改动并重新递增受影响版本；从 TypeScript 重新生成 JS。"
+}

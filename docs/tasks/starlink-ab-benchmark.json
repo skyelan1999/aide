@@ -1,0 +1,76 @@
+{
+  "id": "starlink-ab-benchmark",
+  "request": "StarLink 工程任务 A/B：对照检索准确率、延迟、工具调用和真实模型 token",
+  "baseline": "e17fdaace208da3ba1fa4cc7e7aa8571752e7fc8",
+  "initial_status": "",
+  "acceptance": [
+    "离线比较使用经校验的 StarLink 插件和同一合成语料；按独立文件/行号答案核对，记录首次正确证据、总耗时、工具序列。",
+    "覆盖跨文件、索引外字面量回退和已知文件直读；不把单机检索结果外推至模型或 token。",
+    "提供真实模型 A/B 工作区、可核对的题目及真实用量判据；本轮不接触真实工作区或提供商。"
+  ],
+  "scope": [
+    "scripts/benchmarks 新增离线工具与回归，docs/testing 和当前任务账本。",
+    "不改产品运行时、插件、CI 发布门禁、现行配置或工作区。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "区分检索性能与真实模型任务。",
+      "evidence": [
+        "离线比较使用经校验的 StarLink 插件和同一合成语料；按独立文件/行号答案核对，记录首次正确证据、总耗时、工具序列。",
+        "覆盖跨文件、索引外字面量回退和已知文件直读；不把单机检索结果外推至模型或 token。",
+        "提供真实模型 A/B 工作区、可核对的题目及真实用量判据；本轮不接触真实工作区或提供商。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "配对并交替执行，固定相同语料；候选必须回读源码，独立答案键判定结果。",
+      "evidence": [
+        "离线走实际 StarLink analyze；rg 作为基线/回退；已知文件不依赖索引。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增合成工程检索脚本、测试和授权后实测手册。",
+      "evidence": [
+        "scripts/benchmarks/starlink-retrieval.cjs",
+        "scripts/benchmarks/test-starlink-retrieval.cjs",
+        "docs/testing/starlink-ab.md"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "v0.1.7 正式 ZIP、Node 两项测试通过；60 次离线查询全部返回精确证据。",
+      "evidence": [
+        "ZIP SHA-256 2f6e6d600f6f2777080057404ea81dfe19aa049bd4124c32dce5113a700748c8；插件入口 SHA-256 2889368ff8dd3987a5c2547ba3c7416aa73255f91f38512d5945115b270bbd54。",
+        "10 轮一组，跨文件中位总耗时 40.973/0.244 ms（rg 包含进程启动；StarLink 图已就绪），均 3 次工具；索引外 49.189/56.917 ms，2/3 次；直读均 1 次。",
+        "新建合成工作区成功；重复执行拒绝覆盖。真实模型、真实宿主索引和 token 本轮未测。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录方法、可信插件前提及不可外推边界。",
+      "evidence": [
+        "docs/testing/starlink-ab.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "无工作区和服务改动，无测试资产提交。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未推送、合并、发布或部署。",
+      "evidence": [
+        "本地单一提交交给主任务审查。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅新增开发脚本与文档，可单提交回退。",
+  "handoff": "获准后在同一隔离 Aide 实例按文档用相同提供商和模型跑开/关对照。"
+}
