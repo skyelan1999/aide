@@ -162,7 +162,9 @@ const terminalTestPage = `(() => {
  },50);
  const split='/plugin-viewer/'+'c'.repeat(64), detached='/plugin-viewer/'+'d'.repeat(64);
  addEventListener('message',e=>{
-  const frame=document.querySelector('iframe');
+  // The popup already has the earlier native sandbox fixture. Match only
+  // the real host-created Terminal workbench, not the first iframe in the page.
+  const frame=document.querySelector('.plugin-workbench-page > iframe');
   if(e.source!==frame?.contentWindow||e.data?.fixtureTerminal!==true)return;
   const bounds=frame.getBoundingClientRect();
   state.view={...e.data,x:bounds.x+e.data.x,y:bounds.y+e.data.y};
@@ -189,7 +191,8 @@ const terminalTestPage = `(() => {
       }
       return {requestId,status:'result',result};
      }});
-   state.stage='ready';
+   state.stage='opening-completed';
+   state.workbenchFrame=!!document.querySelector('.plugin-workbench-page > iframe');
   }catch(e){state.error=String(e);}
  };
 })()`

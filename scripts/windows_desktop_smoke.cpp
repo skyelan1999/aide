@@ -11,7 +11,7 @@ template<> inline const IID& iid<ICoreWebView2CallDevToolsProtocolMethodComplete
 using aide_desktop::Desktop;
 static Desktop* testApp=nullptr;
 static fs::path reportPath,viewerReceipt,terminalReceipt;
-static DWORD began=0,phaseStarted=0;
+static DWORD began=0,phaseStarted=0,terminalBegan=0;
 static int phase=0;
 static bool waiting=false,finished=false,terminalEnabled=false;
 static json results=json::object();
@@ -165,6 +165,7 @@ static void pollTerminalState(std::function<void(const json&)> done){
     const auto response=json::parse(utf8(value));
     if(response.contains("result")&&response.at("result").contains("value"))
      done(response.at("result").at("value"));
+    else results["terminalLastCdpResponse"]=response;
    }catch(const std::exception& e){finish(false,e.what());}
    return S_OK;
   });
@@ -186,6 +187,7 @@ static void terminalPhase(){
  }
  pollTerminalState([](const json& state){
   if(!state.is_object())return;
+  results["terminalLastFixtureState"]=state;
   if(state.contains("error"))throw std::runtime_error("Terminal fixture: "+state.at("error").get<std::string>());
   if(!state.contains("view"))return;
   const auto& view=state.at("view");
@@ -215,7 +217,10 @@ static void terminalPhase(){
 static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  try{
  if(finished||!testApp||!testApp->window)return;
- if(GetTickCount()-began>90000){finish(false,"Timed out in phase "+std::to_string(phase));return;}
+ if(GetTickCount()-began>90000||(phase==90&&GetTickCount()-terminalBegan>15000)){
+  if(phase>=90&&testApp->window)capture(L"terminal-workbench-timeout.bmp");
+  finish(false,"Timed out in phase "+std::to_string(phase));return;
+ }
  if(phase>=90){terminalPhase();return;}
  if(phase==0){pollScript(L"({ready:window.fixtureReady===true,native:window.fixtureNativeReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false)||!v.value("native",false))return;RECT work{},bounds{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);GetWindowRect(testApp->window,&bounds);if(bounds.left<work.left||bounds.top<work.top||bounds.right>work.right||bounds.bottom>work.bottom)throw std::runtime_error("Desktop default window exceeds work area");compactChromeChecks();results["windowFitsWorkArea"]=true;results["localTLSPin"]=true;results["nativeHelloProbe"]=true;phase=1;phaseStarted=GetTickCount();testApp->active()->web->ExecuteScript(L"document.getElementById('open').click();",nullptr);});}
  else if(phase==1&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixturePluginReady===true,blocked:window.fixtureNativeBlocked===true,viewer:typeof window.AideNativeWorkbenchWindow?.open==='function'})",[](const json& v){
@@ -238,7 +243,7 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
     testApp->active()->web->ExecuteScript(L"AideNativeWorkbenchWindow.close(window.fixturePopupViewer.id)",nullptr);
    });
  }
- else if(phase==23&&!FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr)){if(terminalEnabled){phase=90;testApp->active()->web->ExecuteScript(L"openTerminalFixture()",nullptr);}
+ else if(phase==23&&!FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr)){if(terminalEnabled){phase=90;terminalBegan=GetTickCount();testApp->active()->web->ExecuteScript(L"openTerminalFixture()",nullptr);}
    else {phase=2;capture();clickCloseTab(int(testApp->selected));}
  }
  else if(phase==2&&testApp->tabs.size()==1){results["closePluginKeepsMain"]=true;results["tabCloseClickWorks"]=true;phase=19;testApp->add(testApp->entry);}
