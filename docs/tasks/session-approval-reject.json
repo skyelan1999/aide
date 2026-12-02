@@ -1,0 +1,71 @@
+{
+  "id": "session-approval-reject",
+  "request": "当前会话审批增加「审批自动拒绝」及「拒绝所有」选项",
+  "baseline": "3e40bb3aff6df0b548e106986355ecbc073b269c",
+  "initial_status": "",
+  "acceptance": [
+    "策略 → 审批 · 仅当前会话增加「审批自动拒绝」及「拒绝所有」；中英标签和说明一致",
+    "审核后拒绝仅留建议；立即拒绝不触发审核；不允许记忆或人工应用绕过，不影响无需审批的工具和普通澄清",
+    "待批请求变更须明确确认；没有待批无需弹窗；其他会话、全局策略和既有授权不改变",
+    "当次审批记录带拒绝策略来源、审批类型与指纹"
+  ],
+  "scope": [
+    "会话审批 API、审批等待/文件应用及辅助审核结果、会话审批策略 UI、本地专项回归和架构文档；不发布、不切换运行实例"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "两种拒绝作为审批会话覆盖",
+      "evidence": [
+        "新增选项只影响已进入审批的操作；待批影响必须明确确认。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用独立审核及会话代次；服务层拒绝和会话轮次保护",
+      "evidence": [
+        "保持原有审批模型和记忆记录；拒绝策略下不使用记忆授权。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "加入审核留痕拒绝和立即拒绝",
+      "evidence": [
+        "会话 PUT 分离安全拒绝选项与高风险密码/指纹流程；不修改全局开关。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Mac Chromium、隔离 Debian 容器与本地静态校验通过",
+      "evidence": [
+        "实际工作台 Strategy → Approval zh-CN 1440、en-US 390：两个选项、无待批直接切换、待批取消保持、确认后仅当前会话、切换第二会话隔离；API 使用隔离替身。",
+        "Debian 隔离 Go 定向 16 项顶层审批/分块回归；独立审核使用环回假模型，真实只读 shell 执行成功，拒绝操作未写文件。",
+        "Node 会话审批 4/4；i18n 4574 项、TypeScript 125 个运行源配对；无线上审批或真实模型判断质量验证。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新会话审批及执行策略说明",
+      "evidence": [
+        "python3 scripts/check_docs.py：596 个 Markdown、2605 条本地链接通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只提交本需求相关源码、生成资产、文档和测试",
+      "evidence": [
+        "git diff --check；无用户数据；测试上下文使用合成临时会话。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本地分支交接，未部署、发布或改动真实会话",
+      "evidence": [
+        "未运行远程 CI 或用户设备测试。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "会话内恢复继承全局（空模式）；源码回退可去掉两个选项。此项不解除已有沙箱和权限。",
+  "handoff": "审批记录会区分两种拒绝；确认后处理既有尚未获批请求，不能撤回已批准操作。"
+}

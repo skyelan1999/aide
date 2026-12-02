@@ -65,6 +65,19 @@ func routineNewDocumentBatch(files []Change) bool {
 
 func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	a.mu.Lock()
+	session := a.approvalSessionLocked(task)
+	if session != nil && !session.Deleted && sessionApprovalDenies(session.ApprovalMode) &&
+		task.Status == "awaiting_approval" && len(task.Files) > 0 &&
+		(session.ApprovalMode == sessionApprovalRejectAll || task.FileAudit != nil || !task.AutoReview) {
+		reason := "按当前会话的拒绝所有策略立即拒绝，未调用辅助审核"
+		if session.ApprovalMode == sessionApprovalAssistedReject {
+			reason = "文件提案没有可用的独立审核路径，按当前会话策略拒绝"
+		}
+		a.denySessionFilesLocked(session, task, immediateSessionFileDenialReceipt(task, reason), -1)
+		a.mu.Unlock()
+		a.broadcastSessionsChanged(session.ID)
+		return
+	}
 	if task.FileAudit != nil {
 		a.mu.Unlock()
 		return
@@ -80,7 +93,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	}
 	a.mu.Lock()
 	s := a.approvalSessionLocked(task)
-	if s == nil || task.FileAudit != nil || !task.AutoReview || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+	if s == nil || s.Deleted || s.ApprovalMode == sessionApprovalRejectAll || task.FileAudit != nil || !task.AutoReview || task.Status != "awaiting_approval" || len(task.Files) == 0 {
 		a.mu.Unlock()
 		return
 	}
@@ -196,6 +209,18 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	if current(task) != nil {
 		approved = false
 		reason = "审批已取消或提案环境已变化"
+	}
+	if s.ApprovalMode == sessionApprovalAssistedReject && !s.Deleted && a.sessionLocked(s.ID) == s && task.approvalGeneration == gen && task.Status == "awaiting_approval" {
+		record.Risk = risk
+		record.Recommendation = "reject"
+		if approved {
+			record.Recommendation = "approve"
+		}
+		record.Reason = strings.TrimSpace(reason + "；当前会话开启审批自动拒绝，审核意见仅留痕，文件未应用")
+		a.denySessionFilesLocked(s, task, record, index)
+		a.mu.Unlock()
+		a.broadcastSessionsChanged(s.ID)
+		return
 	}
 	grace := a.approvalGracePeriod()
 	if s.ApprovalMode == sessionApprovalAssistedAuto {
@@ -387,6 +412,11 @@ func (a *App) declineTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errors.New("会话不存在"))
 		return
 	}
+	if sessionApprovalDenies(s.ApprovalMode) {
+		fail(w, 409, errors.New(sessionApprovalDeniedMessage))
+		return
+	}
+
 	var task *Task
 	for _, t := range s.Runs {
 		if t.ID == r.PathValue("run") {

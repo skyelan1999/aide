@@ -182,6 +182,10 @@ func (a *App) updateGroupedFileAudit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errors.New("任务不存在"))
 		return
 	}
+	if sessionApprovalDenies(session.ApprovalMode) {
+		fail(w, 409, errors.New(sessionApprovalDeniedMessage))
+		return
+	}
 	if task.Status != "awaiting_approval" || len(task.Files) == 0 || !((task.WorkspaceID == "" && a.wsID() == defaultWorkspaceID) || task.WorkspaceID == a.wsID()) {
 		fail(w, 409, errors.New("任务没有属于当前工作区的待审批文件"))
 		return

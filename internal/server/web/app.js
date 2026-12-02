@@ -2449,11 +2449,14 @@ const statuses = { running: '运行中', paused: '已暂停', resumed: '已续�
 // Session overrides never mutate the global approval policy. Elevated modes
 // require a server-issued, one-time grant bound to this exact session and mode.
 function currentSessionApprovalMode() { return state.session?.approvalMode || ''; }
+function sessionApprovalDenies(mode = currentSessionApprovalMode()) {
+    return mode === 'assisted_reject' || mode === 'reject_all';
+}
 function composerAutoReview() {
     const mode = currentSessionApprovalMode();
-    if (mode === 'assisted_auto')
+    if (mode === 'assisted_auto' || mode === 'assisted_reject')
         return true;
-    if (mode === 'full_auto')
+    if (mode === 'full_auto' || mode === 'reject_all')
         return false;
     return !!state.approvalPolicy?.enabled;
 }
@@ -2463,6 +2466,10 @@ function composerApprovalLabel() {
         return t('辅助通过 · 本会话');
     if (mode === 'full_auto')
         return t('全部通过 · 本会话');
+    if (mode === 'assisted_reject')
+        return t('自动拒绝 · 本会话');
+    if (mode === 'reject_all')
+        return t('拒绝所有 · 本会话');
     return t(composerAutoReview() ? '辅助审批' : '手动审批');
 }
 function confirmSessionApprovalRisk(mode) {
@@ -2521,7 +2528,17 @@ async function setSessionApprovalMode(mode) {
     state.approvalModeBusy = true;
     syncComposerApproval();
     try {
-        await api('/sessions/' + encodeURIComponent(sessionID) + '/approval-mode', { method: 'PUT', body: JSON.stringify({ mode, grant, riskConfirmation: grant ? '我熟知并已确认风险' : '' }) });
+        const change = (confirmPending) => api('/sessions/' + encodeURIComponent(sessionID) + '/approval-mode', { method: 'PUT', body: JSON.stringify({ mode, grant, riskConfirmation: grant ? '我熟知并已确认风险' : '', confirmPending }) });
+        try {
+            await change(false);
+        }
+        catch (e) {
+            if (!sessionApprovalDenies(mode) || e.status !== 409 || e.data?.code !== 'approval_pending_confirmation')
+                throw e;
+            if (state.session?.id !== sessionID || !confirm(t('此模式会自动拒绝当前会话里尚未获批的请求，也适用于之后的审批。已经获批的操作不会撤回，其他会话不变。确定启用吗？')))
+                return;
+            await change(true);
+        }
         if (state.session?.id !== sessionID)
             return;
         await selectSession(sessionID);
@@ -2542,20 +2559,24 @@ async function refreshApprovalPolicy() {
     syncComposerApproval();
 }
 async function setComposerAutoReview(next) {
-    if (state.approvalModeBusy || next === composerAutoReview())
+    const sessionID = state.session?.id;
+    const hadOverride = !!currentSessionApprovalMode();
+    if (state.approvalModeBusy || !hadOverride && next === !!state.approvalPolicy?.enabled)
         return;
     state.approvalModeBusy = true;
     syncComposerApproval();
     try {
-        state.approvalPolicy = await api('/approval-policy', { method: 'PUT', body: JSON.stringify({ enabled: next }) });
-        if (state.session?.approvalMode) {
-            await api('/sessions/' + encodeURIComponent(state.session.id) + '/approval-mode', { method: 'PUT', body: JSON.stringify({ mode: '', grant: '', riskConfirmation: '' }) });
+        const changesGlobal = next !== !!state.approvalPolicy?.enabled;
+        if (changesGlobal)
+            state.approvalPolicy = await api('/approval-policy', { method: 'PUT', body: JSON.stringify({ enabled: next }) });
+        if (hadOverride && state.session?.id === sessionID) {
+            await api('/sessions/' + encodeURIComponent(sessionID) + '/approval-mode', { method: 'PUT', body: JSON.stringify({ mode: '', grant: '', riskConfirmation: '' }) });
         }
-        if (state.session) {
-            await selectSession(state.session.id);
+        if (state.session && state.session.id === sessionID) {
+            await selectSession(sessionID);
             schedulePoll();
         }
-        toast(t('审批模式已全局生效'));
+        toast(t(changesGlobal ? '审批模式已全局生效' : '当前会话已恢复全局审批策略'));
     }
     catch (e) {
         await refreshApprovalPolicy().catch(() => { });
@@ -2633,8 +2654,9 @@ function renderApprovalReviews(run, box) {
     const labels = { reviewing: '审核中', approved: '已自动放行', manual: '需手动确认', aborted: '未自动放行', confirmed: '人工已确认', declined: '人工未批准' };
     run.approvalReviews.forEach((r) => {
         const item = el('div', 'approval-review');
-        item.append(el('strong', '', t(labels[r.status] || '需手动确认')), el('p', '', r.reason), el('small', 'muted', r.at ? new Date(r.at).toLocaleString() : ''), el('pre', '', r.command));
-        const sources = { assistant: '助理代审', model: '模型独立审核', human: '人工确认', remembered: '授权规则匹配' };
+        const autoDeclined = r.source === 'session_assisted_reject' || r.source === 'session_reject_all';
+        item.append(el('strong', '', t(autoDeclined ? '已自动拒绝' : labels[r.status] || '需手动确认')), el('p', '', r.reason), el('small', 'muted', r.at ? new Date(r.at).toLocaleString() : ''), el('pre', '', r.command));
+        const sources = { assistant: '助理代审', model: '模型独立审核', human: '人工确认', remembered: '授权规则匹配', session_assisted_reject: '审批自动拒绝', session_reject_all: '拒绝所有' };
         item.append(el('small', 'muted', t(sources[r.source] || '历史来源未记录')));
         if (r.workspace)
             item.append(el('p', 'muted', r.workspace + ' · ' + (r.root?.displayHost || r.root?.containerAbs || '—')));
@@ -2681,6 +2703,14 @@ function renderClarification(run, box, inTaskHub = false) {
         q = typeof run.pendingQuestion === 'string' ? JSON.parse(run.pendingQuestion) : run.pendingQuestion;
     }
     catch (e) {
+        return;
+    }
+    if (q.approvalKind && sessionApprovalDenies()) {
+        const status = el('div', 'approval-review');
+        status.setAttribute('role', 'status');
+        status.append(el('p', '', t(currentSessionApprovalMode() === 'assisted_reject' ? '辅助审核仅留痕，本次操作不会放行' : '当前会话拒绝所有审批，不执行此操作')));
+        renderApprovalPurpose(status, q.approvalPurpose, true);
+        box.append(status);
         return;
     }
     const assistedAction = ['shell', 'browser-site', 'browser-action', 'computer-app', 'computer-action'].includes(q.approvalKind);
@@ -3704,7 +3734,12 @@ function renderSession() {
                 };
                 const recommended = run.approvalState === 'recommended' && !ignoredProposals.has(run.id);
                 const review = [...(run.approvalReviews || [])].reverse().find((r) => r.recommendation === 'approve') || {};
-                if (recommended) {
+                if (sessionApprovalDenies()) {
+                    const status = el('p', 'muted', t(currentSessionApprovalMode() === 'assisted_reject' ? '辅助审核仅留痕，本次操作不会放行' : '当前会话拒绝所有审批，不执行此操作'));
+                    status.setAttribute('role', 'status');
+                    proposal.append(status);
+                }
+                else if (recommended) {
                     const banner = el('div', 'approval-recommend');
                     banner.append(el('h4', '', t("推荐方案：应用这些文件修改")));
                     const meta = el('p', 'approval-recommend-meta');
@@ -9423,7 +9458,7 @@ function refreshStrategyUI() {
         const enabled = composerAutoReview();
         const sessionMode = currentSessionApprovalMode();
         const busy = !!state.approvalModeBusy || !!state.submitting;
-        approvalCol.append(strategyMenuOption('approval', 'manual', t('手动审批'), t('未记住的操作由你确认'), !sessionMode && !enabled, busy), strategyMenuOption('approval', 'assisted', t('辅助审批'), t('所有会话立即生效'), !sessionMode && enabled, busy), el('div', 'strategy-menu-sep', t('审批 · 仅当前会话')), strategyMenuOption('sessionApproval', 'assisted_auto', t('辅助通过审批'), t('辅助审核后自动处理；未明确通过则自动拒绝'), sessionMode === 'assisted_auto', busy), strategyMenuOption('sessionApproval', 'full_auto', t('全部通过审批'), t('所有审批自动通过，不经过辅助审核'), sessionMode === 'full_auto', busy), el('small', 'strategy-approval-note', t('会话模式不影响其他会话。高风险模式须确认“我熟知并已确认风险”，再通过密码或指纹授权；切换与自动处理写入防篡改审计日志。')));
+        approvalCol.append(strategyMenuOption('approval', 'manual', t('手动审批'), t('未记住的操作由你确认'), !sessionMode && !enabled, busy), strategyMenuOption('approval', 'assisted', t('辅助审批'), t('所有会话立即生效'), !sessionMode && enabled, busy), el('div', 'strategy-menu-sep', t('审批 · 仅当前会话')), strategyMenuOption('sessionApproval', 'assisted_auto', t('辅助通过审批'), t('辅助审核后自动处理；未明确通过则自动拒绝'), sessionMode === 'assisted_auto', busy), strategyMenuOption('sessionApproval', 'full_auto', t('全部通过审批'), t('所有审批自动通过，不经过辅助审核'), sessionMode === 'full_auto', busy), strategyMenuOption('sessionApproval', 'assisted_reject', t('审批自动拒绝'), t('可审核时保留审核意见，但一律拒绝，不转人工'), sessionMode === 'assisted_reject', busy), strategyMenuOption('sessionApproval', 'reject_all', t('拒绝所有'), t('立即拒绝所有待审批操作，不调用辅助审核'), sessionMode === 'reject_all', busy), el('small', 'strategy-approval-note', t('会话模式不影响其他会话。高风险模式须确认“我熟知并已确认风险”，再通过密码或指纹授权；切换与自动处理写入防篡改审计日志。')));
         if (state.approvalPolicy?.rememberedRules) {
             const manage = el('button', 'strategy-option', t('管理审批授权'));
             manage.type = 'button';
@@ -9576,6 +9611,8 @@ function strategyMenuOption(kind, value, name, desc, selected, disabled = false)
     const b = el('button', 'strategy-option' + (selected ? ' selected' : ''));
     b.type = 'button';
     b.disabled = disabled;
+    if (kind === 'sessionApproval')
+        b.title = desc;
     if (disabled && kind !== 'approval' && kind !== 'sessionApproval')
         b.title = kind === 'parallel' ? t('并行分析仅用于普通对话') : t('小秘使用独立模型来源，模型由小秘设置管理');
     b.setAttribute('role', 'menuitemradio');

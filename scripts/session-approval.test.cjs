@@ -26,6 +26,12 @@ test('approval state is isolated to the current session', () => {
   vm.runInContext('state.session.approvalMode="full_auto"', context);
   assert.equal(vm.runInContext('composerAutoReview()', context), false);
   assert.equal(vm.runInContext('composerApprovalLabel()', context), '全部通过 · 本会话');
+  vm.runInContext('state.session.approvalMode="assisted_reject"', context);
+  assert.equal(vm.runInContext('composerAutoReview()', context), true, 'audit-only mode still uses the reviewer');
+  assert.equal(vm.runInContext('composerApprovalLabel()', context), '自动拒绝 · 本会话');
+  vm.runInContext('state.session.approvalMode="reject_all"', context);
+  assert.equal(vm.runInContext('composerAutoReview()', context), false, 'reject all does not use a reviewer');
+  assert.equal(vm.runInContext('composerApprovalLabel()', context), '拒绝所有 · 本会话');
   vm.runInContext('state.session={id:"two",approvalMode:""}', context);
   assert.equal(vm.runInContext('composerAutoReview()', context), false, 'a different session must use the global policy');
 });
@@ -54,4 +60,16 @@ test('risk dialog explains both automatic rejection and unconditional full-auto 
   assert.match(dialog, /不再经过辅助审核或人工确认/);
   assert.match(dialog, /只对当前会话生效/);
   assert.match(dialog, /密码或指纹授权/);
+});
+
+test('restrictive session menu explicitly consents to pending refusals', () => {
+  for (const [mode,label] of [['assisted_reject','审批自动拒绝'],['reject_all','拒绝所有']]) {
+    assert.ok(ts.includes("strategyMenuOption('sessionApproval', '"+mode+"', t('"+label+"')"));
+  }
+  const setter=sourceFunction(app,'setSessionApprovalMode');
+  assert.match(setter,/approval_pending_confirmation/);
+  assert.match(setter,/尚未获批的请求/);
+  assert.match(setter,/已经获批的操作不会撤回/);
+  assert.match(setter,/await change\(false\)/);
+  assert.match(setter,/await change\(true\)/);
 });

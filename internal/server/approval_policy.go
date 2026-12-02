@@ -140,7 +140,7 @@ func (a *App) changeGlobalApprovalMode(w http.ResponseWriter, enabled bool) {
 	var pending []*Task
 	var persistenceError error
 	for _, s := range a.pendingSessionBodiesLocked() {
-		if s.Deleted {
+		if s.Deleted || sessionApprovalDenies(s.ApprovalMode) {
 			continue
 		}
 		changed := false
@@ -253,6 +253,9 @@ func (a *App) rememberedApprovalLocked(task *Task, kind, payload string) bool {
 	return matched
 }
 func (a *App) matchApprovalRuleLocked(task *Task, kind, payload string) (ApprovalRule, bool) {
+	if sessionApprovalDenies(a.taskSessionApprovalModeLocked(task)) {
+		return ApprovalRule{}, false
+	}
 	if task.WorkspaceID == "" || task.WorkspaceID != a.wsID() || a.settings.SandboxMode == "read-only" {
 		return ApprovalRule{}, false
 	}
