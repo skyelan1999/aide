@@ -343,7 +343,7 @@ var builtinTools = append([]any{
 	map[string]any{"type": "function", "function": map[string]any{"name": "write_memory", "description": "Append to persistent token memory; shared vocabulary and ordered token records", "parameters": map[string]any{"type": "object", "properties": map[string]any{"content": map[string]any{"type": "string"}}, "required": []string{"content"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "search_text", "description": "Case-insensitive literal content search in workspace files; not regex. For filename wildcard discovery use list_files with glob.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}}, "required": []string{"query"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "semantic_search", "description": "Search the current workspace or one enabled file reference source using local TF-IDF cosine ranking. PDF text is extracted locally when available; this is not vector embedding search. Use list_sources to find a source ID.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}, "source": map[string]any{"type": "string", "description": "Optional enabled file reference source ID from list_sources; omit to search the current workspace"}}, "required": []string{"query"}}}},
-	map[string]any{"type": "function", "function": map[string]any{"name": "create_diagram", "description": "Create a draw.io diagram (.drawio XML file). Use for flowcharts, architecture diagrams, UML, network diagrams. User can view and edit it in the built-in draw.io viewer.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string", "description": "Output file path, e.g. architecture.drawio"}, "xml": map[string]any{"type": "string", "description": "draw.io mxGraphModel XML content"}}, "required": []string{"path", "xml"}}}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "create_diagram", "description": "Create a draw.io diagram (.drawio XML file). Use for flowcharts, architecture diagrams, UML, network diagrams. User can view and edit it in the built-in draw.io viewer.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string", "description": "Output file path, e.g. architecture.drawio"}, "xml": map[string]any{"type": "string", "description": "Complete mxfile, standalone mxGraphModel, or legacy mxCell fragment; must contain drawable cells. Use the returned workspace link in the response."}}, "required": []string{"path", "xml"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "web_search", "description": "Search the web for current information. Returns top results with title, URL and snippet.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string", "description": "Search query"}}, "required": []string{"query"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "create_requirement", "description": "需求分析阶段专用：根据用户需求创建结构化需求文档，自动分配 REQ-xxx 唯一编号并更新需求索引。需求阶段必须调用此工具建档，不可跳过。content 请用 markdown 子标题组织：## 需求描述、## 目标、## 范围、## 验收标准、## 技术考量。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"title": map[string]any{"type": "string", "description": "需求名称（简明概括，由 AI 自动生成）"}, "content": map[string]any{"type": "string", "description": "需求分析完整内容，含 ## 需求描述 / ## 目标 / ## 范围 / ## 验收标准 / ## 技术考量"}, "related": map[string]any{"type": "string", "description": "关联需求编号（如 REQ-001），可选"}}, "required": []string{"title", "content"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "create_design", "description": "设计阶段专用：创建/更新方案设计文档，自动分配 DESIGN-xxx 编号并更新设计索引。须先阅读相关 REQ-xxx 需求文档。content 用 ## 开发流程、## 依赖条件、## 架构需求、## 待确认项、## 变更记录 组织。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"title": map[string]any{"type": "string", "description": "设计名称"}, "content": map[string]any{"type": "string", "description": "设计内容，含上述子标题"}, "reqId": map[string]any{"type": "string", "description": "关联需求编号（如 REQ-001），可选"}, "related": map[string]any{"type": "string", "description": "其他关联，可选"}}, "required": []string{"title", "content"}}}},
@@ -4444,35 +4444,6 @@ func (a *App) searchText(root *os.Root, query, requestedPath string) string {
 		return "未找到匹配: " + query
 	}
 	return result.String()
-}
-
-// createDiagram 写 .drawio 文件
-func (a *App) createDiagram(path, xml string) string {
-	if path == "" || xml == "" {
-		return "缺少 path 或 xml"
-	}
-	// 包一层 mxfile
-	if !strings.HasPrefix(xml, "<mxfile") {
-		xml = `<?xml version="1.0" encoding="UTF-8"?>
-<mxfile host="app.diagrams.net">
-  <diagram name="Page-1" id="page1">
-    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">
-      <root>
-        <mxCell id="0"/>
-        <mxCell id="1" parent="0"/>
-` + xml + `
-      </root>
-    </mxGraphModel>
-  </diagram>
-</mxfile>`
-	}
-	if err := safePath(path); err != nil {
-		return "创建失败: " + err.Error()
-	}
-	if err := a.writeWorkspaceText(path, []byte(xml)); err != nil {
-		return "创建失败: " + err.Error()
-	}
-	return "图表已创建: " + path + "（可在文件面板中点击打开查看和编辑）"
 }
 
 // webSearch 在线搜索（DuckDuckGo HTML 爬取，限流时 fallback SearXNG 公共 JSON 实例）。

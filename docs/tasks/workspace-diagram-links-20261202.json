@@ -1,0 +1,67 @@
+{
+  "id": "workspace-diagram-links-20261202",
+  "request": "修复 create_diagram 空白、会话文件链接打开失败、悬停显示绝对路径",
+  "baseline": "a8f0955959c90d999f0c263a4ae7b2fa7908c575",
+  "initial_status": "",
+  "acceptance": [
+    "Valid mxfile, graph, and cell XML open as editable nonempty diagrams; invalid/empty diagrams fail before writing.",
+    "Legacy miswrapped diagrams render without silently changing the original file.",
+    "Click a conversation artifact from a different file-panel root, and hover to see the correct local absolute path."
+  ],
+  "scope": [
+    "Aide draw.io generation and preview, conversation links, and browser/server regressions; no installation changes."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Fix the reported blank canvas and nonfunctional links; show real workspace path.",
+      "evidence": [
+        "Screenshots show diagram item, percent-encoded bare same-origin URL and Windows workbench path."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Distinguish XML containers from cell fragments and local links from ordinary URLs.",
+      "evidence": [
+        "Use configured workspace root, not the current file-panel reference."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Normalize output and compatibility repair, wire lookup and tooltip.",
+      "evidence": [
+        "workspace_diagram.go; web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Go parser cases passed; actual Chromium rendered legacy graph and exercised same-origin link and hover.",
+      "evidence": [
+        "go test ./internal/server -run TestNormalizeWorkspaceDiagram",
+        "scripts/browser-workspace-diagram-links.cjs; synthetic workbench and real vendored draw.io"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Task documents expected behavior and remaining boundary.",
+      "evidence": [
+        "This task record."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Only focused code, tests and docs; no user file overwritten.",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No full release or live deployment.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the source commit; no persistent migrations.",
+  "handoff": "Exact Windows diagram bytes were not available from the checked host and runtime paths. Legacy repair was reproduced on equivalent synthetic write format and the real draw.io viewer. Windows live WebView2 remains unverified."
+}
