@@ -27,6 +27,8 @@ def main():
         tools = base / 'tools'
         tools.mkdir()
         shutil.copy2(fixture, tools / 'docker.exe')
+        shutil.copy2(fixture, tools / 'stop-recovery.exe')
+        fixture = tools / 'stop-recovery.exe'
         # SearchPathW searches the executable's directory before PATH/system
         # Docker installations. Keep both copies together so the production CLI
         # can only resolve our synthetic executable. No real engine is used.
@@ -48,16 +50,19 @@ def main():
             (root / 'compose.yaml').write_text('services: {}\n')
             (root / '.env').write_text('COMPOSE_PROJECT_NAME=aide-fixture\n')
             blocker = state / 'host-stop-required'
-            blocker.write_text(marker)
+            if marker is not None:
+                blocker.write_text(marker)
             if prepare:
                 prepare(root, state)
             env = environment.copy()
             env.update(extra or {})
-            result = subprocess.run([str(executable), action, '--root', str(root), '--no-browser'], env=env,
+            program = fixture if action == '--prepare-built-activation' else executable
+            args = [str(root)] if program == fixture else ['--root', str(root), '--no-browser']
+            result = subprocess.run([str(program), action, *args], env=env,
                                     capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=40)
             (artifacts / f'stop-{name}.log').write_text(result.stdout + result.stderr, encoding='utf-8')
             assert (result.returncode == 0) == success, (name, result.returncode, result.stdout, result.stderr)
-            if success:
+            if success and marker is not None:
                 assert not blocker.exists(), name
                 archives = [p for p in state.glob('host-stop-required.recovered-*') if p.suffix != '.json']
                 assert len(archives) == 1 and archives[0].read_text(encoding='utf-8') == marker, name
@@ -66,12 +71,22 @@ def main():
                 status = subprocess.run([str(executable), 'host-status', '--root', str(root)], env=env,
                                         capture_output=True, text=True, encoding='utf-8', check=True, timeout=10)
                 assert json.loads(status.stdout)['stopRequired'] is False, status.stdout
-            else:
+            elif marker is not None:
                 assert blocker.read_text(encoding='utf-8') == marker and not list(state.glob('*.recovered-*')), name
             results[name] = True
 
         case('explicit-recovery', success=True)
         case('ordinary-stop', action='stop', success=True)
+        activation = '--prepare-built-activation'
+        case('build-clean-handoff', action=activation, marker=None, success=True,
+             extra={'AIDE_FIXTURE_STOP_CASE': 'stop-fail'})  # ordinary builds do not take the full-stop fallback
+        case('build-recovers-observed-marker', action=activation, success=True,
+             marker='Native process tree termination unconfirmed (Windows error 0, observation error 0); stop required')
+        case('build-cannot-prove-exit', action=activation, extra={'AIDE_FIXTURE_STOP_CASE': 'running'})
+        case('build-unknown-marker', action=activation, marker='Unattached native child termination unconfirmed')
+        case('build-active-update', action=activation,
+             prepare=lambda root, state: ((state / 'update').mkdir(), (state / 'update/transaction.json').write_text('{}')))
+        case('build-operator-stop', action=activation, prepare=lambda root, state: (state / 'stop').touch())
         def desktop_fixture(root):
             child = subprocess.Popen([str(fixture), '--owned-desktop', str(root)])
             owned_desktops.append(child)

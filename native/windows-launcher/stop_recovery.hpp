@@ -1,5 +1,5 @@
 #pragma once
-// Recovery runs under control.lock and startup.lock after a full explicit stop.
+// Recovery runs under control.lock and startup.lock after a full verified stop.
 // Never use executable path equality or a textual "stopped" flag as exit proof.
 inline void nativeRequireExited(const json& identity,bool neverStartedWorker=false){
  if(neverStartedWorker&&identity.is_object()&&identity.size()==1&&identity.contains("running")&&identity["running"].is_boolean()&&!identity["running"].get<bool>())return;
@@ -24,12 +24,15 @@ inline void nativeRecordStopBlocker(const std::string& reason){
  if(fs::exists(path))return;
  try{write(path,message,false);}catch(...){if(fs::exists(path))return;throw;}
 }
+inline void nativeRequireNoStopRecoveryUpdate(Launcher& app){
+ for(auto path:{stateRoot/L"update/transaction.json",app.root/L".aide-data/update-agent/launcher-stop-required",app.root/L".aide-data/update-agent/transaction.json"}){realPath(path);if(fs::exists(path))throw std::runtime_error("Stop recovery refused: update transaction or previous unsafe update marker remains");}
+}
 inline void nativeRecoverStopBlocker(Launcher& app,bool explicitRecovery){
  auto blocker=stateRoot/L"host-stop-required";realPath(blocker);if(!fs::exists(blocker)){if(explicitRecovery)app.say("No native stop blocker remains.");return;}
  auto original=read(blocker,8192);auto reason=trim(original);auto record=json::parse(original,nullptr,false);
  auto status=nativeControllerStatus();bool directory=record.is_object()&&record.value("source","")=="directory-apply";
  if(!nativeKnownJobBlocker(reason)&&!directory){if(explicitRecovery)throw std::runtime_error("Stop recovery refused: unknown blocker; inspect host-status and the original marker");app.say("Stop completed; unknown blocker retained for inspection (recover-stop).");return;}
- for(auto path:{stateRoot/L"update/transaction.json",app.root/L".aide-data/update-agent/launcher-stop-required",app.root/L".aide-data/update-agent/transaction.json"}){realPath(path);if(fs::exists(path))throw std::runtime_error("Stop recovery refused: update transaction or previous unsafe update marker remains");}
+ nativeRequireNoStopRecoveryUpdate(app);
  privateDirectory(app.root/L".aide-update-agent.lock");
  NativeLock controller(stateRoot/L"controller.lock"),previous(app.root/L".aide-update-agent.lock/owner.lock");
  if(!controller.owns()||!previous.owns())throw std::runtime_error("Stop recovery refused: a controller or previous update agent still owns this installation");
@@ -53,4 +56,25 @@ inline void nativeRecoverStopBlocker(Launcher& app,bool explicitRecovery){
  if(read(blocker,8192)!=original)throw std::runtime_error("Stop recovery refused: blocker changed during inspection");
  moveState(blocker,archive,MOVEFILE_WRITE_THROUGH,"Cannot archive recovered native stop marker");
  app.say("Verified full stop; previous native stop blocker archived. Start can now be retried.");
+}
+
+// Called after graceful desktop exit, under both lifecycle locks and before
+// the new launcher receipt/settings become current.
+inline void nativePrepareBuiltActivation(Launcher& app){
+ if(nativeInterrupted())throw std::runtime_error("Native build stopped by operator before activation");
+ nativeStopController();
+ auto blocker=stateRoot/L"host-stop-required";realPath(blocker);
+ if(fs::exists(blocker)){
+  // Automatically recover only the owned Job cases already accepted by stop.
+  // Directory-apply and unknown/update blockers still need explicit inspection.
+  if(!nativeKnownJobBlocker(trim(read(blocker,8192))))throw std::runtime_error("Source build succeeded; activation blocked by a non-recoverable native stop marker; inspect host-status");
+  nativeRequireNoStopRecoveryUpdate(app);
+  // The stop signal above is ours; do not cancel the Docker and helper
+  // commands needed to obtain the same full stop proof as stop.bat.
+  struct StopMode{bool previous=observeNativeStop;StopMode(){observeNativeStop=false;}~StopMode(){observeNativeStop=previous;}} stopMode;
+  app.say("An earlier native stop was unconfirmed; verifying a full stop before activation...");
+  if(!app.stop())throw std::runtime_error("Source build succeeded; owned components did not confirm stop; activation refused");
+  nativeRecoverStopBlocker(app,true);
+ }
+ nativeCheckPreviousAgent(app);
 }

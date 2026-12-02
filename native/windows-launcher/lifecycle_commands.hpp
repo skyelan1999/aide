@@ -72,6 +72,7 @@
   auto bytes=read(temporary,16*1024*1024);if(bytes.size()<64||bytes.substr(0,2)!="MZ")throw std::runtime_error("Compiled native host is not a PE executable");auto hash=sha256(temporary);auto destination=dir/wide("launcher-"+hash+".exe");realPath(destination);if(fs::exists(destination)){if(sha256(destination)!=hash)throw std::runtime_error("Compiled host cache mismatch");fs::remove(temporary);}else fs::rename(temporary,destination);
   say("Checking that the previous desktop has exited before activation...");
   required(run(destination,{L"desktop-stop",L"--root",root.wstring()},95000),"Previous Aide desktop did not confirm exit; previous launcher remains active");
+  nativePrepareBuiltActivation(*this);
   write(stateRoot/L"compiled-launcher.json",json{{"version",1},{"file",utf8(destination.filename().wstring())},{"sha256",hash},{"source",source}}.dump());
   setting(root,"AIDE_IMAGE",ref);setting(root,"AIDE_INSTALLATION_KIND","source");settings["AIDE_IMAGE"]=ref;setenvw(L"AIDE_IMAGE",wide(ref));setenvw(L"AIDE_INSTALLATION_KIND",L"source");image=built.value("Id","");say("Source and native host verified; starting the compiled installation.");return destination;
  }
