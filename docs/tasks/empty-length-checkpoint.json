@@ -1,0 +1,78 @@
+{
+  "id": "empty-length-checkpoint",
+  "request": "模型空 length 后保留同一任务检查点、继续待完成操作，不重放副作用",
+  "baseline": "feaefd7c43a003753516db921926f9c1d8ed1597",
+  "initial_status": "clean isolated worktree",
+  "acceptance": [
+    "空 length 只有一次自动尝试，不禁用后续工具也不提示直接给总结；没有进展就保存未完成任务。",
+    "重开检查点使用相同模型与提供商，保留已完成读操作的证据与未审批提案；不重派已记录的相同效果。",
+    "工作区、根目录、版本和当前文件一致才使用已保存的完整读取哈希；变了就需要重新读取。",
+    "用户能在原任务卡上选择从检查点继续，而不是发出一条新聊天消息。"
+  ],
+  "scope": [
+    "internal/server/workflow.go",
+    "internal/server/document_proposals.go",
+    "internal/server/provider.go",
+    "internal/server/empty_length_recovery*.go",
+    "internal/server/web/app.{ts,js}",
+    "internal/server/web/i18n.{ts,js}",
+    "internal/server/web/locales/en.{ts,js}",
+    "internal/server/web/{index,starmap}.html",
+    "docs/architecture/context-recovery.md",
+    "docs/tasks/empty-length-checkpoint.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "针对 MiMo 执行真实读工具后空 length 导致任务遗失，不改变模型或默认设置。",
+      "evidence": [
+        "检查点复现：十次读取后空 length 两次。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用现有持久化执行日志与恢复 API，单次有工具续跑；恢复仍经现有授权。",
+      "evidence": [
+        "复用 checkpointExecution、taskRecoveryReviewLocked 和 resumeTask。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补齐 SSE 用量与结束原因、检查点状态、同模型绑定、哈希复核和已记录效果复用，前端提供专用继续按钮。",
+      "evidence": [
+        "workflow.go, empty_length_recovery.go, app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "用隔离数据和模拟 MiMo 端点验证真实后端恢复路径，用真实 Chromium 验证前端。",
+      "evidence": [
+        "Go focused tests: empty output, resume, workspace drift, provider error, approval, truncated length and file-apply follow-up.",
+        "Chromium 1440px zh-CN / 390px en-US: existing GET /recovery then POST /resume, preserved successor task, no fresh retry control.",
+        "TypeScript source parity, i18n integrity and coverage, run render cache, session run controls, task action hub, docs and git diff check."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明一次自动续接、真实检查点、权限限制、哈希复核与测试边界。",
+      "evidence": [
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅暂存任务相关文件；临时日志及模拟浏览器夹具保留在已忽略的本地目录。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "本地提交交接；未推送、未合入、未发布、未部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "本任务分支只做隔离本地提交；上游由主协调者决定。",
+  "rollback": "如需撤销未发布的修复，回退本地任务提交；保持现有会话原样。不重建旧成功状态中已丢弃的检查点。",
+  "handoff": "未验证生产 MiMo 端点或旧版本已经丢弃的检查点。下一步由协调者审查本地提交，再决定 CI 和部署。"
+}

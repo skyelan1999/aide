@@ -182,6 +182,8 @@ type Task struct {
 	readSnapshots map[string]Change
 	readCoverage  map[string]readCoverage
 
+	restoredOutputLimitReads map[string]bool
+
 	pluginRouteToolNames     map[string]bool
 	PluginRoutes             []string                  `json:"pluginRoutes,omitempty"`
 	ModelSelection           *SessionModelSelection    `json:"modelSelection,omitempty"`
@@ -267,10 +269,16 @@ type Task struct {
 	OrchestrationDropped int                  `json:"orchestrationDropped,omitempty"`
 	CheckpointMessages   []Message            `json:"checkpointMessages,omitempty"` // 已完成模型/工具往返，用于暂停后续跑
 	CheckpointStep       string               `json:"checkpointStep,omitempty"`     // 当前未完成阶段；空表示阶段间检查点
-	CanResume            bool                 `json:"canResume,omitempty"`
-	PauseRequested       bool                 `json:"pauseRequested,omitempty"`
-	StopRequested        bool                 `json:"stopRequested,omitempty"`
-	ResumedFrom          string               `json:"resumedFrom,omitempty"`
+
+	OutputLimitRecovery string                             `json:"outputLimitRecovery,omitempty"` // retrying, paused, resuming
+	OutputLimitModel    string                             `json:"outputLimitModel,omitempty"`
+	OutputLimitProvider string                             `json:"outputLimitProvider,omitempty"`
+	OutputLimitReads    map[string]outputLimitReadEvidence `json:"outputLimitReads,omitempty"` // bounded complete-read hashes for checkpoint recovery
+
+	CanResume      bool   `json:"canResume,omitempty"`
+	PauseRequested bool   `json:"pauseRequested,omitempty"`
+	StopRequested  bool   `json:"stopRequested,omitempty"`
+	ResumedFrom    string `json:"resumedFrom,omitempty"`
 	// #45 子 agent 归属：spawn_subagent 派生的子任务在创建时打上父子会话身份，
 	// 供 toolLoop 记录 ToolUse.Who 及子会话编号/标题。主任务这些字段为空。
 	WorktreeID       string             `json:"worktreeId,omitempty"`
@@ -1035,6 +1043,7 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 				task.CanResume = false
 				task.CheckpointMessages = nil
 				task.CheckpointStep = ""
+				task.OutputLimitRecovery, task.OutputLimitModel, task.OutputLimitProvider, task.OutputLimitReads = "", "", "", nil
 			}
 			task.PauseRequested = false
 		} else {
@@ -1047,6 +1056,7 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 		task.PauseRequested = false
 		task.CheckpointMessages = nil
 		task.CheckpointStep = ""
+		task.OutputLimitRecovery, task.OutputLimitModel, task.OutputLimitProvider, task.OutputLimitReads = "", "", "", nil
 		if len(task.Files) > 0 {
 			task.Status = "awaiting_approval"
 			task.ApprovalState = "manual"
@@ -1134,7 +1144,9 @@ func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[st
 		}
 		seen[f.Path] = true
 		f.Applied = false
-		if v, ok := a.proposalBase(task, f.Path, versions); ok {
+		if v, ok, err := a.proposalBase(task, f.Path, versions); err != nil {
+			return err
+		} else if ok {
 			f.BaseHash = v.BaseHash
 			f.Before = v.Before
 		} else {
@@ -1155,16 +1167,29 @@ func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[st
 // proposalBase returns the freshest full workspace read snapshot, falling
 // back to the task's original attachment snapshot. It is shared by both the
 // Plan/Propose workflow and write_file tool proposals.
-func (a *App) proposalBase(task *Task, p string, versions map[string]Change) (Change, bool) {
+func (a *App) proposalBase(task *Task, p string, versions map[string]Change, roots ...*os.Root) (Change, bool, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if task != nil {
 		if v, ok := task.readSnapshots[p]; ok {
-			return v, true
+			restored := task.restoredOutputLimitReads[p]
+			a.mu.Unlock()
+			if restored {
+				var root *os.Root
+				if len(roots) > 0 {
+					root = roots[0]
+				}
+				fresh, valid := a.currentOutputLimitWorkspaceRead(task, p, v.BaseHash, root)
+				if !valid {
+					return Change{}, false, errors.New("文件或工作区已变化，请用 read_file 重新完整读取后再生成提案")
+				}
+				return fresh, true, nil
+			}
+			return v, true, nil
 		}
 	}
+	a.mu.Unlock()
 	v, ok := versions[p]
-	return v, ok
+	return v, ok, nil
 }
 
 func (a *App) rememberWorkspaceRead(task *Task, p string, content []byte) {
@@ -1183,6 +1208,7 @@ func (a *App) rememberWorkspaceRead(task *Task, p string, content []byte) {
 	}
 	change := Change{Path: p, BaseHash: hash(content), Before: string(preview)}
 	task.readSnapshots[p] = change
+	delete(task.restoredOutputLimitReads, p)
 }
 
 func (a *App) rememberWorkspaceReadRange(task *Task, p, fileHash string, preview []byte, totalLines, offset, returnedLines int, totalBytes int64) {
@@ -1292,6 +1318,7 @@ func (a *App) storeReadSnapshotLocked(task *Task, key, p string, coverage readCo
 		before += "\n…（原文件预览截断；应用仍按完整内容哈希校验）"
 	}
 	task.readSnapshots[key] = Change{Path: p, BaseHash: coverage.Hash, Before: before}
+	delete(task.restoredOutputLimitReads, key)
 }
 func (a *App) retryTask(w http.ResponseWriter, r *http.Request) {
 	avatarOverride, err := readAvatarFeedbackOverride(w, r)
@@ -1564,7 +1591,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	review := a.taskRecoveryReviewLocked(s.ID, orig)
-	if (review.Required || len(orig.PluginPlans) > 0 || orig.RecoveryContinuation != nil) && orig.WorkspaceID != "" && orig.WorkspaceID != a.wsID() {
+	if (review.Required || len(orig.PluginPlans) > 0 || orig.RecoveryContinuation != nil || orig.OutputLimitRecovery != "") && orig.WorkspaceID != "" && orig.WorkspaceID != a.wsID() {
 		fail(w, 409, errors.New("请切回原工作区后恢复任务"))
 		return
 	}
@@ -1587,6 +1614,10 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	choice := a.taskModelSelectionLocked(orig)
+	if orig.OutputLimitModel != "" {
+		choice.Model = orig.OutputLimitModel
+		choice.ModelRouter = ""
+	}
 	cfg, selectionErr := a.selectionSettingsLocked(choice)
 	if selectionErr != nil {
 		fail(w, 400, selectionErr)
@@ -1594,6 +1625,10 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if cfg.Model == "" {
 		fail(w, 400, errors.New("请先配置模型"))
+		return
+	}
+	if orig.OutputLimitProvider != "" && outputLimitProviderFingerprint(cfg) != orig.OutputLimitProvider {
+		fail(w, 409, errors.New("检查点使用的模型或提供商配置已变化，请恢复原配置后再继续"))
 		return
 	}
 	if len(a.cancels) >= 4 {
@@ -1614,7 +1649,9 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	cfg, _ = a.routeModelLocked(&Task{ModelSelection: &choice, Prompt: orig.Prompt}, cfg, []Message{{Role: "user", Content: orig.Prompt, Images: images}}, params, nil, "initial")
+	if orig.OutputLimitRecovery == "" {
+		cfg, _ = a.routeModelLocked(&Task{ModelSelection: &choice, Prompt: orig.Prompt}, cfg, []Message{{Role: "user", Content: orig.Prompt, Images: images}}, params, nil, "initial")
+	}
 	if err := visionGateForConfig(cfg, images); err != nil {
 		fail(w, 400, err)
 		return
@@ -1629,6 +1666,12 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recoverExecutionCheckpoint(&resumed)
+	if resumed.OutputLimitRecovery != "" {
+		resumed.OutputLimitRecovery = outputLimitResuming
+		resumed.ModelSelection = cloneModelSelection(&choice)
+		resumed.CheckpointMessages = outputLimitInstruction(resumed.CheckpointMessages)
+		a.restoreOutputLimitReadsLocked(&resumed)
+	}
 	if recoveryDecision != nil {
 		applyRecoveryContinuation(&resumed, orig.ID, review, recoveryDecision)
 	}
@@ -1647,7 +1690,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resumed.ID = newID()
-	resumed.AutoReview = a.taskAutoReviewLocked(&resumed)
+	resumed.AutoReview = a.sessionAutoReviewLocked(s, resumed.AssistantManaged)
 	if avatarOverride != nil {
 		resumed.AvatarFeedback = *avatarOverride
 	}
@@ -1670,6 +1713,9 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 	resumed.answerRound = 0
 	if orig.Model != "" {
 		resumed.Model = orig.Model
+	}
+	if resumed.OutputLimitModel != "" {
+		resumed.Model = resumed.OutputLimitModel
 	}
 	undoFlow := flowInvalidationRollback(s)
 	var flowItem *PlanItem
@@ -2641,6 +2687,21 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	if err := a.prepareTaskDeliveryBaseline(ctx, task); err != nil {
 		return "", input, err
 	}
+	// A later workflow phase can receive the original pre-route settings.
+	// Bind it to the same provider that produced the empty output as well.
+	a.mu.Lock()
+	if task.OutputLimitProvider != "" && outputLimitProviderFingerprint(cfg) != task.OutputLimitProvider {
+		choice := a.taskModelSelectionLocked(task)
+		choice.Model, choice.ModelRouter = task.OutputLimitModel, ""
+		resolved, err := a.selectionSettingsLocked(choice)
+		if err != nil || outputLimitProviderFingerprint(resolved) != task.OutputLimitProvider {
+			task.OutputLimitRecovery = outputLimitPaused
+			a.mu.Unlock()
+			return "", input, errors.Join(errDeliveryIncomplete, errors.New("检查点使用的模型或提供商配置已变化，请恢复原配置后再继续"))
+		}
+		cfg = resolved
+	}
+	a.mu.Unlock()
 	if mediaTask(cfg) {
 		cfg = a.routedModel(task, cfg, input, params, nil, "chat")
 		if cfg.generationError != "" {
@@ -2721,6 +2782,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	repeatedCallResults := map[string]int{}
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
+	a.mu.Lock()
+	lengthRetryUsed := task.OutputLimitRecovery != ""
+	var checkpointEffects map[string]ToolUse
+	if lengthRetryUsed {
+		checkpointEffects = completedOutputLimitEffects(task.ToolUses)
+	}
+	a.mu.Unlock()
 	toolNoticeCorrected := false
 	webReadCorrections := 0       // At most one correction for a research answer without a real page attempt.
 	clarificationCorrections := 0 // Bound prose-question repair to one extra model round.
@@ -2756,7 +2824,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if err := a.checkpointExecution(task, stepName, input, "model_request", nil, ""); err != nil {
 			return "", input, err
 		}
-		if stepName == "chat" && generationIntent(taskMediaPrompt(task)) != "" {
+		if !lengthRetryUsed && stepName == "chat" && generationIntent(taskMediaPrompt(task)) != "" {
 			native := a.routedModel(task, cfg, input, params, nil, "chat")
 			if mediaTask(native) {
 				return a.toolLoop(ctx, native, input, params, nil, task, versions, stepIndex, checkpoints...)
@@ -2794,7 +2862,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return assembled, input, nil
 			}
 		}
-		cfg = a.routedModel(task, cfg, input, params, tools, stepName)
+		if !lengthRetryUsed {
+			cfg = a.routedModel(task, cfg, input, params, tools, stepName)
+		}
 		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, tools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, contextErr)
@@ -2923,6 +2993,40 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		a.mu.Lock()
 		task.Usage = addUsage(task.Usage, usage)
 		a.mu.Unlock()
+		recoverLength := func() (bool, error) {
+			emptyLength := isEmptyOutputLimit(out, calls, finish, err)
+			emptyWhileRecovering := lengthRetryUsed && isEmptyCompletionErr(err) && len(calls) == 0 && strings.TrimSpace(out) == ""
+			if ctx.Err() != nil || roundCtx.Err() != nil || (!emptyLength && !emptyWhileRecovering) {
+				return false, nil
+			}
+			a.endSteerRound(task)
+			input = outputLimitInstruction(input)
+			retry := !lengthRetryUsed && round+1 < maxRounds
+			a.mu.Lock()
+			task.OutputLimitReads = collectOutputLimitReadEvidence(task)
+			task.OutputLimitModel, task.OutputLimitProvider = cfg.Model, outputLimitProviderFingerprint(cfg)
+			if retry {
+				task.OutputLimitRecovery = outputLimitRetrying
+				checkpointEffects = completedOutputLimitEffects(task.ToolUses)
+			} else {
+				task.OutputLimitRecovery = outputLimitPaused
+			}
+			a.mu.Unlock()
+			if e := a.checkpointExecution(task, stepName, input, "model_empty_output_limit", nil, ""); e != nil {
+				return false, e
+			}
+			if !retry {
+				return false, errors.Join(errDeliveryIncomplete, errors.New(outputLimitPauseMessage))
+			}
+			lengthRetryUsed = true
+			a.publishStream(task.ID, streamEvent{Event: "note", Text: outputLimitRetryNote, Round: round})
+			return true, nil
+		}
+		if retry, recoverErr := recoverLength(); recoverErr != nil {
+			return partialResult(round, out, input, recoverErr)
+		} else if retry {
+			continue
+		}
 		if err != nil {
 			if isQwenRealtime(cfg.Model) {
 				return partialResult(round, out, input, err)
@@ -2972,6 +3076,21 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				return partialResult(round, out, input, err)
 			}
+			// A recovery request has already spent its one automatic attempt.
+			// A different upstream error must not turn that into another blind
+			// retry or clear the otherwise usable checkpoint.
+			if lengthRetryUsed {
+				a.endSteerRound(task)
+				input = outputLimitInstruction(input)
+				a.mu.Lock()
+				task.OutputLimitRecovery = outputLimitPaused
+				task.OutputLimitReads = collectOutputLimitReadEvidence(task)
+				a.mu.Unlock()
+				if checkpointErr := a.checkpointExecution(task, stepName, input, "model_output_limit_recovery_error", nil, ""); checkpointErr != nil {
+					return partialResult(round, out, input, errors.Join(err, checkpointErr))
+				}
+				return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err))
+			}
 			// (c) 真·上游/网络错误（HTTP 5xx、断连、超时）：盲重试一次应对抖动，
 			// 仍失败则把真实错误连同对话链返回，前端显示具体原因而非笼统“未返回回答”。
 			if checkpointErr := a.checkpointExecution(task, stepName, input, "model_retry", nil, ""); checkpointErr != nil {
@@ -2987,6 +3106,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			a.mu.Lock()
 			task.Usage = addUsage(task.Usage, usage)
 			a.mu.Unlock()
+			if retry, recoverErr := recoverLength(); recoverErr != nil {
+				return partialResult(round, out, input, recoverErr)
+			} else if retry {
+				continue
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return partialResult(round, out, input, ctx.Err())
@@ -3061,7 +3185,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				saveCheckpoint()
 				continue
 			}
-			// out 为空且无可补全 tool_call：落到既有空响应兜底（err 分支）。
+			// 正文和工具调用均为空的 length 已在前面保存检查点。
 		}
 		// Cosmetic feedback is carried by the existing completion, never another
 		// background classifier. Keep ordinary tool calls paired with their results.
@@ -3235,7 +3359,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return msg, input, nil
 		}
 		imageSink := &pluginImageSink{}
-		parallelReadBatch := parallelReadOnlyToolBatchEligible(task, calls)
+		parallelReadBatch := len(checkpointEffects) == 0 && parallelReadOnlyToolBatchEligible(task, calls)
 		var readBatchResults []string
 		heartbeatStops := make([]chan struct{}, len(calls))
 		startHeartbeat := func(call ToolCall) chan struct{} {
@@ -3297,6 +3421,16 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		for callIndex, call := range calls {
 			toolCallsUsed += pluginPlanDispatchCost(call)
+			if len(checkpointEffects) > 0 && !outputLimitAlwaysFreshRead(call.Function.Name, call.Function.Arguments) {
+				if previous, ok := checkpointEffects[outputLimitCallKey(call.Function.Name, call.Function.Arguments)]; ok {
+					result := outputLimitReuseResult(previous)
+					input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: result})
+					if err := a.checkpointExecution(task, stepName, input, "tool_receipt_reused", &call, result); err != nil {
+						return "", input, err
+					}
+					continue
+				}
+			}
 			var hbStop chan struct{}
 			if !parallelReadBatch {
 				if call.Function.Name != "run_plugin_plan" {
@@ -6204,7 +6338,9 @@ func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[s
 			bindingRoot = bindingRoots[0]
 		}
 		change := Change{Path: pathStr, Content: content, Applied: false, NoSymlinks: bindingRoot != nil, ApprovalPurpose: purpose}
-		if v, ok := a.proposalBase(task, pathStr, versions); ok {
+		if v, ok, err := a.proposalBase(task, pathStr, versions, bindingRoot); err != nil {
+			return "", err
+		} else if ok {
 			change.BaseHash = v.BaseHash
 			change.Before = v.Before
 		} else {

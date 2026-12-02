@@ -755,9 +755,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		calls = append(calls, call)
 	}
 	text := content.String()
-	if strings.TrimSpace(text) == "" && len(calls) == 0 {
-		return "", nil, TokenUsage{}, "", &emptyCompletionError{finish: finishReason}
-	}
+	emptyOutput := strings.TrimSpace(text) == "" && len(calls) == 0
 	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt}
 	if usage != nil {
 		tu.Prompt = usage.PromptTokens
@@ -765,17 +763,20 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		tu.Total = usage.TotalTokens
 		applyPromptCacheUsage(&tu, *usage)
 	}
-	if tu.Total == 0 {
+	if tu.Total == 0 && !emptyOutput {
 		tu.Prompt = promptEstimate
 		tu.Completion = contextMessageTokens(Message{Role: "assistant", Content: text, ToolCalls: calls})
 		tu.Total = tu.Prompt + tu.Completion
 		tu.Estimated = true
 	}
 	applyBillingIdentity(&tu, cfg)
-	if rec := tokenUsageRecorder.Load(); rec != nil {
+	if rec := tokenUsageRecorder.Load(); rec != nil && (!emptyOutput || tu.Total > 0) {
 		rec.(func(TokenUsage))(tu)
 	}
 	rateMeter.finish(tu.Completion)
+	if emptyOutput {
+		return "", nil, tu, finishReason, &emptyCompletionError{finish: finishReason}
+	}
 	if streamCtx.Err() != nil {
 		return text, nil, tu, finishReason, streamCtx.Err()
 	}

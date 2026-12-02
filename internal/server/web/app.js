@@ -488,7 +488,7 @@ function sessionRunRenderSignature(run, view = {}) {
         run.modelRoutes || [], run.environments || null, run.parallelism, [run?.parallel?.phase, run?.parallel?.reason, run?.parallel?.parts?.map((part) => [part.title, part.status])],
         run.pw, run.mode, run.model, run.prompt, run.status, run.created, run.error, run.applied,
         run.delivery, run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
-        run.pendingQuestion, run.canResume, run.pauseRequested, run.stopRequested, run.attachments, run.steers,
+        run.pendingQuestion, run.canResume, run.outputLimitRecovery, run.pauseRequested, run.stopRequested, run.attachments, run.steers,
         run.steps?.map((step) => [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
         run.files?.map((file) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied, file.historyPending]),
         run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady,
@@ -3518,8 +3518,9 @@ function renderSession() {
         meta.append(el('span', '', run.mode === 'pw' ? '◈ PW WORKFLOW' : run.mode === 'workflow' ? t(run.steps?.some((step) => step.name === 'agent') ? "◈ AIDE WORKFLOW · 自主执行" : "◈ AIDE WORKFLOW · 规划 → 方案 → 审查") : '◌ AIDE ASSISTANT'), el('span', 'run-model', run.model || ''), el('span', 'run-status', t(statuses[run.status] || run.status)));
         if (run.strategy)
             meta.append(el('span', 'run-strategy', run.strategy === 'auto' ? t("策略: 自动 → {0}", profileName(run.profile)) : t("策略: 手动 · {0}", profileName(run.profile))));
-        if ((run.status === 'paused' || run.status === 'interrupted') && run.canResume && run !== state.session.runs.at(-1)) {
-            const resume = el('button', 'quiet', t('恢复任务'));
+        const outputLimitPaused = run.status === 'paused' && run.canResume && run.outputLimitRecovery === 'paused';
+        if (outputLimitPaused || (run.status === 'paused' || run.status === 'interrupted') && run.canResume && run !== state.session.runs.at(-1)) {
+            const resume = el('button', 'quiet', t(outputLimitPaused ? '从检查点继续' : '恢复任务'));
             resume.type = 'button';
             resume.onclick = () => resumeRunById(run.id);
             meta.append(resume);
@@ -3589,7 +3590,7 @@ function renderSession() {
                 // 结束后只用持久化内容，避免 live 与 content 重复拼接
                 const tail = window.AideStagedOutput.pending(step, running && liveText ? liveText : (step.content || ''));
                 const text = window.AideStagedOutput.text(step, running && liveText ? liveText : (step.content || ''));
-                ans.hidden = !tail && hasSegments && !run.error;
+                ans.hidden = !tail && (outputLimitPaused || hasSegments && !run.error);
                 if (running && liveText && tail) {
                     // Rebuilding the timeline must not force a full Markdown parse of a
                     // growing answer. The RAF renderer restores cached stable blocks.
@@ -3652,7 +3653,8 @@ function renderSession() {
                         rb.classList.add('msg-btn-mech');
                         actions.append(rb);
                     }
-                    actions.append(mk('retry', t("重试"), () => retryRunById(run.id)));
+                    if (!outputLimitPaused)
+                        actions.append(mk('retry', t("重试"), () => retryRunById(run.id)));
                     if (!(run.canResume && ['paused', 'interrupted'].includes(run.status)))
                         actions.append(mk('continue', t("继续"), () => { $('prompt').value = t("继续"); $('task-form').requestSubmit(); }));
                     const branch = mk('branch', t('从当前会话创建新会话'), action(() => deriveCurrentSession('session')));
@@ -3826,11 +3828,13 @@ function renderSession() {
         if (run.toolUses?.length) {
             box.append(buildToolUses(run));
         }
-        if (['cancelled', 'paused', 'interrupted'].includes(run.status)) {
+        if (!outputLimitPaused && ['cancelled', 'paused', 'interrupted'].includes(run.status)) {
             const message = run.status === 'paused' ? t('已暂停，检查点和已输出内容已保留。') : run.status === 'cancelled' ? t('本轮已停止，已输出内容已保留。可发送新消息继续。') : t('运行已中断，已输出内容已保留。');
             box.append(el('p', 'run-interruption', message));
         }
-        if (run.error && run.status !== 'cancelled')
+        if (outputLimitPaused)
+            box.append(el('p', 'task-error', t('模型达到输出上限，但没有返回正文或新的工具调用。任务尚未完成，已保存进度；可从检查点继续，不会重放已记录的操作。')));
+        else if (run.error && run.status !== 'cancelled')
             box.append(el('p', 'task-error', run.error));
         target.append(box);
     }
