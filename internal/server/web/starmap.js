@@ -2258,19 +2258,16 @@ function loadBackdropGraph(route) {
             if (backdropRead === controller)
                 backdropRead = undefined;
             if (epoch === backdropEpoch) {
-                if (!route && !code && attempt === 0 && empty && !backdropJobs.length && !document.hidden) {
-                    // The code view may already be ready even while a document scan is
-                    // pending. Try it once without waiting through the document retry budget.
-                    backdropRetry = setTimeout(() => void read(0, true), 0);
+                if (!route && !backdropJobs.length && !document.hidden && !graph.nodes.length && (empty || pending)) {
+                    // A busy view can return 503/409 before publishing even an empty snapshot.
+                    // Probe the other authenticated view once immediately, then alternate with
+                    // backoff while neither view provides topology; never read the manual map.
+                    const delay = attempt === 0 ? 0 : pending && attempt < 9 ? Math.min(12000, 1000 * 2 ** (attempt - 1)) : backdropEmptyRefreshMs;
+                    backdropBusy = delay === 0;
+                    backdropRetry = setTimeout(() => { backdropBusy = true; void read(attempt + 1, !code); }, delay);
                 }
-                else if (!played && pending && !document.hidden && attempt < 9 && (!backdropJobs.length || !!route))
+                else if (!played && pending && !document.hidden && attempt < 9 && (!backdropJobs.length || !!route)) {
                     backdropRetry = setTimeout(() => void read(attempt + 1, code), Math.min(12000, 1000 * 2 ** attempt));
-                else if (!route && !backdropJobs.length && !document.hidden && !graph.nodes.length && (empty || pending)) {
-                    // The standalone map may be in code mode, or finish its scan after this
-                    // frame saw an empty snapshot. Try the other mode, then check gently.
-                    // Never substitute the manual (unfiltered) graph for this AI view.
-                    backdropBusy = false;
-                    backdropRetry = setTimeout(() => { backdropBusy = true; void read(0, !code); }, backdropEmptyRefreshMs);
                 }
                 else {
                     backdropBusy = false;

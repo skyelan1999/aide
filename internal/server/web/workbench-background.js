@@ -286,8 +286,14 @@
             next.tabIndex = -1;
             next.inert = true;
             next.referrerPolicy = 'no-referrer';
-            next.addEventListener('load', () => { if (starFrame === next)
-                syncStarlink(); });
+            next.addEventListener('load', () => {
+                if (starFrame !== next)
+                    return;
+                // A reload retains the iframe element but replaces the receiver and its
+                // graph. A matching signature from the old document is not delivery.
+                starSignature = '';
+                syncStarlink();
+            });
             next.src = '/starmap.html?backdrop=1';
             starFrame = next;
             starWorkspace = latest.workspace;

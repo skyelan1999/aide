@@ -30,6 +30,7 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
   const context=await browser.newContext({viewport:{width:900,height:700},locale:'zh-CN'});
   const errors=[],backdropRequests=[];
   let ownerEmpty=false, codeReady=false;
+  const docsBusy=process.env.AIDE_BACKDROP_BUSY_DOCUMENTS==='1';
   await context.addInitScript(token=>{
    localStorage.setItem('aide-token',token);
    const fill=CanvasRenderingContext2D.prototype.fillText;
@@ -53,7 +54,9 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
      assert.equal(url.searchParams.get('scope'),'ai');
      assert.equal(url.searchParams.get('background'),'1');
      const code=url.searchParams.get('code');backdropRequests.push(code);
-     if(code==='0')return json(data('Adocs',[],'ai'));
+     if(docsBusy&&backdropRequests.length===2)await req.frame().page().evaluate(()=>{window.fixtureCodeOrSecondDocument=true;});
+     if(code==='0')return docsBusy?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'AI document index still scanning'})}):json(data('Adocs',[],'ai'));
+     await req.frame().page().evaluate(()=>{window.fixtureCodeRequest=true;});
      if(!codeReady)await new Promise(resolve=>{releaseCode=()=>{codeReady=true;resolve();};});
      return json(data('Acode',codeNodes,'ai'));
     }
@@ -61,17 +64,24 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
     if(url.pathname.endsWith('/updates'))return json(data(ownerEmpty?'Mempty':'Mowner',ownerEmpty?[]:ownerNodes));
     return json({});
    }
+   if(url.pathname==='/starmap.js'&&process.env.AIDE_STARMAP_FIXTURE_JS)return route.fulfill({path:process.env.AIDE_STARMAP_FIXTURE_JS,contentType:'text/javascript'});
+   if(url.pathname==='/workbench-background.js'&&process.env.AIDE_BACKDROP_FIXTURE_JS)return route.fulfill({path:process.env.AIDE_BACKDROP_FIXTURE_JS,contentType:'text/javascript'});
    const target=path.resolve(web,'.'+url.pathname);
    if(!target.startsWith(web+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile())return route.fulfill({status:404,body:''});
    return route.fulfill({path:target});
   });
   const conversation=await context.newPage();conversation.on('pageerror',e=>errors.push(e.message));
-  const pendingCode=conversation.waitForRequest(r=>r.url().includes('/updates?scope=ai&background=1&code=1'));
   await conversation.goto(origin+'/fixture.html',{waitUntil:'load'});
-  await pendingCode;
+  if(docsBusy){
+   // Wait without wall-clock races: the old implementation retries docs after
+   // one second; code must be chosen by the first queued timer instead.
+   await conversation.waitForFunction(()=>window.fixtureCodeOrSecondDocument===true,undefined,{timeout:3000});
+   assert.deepEqual(backdropRequests,['0','1']);
+  }
+  await conversation.waitForFunction(()=>window.fixtureCodeRequest===true);
   const map=conversation.frames().find(f=>f.url().endsWith('?backdrop=1'));
   assert.ok(map);
-  await map.waitForFunction(()=>graph.workspace&&cosmicScene&&!cosmicScene.members.length&&lastPaint!==null);
+  await map.waitForFunction(()=>cosmicScene&&!cosmicScene.members.length&&lastPaint!==null);
   assert.equal(await map.evaluate(hint=>window.fixtureCanvasText.includes(hint),hint),false,'standalone help must not paint in the conversation backdrop');
   assert.ok(await map.evaluate(()=>{const c=document.querySelector('#sky');return c.getContext('2d').getImageData(0,0,1,1).data[3]>0;}),'decorative sky still paints');
   assert.ok(await conversation.locator('iframe.workbench-starlink-map').evaluate(frame=>frame.inert));
@@ -84,6 +94,14 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
   assert.equal(typeof releaseCode,'function');
   releaseCode();
   await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'));
+  // Same iframe element, same workspace and payload. A new receiver must
+  // receive the initial snapshot again when this child document reloads.
+  await conversation.evaluate(()=>{window.fixtureOriginalFrame=document.querySelector('iframe.workbench-starlink-map');});
+  await map.goto(map.url(),{waitUntil:'load'});
+  assert.ok(await conversation.evaluate(()=>window.fixtureOriginalFrame===document.querySelector('iframe.workbench-starlink-map')));
+  await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'),undefined,{timeout:3000});
+  assert.equal(await conversation.evaluate(()=>window.fixtureSnapshot.scope),'receipt:1');
+  assert.deepEqual(backdropRequests,['0','1','0','1']);
   await conversation.evaluate(({workspace,edge})=>{
    window.fixtureSnapshot={workspace,scope:'receipt:2',uses:[{tool:'starlink_path',result:JSON.stringify({workspace,revision:'Acode',codeMode:true,found:true,nodes:[{id:'visible-a'},{id:'visible-b'}],steps:[{edge,reversed:false}]})}]};
    window.AideBackground.syncStarlink();
@@ -93,6 +111,6 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
   ownerEmpty=true;await owner.reload({waitUntil:'load'});
   await owner.waitForFunction(hint=>window.fixtureCanvasText.includes(hint),hint);
   assert.deepEqual(errors,[]);
-  console.log('PASS: shipped backdrop canvas remains decorative during empty AI scope; separate manual map and verified AI route remain functional');
+  console.log('PASS: shipped backdrop handles '+(docsBusy?'busy 503':'empty')+' AI document scope; separate manual map and verified AI route remain functional');
  }finally{releaseCode?.();await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

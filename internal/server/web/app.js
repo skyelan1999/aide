@@ -4736,12 +4736,13 @@ async function openProjectFileWorkbench(path, root, source, current) {
 async function openFile(path, options = {}) {
     if (!options.native && globalThis.AidePluginWorkbench?.prepareFileOpen?.() === false)
         return;
-    const request = ++fileOpenRequest, root = state.root, source = root === 'context' ? state.source : '', scope = recoveryScope(), epoch = chatRecoveryEpoch, token = state.token, previous = state.file, loginOpen = $('login-dialog').open;
-    const current = () => request === fileOpenRequest && scope === recoveryScope() && epoch === chatRecoveryEpoch && token === state.token && !lockScreen.locked && loginOpen === $('login-dialog').open && root === state.root && source === (state.root === 'context' ? state.source : '') && state.file === previous;
+    const panelRoot = state.root, panelSource = panelRoot === 'context' ? state.source : '';
+    const request = ++fileOpenRequest, root = options.workspace ? 'workspace' : panelRoot, source = options.workspace ? '' : panelSource, scope = recoveryScope(), epoch = chatRecoveryEpoch, token = state.token, previous = state.file, loginOpen = $('login-dialog').open;
+    const current = () => request === fileOpenRequest && scope === recoveryScope() && epoch === chatRecoveryEpoch && token === state.token && !lockScreen.locked && loginOpen === $('login-dialog').open && panelRoot === state.root && panelSource === (state.root === 'context' ? state.source : '') && state.file === previous;
     if (!current())
         return;
     if (!options.native && globalThis.AidePluginFilePreview) {
-        const handled = await globalThis.AidePluginFilePreview.open({ path, root, source }, { ...pluginWorkbenchServices(), current, native: () => openFile(path, { native: true }) });
+        const handled = await globalThis.AidePluginFilePreview.open({ path, root, source }, { ...pluginWorkbenchServices(), current, native: () => openFile(path, { ...options, native: true }) });
         if (handled) {
             if (current())
                 await persistWorkspaceScene({ openFile: { root, source, path } });
@@ -12686,6 +12687,24 @@ function sanitizeHtml(html) {
 }
 /* draw.io embed 正确协议：等 init 事件后再 load，save 事件回写 */
 function setupDrawioFrame(container, xml, onSave, handlerKey) {
+    // Older create_diagram wrapped even complete XML as if it were a list of
+    // mxCell siblings. Recognize its exact envelope and repair only the preview;
+    // do not rewrite an existing file until the user explicitly saves in draw.io.
+    function repairLegacyDrawioEnvelope(xml) {
+        const head = '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="app.diagrams.net">\n  <diagram name="Page-1" id="page1">\n';
+        const model = '    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">\n';
+        const prefix = head + model + '      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n';
+        const suffix = '\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>';
+        if (typeof xml !== 'string' || !xml.startsWith(prefix) || !xml.endsWith(suffix))
+            return xml;
+        const original = xml.slice(prefix.length, -suffix.length).trim();
+        const body = original.replace(/^<\?xml\s[^?]*\?>\s*/, '');
+        if (/^<mxfile(?:\s|>)/.test(body) && /<\/mxfile>\s*$/.test(body))
+            return original;
+        if (/^<mxGraphModel(?:\s|>)/.test(body) && /<\/mxGraphModel>\s*$/.test(body))
+            return head + body + '\n  </diagram>\n</mxfile>';
+        return xml;
+    }
     container.innerHTML = '';
     const iframe = document.createElement('iframe');
     iframe.src = '/vendor/drawio/?embed=1&proto=json&spin=1';
@@ -12730,7 +12749,7 @@ function setupDrawioFrame(container, xml, onSave, handlerKey) {
         else if (msg.event === 'init') {
             clearTimeout(timeoutId);
             loaded = true;
-            iframe.contentWindow.postMessage(JSON.stringify({ action: 'load', xml: xml || '<mxfile host="aide-local"><diagram></diagram></mxfile>' }), window.location.origin);
+            iframe.contentWindow.postMessage(JSON.stringify({ action: 'load', xml: repairLegacyDrawioEnvelope(xml) || '<mxfile host="aide-local"><diagram></diagram></mxfile>' }), window.location.origin);
         }
         else if (msg.event === 'save') {
             const newXml = msg.xml;
@@ -15043,6 +15062,7 @@ function setupMarkdownPreview(host, text, path, spec, allowLarge = false) {
         const resolved = resolveMarkdownImagePath(path, href);
         const target = { ...captured, path: resolved };
         delete target.format;
+        link.removeAttribute('data-internal-link');
         link.href = location.pathname + '#file=' + encodeURIComponent(JSON.stringify(target));
         link.target = '_blank';
         link.rel = 'noopener';
@@ -15192,6 +15212,63 @@ document.addEventListener('click', (event) => {
     }
     requestMarkdownRecovery(true);
 });
+// Conversation links are file targets, not URLs to fetch from the web root.
+function conversationFilePath(href, origin = location.origin) {
+    const candidate = href.trim();
+    if (!candidate || candidate.startsWith('//') || candidate.startsWith('#'))
+        return '';
+    let path = candidate.split(/[?#]/, 1)[0];
+    if (/^https?:/i.test(candidate)) {
+        let parsed;
+        try {
+            parsed = new URL(candidate);
+        }
+        catch {
+            return '';
+        }
+        if (parsed.origin !== origin || parsed.username || parsed.password)
+            return '';
+        path = parsed.pathname;
+    }
+    else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate))
+        return '';
+    try {
+        path = decodeURIComponent(path);
+    }
+    catch {
+        return '';
+    }
+    if (path.startsWith('/workspace/'))
+        path = path.slice('/workspace/'.length);
+    else if (path.startsWith('/')) {
+        // Older answers used same-origin /filename.ext URLs. Never reinterpret
+        // application routes, raw API URLs or arbitrary host paths as files.
+        if (!/^\/[^/]+\.[^/]+$/.test(path))
+            return '';
+        path = path.slice(1);
+    }
+    path = path.replace(/^\.\//, '');
+    if (!path || /[\\:\x00-\x1f\x7f]/.test(path) || path.split('/').some(part => !part ||
+        ['.', '..', '.git', '.data', '.aide-data', '.env', 'docker-images'].includes(part)))
+        return '';
+    return path;
+}
+function conversationAbsoluteFilePath(path, root) {
+    const base = root.replace(/[\\/]+$/, '');
+    if (/^[a-z]:[\\/]/i.test(root) || root.startsWith('\\\\'))
+        return base + '\\' + path.replace(/\//g, '\\');
+    return base + '/' + path;
+}
+function showConversationFilePath(event) {
+    const link = event.target?.closest('a[data-internal-link]');
+    if (!link)
+        return;
+    const path = conversationFilePath(link.getAttribute('href') || '');
+    if (path)
+        link.title = conversationAbsoluteFilePath(path, state.config?.workspaceDisplay || '/workspace');
+}
+document.addEventListener('mouseover', showConversationFilePath);
+document.addEventListener('focusin', showConversationFilePath);
 function renderMarkdown(src, live, basePath, viewerSpec) {
     if (window.marked && typeof window.marked.parse === 'function') {
         const fixed = fixCjkEmphasis(String(src || ''));
@@ -15207,7 +15284,8 @@ function renderMarkdown(src, live, basePath, viewerSpec) {
         // 标记相对路径链接（事件委托在 timeline 上统一处理）
         body.querySelectorAll('a[href]').forEach((a) => {
             const href = a.getAttribute('href') || '';
-            if (/^(https?:|mailto:|#|data:)/.test(href))
+            a.removeAttribute('data-internal-link');
+            if (basePath ? /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href) : !conversationFilePath(href))
                 return;
             a.dataset.internalLink = href;
         });
@@ -16097,10 +16175,9 @@ document.addEventListener('click', (event) => {
     const link = event.target.closest('a[data-internal-link]');
     if (link) {
         event.preventDefault();
-        const href = link.dataset.internalLink;
-        const path = href.replace(/^\.\//, '').split('#')[0];
+        const path = conversationFilePath(link.getAttribute('href') || '');
         if (path)
-            openFile(path).catch(() => toast(t("打不开文件: {0}", path)));
+            openFile(path, { workspace: true }).catch(() => toast(t("打不开文件: {0}", path)));
         return;
     }
 });

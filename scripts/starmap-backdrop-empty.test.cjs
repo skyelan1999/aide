@@ -29,6 +29,16 @@ const update=(revision,nodes=[],meta={})=>({workspace:'w',scope:'ai',revision,re
  staleEmpty.c.graph={workspace:'w',nodes:[{id:'old-node'}]};staleEmpty.c.backdropCursor='old';
  await staleEmpty.start();assert.equal(staleEmpty.c.graph.nodes.length,0,'An AI-scoped empty reset must replace the old graph immediately');
  await staleEmpty.advance(0);assert.equal(staleEmpty.c.graph.nodes[0].id,'visible-code-node');
+ const unavailable=Object.assign(Error('index building'),{status:503});
+ const conflict=Object.assign(Error('policy changed'),{status:409});
+ const busy=fixture([unavailable,update('code-ready',[{id:'ready-despite-503'}])]);
+ await busy.start();await busy.advance(0);assert.equal(busy.c.graph.nodes[0].id,'ready-despite-503');
+ const lateDocs=fixture([update('doc'),conflict,update('doc-ready',[{id:'doc-published-while-code-busy'}])]);
+ await lateDocs.start();await lateDocs.advance(0);await lateDocs.advance(1000);
+ assert.equal(lateDocs.c.graph.nodes[0].id,'doc-published-while-code-busy');
+ const bothBusy=fixture([unavailable,unavailable,update('doc-ready',[{id:'both-were-busy'}])]);
+ await bothBusy.start();await bothBusy.advance(0);await bothBusy.advance(1000);
+ assert.equal(bothBusy.c.graph.nodes[0].id,'both-were-busy');
  const h=fixture([update('foreign',[{id:'not-this-workspace'}],{workspace:'other'})]);await h.start();
  assert.equal(h.c.graph.nodes.length,0);assert.equal(h.jobs.size,0);
  const j=fixture([update('manual',[{id:'not-ai-visible'}],{scope:'manual'})]);await j.start();

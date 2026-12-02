@@ -1,0 +1,72 @@
+{
+  "id": "starlink-backdrop-cold-recovery-20261202",
+  "request": "还有就是好半天了，Starlink背景不加载",
+  "baseline": "a8f0955959c90d999f0c263a4ae7b2fa7908c575",
+  "initial_status": "",
+  "acceptance": [
+    "资料索引返回暂不可用时，在第二次请求就检查同一工作区 AI 可见的代码索引。",
+    "两视图都未就绪时交替、限速重试；已授权的证据路径依旧播放。",
+    "不读取独立星图的人工范围，不渲染异工作区或未授权拓扑。",
+    "同一内嵌页刷新且工作区、会话回执未改时，完整恢复已授权的背景图。"
+  ],
+  "scope": [
+    "StarLink 装饰背景冷启动调度、测试及说明；不改变索引扫描、动画、权限或独立星图。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "已有装饰星空时，避免在单个忙碌索引上长时间等待。",
+      "evidence": [
+        "用户反馈 Windows 背景加载迟滞；不预设其现场原因。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "空拓扑时先尝试另一 AI 范围视图；之后限速交替。",
+      "evidence": [
+        "一条请求在途；保留读接口原有作用域、工作区匹配、取消和认证停止。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "保留有效空图及权限变化处理，只调整空图或暂时失败时的重试顺序。",
+      "evidence": [
+        "starmap.ts、生成脚本、静态资源版本 84。",
+        "workbench-background.ts 在当前 iframe 的 load 事件重置跨文档签名；生成脚本版本 23。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "旧版本在相同浏览器夹具收到 503 后依次请求资料→资料；候选依次请求资料→代码并渲染已授权节点、播放真实边。",
+      "evidence": [
+        "六组 starmap-* VM 回归。",
+        "browser-starmap-backdrop-empty.cjs：本地独立 Chromium 两种条件（正常空响应、503），实际前端、模拟 API；未运行用户 Windows 实机。",
+        "TypeScript 生成及类型检查；python3 scripts/check_docs.py。",
+        "旧版 workbench-background.js 在原 iframe 同地址刷新后 3 秒内无图；候选在原 iframe 恢复相同 AI 节点并继续路径回放。",
+        "go test ./internal/server -run ^TestIssue796AIUpdatesVisibilityAndCursorReset$ -count=1：通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "注明资料和代码视图暂不可用时的回退与授权范围。",
+      "evidence": [
+        "docs/builtin-background.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "无运行服务或用户设备改动。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "独立本地提交未推送或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回滚本任务提交，无数据或设置迁移。",
+  "handoff": "重新构建新版后复核 Windows 用户工作区。若仍不能加载，先核对工作台版本、AI 作用域可见节点和索引请求状态，不以独立星图成功替代背景验收。"
+}
