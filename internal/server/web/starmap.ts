@@ -174,6 +174,19 @@ function sourceCoverageLabel(source: any){
  return progress+(c.materialPending>0?uiTextStarmap("；{0} 个条目等待复核", c.materialPending):'')+(c.readPending>0?uiTextStarmap("；{0} 个文件等待内容复核", c.readPending):'')+(c.readErrors>0?uiTextStarmap("；{0} 个文件正文暂不可读", c.readErrors):'')+(c.scopePaths?.length?uiTextStarmap('；索引范围：')+c.scopePaths.join('、'):'')+uiTextStarmap("；文本仅前 {0} KiB；全库总数未统计", c.textBytesPerFile/1024)+limits+status;
 }
 
+// Translate server-owned index notes, not source names, file paths or document text.
+function sourceIndexMessage(message: any){
+ if(typeof message!=='string'||window.aideI18n?.language()!=='en')return message;
+ const exact=uiTextStarmap(message.trim());if(exact!==message.trim())return exact;
+ return message.trim().replace(/(?=部分旧摘要\/消息)/g,'；').split(/；/).map(part=>{
+  const note=part.trim();
+  const pending=/^(\d+) 个条目等待分批复核，未复核区域保留上次观察$/.exec(note);
+  if(pending)return uiTextStarmap('{0} 个条目等待分批复核，未复核区域保留上次观察',pending[1]);
+  const unreadable=/^(\d+) 个文件正文暂不可读取，已继续索引其他文件$/.exec(note);
+  if(unreadable)return uiTextStarmap('{0} 个文件正文暂不可读取，已继续索引其他文件',unreadable[1]);
+  return uiTextStarmap(note);
+ }).filter(Boolean).join('; ');
+}
 function nodeSource(n: any){const s=sourceByRegion.get(n.region);return {id:s?.id||n.source||n.region,name:s?.name||n.sourceName||fallbackSourceName(n.region),type:s?.type||n.sourceType||(n.region==='sessions'?'session':''),state:s?.state||'',message:s?.message||''};}
 function nodeSourceLabel(n: any){const s=nodeSource(n);return [s.name,s.type?sourceTypeLabel(s.type):'',n.format].filter(Boolean).join(' · ');}
 function syncNodeSourceChrome(){
@@ -225,7 +238,7 @@ async function pollLive(){
   if(document.hidden){liveFailures=0;return;}
   if(graph.workspace&&update.workspace!==graph.workspace){persistSkyView();load();return;}
   applyLiveUpdate(update);liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;scheduleGraphCache();
- }catch(e: any){if(epoch===liveEpoch&&!locked&&!pageLeaving){liveFailures++;stellarLogbook.interrupted();if(liveFailures===1)say(uiTextStarmap('自动同步暂不可用，保留当前星图并稍后重试。'));}}
+ }catch(e: any){if(epoch===liveEpoch&&!locked&&!pageLeaving){liveFailures++;stellarLogbook.interrupted();if(liveFailures===1)sayIndexFailure(e,!!cursor,true);}}
  finally{clearTimeout(timeout);if(liveAbort===controller)liveAbort=null;if(epoch===liveEpoch)scheduleLive(liveFailures?Math.min(30000,2000*Math.pow(2,liveFailures)):progressiveDelay(graph,performance.now()-started));}
 }
 
@@ -338,7 +351,15 @@ function revealPanel(el: any,shown: any){
 }
 function settlePanels(){for(const [el,a]of panelAnimations){a.cancel();if(el.inert)el.hidden=true;}panelAnimations.clear();}
 function openAI(){revealPanel($('ai-body'),true);$('ai-toggle').setAttribute('aria-expanded','true');}
-function say(s: any){$('status').textContent=s;}
+let localizedIndexStatus: (()=>string)|null=null;
+function say(s: any){localizedIndexStatus=typeof s==='function'?s:null;$('status').textContent=localizedIndexStatus?localizedIndexStatus():s;}
+function sayIndexFailure(error: any, hasSnapshot: boolean, automatic=false){
+ const detail=String(error?.message||'');
+ const busy=error?.status===503&&(detail==='资料更新扫描繁忙；尚无可用的完整快照，请稍后重试'||detail==='资料更新扫描繁忙；保留当前星图，稍后重试');
+ if(busy)say(()=>uiTextStarmap(hasSnapshot?'索引扫描繁忙 · 正在显示已有星图，将自动重试。':'索引扫描繁忙 · 当前索引视图尚无快照，将自动重试。'));
+ else if(automatic)say(()=>uiTextStarmap('自动同步暂不可用，保留当前星图并稍后重试。'));
+ else say(()=>uiTextStarmap(detail));
+}
 // @ts-expect-error -- 独立页面脚本；api 仅在星图页面加载，与 mobile-capture 不同页
 async function api(p: any,options: any={}){const r=await fetch('/api/knowledge-map'+p,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});const d=await r.json();if(!r.ok){window.AideCrash?.reportServer(d);throw Object.assign(Error(d.error||uiTextStarmap('读取失败，请回到工作台登录')),{status:r.status});}return d;}
 function seeded(s: any){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16; return (h>>>0)/4294967296;}
@@ -1260,11 +1281,11 @@ function syncGraphChrome(){
   const r=s.region;let button=previous.get(r);if(!button){button=document.createElement('button');button.type='button';button.dataset.region=r;button.append(document.createElement('span'),document.createElement('small'));button.firstChild.className='source-chip-name';button.lastChild.className='source-chip-meta';button.onclick=()=>{beginGraphTransition();documentGeneration++;documentAbort?.abort();aiExplorer.cancel();$('ai-found').replaceChildren();$('answer').textContent='';$('usage').textContent='';selected=null;revealPanel($('detail'),false);region=button.dataset.region;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicKey='';if(cosmos)enterCosmic(cosmos.root.key,true);syncGraphChrome();search();};}
   button.sourceDescriptor=s;button.classList.toggle('source-chip',!!r);button.dataset.state=s.state||'';button.firstChild.textContent=s.name;
   const state=s.detached?uiTextStarmap('已移除'):sourceCoverageState(s),type=sourceTypeLabel(s.type),meta=r?uiTextStarmap("{0} · {1} · {2} 颗星", type, state, s.nodeCount):'';
-  button.dataset.count=r?String(s.nodeCount):String(graph.nodes.length);button.lastChild.textContent=r?state:uiTextStarmap('已索引节点，非文件总数');button.lastChild.hidden=false;button.title=r?[s.name,meta,uiTextStarmap('来源 #')+s.id,sourceCoverageLabel(s),s.message].filter(Boolean).join(' · '):uiTextStarmap('查看全部已索引来源');button.setAttribute('aria-label',r?s.name+'，'+meta+uiTextStarmap('，来源 ')+s.id:s.name);button.setAttribute('aria-pressed',String(region===r));keep.add(button);if(box.children[i]!==button)box.insertBefore(button,box.children[i]||null);
+  button.dataset.count=r?String(s.nodeCount):String(graph.nodes.length);button.lastChild.textContent=r?state:uiTextStarmap('已索引节点，非文件总数');button.lastChild.hidden=false;button.title=r?[s.name,meta,uiTextStarmap('来源 #')+s.id,sourceCoverageLabel(s),sourceIndexMessage(s.message)].filter(Boolean).join(' · '):uiTextStarmap('查看全部已索引来源');button.setAttribute('aria-label',r?s.name+'，'+meta+uiTextStarmap('，来源 ')+s.id:s.name);button.setAttribute('aria-pressed',String(region===r));keep.add(button);if(box.children[i]!==button)box.insertBefore(button,box.children[i]||null);
  }
  for(const child of [...box.children])if(!keep.has(child))child.remove();
  const catalog=$('source-catalog'),prior=new Map<any, any>([...catalog.children].map((el: any)=>[el.dataset.region,el])),retained=new Set<any>();
- for(const [i,s]of sourceCatalog.entries()){let item=prior.get(s.region);if(!item){item=document.createElement('li');item.dataset.region=s.region;item.append(document.createElement('strong'),document.createElement('span'),document.createElement('small'));}item.dataset.state=s.state;item.classList.toggle('source-current',s.region===region);item.children[0].textContent=s.name;item.children[1].textContent=uiTextStarmap("{0} · {1} · {2} 颗星 · 来源 #{3}", sourceTypeLabel(s.type), s.detached?uiTextStarmap('已移除'):sourceStateLabel(s.state), s.nodeCount, s.id)+(s.region===region?uiTextStarmap(' · 当前筛选'):'');item.children[2].textContent=[sourceCoverageLabel(s),s.message].filter(Boolean).join('。')||(s.type==='mcp'?uiTextStarmap('仅已保存的工具名称与说明；不调用工具，也不读取工具执行结果。'):s.state==='ready'&&!s.nodeCount?uiTextStarmap('当前来源尚无可索引节点。'):'');item.children[2].hidden=!item.children[2].textContent;retained.add(item);if(catalog.children[i]!==item)catalog.insertBefore(item,catalog.children[i]||null);}
+ for(const [i,s]of sourceCatalog.entries()){let item=prior.get(s.region);if(!item){item=document.createElement('li');item.dataset.region=s.region;item.append(document.createElement('strong'),document.createElement('span'),document.createElement('small'));}item.dataset.state=s.state;item.classList.toggle('source-current',s.region===region);item.children[0].textContent=s.name;item.children[1].textContent=uiTextStarmap("{0} · {1} · {2} 颗星 · 来源 #{3}", sourceTypeLabel(s.type), s.detached?uiTextStarmap('已移除'):sourceStateLabel(s.state), s.nodeCount, s.id)+(s.region===region?uiTextStarmap(' · 当前筛选'):'');item.children[2].textContent=[sourceCoverageLabel(s),sourceIndexMessage(s.message)].filter(Boolean).join(' · ')||(s.type==='mcp'?uiTextStarmap('仅已保存的工具名称与说明；不调用工具，也不读取工具执行结果。'):s.state==='ready'&&!s.nodeCount?uiTextStarmap('当前来源尚无可索引节点。'):'');item.children[2].hidden=!item.children[2].textContent;retained.add(item);if(catalog.children[i]!==item)catalog.insertBefore(item,catalog.children[i]||null);}
  for(const item of [...catalog.children])if(!retained.has(item))item.remove();$('source-catalog-section').hidden=!sourceCatalog.length;
  syncNodeSourceChrome();
 }
@@ -1313,7 +1334,7 @@ function applyLiveUpdate(update: any,initial: any=false){
   if(differentWorkspace)aiAbort=null;
   liveGhosts=[];liveAnimationUntil=0;liveStableScenes.clear();liveReconcile=false;liveWireNodes=new Map<any, any>(update.nodes.map((n: any)=>[n.id,JSON.stringify(n)]));
   graph={workspace:update.workspace,nodes:update.nodes,edges:update.edges,sources:Array.isArray(update.sources)?update.sources:null,warnings:update.warnings||[],truncated:!!update.truncated,code:update.code};
-  documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;selected=null;revealPanel($('detail'),false);if(differentWorkspace)settlePanels();region='';layout();syncGraphChrome();search();const progress=progressiveSummary(graph);if(progress)say(progress);return;
+  documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;selected=null;revealPanel($('detail'),false);if(differentWorkspace)settlePanels();region='';layout();syncGraphChrome();search();const progress=progressiveSummary(graph);if(progress)say(()=>progressiveSummary(graph));return;
  }
  const incoming=new Map<any, any>(update.nodes.map((n: any)=>[n.id,n])),removed=new Set<any>(update.removedNodes||[]),oldNodes=new Map<any, any>(graph.nodes.map((n: any)=>[n.id,n]));
  if(update.reset)for(const id of oldNodes.keys())if(!incoming.has(id))removed.add(id);
@@ -1331,7 +1352,7 @@ function applyLiveUpdate(update: any,initial: any=false){
  if(documentChanged){documentGeneration++;documentAbort?.abort();}
  if(Array.isArray(update.sources))graph.sources=update.sources;
  graph.warnings=update.warnings||[];graph.truncated=!!update.truncated;graph.code=update.code;syncGraphChrome();
- if(!changed.length&&!removed.size&&!edgesChanged){say(progressiveSummary(graph)||(update.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):uiTextStarmap('已同步')));if(!cosmicScene?.members.length)redraw();return;}
+ if(!changed.length&&!removed.size&&!edgesChanged){say(()=>progressiveSummary(graph)||(update.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):uiTextStarmap('已同步')));if(!cosmicScene?.members.length)redraw();return;}
  const now=performance.now(),motion=motionEnabled(),selectionID=selected?.id,selectionChanged=changed.some((n: any)=>n.id===selectionID),citation=selected?.documentCitation;
  if(selectionChanged&&incoming.get(selectionID)?.origin!==selected?.origin)filePreview.close();
  if(motion)for(const star of cosmicStars){if(removed.has(star.n.id)&&star.p.onScreen)liveGhosts.push({cosmic:true,x:star.x,y:star.y,z:star.z,color:mapPalette.star,radius:1.3,start:now});}
@@ -1347,7 +1368,7 @@ function applyLiveUpdate(update: any,initial: any=false){
  refreshView();ensureCosmicView();syncGraphChrome();
  if(selected){$('detail-name').textContent=selected.name;$('detail-path').textContent=(selected.path||uiTextStarmap('会话 #')+selected.number)+(selected.line?' : '+selected.line+'–'+selected.endLine:'');$('detail-region').textContent=selected.kind==='symbol'?'CODE / '+selected.language:selected.region==='sessions'?uiTextStarmap('CONVERSATION / 会话'):selected.region==='workspace'?uiTextStarmap('WORKSPACE / 工作区'):uiTextStarmap('REFERENCE / 引用');$('insert').disabled=selected.kind==='directory';$('understand').disabled=selected.kind==='directory';$('neighbors').textContent=uiTextStarmap("{0} 条连接", (edgeAdjacency.get(selected.id)||[]).length);if(selectionChanged){$('detail-text').textContent=nodeDetailText(selected);$('document-insight').hidden=true;delete selected.documentCitation;}renderCodeInsight(selected);}
  liveAnimationUntil=motion?now+(added.length?Math.min(added.length-1,20)*32+680:380):0;
- say(progressiveSummary(graph)||(update.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):uiTextStarmap('已同步'))+(added.length?' · '+added.length+uiTextStarmap(' 颗新星'):'')+(removed.size?' · '+removed.size+uiTextStarmap(' 个节点移出'):'')+(changed.length>added.length?' · '+(changed.length-added.length)+uiTextStarmap(' 个节点更新'):''));redraw();
+ say(()=>progressiveSummary(graph)||(update.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):uiTextStarmap('已同步'))+(added.length?' · '+added.length+uiTextStarmap(' 颗新星'):'')+(removed.size?' · '+removed.size+uiTextStarmap(' 个节点移出'):'')+(changed.length>added.length?' · '+(changed.length-added.length)+uiTextStarmap(' 个节点更新'):''));redraw();
 }
 async function load(){
  clearEvidencePath(uiTextStarmap('正在同步星图，请同步完成后查询。'),true);
@@ -1360,7 +1381,7 @@ async function load(){
   if(recoveryScopeLoaded!==identity.workspace&&recoveryAttempt.workspace!==identity.workspace)recoveryAttempt={workspace:identity.workspace,input:recoveryAttempt.workspace?input:recoveryAttempt.input};
   if(identityChanged){applyLiveUpdate({workspace:identity.workspace,revision:'pending',reset:true,nodes:[],edges:[],sources:[],warnings:[]},true);liveCursor='';}
   const cached=await window.AideStarmapCache?.read(mode?'code':'knowledge',cacheIdentity).catch(()=>null);if(locked||generation!==graphGeneration||mode!==codeView)return;
-  if(cached?.graph&&cached.revision){applyLiveUpdate({...cached.graph,workspace:cached.workspace,revision:cached.revision,reset:true,removedNodes:[],removedEdges:[]},graph.workspace!==cached.workspace);generation=graphGeneration;liveCursor=cached.revision;say(uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));}
+  if(cached?.graph&&cached.revision){applyLiveUpdate({...cached.graph,workspace:cached.workspace,revision:cached.revision,reset:true,removedNodes:[],removedEdges:[]},graph.workspace!==cached.workspace);generation=graphGeneration;liveCursor=cached.revision;say(()=>uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));}
   const update=await api('/updates?background=1&code='+(mode?'1':'0')+(liveCursor?'&cursor='+encodeURIComponent(liveCursor):''),{signal:loadAbort.signal});if(locked||generation!==graphGeneration||mode!==codeView)return;
   if(update.workspace!==identity.workspace){
    cacheIdentity=null;liveCursor='';
@@ -1380,8 +1401,8 @@ async function load(){
    if(changedWorkspace){aiExplorer.cancel();aiAbort=null;$('answer').textContent='';$('usage').textContent='';$('question').value='';$('ai-found').replaceChildren();resetDocumentBatch();}
    if(pendingRecoveredView?.version===1&&!params.has('code')&&typeof pendingRecoveredView.codeView==='boolean'&&pendingRecoveredView.codeView!==codeView){codeView=pendingRecoveredView.codeView;graphGeneration++;return;}
   }
-  if(pendingRecoveredView){restoreSkyView(pendingRecoveredView);pendingRecoveredView=null;}liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;scheduleGraphCache();if(update.stale)say(uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
- }catch(e: any){if(!locked&&e.name!=='AbortError'){liveFailures++;stellarLogbook.interrupted();say(e.message);}}
+  if(pendingRecoveredView){restoreSkyView(pendingRecoveredView);pendingRecoveredView=null;}liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;scheduleGraphCache();if(update.stale)say(()=>uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
+ }catch(e: any){if(!locked&&e.name!=='AbortError'){liveFailures++;stellarLogbook.interrupted();sayIndexFailure(e,!!liveCursor);}}
  finally{loading=false;syncCodeView();redraw();if(!locked&&generation!==graphGeneration)load();else scheduleLive(progressiveDelay(graph));}
 }
 function syncMotion(){
@@ -1501,7 +1522,7 @@ function setLocked(value: any){
  // should clear or reload the graph; the first notification still initializes it.
  if(lockStateKnown&&locked===value)return;
  if(value&&!locked)persistSkyView();
- lockStateKnown=true;locked=value;if(value)AideContinuity.abortPendingWrites?.();if(value)filePreview.close();knowledgeTimeline.lock(value);if(value)stellarLogbook.lock();if(value)clearEvidencePath(uiTextStarmap('星图已锁定。'),true);if(value){clearTimeout(recoveryTimer);clearTimeout(cacheWriteTimer);cacheWriteTimer=0;cacheIdentity=null;recoveryScopeLoaded='';pendingRecoveredView=null;recoveryAttempt=null;recoveryInput++;}if(value){insertionSessions=[];$('insert-sessions').replaceChildren();}else requestInsertionSessions();if(value){logbook.open=false;stopLive(true);liveWireNodes.clear();liveStableScenes.clear();liveGhosts=[];liveAnimationUntil=0;drag=null;settlePanels();cameraTween=null;wheelZoom=null;graphFade=null;}document.body.classList.toggle('map-locked',value);if(value){resetDocumentBatch();documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;graphGeneration++;loadAbort?.abort();aiExplorer.cancel();graph={nodes:[],edges:[],sources:[],warnings:[]};sourceCatalog=[];sourceByRegion.clear();$('regions').replaceChildren();$('source-catalog').replaceChildren();$('source-catalog-section').hidden=true;$('detail-source').textContent='';$('warnings').textContent='';$('code-summary').textContent='';$('code-insight').hidden=true;projection=[];clusters=[];renderNodes=[];renderEdges=[];edgeBatches=[];structure=null;layerState=null;cosmos=null;cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicCallState=null;cosmicScopeKey='';cosmicSelected='';cosmicHover='';cosmicFlight=null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();syncCosmicNav();nodeByID.clear();edgeAdjacency.clear();resultIDs.clear();searchQuery='';invalidateView();$('ai-found').replaceChildren();$('detail').hidden=true;$('results').replaceChildren();$('answer').textContent='';$('usage').textContent='';}else load();redraw();}
+ lockStateKnown=true;locked=value;if(value)AideContinuity.abortPendingWrites?.();if(value)filePreview.close();knowledgeTimeline.lock(value);if(value)stellarLogbook.lock();if(value){clearEvidencePath(uiTextStarmap('星图已锁定。'),true);say(()=>uiTextStarmap('星图已锁定。'));}if(value){clearTimeout(recoveryTimer);clearTimeout(cacheWriteTimer);cacheWriteTimer=0;cacheIdentity=null;recoveryScopeLoaded='';pendingRecoveredView=null;recoveryAttempt=null;recoveryInput++;}if(value){insertionSessions=[];$('insert-sessions').replaceChildren();}else requestInsertionSessions();if(value){logbook.open=false;stopLive(true);liveWireNodes.clear();liveStableScenes.clear();liveGhosts=[];liveAnimationUntil=0;drag=null;settlePanels();cameraTween=null;wheelZoom=null;graphFade=null;}document.body.classList.toggle('map-locked',value);if(value){resetDocumentBatch();documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;graphGeneration++;loadAbort?.abort();aiExplorer.cancel();graph={nodes:[],edges:[],sources:[],warnings:[]};sourceCatalog=[];sourceByRegion.clear();$('regions').replaceChildren();$('source-catalog').replaceChildren();$('source-catalog-section').hidden=true;$('detail-source').textContent='';$('warnings').textContent='';$('code-summary').textContent='';$('code-insight').hidden=true;projection=[];clusters=[];renderNodes=[];renderEdges=[];edgeBatches=[];structure=null;layerState=null;cosmos=null;cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicCallState=null;cosmicScopeKey='';cosmicSelected='';cosmicHover='';cosmicFlight=null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();syncCosmicNav();nodeByID.clear();edgeAdjacency.clear();resultIDs.clear();searchQuery='';invalidateView();$('ai-found').replaceChildren();$('detail').hidden=true;$('results').replaceChildren();$('answer').textContent='';$('usage').textContent='';}else load();redraw();}
 if(backdropMode){
  // The workbench owns the lock and destroys the frame when it locks. The
  // existing authenticated index endpoint is still the authority on reads.
@@ -1522,7 +1543,8 @@ addEventListener('aide:motion',respectMotion);motionMedia.addEventListener('chan
 window.addEventListener('aide:language', () => {
   sourceCatalog = currentSources();
   sourceByRegion = new Map<any, any>(sourceCatalog.map((source: any) => [source.region, source]));
-  syncMotion(); syncCodeView(); syncGraphChrome();
+  syncMotion(); syncCodeView(); syncGraphChrome(); syncCosmicNav();
+  if(localizedIndexStatus)$('status').textContent=localizedIndexStatus();
   if (selected) select(selected, false);
   if (retrievalMode() === 'nodes') nodeResults(false);
   updateLayerLabels(); redraw();
