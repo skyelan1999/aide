@@ -19,7 +19,9 @@ wrapper = (ROOT / 'scripts/windows-build-source.ps1').read_text(encoding='utf-8'
 launcher = (ROOT / 'native/windows-launcher/main.cpp').read_text(encoding='utf-8')
 lifecycle = (ROOT / 'native/windows-launcher/lifecycle_commands.hpp').read_text(encoding='utf-8')
 assert 'call :bootstrap_cleanup recycle' in bootstrap and 'bootstrap_failed\ncall :bootstrap_cleanup\n' in bootstrap
-assert 'buildx prune --builder $name --force --filter type=regular --filter until=24h --max-used-space 5GB' in wrapper
+assert "'buildx', 'prune', '--builder', $name, '--force', '--filter', 'type=regular'" in wrapper
+assert "'--filter', 'until=24h', '--max-used-space', '5GB'" in wrapper
+assert 'Start-Process -FilePath $cli.Path -ArgumentList $pruneArguments -NoNewWindow -PassThru' in wrapper
 assert 'app.start(action==L"start-built");if(action==L"start-built")app.tryRecycleBuildCache();' in launcher
 scoped = lifecycle.split(' void tryRecycleBuildCache(){',1)[1].split(' void dockerClean(){',1)[0]
 assert 'buildx ls --format json' in wrapper and 'L"buildx",L"ls",L"--format",L"json"' in scoped

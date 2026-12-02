@@ -35,14 +35,13 @@ if ($RecycleBootstrapCache) {
             exit 0
         }
         $stage = 'prune invocation'
-        $cli = (Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
-        # No input values containing whitespace are passed to ProcessStartInfo.
-        $start = New-Object System.Diagnostics.ProcessStartInfo
-        $start.FileName = $cli
-        $start.Arguments = "buildx prune --builder $name --force --filter type=regular --filter until=24h --max-used-space 5GB"
-        $start.UseShellExecute = $false
-        $start.CreateNoWindow = $true
-        $proc = [System.Diagnostics.Process]::Start($start)
+        $cli = Get-Command docker.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $pruneArguments = @('buildx', 'prune', '--builder', $name, '--force', '--filter', 'type=regular',
+            '--filter', 'until=24h', '--max-used-space', '5GB')
+        # Use the verified executable directly. Preserve the CMD console/handles
+        # instead of starting a console-less process from a redirected BAT.
+        $proc = Start-Process -FilePath $cli.Path -ArgumentList $pruneArguments -NoNewWindow -PassThru -ErrorAction Stop
+        $stage = 'prune wait'
         try {
             if (-not $proc.WaitForExit(45000)) {
                 Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue
@@ -52,7 +51,10 @@ if ($RecycleBootstrapCache) {
             }
         } finally { $proc.Dispose() }
     } catch {
-        Write-Host "[Aide] Could not verify automatic bootstrap cache cleanup ($stage; $($_.Exception.GetType().Name))."
+        $cause = $_.Exception.GetBaseException()
+        $detail = $cause.GetType().Name
+        if ($cause -is [ComponentModel.Win32Exception]) { $detail += ' ' + $cause.NativeErrorCode }
+        Write-Host "[Aide] Could not verify automatic bootstrap cache cleanup ($stage; $detail)."
     }
     exit 0
 }
