@@ -24,6 +24,8 @@ import (
 
 func main() {
 	ready := flag.String("ready", "", "private test readiness file")
+	hostJS := flag.String("terminal-host", "", "path to stock host plugin-workbench.js")
+	terminalZip := flag.String("terminal-zip", "", "pinned official Terminal 1.8.14 package")
 	flag.Parse()
 	if *ready == "" {
 		panic("missing readiness file")
@@ -45,9 +47,18 @@ func main() {
 	}
 	origin := fmt.Sprintf("https://localhost:%d", listener.Addr().(*net.TCPAddr).Port)
 	mux := http.NewServeMux()
+	if (*hostJS == "") != (*terminalZip == "") {
+		panic("Terminal fixture requires both inputs")
+	}
+	if *hostJS != "" {
+		registerTerminalFixture(mux, *hostJS, *terminalZip, filepath.Dir(*ready))
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, page)
+		if *hostJS != "" {
+			fmt.Fprint(w, `<style>.plugin-workbench{position:fixed;inset:0;background:#10151c;display:flex;flex-direction:column}.plugin-workbench>iframe{flex:1;width:100%;border:0}</style><script src="/fixture-terminal-host.js"></script><script src="/fixture-terminal-test.js"></script>`)
+		}
 	})
 	mux.HandleFunc("/plugin-workbench/fixture", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -59,7 +70,7 @@ func main() {
 		fmt.Fprint(w, `<!doctype html><title>Terminal graphics fixture</title><h1>Loopback viewer fixture</h1><button id="viewer-close">Close</button>`)
 		_ = os.WriteFile(filepath.Join(filepath.Dir(*ready), "viewer-loaded"), []byte("ok"), 0600)
 	})
-	data, _ := json.Marshal(map[string]string{"origin": origin, "certificate": path})
+	data, _ := json.Marshal(map[string]string{"origin": origin, "certificate": path, "terminal": fmt.Sprint(*hostJS != "")})
 	if err = os.WriteFile(*ready, data, 0600); err != nil {
 		panic(err)
 	}

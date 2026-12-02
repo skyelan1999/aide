@@ -4,10 +4,10 @@
 #undef wmain
 using aide_desktop::Desktop;
 static Desktop* testApp=nullptr;
-static fs::path reportPath,viewerReceipt;
+static fs::path reportPath,viewerReceipt,terminalReceipt;
 static DWORD began=0,phaseStarted=0;
 static int phase=0;
-static bool waiting=false,finished=false;
+static bool waiting=false,finished=false,terminalEnabled=false;
 static json results=json::object();
 static void finish(bool ok,const std::string& error={}){
  if(finished)return;finished=true;results["ok"]=ok;results["error"]=error;results["hardwareHello"]= "NOT_RUN: availability probe only, no enrollment or signing";write(reportPath,results.dump(2));if(testApp&&testApp->window)PostMessageW(testApp->window,WM_CLOSE,0,1);
@@ -122,10 +122,76 @@ static void pollScript(const std::wstring& script,std::function<void(const json&
  if(FAILED(testApp->active()->web->ExecuteScript(script.c_str(),callback.get()))){waiting=false;finish(false,"Script evaluation failed");}
 }
 static void clickCloseTab(int index){RECT r{};if(!TabCtrl_GetItemRect(testApp->bar,index,&r))throw std::runtime_error("Cannot locate tab close target");int x=int(r.right)-testApp->chrome.px(13),y=(int(r.top)+int(r.bottom))/2;LPARAM point=MAKELPARAM(short(x),short(y));SendMessageW(testApp->bar,WM_MOUSEMOVE,0,point);SendMessageW(testApp->bar,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(testApp->bar,WM_LBUTTONUP,0,point);}
+static void clickTerminal(const json& view){
+ auto tab=testApp->active();
+ SetForegroundWindow(testApp->window);
+ auto position=json{{"x",view.at("x")},{"y",view.at("y")},{"button","left"},{"clickCount",1}};
+ auto pressed=position;pressed["type"]="mousePressed";position["type"]="mouseReleased";
+ auto release=aide_desktop::callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,HRESULT,LPCWSTR>(
+  [tab,position](HRESULT status,LPCWSTR){
+   if(FAILED(status)){finish(false,"CDP Terminal mouse press failed");return S_OK;}
+   auto completed=aide_desktop::callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,HRESULT,LPCWSTR>(
+    [](HRESULT code,LPCWSTR){if(FAILED(code))finish(false,"CDP Terminal mouse release failed");return S_OK;});
+   if(FAILED(tab->web->CallDevToolsProtocolMethod(L"Input.dispatchMouseEvent",wide(position.dump()).c_str(),completed.get())))
+    finish(false,"CDP Terminal mouse release unavailable");
+   return S_OK;
+  });
+aide_desktop::checked(tab->web->CallDevToolsProtocolMethod(L"Input.dispatchMouseEvent",wide(pressed.dump()).c_str(),release.get()),"CDP Terminal mouse press unavailable");
+}
+static bool foregroundPixels(HWND view){
+ if(!IsWindowVisible(view)||GetForegroundWindow()!=view)return false;
+ RECT r{};GetClientRect(view,&r);POINT origin{};ClientToScreen(view,&origin);
+ auto dc=GetDC(nullptr);if(!dc)return false;
+ int matches=0;
+ for(int x=2;x<=8;++x)for(int y=3;y<=8;++y)
+  if(GetPixel(dc,origin.x+r.right*x/10,origin.y+r.bottom*y/10)==RGB(180,95,35))++matches;
+ ReleaseDC(nullptr,dc);
+ return matches>=3;
+}
+static void terminalPhase(){
+ const auto hwnd=FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr);
+ if(phase==94&&hwnd){
+  if(hwnd==testApp->window||GetWindow(hwnd,GW_OWNER)!=testApp->window||testApp->tabs.size()!=2)
+   throw std::runtime_error("Terminal did not detach to its own HWND");
+  if(fs::exists(terminalReceipt)&&foregroundPixels(hwnd)){
+   results["terminalNativeForegroundPixels"]=true;
+   capture(L"terminal-production-workbench-native.bmp",hwnd);
+   phase=95;
+  }else SetForegroundWindow(hwnd);
+ }
+ pollScript(L"({...window.fixtureTerminal,active:navigator.userActivation.isActive})",[](const json& state){
+  if(!state.is_object())return;
+  if(state.contains("error"))throw std::runtime_error("Terminal fixture: "+state.at("error").get<std::string>());
+  if(!state.contains("view"))return;
+  const auto& view=state.at("view");
+  const auto label=view.value("label",std::string{}), notice=view.value("notice",std::string{});
+  if(!notice.empty())throw std::runtime_error("Terminal workbench notice: "+notice);
+  const bool ready=view.value("enabled",false), frame=view.value("painted",false), waitingPoll=state.value("pending",false);
+  const int trusted=view.value("trustedClicks",0);
+  if(phase==90&&ready){phase=91;clickTerminal(view);}
+  else if(phase==91&&ready&&frame&&trusted==1){
+   results["terminalProductionWorkbenchSplitPixels"]=true;phase=92;
+   testApp->active()->web->ExecuteScript(L"window.fixtureTerminal.arm=true",nullptr);
+  }
+  else if(phase==92&&waitingPoll&&ready&&frame){phase=93;phaseStarted=GetTickCount();clickTerminal(view);}
+  else if(phase==93&&trusted==2&&waitingPoll&&frame&&!ready&&GetTickCount()-phaseStarted>=6000&&!state.value("active",true)){
+   results["terminalTrustedClickQueuedUntilActivationExpired"]=true;phase=94;
+   testApp->active()->web->ExecuteScript(L"releaseTerminalPoll()",nullptr);
+  }else if(phase==95&&ready&&label=="切回图形分屏"){
+   if(!state.contains("activationAtOpen")||state["activationAtOpen"]!=false)throw std::runtime_error("Delayed viewer still had transient activation");
+   phase=96;clickTerminal(view);
+  }else if(phase==96&&trusted==3&&ready&&frame&&label=="切到独立窗口"){
+   if(FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr)||testApp->tabs.size()!=2)
+    throw std::runtime_error("Return to split did not close only the viewer");
+   results["terminalProductionWorkbenchRedockedPixels"]=true;phase=2;capture();clickCloseTab(int(testApp->selected));
+  }
+ });
+}
 static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  try{
  if(finished||!testApp||!testApp->window)return;
  if(GetTickCount()-began>90000){finish(false,"Timed out in phase "+std::to_string(phase));return;}
+ if(phase>=90){terminalPhase();return;}
  if(phase==0){pollScript(L"({ready:window.fixtureReady===true,native:window.fixtureNativeReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false)||!v.value("native",false))return;RECT work{},bounds{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);GetWindowRect(testApp->window,&bounds);if(bounds.left<work.left||bounds.top<work.top||bounds.right>work.right||bounds.bottom>work.bottom)throw std::runtime_error("Desktop default window exceeds work area");compactChromeChecks();results["windowFitsWorkArea"]=true;results["localTLSPin"]=true;results["nativeHelloProbe"]=true;phase=1;phaseStarted=GetTickCount();testApp->active()->web->ExecuteScript(L"document.getElementById('open').click();",nullptr);});}
  else if(phase==1&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixturePluginReady===true,blocked:window.fixtureNativeBlocked===true,viewer:typeof window.AideNativeWorkbenchWindow?.open==='function'})",[](const json& v){
    if(!v.is_object()||!v.value("ready",false))return;
@@ -147,7 +213,9 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
     testApp->active()->web->ExecuteScript(L"AideNativeWorkbenchWindow.close(window.fixturePopupViewer.id)",nullptr);
    });
  }
- else if(phase==23&&!FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr)){phase=2;capture();clickCloseTab(int(testApp->selected));}
+ else if(phase==23&&!FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr)){if(terminalEnabled){phase=90;testApp->active()->web->ExecuteScript(L"openTerminalFixture()",nullptr);}
+   else {phase=2;capture();clickCloseTab(int(testApp->selected));}
+ }
  else if(phase==2&&testApp->tabs.size()==1){results["closePluginKeepsMain"]=true;results["tabCloseClickWorks"]=true;phase=19;testApp->add(testApp->entry);}
  else if(phase==19&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixtureReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false))return;phase=18;clickCloseTab(0);});}
  else if(phase==18&&testApp->tabs.size()==1&&testApp->selected==0){results["closingInactiveTabPreservesActivePage"]=true;phase=20;testApp->active()->web->ExecuteScript(L"document.getElementById('theme').click()",nullptr);}
@@ -182,7 +250,7 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
 }
 int wmain(int argc,wchar_t** argv){
  try{if(argc!=5)throw std::runtime_error("Expected readiness JSON, private profile, loader DLL, result JSON");
-  auto ready=parseJson(read(argv[1],65536));auto origin=wide(ready.at("origin").get<std::string>());if(!std::regex_match(origin,std::wregex(L"https://localhost:[0-9]{1,5}")))throw std::runtime_error("Fixture origin invalid");
+  auto ready=parseJson(read(argv[1],65536));auto origin=wide(ready.at("origin").get<std::string>());terminalEnabled=ready.value("terminal",std::string{})=="true";terminalReceipt=fs::path(argv[1]).parent_path()/L"terminal-rfb-sent";if(!std::regex_match(origin,std::wregex(L"https://localhost:[0-9]{1,5}")))throw std::runtime_error("Fixture origin invalid");
   fs::path profile=argv[2];privateDirectory(profile);reportPath=argv[4];viewerReceipt=fs::path(argv[1]).parent_path()/L"viewer-loaded";Desktop app(origin,origin+L"/",profile,L"fixture_"+wide(sha256(argv[1])),read(wide(ready.at("certificate").get<std::string>()),65536),std::string{});testApp=&app;began=GetTickCount();SetTimer(nullptr,0,200,tick);int code=app.run(argv[3]);if(!finished)finish(false,"Desktop closed before checks completed");std::cout<<results.dump(2)<<'\n';return results.value("ok",false)?code:1;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
