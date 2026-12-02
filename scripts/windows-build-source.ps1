@@ -1,6 +1,48 @@
 # First-source-build recovery before a native host exists. The bootstrap already
 # uses Windows PowerShell; the installed native host does not call this script.
+param([switch]$RecycleBootstrapCache)
 $ErrorActionPreference = 'Continue'
+if ($RecycleBootstrapCache) {
+    # Same process and receipt as the completed bootstrap. Never touch a
+    # default/shared builder or wake a previously stopped builder just to GC.
+    try {
+        $name = $env:AIDE_BOOT_BUILDER
+        if ($env:DOCKER_HOST -or $name -cnotmatch '^aide-bootstrap-[a-f0-9]{12}$') { exit 0 }
+        $receipt = @([IO.File]::ReadAllLines($env:AIDE_BOOT_RECEIPT))
+        if ($receipt.Count -ne 1 -or $receipt[0] -cne $name) { exit 0 }
+        $context = (& docker.exe context show 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $context -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$') { exit 0 }
+        $endpoint = (& docker.exe context inspect $context --format '{{.Endpoints.docker.Host}}' 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $endpoint -cnotmatch '^npipe:////\./pipe/') { exit 0 }
+        $inventory = @(& docker.exe buildx ls --format '{{json .}}' 2>$null)
+        if ($LASTEXITCODE -ne 0) { exit 0 }
+        $entries = @($inventory | Where-Object { $_ } | ForEach-Object { ConvertFrom-Json -InputObject $_ -ErrorAction Stop } | Where-Object { $_.Name -ceq $name })
+        if ($entries.Count -ne 1) { exit 0 }
+        $builder = $entries[0]
+        $nodes = @($builder.Nodes)
+        if ($builder.Driver -cne 'docker-container' -or $builder.Dynamic -ne $false -or $nodes.Count -ne 1 -or
+            $nodes[0].Endpoint -cne $context -or $nodes[0].Name -cne ($name + '0') -or $nodes[0].Status -cne 'running') { exit 0 }
+        $cli = (Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
+        # No input values containing whitespace are passed to ProcessStartInfo.
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = $cli
+        $start.Arguments = "buildx prune --builder $name --force --filter type=regular --filter until=24h --max-used-space 5GB"
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $proc = [System.Diagnostics.Process]::Start($start)
+        try {
+            if (-not $proc.WaitForExit(45000)) {
+                Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                Write-Host '[Aide] Bootstrap cache cleanup timed out; the compiled launcher is retained.'
+            } elseif ($proc.ExitCode -ne 0) {
+                Write-Host '[Aide] Bootstrap cache cleanup did not finish; the compiled launcher is retained.'
+            }
+        } finally { $proc.Dispose() }
+    } catch {
+        Write-Host '[Aide] Could not verify automatic bootstrap cache cleanup.'
+    }
+    exit 0
+}
 $command = @('buildx', 'build', '--builder', $env:AIDE_BOOT_BUILDER, '--load', '--pull=false',
     '--target', 'native-launcher', '--file', 'Dockerfile', '--build-arg',
     ('AIDE_LAUNCHER_ARCH=' + $env:AIDE_BOOT_ARCH), '--tag', $env:AIDE_BOOT_IMAGE)

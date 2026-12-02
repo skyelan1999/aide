@@ -206,6 +206,7 @@ bool runtime(const json& m,const std::string& platform,bool allowSource=false){
 #include "native_http.hpp"
 #include "desktop.hpp"
 class Launcher;
+#include "build_cache_owner.hpp"
 inline void nativePrepareBuiltActivation(Launcher& app);
 class Launcher {
 public:
@@ -609,6 +610,12 @@ int selfTest(){
  image["Config"]["Labels"]["aide.runtime-profile"]="source";if(runtime(image,"linux/amd64")||!runtime(image,"linux/amd64",true)||runtime(image,"linux/arm64",true))throw std::runtime_error("Native source profile boundary failed");
  image["Config"]["Labels"]["aide.cad-runtime"]="8.0.1.1.0";if(runtime(image,"linux/amd64")||runtime(image,"linux/amd64",true))throw std::runtime_error("Native source profile accepted mixed CAD identity");
  image["Config"]["Labels"].erase("aide.cad-runtime");image["Config"]["Labels"]["aide.srcsha"]="invalid";if(runtime(image,"linux/amd64",true))throw std::runtime_error("Native source validation failed");
+ const std::string builder="aide-abcdef0123456789abcd",endpoint="desktop-linux";
+ auto row=json{{"Name",builder},{"Driver","docker-container"},{"Dynamic",false},{"Nodes",json::array({json{{"Name",builder+"0"},{"Endpoint",endpoint},{"Status","running"}}})}};
+ if(!aide_build_cache::runningBuilder({row},builder,endpoint)||aide_build_cache::runningBuilder({row,row},builder,endpoint)||
+    aide_build_cache::runningBuilder({row},builder,"different-context"))throw std::runtime_error("Build cache ownership gate failed");
+ row["Nodes"][0]["Status"]="stopped";
+ if(aide_build_cache::runningBuilder({row},builder,endpoint))throw std::runtime_error("Build cache ownership gate woke a stopped builder");
  auto current=fs::current_path();if(!aide_installation::owns(current,utf8(current.wstring()))||aide_installation::owns(current,""))throw std::runtime_error("Installation ownership self-test failed");
  std::cout<<"PASS native Unicode/quote roundtrip and image validation; installation-ownership-v2\n";return 0;
 }
@@ -737,7 +744,7 @@ int wmain(int argc,wchar_t** argv){
    else if(action==L"build"||action==L"clean"){app.requireSource();if(action==L"clean")app.dockerClean();fs::remove(nativeStopPath);observeNativeStop=true;builtHost=app.buildSource();fs::remove(nativeStopPath);}
 
    else if(action==L"refresh-helpers"){nativeCheckPreviousAgent(app);observeNativeStop=true;app.engine(false);auto cid=app.container();auto m=app.d({L"inspect",wide(cid),L"--format",L"{{.Image}}"});app.required(m,"Cannot resolve running image");app.image=trim(m.out);setenvw(L"AIDE_IMAGE",wide(app.image));app.helpers();}
-   else{nativeCheckPreviousAgent(app);nativeRestoreInterruptedMarker(app);fs::remove(nativeStopPath);observeNativeStop=true;app.deferHelpers=true;app.start(action==L"start-built");if(!app.reusedRunning||app.messageLanHelperNeedsRefresh()||!nativeControllerStatus().value("running",false)){app.say("Refreshing Windows host helpers for the current launcher version.");write(stateRoot/L"helper-refresh",std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));}}
+   else{nativeCheckPreviousAgent(app);nativeRestoreInterruptedMarker(app);fs::remove(nativeStopPath);observeNativeStop=true;app.deferHelpers=true;app.start(action==L"start-built");if(action==L"start-built")app.tryRecycleBuildCache();if(!app.reusedRunning||app.messageLanHelperNeedsRefresh()||!nativeControllerStatus().value("running",false)){app.say("Refreshing Windows host helpers for the current launcher version.");write(stateRoot/L"helper-refresh",std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));}}
   }
   if(!builtHost.empty()){control.reset();Args args={L"start-built",L"--root",app.root.wstring()};if(noBrowser)args.push_back(L"--no-browser");return delegateNative(builtHost,args);}
   if(action==L"start"||action==L"start-built"){

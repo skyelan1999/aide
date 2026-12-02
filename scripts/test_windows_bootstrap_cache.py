@@ -15,4 +15,14 @@ assert 'buildx rm "%AIDE_BOOT_BUILDER%"' not in bootstrap, 'Bootstrap must prese
 assert 'buildx stop "%AIDE_BOOT_BUILDER%"' in bootstrap, 'Idle bootstrap must stop its builder without deleting its cache'
 assert '%RANDOM%' not in bootstrap.split('AIDE_BOOT_IMAGE=', 1)[0], 'Builder name must not be randomized per build'
 assert 'RUN --mount=type=cache,target=/root/.cache/go-build' in dockerfile and 'go build -mod=vendor' in dockerfile, 'Go cache mount must remain enabled for compilation'
+wrapper = (ROOT / 'scripts/windows-build-source.ps1').read_text(encoding='utf-8')
+launcher = (ROOT / 'native/windows-launcher/main.cpp').read_text(encoding='utf-8')
+lifecycle = (ROOT / 'native/windows-launcher/lifecycle_commands.hpp').read_text(encoding='utf-8')
+assert 'call :bootstrap_cleanup recycle' in bootstrap and 'bootstrap_failed\ncall :bootstrap_cleanup\n' in bootstrap
+assert 'buildx prune --builder $name --force --filter type=regular --filter until=24h --max-used-space 5GB' in wrapper
+assert 'app.start(action==L"start-built");if(action==L"start-built")app.tryRecycleBuildCache();' in launcher
+scoped = lifecycle.split(' void tryRecycleBuildCache(){',1)[1].split(' void dockerClean(){',1)[0]
+assert scoped.index('!healthy()') < scoped.index('L"prune"')
+assert 'L"until=24h"' in scoped and 'L"type=regular"' in scoped and 'L"20GB"' in scoped
+assert 'L"volume"' not in scoped and 'L"rm"' not in scoped and 'L"stop"' not in scoped
 print('PASS Windows bootstrap keeps a stable, receipt-validated BuildKit cache between builds')

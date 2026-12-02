@@ -84,6 +84,7 @@ def check(binary, folder, installation):
         assert log.count('proxy:inherited')>=4,log
         assert 'synthetic-secret' not in result.stdout+result.stderr
         assert log.count('docker:buildx:create')==1,log
+        assert log.count('cache:scoped')==1 and log.index('native:host-stop') < log.index('cache:scoped') < log.index('docker:buildx:stop'),log
         # Repeat with the stale host to exercise reuse of the same owned cache.
         shutil.copy2(folder/'old.exe',root/'aide-launcher.exe');calls.write_text('')
         run(root,'build',args='',env=environment)
@@ -100,6 +101,12 @@ def check(binary, folder, installation):
             assert 'ownership receipt is invalid' in refused.stdout
             assert 'docker:buildx:build' not in calls.read_text()
         receipts[0].write_bytes(original)
+        calls.write_text('')
+        run(root,'build',args='',env=dict(environment,FIXTURE_CACHE_REMOTE='1'))
+        assert 'docker:buildx:prune' not in calls.read_text()
+        calls.write_text('')
+        incomplete=run(root,'build',args='',env=dict(environment,FIXTURE_PRUNE_FAIL='1'))
+        assert 'cache:scoped' in calls.read_text() and 'cache cleanup did not finish' in incomplete.stdout
     # Execute the production first-build PowerShell wrapper through actual CMD.
     # Only the Docker process is a fixture; source parsing/retry/exit propagation
     # and all activation decisions are real entrypoint code.
@@ -116,6 +123,7 @@ def check(binary, folder, installation):
         log=calls.read_text()
         assert log.count('docker:buildx:build')==attempts,(kind,log,result.stdout,result.stderr)
         assert ('native:build' in log)==(expected==0),(kind,log)
+        assert ('cache:scoped' in log)==(expected==0),(kind,log)
         if expected:
             assert (root/'aide-launcher.exe').read_bytes()==(folder/'old.exe').read_bytes()
         else:

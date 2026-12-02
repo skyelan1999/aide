@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <vector>
 #ifdef FIXTURE_REG
 #include "../../native/windows-launcher/third_party/json.hpp"
 #endif
@@ -33,6 +34,19 @@ int wmain(int argc,wchar_t** argv){
 #elif defined(FIXTURE_DOCKER)
  std::wstring first=argc>1?argv[1]:L"",second=argc>2?argv[2]:L"";
  std::string a(first.begin(),first.end()),b(second.begin(),second.end());log("docker:"+a+":"+b);
+ if(first==L"context"&&second==L"show"){std::cout<<"desktop-linux\n";return 0;}
+ if(first==L"context"&&second==L"inspect"){std::cout<<(env(L"FIXTURE_CACHE_REMOTE")==L"1"?"ssh://foreign":"npipe:////./pipe/dockerDesktopLinuxEngine")<<"\n";return 0;}
+ if(first==L"buildx"&&second==L"ls"){
+  const auto name=utf8(env(L"AIDE_BOOT_BUILDER"));
+  std::cout<<"{\"Name\":\""<<name<<"\",\"Driver\":\"docker-container\",\"Dynamic\":false,\"Nodes\":[{\"Name\":\""<<name<<"0\",\"Endpoint\":\"desktop-linux\",\"Status\":\"running\"}]}\n";
+  return 0;
+ }
+ if(first==L"buildx"&&second==L"prune"){
+  std::vector<std::wstring> want{L"--builder",env(L"AIDE_BOOT_BUILDER"),L"--force",L"--filter",L"type=regular",L"--filter",L"until=24h",L"--max-used-space",L"5GB"};
+  if(argc!=int(want.size())+3)return 29;
+  for(int i=3;i<argc;++i)if(std::wstring(argv[i])!=want[i-3])return 29;
+  log("cache:scoped");return env(L"FIXTURE_PRUNE_FAIL")==L"1"?9:0;
+ }
  if(first==L"image"&&second==L"inspect")return 1;
  if(first==L"buildx"&&second==L"inspect"&&argc==4)return fs::exists(fs::path(env(L"FIXTURE_BUILDER_STATE"))/argv[3])?0:1;
  if(first==L"buildx"&&second==L"create"){
