@@ -1865,24 +1865,14 @@ func (a *App) answerTaskGuarded(w http.ResponseWriter, r *http.Request, guard fu
 			}
 			previousMessages, previousUpdated := s.Messages, s.Updated
 			previousReviews := t.ApprovalReviews
-			var approvalQuestion struct {
-				Kind    string           `json:"approvalKind"`
-				Command string           `json:"command"`
-				Purpose *approvalPurpose `json:"approvalPurpose,omitempty"`
-			}
-			_ = json.Unmarshal(t.PendingQuestion, &approvalQuestion)
-			if approvalQuestion.Kind == "shell" || surfaceApprovalKind(approvalQuestion.Kind) {
-				effect := approvalQuestion.Command
+			if reviewableApprovalKind(currentQuestion.Kind) {
 				status, reason := "declined", "用户未批准当前操作"
-				if in.Answer == "确认" || (surfaceApprovalKind(approvalQuestion.Kind) && in.Answer == "记住并允许") {
+				if in.Answer == "确认" || (surfaceApprovalKind(currentQuestion.Kind) && in.Answer == "记住并允许") {
 					status, reason = "confirmed", "用户明确确认当前操作；权限受原有规则约束"
 				}
-				if surfaceApprovalKind(approvalQuestion.Kind) {
-					effect = approvalSurfaceReceiptAction(t.PendingQuestion)
-				}
-				receipt := ApprovalReview{Command: effect, Status: status, Reason: reason, At: time.Now().UTC().Format(time.RFC3339Nano), Source: "human", Kind: approvalQuestion.Kind, Workspace: t.WorkspaceID, Root: t.AgentRoot, Fingerprint: approvalFingerprint(effect), Purpose: cleanApprovalPurpose(approvalQuestion.Purpose)}
+				receipt := approvalReceiptForTask(t, t.PendingQuestion, "human", status, reason)
 				if in.Remember {
-					if rule, matched := a.matchApprovalRuleLocked(t, "shell", approvalQuestion.Command); matched {
+					if rule, matched := a.matchApprovalRuleLocked(t, "shell", receipt.Command); matched {
 						receipt.RuleID = approvalRuleID(rule)
 						receipt.ExpiresAt = rule.ExpiresAt
 					}
@@ -6200,7 +6190,7 @@ func pluginActionConfirmationText(pluginID, name string, args map[string]any) st
 func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.RawMessage) string {
 	question = approvalQuestionWithPurpose(ctx, question)
 	if a.executionEnvironment != nil {
-		return a.environmentQuestion(ctx, question)
+		return a.environmentQuestion(ctx, task, question)
 	}
 	if p, _ := ctx.Value(executionPoolKey{}).(*executionPool); p != nil && ctx.Value(executionApprovalHeldKey{}) != true {
 		select {
@@ -6225,7 +6215,7 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	task.PendingQuestion = question
 	task.surfaceApprovalInput, _ = ctx.Value(surfaceApprovalInputKey{}).(*surfaceApprovalInput)
 	task.ApprovalState = ""
-	if approvalQuestion["approvalKind"] == "shell" || surfaceApprovalKind(approvalQuestion["approvalKind"]) {
+	if reviewableApprovalKind(approvalQuestion["approvalKind"]) {
 		task.ApprovalState = "manual"
 		if task.AutoReview {
 			task.ApprovalState = "reviewing"
@@ -6279,7 +6269,7 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	a.mu.Lock()
 	waitKind := "user_wait"
 	waitStage := "clarification"
-	if approvalQuestion["approvalKind"] == "shell" || surfaceApprovalKind(approvalQuestion["approvalKind"]) {
+	if reviewableApprovalKind(approvalQuestion["approvalKind"]) {
 		waitKind = "approval_wait"
 		waitStage = fmt.Sprint(approvalQuestion["approvalKind"])
 	}

@@ -95,12 +95,12 @@ const assistedApprovalPolicy = `你是独立的操作审批员。仅判断 JSON 
 func (a *App) reviewPendingCommand(task *Task) {
 	a.mu.Lock()
 	var q struct {
-		Kind    string           `json:"approvalKind"`
-		Command string           `json:"command"`
-		Purpose *approvalPurpose `json:"approvalPurpose,omitempty"`
+		Kind    string `json:"approvalKind"`
+		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(task.PendingQuestion, &q)
-	if !task.AutoReview || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || q.Kind != "shell" || task.approvalCtx == nil {
+	worker := task.environmentShellReview(q.Kind)
+	if !task.AutoReview || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || (q.Kind != "shell" && worker.env == nil) || task.approvalCtx == nil {
 		a.mu.Unlock()
 		return
 	}
@@ -128,7 +128,14 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	sandbox, workspaceMode := sandboxMode(a.settings.SandboxMode), a.workspaceMode()
 	workspaceID, workspaceRevision := a.wsID(), a.wsRevision
-	record := ApprovalReview{Command: q.Command, Status: "reviewing", Reason: "正在独立审核具体命令", At: time.Now().UTC().Format(time.RFC3339Nano), Source: "model", Kind: "shell", Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(q.Command), Purpose: cleanApprovalPurpose(q.Purpose)}
+	record := approvalReceiptForTask(task, task.PendingQuestion, "model", "reviewing", "正在独立审核具体命令")
+	parentSandbox, parentMode := sandbox, workspaceMode
+	delegatedTask := task.Prompt
+	if env := worker.env; env != nil {
+		cwd, sandbox, workspaceMode = env.root, worker.sandbox, "local"
+		delegatedTask = worker.assignment
+		authorizationOK = authorizationOK && worker.current(a, task)
+	}
 	if task.AssistantManaged && a.settings.AssistantAutoReview {
 		record.Source = "assistant"
 	}
@@ -156,7 +163,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 	case len(prompt) > 16000 || len(q.Command) > 16000:
 		reason = "任务授权或命令超过审核长度上限，请拆分后重试或手动确认"
 	default:
-		payload, _ := json.Marshal(map[string]any{"userRequest": prompt, "command": q.Command, "executionIntent": shellApprovalExecutionIntentForCommand(q.Command, cwd, sandbox, workspaceMode), "scope": "仅限授权任务允许且沙箱可执行范围内的操作；未提供文件内容、备份或额外隔离证明", "delegatedTask": task.Prompt, "workspaceId": workspaceID, "workingDirectory": cwd, "sandboxMode": sandbox, "workspaceMode": workspaceMode})
+		payload, _ := json.Marshal(map[string]any{"userRequest": prompt, "command": q.Command, "executionIntent": shellApprovalExecutionIntentForCommand(q.Command, cwd, sandbox, workspaceMode), "scope": "仅限授权任务允许且沙箱可执行范围内的操作；未提供文件内容、备份或额外隔离证明", "delegatedTask": delegatedTask, "workspaceId": workspaceID, "workingDirectory": cwd, "sandboxMode": sandbox, "workspaceMode": workspaceMode})
 		approved, reason, usage = reviewApproval(ctx, cfg, []Message{{Role: "system", Content: assistedApprovalPolicy}, {Role: "user", Content: string(payload)}})
 	}
 
@@ -175,7 +182,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
-	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == sandbox && a.workspaceMode() == workspaceMode
+	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == parentSandbox && a.workspaceMode() == parentMode && (worker.env == nil || worker.current(a, task))
 	if a.finishAssistedRejectQuestionLocked(s, task, round, gen, record, index, approved && current, reason) {
 		a.mu.Unlock()
 		a.broadcastSessionsChanged(s.ID)
@@ -214,7 +221,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 		approved = false
 	}
 	if approved && s != nil && s.ApprovalMode == sessionApprovalAssistedAuto {
-		if err := a.approvalAudit.append(approvalAuditEntry{Action: "session_assisted_auto_confirmed", SessionID: s.ID, RunID: task.ID, Mode: sessionApprovalAssistedAuto, Kind: "shell", Fingerprint: record.Fingerprint}); err != nil {
+		if err := a.approvalAudit.append(approvalAuditEntry{Action: "session_assisted_auto_confirmed", SessionID: s.ID, RunID: task.ID, Mode: sessionApprovalAssistedAuto, Kind: record.Kind, Fingerprint: record.Fingerprint}); err != nil {
 			approved = false
 			task.ApprovalState = "declined"
 			task.Error = "辅助通过审批的审计日志写入失败，操作未执行: " + err.Error()

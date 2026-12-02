@@ -248,7 +248,13 @@ func approvalReceiptForTask(task *Task, question json.RawMessage, source, status
 	if surfaceApprovalKind(current.Kind) {
 		effect = approvalSurfaceReceiptAction(question)
 	}
-	return ApprovalReview{Command: effect, Status: status, Reason: reason, At: time.Now().UTC().Format(time.RFC3339Nano), Source: source, Kind: current.Kind, Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(effect), Purpose: cleanApprovalPurpose(current.Purpose)}
+	receipt := ApprovalReview{Command: effect, Status: status, Reason: reason, At: time.Now().UTC().Format(time.RFC3339Nano), Source: source, Kind: current.Kind, Workspace: task.WorkspaceID, Root: task.AgentRoot, Fingerprint: approvalFingerprint(effect), Purpose: cleanApprovalPurpose(current.Purpose)}
+	if worker := task.environmentShellReview(current.Kind); worker.env != nil {
+		env := worker.env
+		receipt.Root = AgentRoot{ID: env.id, ContainerAbs: env.root, DisplayHost: env.root}
+		receipt.Fingerprint = approvalFingerprint(strings.Join([]string{env.id, env.root, worker.sandbox, effect}, "\x00"))
+	}
+	return receipt
 }
 
 // autoAnswerFullApproval confirms only actual approval questions, never ordinary
