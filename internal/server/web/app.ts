@@ -3515,8 +3515,12 @@ async function openProjectFileWorkbench(path?: any,root?: any,source?: any,curre
 async function openFile(path?: any, options: any={}) {
   if(!options.native&&(globalThis as unknown as Window).AidePluginWorkbench?.prepareFileOpen?.()===false)return;
   const panelRoot=state.root,panelSource=panelRoot==='context'?state.source:'';
-  const request=++fileOpenRequest,root=options.workspace?'workspace':panelRoot,source=options.workspace?'':panelSource,scope=recoveryScope(),epoch=chatRecoveryEpoch,token=state.token,previous=state.file,loginOpen=$('login-dialog').open;
-  const current=()=>request===fileOpenRequest&&scope===recoveryScope()&&epoch===chatRecoveryEpoch&&token===state.token&&!lockScreen.locked&&loginOpen===$('login-dialog').open&&panelRoot===state.root&&panelSource===(state.root==='context'?state.source:'')&&state.file===previous;
+  const sourceSpec=options.source ? conversationLinkReference(options.source) : null;
+  if(options.source && !sourceSpec)return;
+  const sourceSnapshot=sourceSpec ? JSON.stringify(sourceSpec.config) : '';
+  const request=++fileOpenRequest,root=sourceSpec?'context':options.workspace?'workspace':panelRoot,source=sourceSpec?.id||(options.workspace?'':panelSource),scope=recoveryScope(),epoch=chatRecoveryEpoch,token=state.token,previous=state.file,loginOpen=$('login-dialog').open;
+  const current=()=>request===fileOpenRequest&&scope===recoveryScope()&&epoch===chatRecoveryEpoch&&token===state.token&&!lockScreen.locked&&loginOpen===$('login-dialog').open&&panelRoot===state.root&&panelSource===(state.root==='context'?state.source:'')&&state.file===previous&&
+    (!sourceSpec || !!conversationLinkReference(source) && sourceSnapshot===JSON.stringify(conversationLinkReference(source)?.config));
   if(!current())return;
   if(!options.native&&(globalThis as unknown as Window).AidePluginFilePreview){const handled=await (globalThis as unknown as Window).AidePluginFilePreview!.open({path,root,source}, {...pluginWorkbenchServices(),current,native:()=>openFile(path,{...options,native:true})});if(handled){if(current())await persistWorkspaceScene({openFile:{root,source,path}});return;}if(!current())return;}
   if(!options.native&&/\.pp$/i.test(path)){if(await openProjectFileWorkbench(path,root,source,current))return;if(!current())return;}
@@ -11224,39 +11228,108 @@ document.addEventListener('click',(event?: any)=>{
   requestMarkdownRecovery(true);
 });
 // Conversation links are file targets, not URLs to fetch from the web root.
-function conversationFilePath(href: string, origin = location.origin): string {
+// /sources/<id>/ uses the stable source ID, never a pane selection or display name.
+type ConversationFileTarget = {path:string; source:string; qualified:boolean; nestedLegacy:boolean};
+function conversationFileTarget(href: string, origin = location.origin): ConversationFileTarget | null {
   const candidate = href.trim();
-  if (!candidate || candidate.startsWith('//') || candidate.startsWith('#')) return '';
+  if (!candidate || candidate.startsWith('//') || candidate.startsWith('#') || /[\\\x00-\x1f\x7f]/.test(candidate)) return null;
   let path = candidate.split(/[?#]/, 1)[0];
   if (/^https?:/i.test(candidate)) {
     let parsed: URL;
-    try { parsed = new URL(candidate); } catch { return ''; }
-    if (parsed.origin !== origin || parsed.username || parsed.password) return '';
-    path = parsed.pathname;
-  } else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return '';
-  try { path = decodeURIComponent(path); } catch { return ''; }
-  if (path.startsWith('/workspace/')) path = path.slice('/workspace/'.length);
-  else if (path.startsWith('/')) {
-    // Older answers used same-origin /filename.ext URLs. Never reinterpret
-    // application routes, raw API URLs or arbitrary host paths as files.
-    if (!/^\/[^/]+\.[^/]+$/.test(path)) return '';
+    try { parsed = new URL(candidate); } catch { return null; }
+    if (parsed.origin !== origin || parsed.username || parsed.password) return null;
+    // Check the original path: URL.pathname silently removes dot segments.
+    path = /^https?:\/\/[^/]+(\/[^]*)$/i.exec(path)?.[1] || '';
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return null;
+  try { path = decodeURIComponent(path); } catch { return null; }
+  let source = '', qualified = false, nestedLegacy = false;
+  if (path.startsWith('/sources/')) {
+    const match = /^\/sources\/([A-Za-z0-9_-]{1,64})\/(.+)$/s.exec(path);
+    if (!match) return null;
+    [,source,path] = match;
+    qualified = true;
+  } else if (path.startsWith('/workspace/')) {
+    path = path.slice('/workspace/'.length);
+    qualified = true;
+  } else if (path.startsWith('/')) {
+    if (/^\/(?:api|vendor|assets)(?:\/|$)/.test(path)) return null;
+    nestedLegacy = !/^\/[^/]+\.[^/]+$/.test(path);
     path = path.slice(1);
   }
   path = path.replace(/^\.\//,'');
   if (!path || /[\\:\x00-\x1f\x7f]/.test(path) || path.split('/').some(part => !part ||
-      ['.','..','.git','.data','.aide-data','.env','docker-images'].includes(part))) return '';
-  return path;
+      ['.','..','.git','.data','.aide-data','.env','docker-images'].includes(part.toLowerCase()))) return null;
+  return {path, source, qualified, nestedLegacy};
 }
 function conversationAbsoluteFilePath(path: string, root: string): string {
   const base = root.replace(/[\\/]+$/, '');
   if (/^[a-z]:[\\/]/i.test(root) || root.startsWith('\\\\')) return base + '\\' + path.replace(/\//g,'\\');
   return base + '/' + path;
 }
+function conversationLinkReference(source: string) {
+  return state.sources?.find((src: any) => src.id === source && src.enabled && src.aiVisible !== false &&
+    (src.id !== 'system-docs' || !!src.config?.path?.trim()) &&
+    ['local','skill','sftp','workspace-sftp','ftp','ftps','smb','relay'].includes(src.type));
+}
+function conversationReferenceFilePath(src: any, path: string): string {
+  const cfg = src.config || {};
+  if (src.type === 'sftp' && cfg.host && cfg.path) {
+    return (cfg.username ? cfg.username + '@' : '') + cfg.host + ':' + conversationAbsoluteFilePath(path,cfg.path);
+  }
+  if (['local','skill','relay'].includes(src.type) && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(cfg.path || '')) {
+    return conversationAbsoluteFilePath(path,cfg.path);
+  }
+  if (src.id === 'context' && !cfg.path) return conversationAbsoluteFilePath(path,'/context');
+  return '/sources/' + src.id + '/' + path;
+}
+function conversationPathMatches(left: string, right: string): boolean {
+  // Go's path.Join can produce a mixed-separator label for a Windows source.
+  const win = /^(?:[a-z]:[\\/]|\\\\)/i.test(left) && /^(?:[a-z]:[\\/]|\\\\)/i.test(right);
+  return win ? left.replace(/\\/g,'/').toLowerCase() === right.replace(/\\/g,'/').toLowerCase() : left === right;
+}
+function resolvedConversationFileLink(link: HTMLAnchorElement) {
+  if (link.hasAttribute('download')) return null;
+  const runID = link.closest<HTMLElement>('#timeline > article.run[data-run]')?.dataset.run;
+  const marked = link.hasAttribute('data-internal-link');
+  if (!marked && !runID) return null;
+  const target = conversationFileTarget(link.getAttribute('href') || '');
+  if (!target) return null;
+  const session = state.session;
+  const run = runID && session && (!state.pendingSessionId || state.pendingSessionId === session.id)
+    ? session.runs?.find((item: any) => item.id === runID) : undefined;
+  const files = Array.isArray(run?.files) ? run.files.filter((file: any) => file.path === target.path) : [];
+  // A historical deep web-root URL is not a file link without an exact receipt.
+  if (target.nestedLegacy && !files.length) return null;
+  if ((runID && !run) || (run?.workspaceId && run.workspaceId !== state.config?.workspaceId)) {
+    return {target, title:''};
+  }
+  const sources = new Set<string>(files.map((file: any) => file.source || ''));
+  if (!target.qualified) {
+    if (sources.size > 1) return {target,title:''};
+    if (sources.size === 1) target.source = sources.values().next().value || '';
+  }
+  if (!target.source) {
+    return {target,title:conversationAbsoluteFilePath(target.path,state.config?.workspaceDisplay || '/workspace')};
+  }
+  const src = conversationLinkReference(target.source);
+  if (!src) return {target,title:''};
+  const title = conversationReferenceFilePath(src,target.path);
+  const receipt = files.find((file: any) => file.source === target.source);
+  if (receipt?.targetPath && !title.startsWith('/sources/') && !conversationPathMatches(receipt.targetPath,title)) {
+    // A source can be rebound under the same ID. Never let a historical receipt
+    // silently point to a different directory.
+    return {target,title:''};
+  }
+  return {target,title};
+}
 function showConversationFilePath(event: Event) {
-  const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-internal-link]');
+  const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]');
   if (!link) return;
-  const path = conversationFilePath(link.getAttribute('href') || '');
-  if (path) link.title = conversationAbsoluteFilePath(path, state.config?.workspaceDisplay || '/workspace');
+  const resolved = resolvedConversationFileLink(link);
+  if (resolved) {
+    if (resolved.title) link.title = resolved.title;
+    else link.removeAttribute('title');
+  }
 }
 document.addEventListener('mouseover', showConversationFilePath);
 document.addEventListener('focusin', showConversationFilePath);
@@ -11276,7 +11349,7 @@ function renderMarkdown(src?: any, live?: any, basePath?: any, viewerSpec?: any)
     body.querySelectorAll('a[href]').forEach((a?: any) => {
       const href = a.getAttribute('href') || '';
       a.removeAttribute('data-internal-link');
-      if (basePath ? /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href) : !conversationFilePath(href)) return;
+      if (basePath ? /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href) : conversationFileTarget(href)?.nestedLegacy !== false) return;
       a.dataset.internalLink = href;
     });
     decorateGeneratedMedia(body, viewerSpec);
@@ -11990,12 +12063,14 @@ document.addEventListener('keydown', (event?: any) => {
 document.addEventListener('click', (event?: any) => {
   if (!event.target.closest('.global-search')) closeGlobalSearch();
   // md 相对路径链接：在 aide 内部打开
-  const link = event.target.closest('a[data-internal-link]');
-  if (link) {
+  const link = event.target.closest('a[href]');
+  const resolved = link && resolvedConversationFileLink(link);
+  if (resolved) {
     event.preventDefault();
-    const path = conversationFilePath(link.getAttribute('href') || '');
-    if (path) openFile(path, {workspace:true}).catch(() => toast(t("打不开文件: {0}", path)));
-    return;
+    const {path,source} = resolved.target;
+    const openError = () => toast(t("打不开文件: {0}", resolved.title || path));
+    if (resolved.title) openFile(path, source ? {source} : {workspace:true}).catch(openError);
+    else openError();
   }
 });
 /* ── 手动压缩（FR-93） ── */

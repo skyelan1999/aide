@@ -13,7 +13,7 @@ const extract = name => {
 const clickStart = source.lastIndexOf("document.addEventListener('click'", source.indexOf('// md 相对路径链接：在 aide 内部打开'));
 const clickEnd = source.indexOf('/* ── 手动压缩', clickStart);
 const handlers = source.slice(clickStart, clickEnd);
-const begin = source.indexOf('// Conversation links are file targets');
+const begin = source.indexOf('function conversationFileTarget(');
 const links = source.slice(begin, source.indexOf('function renderMarkdown(', begin));
 const head = '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="app.diagrams.net">\n  <diagram name="Page-1" id="page1">\n';
 const graphStart = '    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827">\n      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n';
@@ -63,15 +63,15 @@ const mime = {'.js':'application/javascript','.html':'text/html','.css':'text/cs
     assert.equal(await old.getAttribute('title'),'C:\\workstation\\AMR\\双相机 #1.drawio');
     await old.click();
     const result = await page.evaluate(()=>({
-      opened, explicit:conversationFilePath('/workspace/docs/'+encodeURIComponent('双相机 #1.drawio')),
-      relative:conversationFilePath(encodeURIComponent('双相机 #1.drawio')),
-      traversal:conversationFilePath('/workspace/%2E%2E/secret.drawio'),
+      opened, explicit:conversationFileTarget('/workspace/docs/'+encodeURIComponent('双相机 #1.drawio'))?.path,
+      relative:conversationFileTarget(encodeURIComponent('双相机 #1.drawio'))?.path,
+      traversal:conversationFileTarget('/workspace/%2E%2E/secret.drawio'),
       external:document.querySelector('a[href^="https://example.test"]').hasAttribute('data-internal-link'),
       api:document.querySelector('a[href^="/api"]').hasAttribute('data-internal-link'),
       posix:conversationAbsoluteFilePath('docs/example.drawio','/home/aide/project/'),
     }));
     assert.deepEqual(result,{opened:['/file?root=workspace&path='+encodeURIComponent('双相机 #1.drawio')],explicit:'docs/双相机 #1.drawio',
-      relative:'双相机 #1.drawio',traversal:'',external:false,api:false,posix:'/home/aide/project/docs/example.drawio'});
+      relative:'双相机 #1.drawio',traversal:null,external:false,api:false,posix:'/home/aide/project/docs/example.drawio'});
     const figure = page.frameLocator('iframe').getByText('双相机 diagram',{exact:true}).first();
     await figure.waitFor({state:'visible',timeout:25000});
     if(process.env.AIDE_COMPONENT_EVIDENCE_DIR) {
