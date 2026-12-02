@@ -479,10 +479,10 @@ function sessionRunRenderSignature(run, view = {}) {
         sessionPluginPlanView(run),
         run.modelRoutes || [], run.environments || null, run.parallelism, [run?.parallel?.phase, run?.parallel?.reason, run?.parallel?.parts?.map((part) => [part.title, part.status])],
         run.pw, run.mode, run.model, run.prompt, run.status, run.created, run.error, run.applied,
-        run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
+        run.delivery, run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
         run.pendingQuestion, run.canResume, run.pauseRequested, run.stopRequested, run.attachments, run.steers,
         run.steps?.map((step) => [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
-        run.files?.map((file) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied]),
+        run.files?.map((file) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied, file.historyPending]),
         run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady,
     ];
     return sessionValueFingerprint(rendered);
@@ -3480,6 +3480,12 @@ function renderSession() {
             meta.append(el('span', 'run-status', t('正在暂停任务…')));
         }
         box.append(meta);
+        const receiptSessionId = state.session.id;
+        const receipt = window.AideTaskOutcome?.renderReceipt?.(run, {
+            t, ignored: ignoredProposals.has(run.id), openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
+        });
+        if (receipt)
+            box.append(receipt);
         renderApprovalReviews(run, box);
         if (['running', 'awaiting_clarification'].includes(run.status) && state.runPhase[run.id])
             renderRunStatusInto(box, run.id);
@@ -3510,6 +3516,8 @@ function renderSession() {
         if (!run.pw && !steps.length && run.status === 'running')
             box.append(el('p', 'muted', t("正在准备模型请求…")));
         steps.forEach((step, index) => {
+            if (receipt && step.name === 'file_application_receipt')
+                return;
             if (run.mode === 'chat') {
                 renderStepThinking(box, run, step, index);
                 // 按真实时间排列：初始 prompt → 插话 → 分段回答。插话因此落在它

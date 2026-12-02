@@ -6,6 +6,72 @@
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
         e.className = cls; if (text !== undefined)
         e.textContent = String(text); return e; };
+    // Use persisted task fields only. Model prose, command text and a successful
+    // task status do not prove that a file was applied or that a test passed.
+    function renderReceipt(run, { t, ignored, openDetails, openOutcome }) {
+        const files = run.files || [];
+        const applied = files.filter(file => file?.applied === true).length;
+        const pending = run.status === 'awaiting_approval';
+        let reports = 0, commandResults = 0;
+        for (const use of run.toolUses || []) {
+            if (use?.tool === 'record_verification')
+                reports++;
+            if (use?.tool === 'run_shell' && use.result)
+                commandResults++;
+        }
+        const systemSteps = (run.steps || []).filter(step => step?.name === 'file_application_receipt');
+        if (!files.length && !pending && !run.commands?.length && !reports && !commandResults && !run.delivery && !systemSteps.length)
+            return null;
+        const receipt = node('section', 'task-system-receipt');
+        const title = node('strong', '', t('任务系统回执'));
+        receipt.setAttribute('aria-label', title.textContent || '');
+        const list = node('dl', 'task-receipt-statuses');
+        const add = (name, value) => {
+            const field = node('div');
+            field.append(node('dt', '', t(name)), node('dd', '', value));
+            list.append(field);
+        };
+        if (pending)
+            add('审批', t(ignored && !run.fileAudit ? '本窗口已忽略' : '待审批或应用'));
+        if (files.length) {
+            add('文件写入', run.applied === true && applied < files.length
+                ? t('标记已应用，逐文件回执不完整') : t('已记录写入 {0}/{1} 个文件', applied, files.length));
+            if (files.some(file => file?.historyPending === true))
+                add('版本历史', t('历史快照待补录'));
+        }
+        add('验证', reports ? t('有 {0} 条验证报告调用，不代表通过', reports) :
+            commandResults ? t('有 {0} 条命令工具返回，未判定测试结果', commandResults) : t('无验证报告，请查看实际命令结果'));
+        switch (run.delivery?.state) {
+            case 'delivered':
+                add('制品交付', run.delivery.artifacts?.length ? t('系统已核验交付制品') : t('未记录可核对的制品'));
+                break;
+            case 'pending_approval':
+                add('制品交付', t('等待审批应用'));
+                break;
+            case 'pending_execution':
+                add('制品交付', t('待生成或核验制品'));
+                break;
+            case 'missing':
+                add('制品交付', t('交付缺口'));
+                break;
+            default: if (run.delivery)
+                add('制品交付', t('未记录可核对的制品'));
+        }
+        const details = node('button', 'quiet task-receipt-evidence', t('查看任务证据'));
+        details.type = 'button';
+        details.onclick = openOutcome;
+        receipt.append(title, list, details);
+        if (run.delivery?.reason)
+            receipt.append(node('p', 'muted task-receipt-detail', run.delivery.reason));
+        systemSteps.forEach((step, index) => {
+            const record = node('details', 'task-receipt-detail');
+            record.dataset.key = run.id + ':system-file-receipt:' + index;
+            record.open = openDetails.has(record.dataset.key);
+            record.append(node('summary', '', t(step.status === 'failed' ? '系统应用回执（有失败）' : '系统应用回执')), node('p', 'muted', step.content || ''));
+            receipt.append(record);
+        });
+        return receipt;
+    }
     const releaseSource = (value) => {
         const text = String(value || '');
         try {
@@ -839,5 +905,5 @@
     }
     function refreshSession(sessionId) { if (active?.sessionId && (!sessionId || sessionId === active.sessionId))
         return active.refresh?.(); }
-    window.AideTaskOutcome = { mount, sessionOverview, close, refreshSession };
+    window.AideTaskOutcome = { mount, sessionOverview, close, refreshSession, renderReceipt };
 })();

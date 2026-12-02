@@ -291,3 +291,15 @@
 .session-file-attachment{display:block;flex:1;cursor:default;min-width:0}
 .session-file-attachment:hover{background:none}
 .session-file-attachment-icon{width:25px;height:25px;flex:none;padding:4px;box-sizing:border-box;border-radius:6px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;background:var(--selected-alt);color:var(--accent)}
+
+/* Keep system evidence distinct from the historically saved model answer. */
+.task-system-receipt{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:8px 0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;font-size:11px}
+.task-system-receipt>strong{color:var(--text);font-weight:600}
+.task-receipt-statuses{display:flex;min-width:0;flex:1 1 240px;flex-wrap:wrap;gap:4px 12px;margin:0}
+.task-receipt-statuses>div{display:flex;flex-wrap:wrap;gap:0 5px;align-items:baseline;min-width:0}
+.task-receipt-statuses dt{color:var(--muted)}
+.task-receipt-statuses dd{color:var(--text);margin:0}
+.task-receipt-evidence{padding:2px 4px;text-decoration:underline}
+.task-receipt-detail{flex:1 0 100%;margin:0;min-width:0}
+.task-receipt-detail>summary{cursor:pointer}
+.task-receipt-detail>p{margin:4px 0;white-space:pre-wrap}
