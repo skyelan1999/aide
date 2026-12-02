@@ -7,6 +7,7 @@ const { chromium } = require(process.env.AIDE_PLAYWRIGHT_MODULE || './browser-ru
 const web = path.resolve('internal/server/web');
 const origin = 'https://aide-backdrop-owned.test';
 const workspace = 'Fa12345678901';
+const detached = process.env.AIDE_BACKDROP_DETACHED === '1';
 const fixtureToken = 'owned-fixture-backdrop-token';
 const hint = '尚未发现节点，请添加引用或检查工作区';
 const node = id => ({id,kind:'file',name:id+'.go',path:id+'.go',region:'workspace',root:'workspace',text:'fixture',size:7});
@@ -20,7 +21,8 @@ const host = `<!doctype html><meta charset="utf-8">
 <script>
 window.aideUI={get:k=>k==='background'?'starlink':undefined,subscribe(){}};
 window.fixtureSnapshot={workspace:'${workspace}',scope:'receipt:1',uses:[]};
-window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
+window.aideStarlinkBackgroundSnapshot=()=>({...window.fixtureSnapshot,warm:()=>fetch('/api/knowledge-map/updates?scope=ai&published=1&warm=1&workspace=${workspace}&code=0',{headers:{Authorization:'Bearer ${fixtureToken}'}})});
+if(${detached}) Object.defineProperty(document,'hidden',{configurable:true,value:true});
 </script><script src="/workbench-background.js"></script>`;
 
 (async()=>{
@@ -29,7 +31,7 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
  try{
   const context=await browser.newContext({viewport:{width:900,height:700},locale:'zh-CN'});
   const errors=[],backdropRequests=[];
-  let ownerEmpty=false, codeReady=false;
+  let ownerEmpty=false, codeReady=false, parentWarm=0, final=false;
   const docsBusy=process.env.AIDE_BACKDROP_BUSY_DOCUMENTS==='1';
   await context.addInitScript(token=>{
    localStorage.setItem('aide-token',token);
@@ -49,10 +51,22 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
     assert.equal(req.method(),'GET');
     assert.equal(req.headers().authorization,'Bearer '+fixtureToken);
     const isBackdrop=req.frame().url().endsWith('?backdrop=1');
+    if(!isBackdrop&&url.searchParams.get('published')==='1'){
+     parentWarm++;
+     assert.equal(url.searchParams.get('warm'),'1');
+     assert.equal(url.searchParams.get('workspace'),workspace);
+     return json({});
+    }
     if(isBackdrop){
      assert.equal(url.pathname,'/api/knowledge-map/updates');
      assert.equal(url.searchParams.get('scope'),'ai');
      assert.equal(url.searchParams.get('background'),'1');
+     assert.equal(url.searchParams.get('published'),'1');
+     assert.equal(url.searchParams.get('workspace'),workspace);
+     if(detached){
+      backdropRequests.push(url.searchParams.get('code'));
+      return json({...data(final?'Dfinal':'Dpartial',final?codeNodes:codeNodes.slice(0,1),'ai'),scanning:!final});
+     }
      const code=url.searchParams.get('code');backdropRequests.push(code);
      if(docsBusy&&backdropRequests.length===2)await req.frame().page().evaluate(()=>{window.fixtureCodeOrSecondDocument=true;});
      if(code==='0')return docsBusy?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'AI document index still scanning'})}):json(data('Adocs',[],'ai'));
@@ -72,6 +86,33 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
   });
   const conversation=await context.newPage();conversation.on('pageerror',e=>errors.push(e.message));
   await conversation.goto(origin+'/fixture.html',{waitUntil:'load'});
+  if(detached){
+   await conversation.waitForFunction(()=>window.AideBackground);
+   await conversation.waitForTimeout(120);
+   assert.equal(parentWarm,1,'hidden activation still sends one authenticated backend warm-up');
+   assert.equal(conversation.frames().length,1,'hidden workbench must not mount a display frame');
+   const show=()=>conversation.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});
+   await show();
+   let frame=await (await conversation.locator('iframe.workbench-starlink-map').elementHandle()).contentFrame();
+   await frame.waitForFunction(()=>typeof nodeByID!=='undefined'&&nodeByID.has('visible-a')&&!nodeByID.has('visible-b'));
+   await conversation.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
+   await conversation.waitForFunction(()=>!document.querySelector('iframe.workbench-starlink-map'));
+   const prior=backdropRequests.length;
+   final=true; // The separate Go host regression verifies actual detached scan completion.
+   await conversation.waitForTimeout(1200);
+   assert.equal(backdropRequests.length,prior,'no mounted/inactive frontend required');
+   await show();
+   frame=await (await conversation.locator('iframe.workbench-starlink-map').elementHandle()).contentFrame();
+   await frame.waitForFunction(()=>typeof nodeByID!=='undefined'&&nodeByID.has('visible-a')&&nodeByID.has('visible-b'));
+   const settled=backdropRequests.length;
+   await conversation.waitForTimeout(1200);
+   assert.equal(backdropRequests.length,settled,'no rapid publication reads when ready');
+   assert.equal(parentWarm,1,'visibility changes do not warm from parent again');
+   assert.equal(context.pages().length,1,'no independent Star Map tab');
+   assert.deepEqual(errors,[]);
+   console.log('PASS: only chat tab needed, hidden warm-up, child removed while host publication changes, subframe resumes completed topology and reduces reads');
+   return;
+  }
   if(docsBusy){
    // Wait without wall-clock races: the old implementation retries docs after
    // one second; code must be chosen by the first queued timer instead.
@@ -93,13 +134,13 @@ window.aideStarlinkBackgroundSnapshot=()=>window.fixtureSnapshot;
   assert.deepEqual(backdropRequests,['0','1']);
   assert.equal(typeof releaseCode,'function');
   releaseCode();
-  await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'));
+  await map.waitForFunction(()=>typeof nodeByID!=='undefined'&&nodeByID.has('visible-a')&&nodeByID.has('visible-b'));
   // Same iframe element, same workspace and payload. A new receiver must
   // receive the initial snapshot again when this child document reloads.
   await conversation.evaluate(()=>{window.fixtureOriginalFrame=document.querySelector('iframe.workbench-starlink-map');});
   await map.goto(map.url(),{waitUntil:'load'});
   assert.ok(await conversation.evaluate(()=>window.fixtureOriginalFrame===document.querySelector('iframe.workbench-starlink-map')));
-  await map.waitForFunction(()=>nodeByID.has('visible-a')&&nodeByID.has('visible-b'),undefined,{timeout:3000});
+  await map.waitForFunction(()=>typeof nodeByID!=='undefined'&&nodeByID.has('visible-a')&&nodeByID.has('visible-b'),undefined,{timeout:3000});
   assert.equal(await conversation.evaluate(()=>window.fixtureSnapshot.scope),'receipt:1');
   assert.deepEqual(backdropRequests,['0','1','0','1']);
   await conversation.evaluate(({workspace,edge})=>{

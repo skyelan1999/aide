@@ -1,0 +1,67 @@
+{
+  "id": "starlink-background-shared-scan-20261202",
+  "request": "背景只显示同一扫描结果，不打开独立星图也应在后端完成扫描",
+  "baseline": "274336958ec2f59ee3630b25b15c17995e886b44",
+  "initial_status": "",
+  "acceptance": [
+    "只使用会话背景也可发起后端同工作区索引，隐藏或卸载显示后已开始的有限工作继续。",
+    "只读背景读取已有的同源 AI 范围图谱，不经浏览器请求跑批；非空部分图持续追平，不在第 9 次停止。",
+    "使用原扫描器与缓存低频检查后续文件变动，未变化不重画，关闭背景时不反复重扫。"
+  ],
+  "scope": [
+    "工作台与 StarLink 装饰帧、共享索引的只读发布视图及现有后端扫描器的启动请求；不改变独立星图 API、模型、可见性策略或动效。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "独立页可以不打开；后台扫描与会话页显示解耦。",
+      "evidence": [
+        "用户请求；原后端已能在显式请求后继续，但显示帧初次隐藏时未启动，非空部分视图可停在有限轮询上限。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按 workspace/epoch/policy 读取不可变发布；只在激活或低频活跃刷新时排队，继续使用同一个模式所有权和扫描门。",
+      "evidence": [
+        "保留 AI 过滤、认证、取消和有限扫描边界。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "会话页可以在内嵌帧尚未可见时发起后端任务；后台从发布读拓扑并追赶活动扫描。",
+      "evidence": [
+        "knowledge_backdrop published/warm/refresh 参数及扫描状态；生产 TypeScript 与生成 JS。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "真实 Go 主机夹具未开独立页完成 170 文件，新增文件通过低频共享刷新出现；浏览器夹具验证可见性中断及追平。",
+      "evidence": [
+        "TestKnowledgeBackdropPublishedOnlyDetached、TestIssue796AIUpdatesVisibilityAndCursorReset；非空部分视图超过 9 次后继续读取的 VM fixture。",
+        "Chromium 实际工作台背景组件与星图 iframe，模拟 API：正常、503、隐藏卸载三用例；Windows 实机未执行。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录隐藏不打断已开始扫描、可见时 30 秒增量检查，无永久 watcher。",
+      "evidence": [
+        "docs/builtin-background.md；python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅独立源码分支；用户设备和生产运行未改。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅本地源码验证，无发布或安装。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回滚本提交；无索引数据结构或设置迁移。",
+  "handoff": "独立星图无需打开。隐藏期间已有作业继续；不承诺隐藏期间对之后新产生的外部修改实时增量。"
+}

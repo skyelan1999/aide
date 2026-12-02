@@ -16,7 +16,7 @@
     const WORK_INTERVAL = 20 * 60_000;
     const SNOOZE_INTERVAL = 5 * 60_000;
     const REST_INTERVAL = 20_000;
-    let starFrame, starWorkspace = '', starSignature = '';
+    let starFrame, starWorkspace = '', starSignature = '', starWarmWorkspace = '';
     let starResize, starResizeTimer;
     let database;
     let pageActive = true, eyeTimer, activeSince = null, workRemaining = WORK_INTERVAL, restEnds = 0;
@@ -274,6 +274,13 @@
         if (mode !== 'starlink')
             return;
         const latest = window.aideStarlinkBackgroundSnapshot?.();
+        const signedIn = !document.querySelector('#login-dialog[open],#lock-screen:not([hidden])');
+        if (pageActive && signedIn && latest?.workspace && starWarmWorkspace !== latest.workspace && latest.warm) {
+            // Start the finite Go job even when the first background frame cannot
+            // mount (e.g. another desktop tab is selected).
+            starWarmWorkspace = latest.workspace;
+            void latest.warm().catch(() => { }); // Startup retries and errors never block the workbench.
+        }
         if (!pageAvailable() || forcedColors?.matches || !latest?.workspace) {
             removeStarFrame();
             return;
@@ -375,6 +382,8 @@
         layer.replaceChildren();
         record = null;
         removeStarFrame();
+        if (mode !== 'starlink')
+            starWarmWorkspace = '';
         root.removeAttribute('data-background-media');
     }
     function refreshPanels() {

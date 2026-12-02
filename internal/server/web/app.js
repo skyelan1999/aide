@@ -3320,7 +3320,8 @@ window.aideStarlinkBackgroundSnapshot = () => {
     const current = session && (!state.pendingSessionId || state.pendingSessionId === session.id);
     const run = current ? session.runs?.at(-1) : undefined;
     const scoped = run?.workspaceId === state.config?.workspaceId && !!run;
-    return { workspace, scope: scoped ? JSON.stringify([session.id, run.id]) : '', uses: scoped ? run.toolUses ?? [] : [] };
+    return { workspace, scope: scoped ? JSON.stringify([session.id, run.id]) : '', uses: scoped ? run.toolUses ?? [] : [],
+        warm: workspace ? () => api('/knowledge-map/updates?scope=ai&published=1&warm=1&refresh=1&workspace=' + encodeURIComponent(workspace) + '&code=0') : undefined };
 };
 function assistantTimelinePatch(host, next) {
     const keep = new Set(next);

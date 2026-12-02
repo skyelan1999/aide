@@ -313,3 +313,84 @@ func TestKnowledgeBackgroundSlowResponseDoesNotHoldScanGate(t *testing.T) {
 	}
 	t.Fatal("client socket backpressure still held the scan gate")
 }
+
+func TestKnowledgeBackdropPublishedOnlyDetached(t *testing.T) {
+	a := backgroundKnowledgeFixture(t)
+	workspace, _ := a.knowledgeUpdatesWorkspace()
+	endpoint := "/api/knowledge-map/updates?scope=ai&published=1&workspace=" + workspace
+	s := &a.knowledgeUpdates
+	s.once.Do(func() { s.gate = make(chan struct{}, 1) })
+	s.gate <- struct{}{} // Prove neither the first read nor warm-up needs the scan gate.
+	requireStatus(t, request(a, "GET", endpoint, nil), 503)
+	if s.starting[0].Load() != nil {
+		t.Fatal("passive read started a filesystem scan")
+	}
+	requireStatus(t, request(a, "GET", endpoint+"&warm=1", nil), http.StatusAccepted)
+	first := s.starting[0].Load()
+	requireStatus(t, request(a, "GET", endpoint+"&warm=1", nil), http.StatusAccepted)
+	if first == nil || s.starting[0].Load() != first || s.starting[1].Load() != nil {
+		t.Fatal("valid warm-up did not queue only the requested view")
+	}
+	// A new workspace epoch must be queued even when an old starter is
+	// still waiting for the gate. Replaced jobs never scan the new epoch.
+	a.mu.Lock()
+	a.wsRevision++
+	newEpoch := a.wsRevision
+	a.mu.Unlock()
+	requireStatus(t, request(a, "GET", endpoint+"&warm=1", nil), http.StatusAccepted)
+	if replacement := s.starting[0].Load(); replacement == nil || replacement.epoch != newEpoch || replacement == first {
+		t.Fatal("new workspace epoch did not supersede the outdated starter")
+	}
+	<-s.gate
+	// No subsequent HTTP requests or browser behavior until the job has
+	// finished its finite multi-batch scan and published every late link.
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		p := s.published[0].Load()
+		if p != nil && !knowledgeGraphScanning(p.view.graph) && s.active[0].Load() == nil {
+			if files := progressiveFileCount(p.view.graph); files != 170 {
+				t.Fatalf("detached background stopped early at %d files", files)
+			}
+			w := request(a, "GET", endpoint, nil)
+			requireStatus(t, w, 200)
+			var response knowledgeUpdateResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Scope != "ai" || response.Scanning ||
+				progressiveFileCount(knowledgeGraph{Nodes: response.Nodes}) != 170 {
+				t.Fatalf("resumed background omitted the completed shared publication: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(a.workPath, "external-edit.md"), []byte("outside change"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			// The last successful snapshot stays stable after passive reads,
+			// even when the underlying workspace no longer matches it.
+			requireStatus(t, request(a, "GET", endpoint+"&warm=1", nil), 200)
+			if s.starting[0].Load() != nil || s.active[0].Load() != nil || s.published[0].Load() != p {
+				t.Fatal("settled publication restarted a scanner")
+			}
+			requireStatus(t, request(a, "GET", "/api/knowledge-map/updates?scope=ai&published=1&warm=1&workspace=other", nil), 409)
+			t.Log("170 files indexed with no browser requests during the scan; one shared publication and no settled/foreign warm restart")
+			// Age the already completed publication to exercise throttled
+			// refresh without sleeping 30s. There is still no manual-map request.
+			s.gate <- struct{}{}
+			now := time.Now().Add(-knowledgeBackdropRefreshInterval - time.Second)
+			old := *p
+			old.view.checked, s.views[0].checked = now, now
+			s.published[0].Store(&old)
+			<-s.gate
+			requireStatus(t, request(a, "GET", endpoint+"&refresh=1", nil), 200)
+			endRefresh := time.Now().Add(15 * time.Second)
+			for time.Now().Before(endRefresh) {
+				fresh := s.published[0].Load()
+				if fresh != nil && !knowledgeGraphScanning(fresh.view.graph) && s.active[0].Load() == nil &&
+					fresh.view.revision != p.view.revision && progressiveFileCount(fresh.view.graph) == 171 {
+					t.Log("new external file found by throttled shared refresh without a manual map")
+					return
+				}
+				time.Sleep(40 * time.Millisecond)
+			}
+			t.Fatal("settled backdrop refresh did not publish the added file")
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	t.Fatal("host scan did not finish after the only caller left")
+}
