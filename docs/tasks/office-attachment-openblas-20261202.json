@@ -1,0 +1,73 @@
+{
+  "id": "office-attachment-openblas-20261202",
+  "request": "故障的修一下然后继续测：Linux 下 Excel 附件正文解析的 OpenBLAS 内存分配故障，保留现有资源护栏。",
+  "baseline": "c9940f5f4857ba65a3a6e3a66aaa7b6051934f3f",
+  "initial_status": "",
+  "acceptance": [
+    "Linux 默认容器可以提取 Excel 附件正文，并保留 Word、PDF 附件提取和长 Word 执行可见的截断提示。",
+    "Linux Office 子进程启动前将 OpenBLAS 线程数固定为 1；不更改宿主服务环境、512 MiB 地址空间护栏、原有并发及超时策略。"
+  ],
+  "scope": [
+    "internal/server/office.go",
+    "internal/server/office_bounds_test.go",
+    "本任务记录"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求修复测试复现的问题后继续测试。此补丁只处理 Linux Office 提取分支；下载续传单独验收。",
+      "evidence": [
+        "内部复现：现有 ARM64 运行镜像默认使用 OpenBLAS 时，XLSX 附件正文提取失败；全局环境不变、仅在隔离容器测试设置 1 个线程时通过。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "不扩大解析内存配额；只在 Linux Office Python 子进程导入第三方库前设置 OpenBLAS 环境，其余端保持原样。",
+      "evidence": [
+        "internal/server/office.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "限制解析子进程线程数；资源探针覆盖宿主继承值不会覆盖解析预算，且不会改变 Go 进程环境。",
+      "evidence": [
+        "internal/server/office.go",
+        "internal/server/office_bounds_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "在现有 Aide Linux ARM64 运行镜像中以断网容器运行当前源码编译的 Go 测试：默认环境、父环境 OPENBLAS_NUM_THREADS=32 两组各 10 个顶层测试全部通过。探针确认保留 512 MiB 护栏、子进程固定单线程、父进程环境不变。未使用生产工作区或付费模型。",
+      "evidence": [
+        "TestIssue77OfficeParserMemoryLimit",
+        "TestAttachmentContextDocx/Xlsx/Pdf",
+        "TestAttachmentContextLargeDocumentsKeepTruncationNotice",
+        "TestAttachmentContextResourceBoundary / TestAttachmentContextUsesModelBudget",
+        "TestOfficeCreateAndXlsxEdit / TestOfficeXlsxViewSparseSecondSheet / TestMarkdownReferencePreviewAndTaskReadTail"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "本记录说明外部表现、修复边界、对照条件和发布状态；无新增设置项或接口。",
+      "evidence": [
+        "docs/tasks/office-attachment-openblas-20261202.json",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "源码仅修改 Office 子进程与对应测试；复现产物位于仓库外的临时隔离目录。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "此轮仅要求修复和继续测试；没有推送、发布或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本修复提交；不需要回退数据或迁移设置。",
+  "handoff": "Aide 整包、Windows 安装和正式环境未更新。下载暂停后刷新续传仍单独验收。"
+}

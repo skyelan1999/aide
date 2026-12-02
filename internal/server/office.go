@@ -30,12 +30,15 @@ var officeParserSlots = make(chan struct{}, 2)
 
 // Same Linux address-space ceiling as document_analysis/extract.py. Set it
 // before importing parser libraries, and preserve a stricter inherited limit.
+// openpyxl may import NumPy; a worker pool sized to the host CPU can exhaust
+// this address space before parsing even a small spreadsheet.
 const officeParserBootstrap = `import os, runpy, sys
 if sys.platform.startswith('linux'):
     import resource
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
     limit = min([512 << 20] + [n for n in (soft, hard) if n >= 0])
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
 sys.argv = sys.argv[1:]
 sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))
 runpy.run_path(sys.argv[0], run_name='__main__')

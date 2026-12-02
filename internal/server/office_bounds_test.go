@@ -85,9 +85,11 @@ func TestIssue77OfficeParserMemoryLimit(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux parser resource limit")
 	}
+	// The parser must not inherit a larger numerical-library worker pool.
+	t.Setenv("OPENBLAS_NUM_THREADS", "32")
 	dir := t.TempDir()
 	script := filepath.Join(dir, "resource-probe.py")
-	source := "import json, resource, sys\nprint(json.dumps({'limit':resource.getrlimit(resource.RLIMIT_AS),'arg':sys.argv[1]}))\n"
+	source := "import json, os, resource, sys\nprint(json.dumps({'limit':resource.getrlimit(resource.RLIMIT_AS),'arg':sys.argv[1],'blasThreads':os.environ.get('OPENBLAS_NUM_THREADS')}))\n"
 	if err := os.WriteFile(script, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +98,18 @@ func TestIssue77OfficeParserMemoryLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Limit []int64 `json:"limit"`
-		Arg   string  `json:"arg"`
+		Limit       []int64 `json:"limit"`
+		Arg         string  `json:"arg"`
+		BLASThreads string  `json:"blasThreads"`
 	}
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err, out)
 	}
 	if len(got.Limit) != 2 || got.Limit[0] < 0 || got.Limit[0] > 512<<20 || got.Limit[1] < 0 || got.Limit[1] > 512<<20 {
 		t.Fatalf("parser has unbounded address space: %+v", got)
+	}
+	if got.BLASThreads != "1" || os.Getenv("OPENBLAS_NUM_THREADS") != "32" {
+		t.Fatalf("worker budget must apply only to the parser: child=%q parent=%q", got.BLASThreads, os.Getenv("OPENBLAS_NUM_THREADS"))
 	}
 	if got.Arg != "argument-control" {
 		t.Fatal("parser arguments changed")
