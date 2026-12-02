@@ -2785,6 +2785,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	coverageCorrections := 0
 	researchContinuations := 0 // Repair immediate read commitments at most twice.
 	partialResult := func(round int, out string, chain []Message, err error) (string, []Message, error) {
+		if errors.Is(err, errIncompleteProviderStream) {
+			err = errors.Join(errDeliveryIncomplete, err)
+		}
 		if saveErr := a.saveOutputSegment(task, stepIndex, round, out); saveErr != nil {
 			err = errors.Join(err, saveErr)
 		}
@@ -3044,26 +3047,21 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// 盲重试只会原样重放空结果；改为注入明确提示后让模型再收尾，最多自动兜底 2 次。
 			if isEmptyCompletionErr(err) {
 				emptyFallback++
-				if emptyFallback <= 2 {
+				if emptyFallback <= 2 && round+1 < maxRounds {
 					a.publishStream(task.ID, streamEvent{Event: "note", Text: "模型本轮没有返回正文，正在自动续接…", Round: round})
 					input = append(input, Message{Role: "user", Content: emptyNudgePrompt(emptyFallback)})
 					saveCheckpoint()
 					continue
 				}
-				// 兜底仍空：不判失败，保留全部工具产出，给出可操作的明确状态
 				a.mu.Lock()
-				nTools := len(task.ToolUses)
+				files := len(task.Files)
 				a.mu.Unlock()
-				reason := strings.TrimPrefix(err.Error(), "模型没有返回文本内容")
-				msg := fmt.Sprintf("⚠️ 模型连续 %d 次没有生成正文（%s）。已完成 %d 次工具调用，结果见上方记录。请点击「继续」，我会基于这些工具结果直接给出最终结论；如方向有误，也可在输入框补充要求。", emptyFallback-1, strings.TrimSpace(reason), nTools)
-				return msg, input, nil
+				if files > 0 {
+					return fmt.Sprintf("模型未返回最终说明，已生成 %d 项文件提案，可在审批区查看。", files), input, nil
+				}
+				return partialResult(round, out, input, fmt.Errorf("%w：连续 %d 次请求没有返回正文或工具调用。可从检查点继续。%w", errDeliveryIncomplete, emptyFallback, err))
 			}
 			if strings.TrimSpace(out) != "" {
-				// Preserve the partial response in a resumable checkpoint rather
-				// than marking premature EOF successful or replaying visible text.
-				if errors.Is(err, errIncompleteProviderStream) {
-					err = errors.Join(err, errDeliveryIncomplete)
-				}
 				return partialResult(round, out, input, err)
 			}
 			// A recovery request has already spent its one automatic attempt.

@@ -1,0 +1,70 @@
+{
+  "id": "bridge-stream-recovery",
+  "request": "修复兼容提供商流内错误与连续空响应的恢复状态",
+  "baseline": "1b40a2a769c74be114a41f495e1ce839829c0500",
+  "initial_status": "",
+  "acceptance": [
+    "HTTP 200 流内错误保留具体原因，Codex 超时分类为 TIMEOUT。",
+    "连续正常空响应耗尽续接次数后，零提案任务进入可继续状态，已有提案仍可审批。",
+    "继续后可访问先前工具结果，截断的工具参数不会执行。"
+  ],
+  "scope": [
+    "OpenAI 兼容 SSE 读取、请求错误分类、主工具循环收尾和恢复。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现流内超时被当作空响应，以及只读取文件后连续空响应被报告为完成。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1077"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有上游重试和检查点，区分错误事件、提前 EOF 与正常结束的空响应。",
+      "evidence": [
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "优先处理流内错误并保留已有用量和正文。耗尽重试后标记可恢复，继续沿用现有提案审批路径。",
+      "evidence": [
+        "internal/server/provider.go",
+        "internal/server/workflow.go",
+        "internal/server/incidents.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "49 个相关测试及子测试通过 race 检查，包括读取、超时/空响应、暂停与继续。隔离 Codex Bridge 实例触发真实超时帧后，Aide 读取该帧并分类为 TIMEOUT。在线模型专项测试条件跳过。",
+      "evidence": [
+        "internal/server/empty_completion_test.go",
+        "TestStreamFailureCheckpointResume",
+        "TestStreamErrorAfterToolFragment"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录错误帧、自动重试与继续操作的具体行为。",
+      "evidence": [
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "提交范围限于上游流式读取、错误分类、任务恢复与相应验证说明。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "交付修复分支及 PR。桌面版待集成后复测。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退该修复提交。",
+  "handoff": "关联 #1077。使用模拟模型验证恢复，并用实际 Bridge 生成的错误帧回放验证。完整基准与桌面发布另行验收。"
+}

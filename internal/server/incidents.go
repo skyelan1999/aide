@@ -178,7 +178,7 @@ func incidentClass(err error, status int) (string, string, bool) {
 	}
 	lower := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(lower, "timeout") || strings.Contains(lower, "超时"):
+	case strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out") || strings.Contains(lower, "超时"):
 		return "TIMEOUT", "warn", true
 	case strings.Contains(lower, "json") || strings.Contains(lower, "解析失败"):
 		return "INVALID_JSON", "error", false
