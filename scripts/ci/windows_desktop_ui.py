@@ -37,7 +37,7 @@ def main():
    if not ready.exists():raise RuntimeError('TLS fixture readiness timeout')
    with (artifacts/'native-ui.log').open('w',encoding='utf-8') as log:
     subprocess.run([str(artifacts/'desktop-smoke.exe'),str(ready),str(base/'profile'),str(artifacts/'WebView2Loader.dll'),str(artifacts/'native-ui.json')],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=120)
-   result=json.loads((artifacts/'native-ui.json').read_text())
+   result=json.loads((artifacts/'native-ui.json').read_text(encoding='utf-8'))
    assert result['ok'] is True,result
    print(json.dumps(result,indent=2))
   finally:
