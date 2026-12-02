@@ -38,8 +38,9 @@ type knowledgeUpdateState struct {
 	policy     string
 	views      [2]*knowledgeUpdateView
 	published  [2]atomic.Pointer[knowledgePublishedView]
-	continuing [2]*knowledgeContinuation // Protected by gate; at most one owner per mode.
-	starting   [2]atomic.Bool            // Deduplicate first requests waiting for the scan gate.
+	continuing [2]*knowledgeContinuation                // Protected by gate; at most one owner per mode.
+	starting   [2]atomic.Pointer[knowledgeContinuation] // Deduplicate starters by exact catalogue identity.
+	active     [2]atomic.Pointer[knowledgeContinuation] // Lock-free progress for display-only reads.
 	remoteMu   sync.Mutex
 	remote     map[string]*knowledgeRemoteMemo
 	originOnce sync.Once
@@ -85,6 +86,7 @@ type knowledgeUpdateResponse struct {
 	Code         *knowledgeCodeSummary `json:"code,omitempty"`
 	Sources      []knowledgeSource     `json:"sources"`
 	Stale        bool                  `json:"stale,omitempty"`
+	Scanning     bool                  `json:"scanning,omitempty"`
 }
 
 type knowledgeFileStamp struct {
@@ -622,26 +624,48 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	view, release, stale, err := a.knowledgeAcquireUpdatesView(ctx, r.URL.Query().Get("code") == "1")
-	if err != nil {
-		if r.URL.Query().Get("background") == "1" {
-			a.knowledgeContinueFailed(r.URL.Query().Get("code") == "1")
+	q := r.URL.Query()
+	code, aiScope := q.Get("code") == "1", q.Get("scope") == "ai"
+	publishedOnly := aiScope && q.Get("published") == "1"
+	var view *knowledgeUpdateView
+	var scanning, stale bool
+	var publication *knowledgePublishedView
+	unlock := func() {}
+	if publishedOnly {
+		var err error
+		publication, scanning, err = a.knowledgeBackdropView(q.Get("workspace"), code, q.Get("warm") == "1", q.Get("refresh") == "1")
+		if err != nil {
+			knowledgeSyncFail(w, err)
+			return
 		}
-		knowledgeSyncFail(w, err)
-		return
+		if publication == nil {
+			jsonOut(w, http.StatusAccepted, map[string]any{"workspace": q.Get("workspace"), "scope": "ai", "scanning": true})
+			return
+		}
+		view = &publication.view
+	} else {
+		var release func()
+		var err error
+		view, release, stale, err = a.knowledgeAcquireUpdatesView(ctx, code)
+		if err != nil {
+			if q.Get("background") == "1" {
+				a.knowledgeContinueFailed(code)
+			}
+			knowledgeSyncFail(w, err)
+			return
+		}
+		var released sync.Once
+		unlock = func() { released.Do(release) }
+		defer unlock()
+		if q.Get("background") == "1" && stale {
+			a.knowledgeContinueFailed(code)
+		}
+		// Existing live-map clients can finish the current catalogue in
+		// the server. Snapshot/search callers keep their request lifecycle.
+		if q.Get("background") == "1" && !stale && knowledgeGraphScanning(view.graph) {
+			a.knowledgeContinueLocked(code)
+		}
 	}
-	var released sync.Once
-	unlock := func() { released.Do(release) }
-	defer unlock()
-	if r.URL.Query().Get("background") == "1" && stale {
-		a.knowledgeContinueFailed(r.URL.Query().Get("code") == "1")
-	}
-	// Only the live-map client opts into finishing the current catalogue in
-	// the server. Other snapshot/search callers keep their request lifecycle.
-	if r.URL.Query().Get("background") == "1" && !stale && knowledgeGraphScanning(view.graph) {
-		a.knowledgeContinueLocked(r.URL.Query().Get("code") == "1")
-	}
-	aiScope := r.URL.Query().Get("scope") == "ai"
 	var aiView knowledgeUpdateView
 	if aiScope {
 		aiView = *view
@@ -659,7 +683,15 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 		aiView.history = []knowledgeRevision{revision}
 		view = &aiView
 	}
+	if publication != nil {
+		workspace, epoch, policy := a.knowledgeUpdatesIdentity()
+		if publication.workspace != workspace || publication.epoch != epoch || publication.policy != policy {
+			fail(w, 409, fmt.Errorf("工作区已切换，请重新同步星图"))
+			return
+		}
+	}
 	response := knowledgeDelta(view, cursor)
+	response.Scanning = scanning
 	if aiScope {
 		response.Scope = "ai"
 	}

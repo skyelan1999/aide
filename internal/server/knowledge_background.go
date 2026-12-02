@@ -22,6 +22,11 @@ func knowledgeFinishingCycle(ctx context.Context) bool {
 // Resume those too; waiting for a successful first publication would recreate
 // the dependency on browser retries for large or slow initial catalogues.
 func (a *App) knowledgeContinueFailed(code bool) {
+	workspace, epoch, policy := a.knowledgeUpdatesIdentity()
+	a.knowledgeQueueContinuation(code, workspace, epoch, policy)
+}
+
+func (a *App) knowledgeQueueContinuation(code bool, workspace string, epoch uint64, policy string) {
 	if a.bgCtx == nil || a.bgCtx.Err() != nil {
 		return
 	}
@@ -30,12 +35,18 @@ func (a *App) knowledgeContinueFailed(code bool) {
 	if code {
 		mode = 1
 	}
-	workspace, epoch, policy := a.knowledgeUpdatesIdentity()
-	if !state.starting[mode].CompareAndSwap(false, true) {
-		return
+	job := &knowledgeContinuation{workspace, epoch, policy}
+	for {
+		old := state.starting[mode].Load()
+		if old != nil && (*old == *job || old.epoch > epoch) {
+			return
+		}
+		if state.starting[mode].CompareAndSwap(old, job) {
+			break
+		}
 	}
 	a.background(func() {
-		defer state.starting[mode].Store(false)
+		defer state.starting[mode].CompareAndSwap(job, nil)
 		ctx, cancel := context.WithTimeout(a.bgCtx, 30*time.Second)
 		defer cancel()
 		select {
@@ -45,7 +56,7 @@ func (a *App) knowledgeContinueFailed(code bool) {
 		}
 		defer func() { <-state.gate }()
 		currentWorkspace, currentEpoch, currentPolicy := a.knowledgeUpdatesIdentity()
-		if ctx.Err() != nil || workspace != currentWorkspace || epoch != currentEpoch || policy != currentPolicy {
+		if ctx.Err() != nil || state.starting[mode].Load() != job || workspace != currentWorkspace || epoch != currentEpoch || policy != currentPolicy {
 			return
 		}
 		// A first code/knowledge request can arrive while the other mode
@@ -79,11 +90,13 @@ func (a *App) knowledgeContinueLocked(code bool) {
 		return
 	}
 	state.continuing[mode] = job
+	state.active[mode].Store(job)
 	a.background(func() {
 		defer func() {
 			state.gate <- struct{}{}
 			if state.continuing[mode] == job {
 				state.continuing[mode] = nil
+				state.active[mode].CompareAndSwap(job, nil)
 			}
 			<-state.gate
 		}()
@@ -135,4 +148,53 @@ func (a *App) knowledgeContinueLocked(code bool) {
 			timer.Reset(knowledgeProgressiveInterval)
 		}
 	})
+}
+
+// A backdrop is a consumer of the same publication as the interactive map.
+// Warm-up queues one finite host job; subsequent reads never take the scan gate
+// or use the caller's HTTP context for filesystem work.
+const knowledgeBackdropRefreshInterval = 30 * time.Second
+
+func (a *App) knowledgeBackdropView(expected string, code, warm, refresh bool) (*knowledgePublishedView, bool, error) {
+	workspace, epoch, policy := a.knowledgeUpdatesIdentity()
+	if expected == "" || workspace != expected {
+		return nil, false, knowledgeSyncFailure{409, "工作区已切换，请重新同步星图"}
+	}
+	if a.bgCtx != nil && a.bgCtx.Err() != nil {
+		return nil, false, knowledgeSyncFailure{503, "工作台正在关闭，请稍后重新打开星图"}
+	}
+	state := &a.knowledgeUpdates
+	state.once.Do(func() { state.gate = make(chan struct{}, 1) })
+	mode := 0
+	if code {
+		mode = 1
+	}
+	valid := func(p *knowledgePublishedView) bool {
+		return p != nil && p.workspace == workspace && p.epoch == epoch && p.policy == policy
+	}
+	matches := func(owner *knowledgeContinuation) bool {
+		return owner != nil && owner.workspace == workspace && owner.epoch == epoch && owner.policy == policy
+	}
+	isActive := func() bool { return matches(state.active[mode].Load()) }
+	published := state.published[mode].Load()
+	newPass := refresh && valid(published) && time.Since(published.view.checked) >= knowledgeBackdropRefreshInterval
+	resumePass := warm && (!valid(published) || knowledgeGraphScanning(published.view.graph))
+	if !isActive() && (newPass || resumePass) {
+		a.knowledgeQueueContinuation(code, workspace, epoch, policy)
+	}
+	// Check starting before ownership: the starter transfers ownership before
+	// clearing starting. Acquire the final snapshot after both to avoid
+	// returning a stale partial snapshot just as its final batch publishes.
+	starting := matches(state.starting[mode].Load())
+	active := isActive()
+	published = state.published[mode].Load()
+	if !valid(published) {
+		if starting || active {
+			return nil, true, nil // Accepted; no publication bytes yet.
+		}
+		return nil, false, knowledgeSyncFailure{503, "后台索引尚未发布，请稍后重试"}
+	}
+	// The old publication may still be partial after a bounded host failure.
+	// Only live workers warrant refreshes; never spin on a settled partial.
+	return published, active || starting, nil
 }

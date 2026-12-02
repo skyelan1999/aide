@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -260,7 +261,8 @@ func (a *App) recordDocumentProposal(task *Task, versions map[string]Change, sou
 	} else {
 		task.Files = append(task.Files, f)
 	}
-	return "已生成文件修改提案：" + proposalDisplayPath(f) + "（审批后才写入；请使用相同 source 的 read_file 读取）", nil
+	link := (&url.URL{Path: "/sources/" + f.Source + "/" + f.Path}).EscapedPath()
+	return "已生成文件修改提案：" + proposalDisplayPath(f) + "（审批后才写入；请使用相同 source 的 read_file 读取）。答复中请原样使用此来源链接，不要改成工作区相对路径：[应用后打开文件](<" + link + ">)", nil
 }
 
 // An explicit configured local document binding is eligible for independent

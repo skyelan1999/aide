@@ -1,0 +1,72 @@
+{
+  "id": "reference-conversation-file-links-20261202",
+  "request": "修复 Draw.io 会话引用源文件链接和悬停路径",
+  "baseline": "274336958ec2f59ee3630b25b15c17995e886b44",
+  "initial_status": "Aide #1067 distinguishes workspace links from web navigation but overlooks source-backed file proposal receipts. A legacy reference path opens the workspace or fails; tooltip claims the workspace destination.",
+  "acceptance": [
+    "Open an applied system-docs Draw.io artifact even when the file pane shows another source, with the correct path on hover or keyboard focus and after reload.",
+    "Support source-qualified links and exact same-run legacy receipts without scanning arbitrary references or silently selecting an ambiguous/rebound source.",
+    "Preserve explicit workspace links, ordinary Markdown preview and existing file authorization/approval behavior."
+  ],
+  "scope": [
+    "Reference-backed write proposal link text and conversation link routing/hover",
+    "Synthetic Go and real local Chromium fixtures; no data migration, production service changes or Windows writes"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Keep the destination identity attached to file paths.",
+      "evidence": [
+        "Workspace and system-docs may contain the exact same path."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Stable /sources/<id>/ target and evidence-based legacy recovery.",
+      "evidence": [
+        "Explicit links never infer destinations; legacy recovery matches only the same run path and refuses ambiguous, hidden, disabled or visibly rebound sources."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Normalize and route file links consistently on hover/click; return proper source link with pending-approval wording.",
+      "evidence": [
+        "No new network endpoint; authenticated source file API and existing file viewer/persistence are reused."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Mac ARM64 with disposable Go Aide and headless Chromium.",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run TestDocumentProposalQualifiedConversationLink|TestSourceProposalVisibilityAndWriteLocks|TestDocumentProposalBindingAndMixedPaths -count=1: PASS (40.113 s).",
+        "Go build and full production TypeScript compilation: PASS.",
+        "scripts/browser-reference-conversation-links.cjs: PASS; actual saved conversation, direct source file HTTP and bundled Draw.io render, source vs identical-path workspace decoy, POSIX/Windows tooltip, disabled/hidden/rebound/ambiguous guards, existing Markdown preview and source-file recovery after reload. No provider calls.",
+        "scripts/browser-workspace-diagram-links.cjs: PASS; existing workspace links, external route exclusion and legacy nested diagram display."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Explain source IDs, hover and legacy limits.",
+      "evidence": [
+        "docs/user-guide.md; scripts/check_docs.py passed."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Review focused code, tests and docs only.",
+      "evidence": [
+        "git diff --check and syntax checks passed; the fixture-owned processes exit and temporary data is removed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Local candidate only; coordinator owns delivery.",
+      "evidence": [
+        "No user environment, tracked Issue or release state modified."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert this focused commit; no stored history or files are migrated.",
+  "handoff": "Eligible for coordinator review/integration. Windows frontend not run; no push, deployment, issue closure or edits to user workspace."
+}

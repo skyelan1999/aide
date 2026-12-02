@@ -44,6 +44,22 @@ func pdfFakeFontTools(t *testing.T, list, match string) {
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 }
 
+func TestPDFFontListPreservesMultiwordAndLongNames(t *testing.T) {
+	long := "Ａｉｄｅ A very long font family over thirty-six bytes"
+	list := "name                                 type              encoding         emb sub uni object ID\n" +
+		"------------------------------------ ----------------- ---------------- --- --- --- ---------\n" +
+		fmt.Sprintf("%-36s %-17s %-16s %-3s %-3s %-3s %6d %2d\n", "DejaVu Sans", "TrueType", "WinAnsi", "no", "no", "no", 4, 0) +
+		fmt.Sprintf("%-36s %-17s %-16s %-3s %-3s %-3s %6d %2d\n", long, "CID TrueType (OT)", "Identity-H", "no", "no", "yes", 5, 0) +
+		"Embedded Font Type 1C (OT) Custom yes yes no [none]\n"
+	info, err := parsePDFFontList([]byte(list))
+	if err != nil || info.EmbeddedFonts != 1 || len(info.MissingFonts) != 2 || info.MissingFonts[0].Requested != "DejaVu Sans" || info.MissingFonts[1].Requested != long {
+		t.Fatalf("multicolumn names corrupted: %+v, %v", info, err)
+	}
+	if _, err := parsePDFFontList([]byte(list + "Another Font Unrecognized Custom no no no 6 0\n")); err == nil {
+		t.Fatal("unparsed font row could hide an unresolved font")
+	}
+}
+
 func TestPDFFontInspectionRequiresActualFamilyAndPreservesInput(t *testing.T) {
 	if canonicalPDFFont("新宋体") != "nsimsun" || canonicalPDFFont("宋体") != "simsun" {
 		t.Fatal("distinct font families conflated")

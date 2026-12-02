@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -182,24 +183,28 @@ type pdfFontInspection struct {
 	PreferOriginalFonts bool           `json:"preferOriginalFonts"`
 }
 
+// pdffonts uses minimum-width columns (the font name is not truncated or
+// guaranteed to be one word). Anchor the known type and the flag/ref suffix
+// rather than using a fixed column offset or splitting the name on spaces.
+var pdfFontListRow = regexp.MustCompile(`^(.*?)[ \t]+(?:unknown|Type 1(?:C(?: \(OT\))?)?|Type 3|TrueType(?: \(OT\))?|CID (?:Type 0(?:C(?: \(OT\))?)?|TrueType(?: \(OT\))?))[ \t]+\S+[ \t]+(yes|no)[ \t]+(?:yes|no)[ \t]+(?:yes|no)[ \t]+(?:[0-9]+[ \t]+[0-9]+|\[none\])$`)
+
 func parsePDFFontList(data []byte) (pdfFontInspection, error) {
 	result := pdfFontInspection{MissingFonts: []pdfFontMatch{}}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 8 {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "name                                 type") || strings.HasPrefix(line, "------------------------------------ ") {
 			continue
 		}
-		embedded := fields[len(fields)-5]
-		if embedded != "yes" && embedded != "no" {
-			continue
+		row := pdfFontListRow.FindStringSubmatch(line)
+		if row == nil || row[1] == "" {
+			return result, dwgError(422, "无法识别 PDF 字体检查结果。")
 		}
-		if embedded == "yes" {
+		if row[2] == "yes" {
 			result.EmbeddedFonts++
 			continue
 		}
-		name := fields[0]
-
+		name := strings.TrimSpace(row[1])
 		if !seen[name] {
 			result.MissingFonts = append(result.MissingFonts, pdfFontMatch{Requested: name})
 			seen[name] = true

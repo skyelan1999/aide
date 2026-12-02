@@ -2100,8 +2100,9 @@ let backdropInput, backdropRead;
 let backdropRoute;
 let backdropFrame = 0, backdropLast = 0, backdropRetry = 0;
 let backdropCursor = '', backdropEpoch = 0, backdropBusy = false;
+const backdropWarmModes = new Set(), backdropScanning = new Set();
 let backdropJobs = [];
-const backdropHopMs = 1050, backdropEmptyRefreshMs = 15000;
+const backdropHopMs = 1050, backdropRefreshMs = 30_000;
 const backdropStages = (input) => input.journey ?? (input.route ? [input.route] : []);
 function syncBackdrop(input) {
     if (!backdropMode || !/^F[a-f0-9]{12}$/.test(input?.workspace))
@@ -2123,8 +2124,11 @@ function syncBackdrop(input) {
     clearTimeout(backdropRetry);
     backdropRead?.abort();
     backdropRead = undefined;
-    if (old?.workspace !== input.workspace)
+    if (old?.workspace !== input.workspace) {
+        backdropWarmModes.clear();
+        backdropScanning.clear();
         resetBackdropGraph();
+    }
     drawBackdropRoute(performance.now());
     redraw();
     if (backdropJobs.length)
@@ -2142,6 +2146,8 @@ function startBackdropJob() {
 function stopBackdropRoute() {
     backdropRoute = undefined;
     startBackdropJob();
+    if (!backdropBusy && backdropInput && !document.hidden)
+        loadBackdropGraph();
 }
 function resolveBackdropPath(route) {
     const p = route.resolve;
@@ -2194,7 +2200,7 @@ function loadBackdropGraph(route) {
     backdropRetry = 0;
     backdropBusy = true;
     let played = false;
-    async function read(attempt, code) {
+    async function read(attempt, code, refresh = false, allowWarm = true) {
         if (epoch !== backdropEpoch)
             return;
         if (document.hidden) {
@@ -2204,10 +2210,13 @@ function loadBackdropGraph(route) {
         const controller = new AbortController();
         backdropRead = controller;
         const timeout = setTimeout(() => controller.abort(), 15000);
-        let pending = false, empty = false;
+        let pending = false, empty = false, settled = false;
         try {
             const cursor = graph.workspace === workspace && codeView === code ? backdropCursor : '';
-            const update = await api('/updates?scope=ai&background=1&code=' + (code ? '1' : '0') + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { signal: controller.signal });
+            const warm = allowWarm && !backdropWarmModes.has(code);
+            if (warm)
+                backdropWarmModes.add(code);
+            const update = await api('/updates?scope=ai&background=1&published=1&workspace=' + encodeURIComponent(workspace) + '&code=' + (code ? '1' : '0') + (warm ? '&warm=1' : '') + (refresh ? '&refresh=1' : '') + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { signal: controller.signal });
             if (epoch !== backdropEpoch)
                 return;
             if (controller.signal.aborted) {
@@ -2224,10 +2233,17 @@ function loadBackdropGraph(route) {
                 update.nodes ??= [];
                 update.edges ??= [];
             }
-            if (update.scope !== 'ai' || !Array.isArray(update.nodes) || !Array.isArray(update.edges))
+            if (update.scope !== 'ai')
                 return;
+            if (update.scanning === true)
+                backdropScanning.add(code);
+            else
+                backdropScanning.delete(code);
+            pending = backdropScanning.has(code) || !!update.stale;
+            if (!Array.isArray(update.nodes) || !Array.isArray(update.edges))
+                return; // HTTP 202: host accepted but has no graph yet.
             const hasNodes = update.nodes.length > 0;
-            pending = !!update.stale || !!progressiveSummary({ nodes: update.nodes, sources: update.sources });
+            settled = !pending;
             empty = update.reset && !hasNodes || !update.reset && !hasNodes && !graph.nodes.length;
             // An empty reset in the confirmed AI scope is authoritative even while a
             // scan is stale. Do not keep the old graph when visibility may have changed.
@@ -2251,32 +2267,58 @@ function loadBackdropGraph(route) {
             }
         }
         catch (error) {
+            if (epoch !== backdropEpoch)
+                return;
             pending = error?.status === 503 || error?.status === 409 || !error?.status;
+            backdropScanning.delete(code); // Do not treat old progress as proof that this worker is still live.
+            if (!error?.status)
+                backdropWarmModes.delete(code);
+            if (error?.status === 401 || error?.status === 403) {
+                backdropScanning.clear();
+                resetBackdropGraph();
+            }
         }
         finally {
             clearTimeout(timeout);
             if (backdropRead === controller)
                 backdropRead = undefined;
             if (epoch === backdropEpoch) {
-                if (!route && !backdropJobs.length && !document.hidden && !graph.nodes.length && (empty || pending)) {
-                    // A busy view can return 503/409 before publishing even an empty snapshot.
-                    // Probe the other authenticated view once immediately, then alternate with
-                    // backoff while neither view provides topology; never read the manual map.
-                    const delay = attempt === 0 ? 0 : pending && attempt < 9 ? Math.min(12000, 1000 * 2 ** (attempt - 1)) : backdropEmptyRefreshMs;
-                    backdropBusy = delay === 0;
-                    backdropRetry = setTimeout(() => { backdropBusy = true; void read(attempt + 1, !code); }, delay);
+                if (!route && !backdropJobs.length && !document.hidden && !graph.nodes.length && (pending || backdropScanning.has(!code) || empty && attempt === 0)) {
+                    // Read the other authorized index promptly if the first publication is
+                    // empty or unavailable. A settled empty pair needs no idle polling.
+                    if (attempt === 0 || attempt < 9 || backdropScanning.size) {
+                        const delay = attempt === 0 ? 0 : Math.min(3000, 1000 * 2 ** Math.min(attempt - 1, 2));
+                        // If the host has already accepted one mode, peek at the other
+                        // publication once without creating a second cold scan for display.
+                        const next = attempt > 0 && backdropScanning.has(code) ? code : !code;
+                        const mayWarm = !backdropScanning.has(!next);
+                        backdropBusy = delay === 0;
+                        backdropRetry = setTimeout(() => { backdropBusy = true; void read(attempt + 1, next, false, mayWarm); }, delay);
+                    }
+                    else
+                        backdropBusy = false;
                 }
-                else if (!played && pending && !document.hidden && attempt < 9 && (!backdropJobs.length || !!route)) {
-                    backdropRetry = setTimeout(() => void read(attempt + 1, code), Math.min(12000, 1000 * 2 ** attempt));
+                else if (!played && pending && !document.hidden && (!route && backdropScanning.has(code) || attempt < 9) && (!backdropJobs.length || !!route)) {
+                    // A nonempty partial publication must stay subscribed until its host
+                    // worker settles, not lose the final view after a finite retry budget.
+                    backdropRetry = setTimeout(() => void read(Math.min(attempt + 1, 9), code), Math.min(route ? 12000 : 3000, 1000 * 2 ** attempt));
                 }
                 else {
                     backdropBusy = false;
                     startBackdropJob();
+                    if (route && !played && !backdropBusy && !document.hidden && settled)
+                        loadBackdropGraph();
+                    else if (!route && settled && !backdropBusy && !document.hidden) {
+                        // A settled graph does not repaint, but an enabled, visible backdrop
+                        // asks the same incremental host catalogue to check occasionally.
+                        const mode = code;
+                        backdropRetry = setTimeout(() => { backdropBusy = true; void read(0, mode, true); }, backdropRefreshMs);
+                    }
                 }
             }
         }
     }
-    void read(0, initialCode);
+    void read(0, initialCode, !route);
 }
 function resetBackdropGraph() {
     backdropCursor = '';
@@ -3747,7 +3789,8 @@ if (backdropMode) {
     window.AideStarMapBackdrop = syncBackdrop;
     addEventListener('pagehide', () => { backdropEpoch++; backdropInput = undefined; backdropJobs = []; clearTimeout(backdropRetry); backdropRead?.abort(); });
     addEventListener('visibilitychange', () => {
-        if (!document.hidden && !backdropBusy && backdropInput && !graph.nodes.length) {
+        if (!document.hidden && !backdropRead && backdropInput && !backdropRoute) {
+            backdropBusy = false;
             if (backdropJobs.length)
                 startBackdropJob();
             else

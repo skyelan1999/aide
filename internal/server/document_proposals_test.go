@@ -73,6 +73,30 @@ func TestDocumentProposalBindingAndMixedPaths(t *testing.T) {
 		t.Fatal("destination not persisted")
 	}
 }
+func TestDocumentProposalQualifiedConversationLink(t *testing.T) {
+	a := testApp(t)
+	docs := bindProposalDocs(t, a, "docs-A")
+	s, task := documentProposalTask(a)
+	name := "Design Spec/双相机 (方案B) #1.drawio"
+	if err := os.MkdirAll(filepath.Join(docs, "Design Spec"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := proposeDocument(a, task, nil, name, "<mxfile/>")
+	const href = "/sources/system-docs/Design%20Spec/%E5%8F%8C%E7%9B%B8%E6%9C%BA%20%28%E6%96%B9%E6%A1%88B%29%20%231.drawio"
+	if err != nil || !strings.Contains(out, "[应用后打开文件](<"+href+">)") {
+		t.Fatalf("proposal must return a source-qualified path without host details: %q, %v", out, err)
+	}
+	q := "?path=Design%20Spec/%E5%8F%8C%E7%9B%B8%E6%9C%BA%20%28%E6%96%B9%E6%A1%88B%29%20%231.drawio"
+	requireStatus(t, request(a, "GET", "/api/file"+q+"&source=system-docs", nil), 400)
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/apply", nil), 200)
+	read := request(a, "GET", "/api/file"+q+"&source=system-docs", nil)
+	requireStatus(t, read, 200)
+	if !strings.Contains(read.Body.String(), "source:system-docs") || !strings.Contains(read.Body.String(), "mxfile") {
+		t.Fatalf("unexpected source or content: %s", read.Body)
+	}
+	requireStatus(t, request(a, "GET", "/api/file"+q+"&root=workspace", nil), 400)
+}
+
 func TestDocumentProposalBindingChangeRejectsOldApproval(t *testing.T) {
 	a := testApp(t)
 	old := bindProposalDocs(t, a, "docs-A")
