@@ -2793,6 +2793,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		return out, chain, err
 	}
+	expandRecoveryOutput := lengthRetryUsed
 	for round := 0; round < maxRounds; round++ {
 		// 插话优先：从第二轮起先吸收已到达的插话，长工具链结束后也能立刻生效。
 		// 首轮沿用原有语义，避免把任务开始前预置的输入并进第一次请求。
@@ -2866,18 +2867,25 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		a.mu.Lock()
 		requestWindow := a.modelWindow(cfg.Model)
 		a.mu.Unlock()
+		// Keep the configured budget on ordinary rounds. A retry may use the
+		// unused context space after the original request has already fit.
+		requestParams := params
+		if expandRecoveryOutput {
+			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, tools)
+			expandRecoveryOutput = false
+		}
 		snapshotIndex := -1
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
 			a.mu.Lock()
 			if task.Parallel != nil && hasParallelBriefing(input) {
-				task.Parallel.MainContext = requestContext(input, tools, params.MaxTokens, requestWindow)
+				task.Parallel.MainContext = requestContext(input, tools, requestParams.MaxTokens, requestWindow)
 			}
 			if !task.SnapshotsTruncated && len(task.RequestSnapshots) < 12 {
 				task.RequestSnapshots = append(task.RequestSnapshots, RequestSnapshot{
 					Purpose:   stepName + "#" + fmt.Sprint(round),
 					Model:     cfg.Model,
-					MaxTokens: params.MaxTokens,
+					MaxTokens: requestParams.MaxTokens,
 					Messages:  append([]Message{}, input...),
 					Tools:     tools,
 					Body:      append(json.RawMessage{}, body...),
@@ -2966,7 +2974,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return prose, unissuedTools
 		}
 		requestModel := func() (string, []ToolCall, TokenUsage, string, error) {
-			out, calls, usage, finish, err := completeStream(roundCtx, cfg, input, params, tools, rec, onDelta, onReasoning)
+			out, calls, usage, finish, err := completeStream(roundCtx, cfg, input, requestParams, tools, rec, onDelta, onReasoning)
 			// SSE reports an entirely empty declared call as an empty completion.
 			// Treat it like the equivalent JSON reply at the tool protocol boundary.
 			var empty *emptyCompletionError
@@ -3012,6 +3020,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return false, errors.Join(errDeliveryIncomplete, errors.New(outputLimitPauseMessage))
 			}
 			lengthRetryUsed = true
+			expandRecoveryOutput = true
 			a.publishStream(task.ID, streamEvent{Event: "note", Text: outputLimitRetryNote, Round: round})
 			return true, nil
 		}

@@ -32,6 +32,16 @@ func isEmptyOutputLimit(out string, calls []ToolCall, finish string, err error) 
 	return finish == "length" || errors.As(err, &empty) && empty.finish == "length"
 }
 
+// Flash counts reasoning against max_tokens. Leave custom budgets untouched
+// and avoid compacting history solely to increase a recovery request.
+func recoveryMaxTokens(cfg Settings, profile string, budget, window int, messages []Message, tools []any) int {
+	if cfg.Model != "deepseek-flash" || cfg.ReasoningEffort != "high" || profile != "default" || budget != maxTokensDefault {
+		return budget
+	}
+	available := window - estimateProviderPromptTokens(messages, tools)
+	return max(budget, min(4*maxTokensDefault, available))
+}
+
 func outputLimitInstruction(input []Message) []Message {
 	if len(input) > 0 {
 		last := input[len(input)-1]
