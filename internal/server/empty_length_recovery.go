@@ -96,18 +96,21 @@ func (a *App) restoreOutputLimitReadsLocked(task *Task) {
 // need a real re-read rather than comparing against an unrelated local root.
 func (a *App) currentOutputLimitWorkspaceRead(task *Task, p, expected string, root *os.Root) (Change, bool) {
 	a.mu.Lock()
-	valid := task.WorkspaceID != "" && task.WorkspaceID == a.wsID() && task.WorkspaceRev == a.wsRevision && a.workspaceMode() != "ssh"
-	directRoot := root == nil && task.WorkspaceMode != "ssh" && (task.AgentRoot.ContainerAbs == "" || task.AgentRoot.ContainerAbs == a.containerAbs)
+	valid := task.WorkspaceID != "" && task.WorkspaceID == a.wsID() && task.WorkspaceRev == a.wsRevision && a.workspaceMode() != "ssh" &&
+		(task.AgentRoot.ContainerAbs == "" || task.AgentRoot.ContainerAbs == a.containerAbs) &&
+		(task.AgentRoot.DisplayHost == "" || task.AgentRoot.DisplayHost == a.workspaceDisplay)
+	pinnedRoot := a.wsRoots[task.WorkspaceID]
+	if pinnedRoot == nil {
+		pinnedRoot = a.workspace
+	}
 	workPath := a.workPath
 	a.mu.Unlock()
-	if !valid || task.WorkspaceMode == "ssh" {
+	if !valid || task.WorkspaceMode == "ssh" || root != nil && root != pinnedRoot {
 		return Change{}, false
 	}
 	var err error
+	root = pinnedRoot
 	if root == nil {
-		if !directRoot {
-			return Change{}, false
-		}
 		root, err = os.OpenRoot(workPath)
 		if err != nil {
 			return Change{}, false

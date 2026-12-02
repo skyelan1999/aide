@@ -195,6 +195,18 @@ func TestEmptyLengthRestoredReadRequiresUnchangedFileAndRoot(t *testing.T) {
 		t.Fatal("wrong root admitted persisted evidence")
 	}
 	task.AgentRoot.ContainerAbs = ""
+	otherPath := t.TempDir()
+	if err := os.WriteFile(filepath.Join(otherPath, p), []byte("snapshot"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	otherRoot, err := os.OpenRoot(otherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer otherRoot.Close()
+	if _, ok, err := a.proposalBase(task, p, nil, otherRoot); err == nil || ok {
+		t.Fatal("hash match under a different root admitted persisted evidence")
+	}
 	if err := os.WriteFile(target, []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
