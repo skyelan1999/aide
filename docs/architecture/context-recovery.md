@@ -12,7 +12,14 @@ During an active loop, tool results and parallel notes can outgrow the starting 
 
 A text SSE response needs either a finish reason or the terminal `[DONE]` marker to count as complete. Premature EOF preserves partial text and usage, discards tool-call fragments, and pauses a visible partial answer at a resumable checkpoint. It does not blindly repeat visible text. User cancellation and existing length continuation remain separate paths. Recovered checkpoint content contains the partial answer exactly once.
 
+
+If the provider returns an empty `finish_reason=length` response (reasoning-only counts as empty), the main loop preserves the accepted transcript, tool results and pending proposals. It makes at most one automatic attempt in that logical turn, with the same model, provider and tools and a prompt to perform the smallest unfinished step. It does not instruct the model to skip outstanding work and only summarize. Without usable progress it saves a resumable, explicitly unfinished checkpoint. **Continue from checkpoint** restores that task and its existing tool and approval gates, rather than sending a new chat message. An unavailable or changed model/provider prevents continuation from silently switching.
+
+During this recovery only, an exact matching previously completed effect returns its bounded recorded receipt without redispatch, even if the provider allocates a new call ID. The same operation is not credited again. Ordinary reads may run again, and existing uncertain-effect checks still apply. Reusing a receipt is not proof of success or approval. Pending proposals are not applied just because output hit a limit. At most 256 host-generated complete-read hashes are carried, without copied original bytes; a resumed proposal still requires its original workspace, root, revision and matching current bytes. Stale or unsupported baselines require another actual read, and apply-time version checks still run.
+
 ## Verification
+
+`internal/server/empty_length_recovery_test.go` uses a local fake MiMo endpoint and the ordinary resume API: ten completed reads and two empty length replies; one conditional retry; prior draft effect suppressed; original-file proposal continues only with valid hash; changed provider, file, workspace revision and root fail closed; neither draft is applied without approval.
 
 `internal/server/context_recovery_test.go` exercises the four pre-fix failures, an oversized final message, incomplete tool exchange, active-loop capacity, failure rollback and resumable partial output/accounting. Adjacent compaction, provider-stream, parallel, staged-output, retry and cancellation tests guard shared behavior.
 

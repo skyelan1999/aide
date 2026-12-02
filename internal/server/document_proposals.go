@@ -222,7 +222,11 @@ func (a *App) recordDocumentProposal(task *Task, versions map[string]Change, sou
 		return "", err
 	}
 	f := Change{Path: p, Source: source, Binding: binding, TargetPath: sourceProposalPath(src, p), Content: content, ApprovalPurpose: purpose}
-	v, found := task.readSnapshots[sourceVersionKey(binding, p)]
+	key := sourceVersionKey(binding, p)
+	if task.restoredOutputLimitReads[key] && task.WorkspaceRev != a.wsRevision {
+		return "", errors.New("工作区已变化，请用同一来源的 read_file 重新完整读取后再生成提案")
+	}
+	v, found := task.readSnapshots[key]
 	if !found {
 		v = versions[sourceVersionKey(source, p)]
 	}
