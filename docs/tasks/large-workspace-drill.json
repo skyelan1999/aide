@@ -33,15 +33,17 @@
       "summary": "新增不覆盖的流式会话夹具生成器和端到端演练手册。",
       "evidence": [
         "scripts/benchmarks/prepare-workspace-drill.py",
-        "scripts/benchmarks/test-prepare-workspace-drill.py"
+        "scripts/benchmarks/test-prepare-workspace-drill.py",
+        "scripts/benchmarks/run-workspace-drill-api.py"
       ]
     },
     "verification": {
       "status": "pass",
-      "summary": "夹具测试两项、既有历史分页与卡片复用 Node 测试、Python 语法通过；无性能测量。",
+      "summary": "夹具测试及 3 次真实 Aide 隔离 API：进程就绪、合成历史分页、A/B/A 切换、原件摘要；未运行带真实 SSE 的滚动演练和真实模型。",
       "evidence": [
         "可重复摘要、真实文件字节计数、完成轮次与首末标记、工作区哨兵、不覆盖已有目录。",
-        "Mac 1 分钟负载约 329；不启动 Go/browser 或大规模测试。真实 Aide 启停、四项全流程和 provider 均未测。"
+        "第一版在高负载时只跑夹具测试；本次独立运行器补测上述 API，未测浏览器 SSE 或 provider。",
+        "docs/reviews/2026-12-02/workspace-drill-api.json"
       ]
     },
     "documentation": {
@@ -68,5 +70,5 @@
   },
   "release_authorization": "",
   "rollback": "仅开发测试及文档，可单提交回退。",
-  "handoff": "低负载时用合成 CJS/Python 夹具、真实宿主和本地模拟提供商逐项取证；真实模型调用另行获准。"
+  "handoff": "API 已有可复跑样本。下一步在隔离的本地模拟提供商中补流式滚动和 1X/10X；真实模型调用另行获准。"
 }

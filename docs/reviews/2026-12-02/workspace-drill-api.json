@@ -1,0 +1,68 @@
+{
+  "fixture": {
+    "version": 1,
+    "sessions": 24,
+    "turnsPerSession": 64,
+    "answerBodyBytes": 16384,
+    "historyBytes": 26034231,
+    "oldestPrompt": "history-000001-000001",
+    "latestPrompt": "history-000001-000064",
+    "historySessionId": "drill000001",
+    "corpusSha256": "6e2fafdbf28842b84d1d1a80339b62f52ae99bb8150419135fb758aeee68c5bf"
+  },
+  "samples": [
+    {
+      "run": 1,
+      "readyMs": 911.1,
+      "listMs": 3.5,
+      "listBytes": 6942,
+      "firstPageMs": 4.7,
+      "pageBytes": 204550,
+      "repeatPageMs": 5.5,
+      "workspaceSwitchMs": [
+        43.4,
+        33.6,
+        32.1
+      ]
+    },
+    {
+      "run": 2,
+      "readyMs": 518.2,
+      "listMs": 4.8,
+      "listBytes": 6942,
+      "firstPageMs": 18.4,
+      "pageBytes": 204550,
+      "repeatPageMs": 8.2,
+      "workspaceSwitchMs": [
+        38.0,
+        37.2,
+        36.9
+      ]
+    },
+    {
+      "run": 3,
+      "readyMs": 513.9,
+      "listMs": 6.4,
+      "listBytes": 6942,
+      "firstPageMs": 20.5,
+      "pageBytes": 204550,
+      "repeatPageMs": 10.4,
+      "workspaceSwitchMs": [
+        47.4,
+        55.1,
+        41.9
+      ]
+    }
+  ],
+  "preservedOriginals": true,
+  "uiAndSSE": "not_run",
+  "sourceCommit": "eda27dbf2959193976ecb1d1a02c3809e44e8061",
+  "environment": {
+    "platform": "macOS",
+    "version": "27.0.1",
+    "architecture": "arm64",
+    "runtime": "isolated native Go test process",
+    "go": "1.26.0",
+    "scope": "loopback API; no production data, browser, or providers"
+  }
+}

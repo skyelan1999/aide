@@ -15,6 +15,18 @@ python3 scripts/benchmarks/prepare-workspace-drill.py "$test_root/fixture"
 
 默认 24 个会话，每会话 64 个已完成对话轮次，约 24 MiB 正文。带 A/B 两个不同文件标记的工作区、最早和最新的历史标记、按文件名与原文计算的语料摘要。需自备同候选版本的隔离 Aide 二进制，不在现用实例执行。将 `AIDE_WORKSPACE` 指向 `fixture/workspace`（其两个子目录用于切换），`AIDE_CONTEXT` 指向 `fixture/reference`、`AIDE_DATA` 指向 `fixture/data`，`AIDE_HOST_LOCAL` 指向夹具根，`AIDE_ADDR` 绑定空闲回环端口，设置 `AIDE_LAZY_SESSIONS=1`。如用容器，把路径换成相应挂载路径。客户端校验该隔离实例的本机证书。令牌只通过本机客户端读取，不能进报告。
 
+## 可复跑的 API 演练
+
+构建与候选提交对应的本地 Aide 二进制，然后执行：
+
+```sh
+python3 scripts/benchmarks/run-workspace-drill-api.py /path/to/candidate-aide --runs 3
+```
+
+运行器自己生成 24×64 的合成语料、使用独立数据目录和回环端口校验 HTTPS，不继承现用配置。逐轮验证最新/最旧历史标记、A/B/A 文件隔离和原始历史摘要；结束时停止自己的进程。它只验 API，不打开界面、调用提供商或测流式滚动。首轮使用新数据目录，后两轮复用该演练数据；结果不等于冷磁盘测量。
+
+[2026-12-02 的 3 轮集成样本](../reviews/2026-12-02/workspace-drill-api.json)：约 25 MiB 历史。首次进程就绪 911.1 ms，后两次 518.2/513.9 ms；12 条历史首屏 API 4.7–20.5 ms；9 次切换 API 加文件树与目标文件读取 32.1–55.1 ms，原始摘要未变。这是单机隔离观察，不设性能门槛，也不等同浏览器 UI 耗时。
+
 ## 四个检查
 
 | 项目 | 统一计时端点 | 验收与证据 |
