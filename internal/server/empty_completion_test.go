@@ -3,8 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -107,7 +111,7 @@ func TestToolLoopEmptyFallbackRecovers(t *testing.T) {
 }
 
 // TestToolLoopEmptyFallbackExhausted 连续空响应耗尽兜底次数后：
-// 不判失败、保留对话链，返回可操作的明确状态（含“没有生成正文”与工具计数）。
+// 保留对话链并暂停，避免把空响应提示作为成功交付。
 func TestToolLoopEmptyFallbackExhausted(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -129,11 +133,8 @@ func TestToolLoopEmptyFallbackExhausted(t *testing.T) {
 	input := []Message{{Role: "user", Content: "画个户型"}}
 	registerHarnessFixtureTask(t, a, task)
 	out, chain, err := a.toolLoop(ctx, cfg, input, ProfileParams{}, nil, task, map[string]Change{}, 0)
-	if err != nil {
-		t.Fatalf("耗尽兜底不应返回错误: %v", err)
-	}
-	if !strings.Contains(out, "没有生成正文") {
-		t.Fatalf("out = %q, want 明确的空响应状态说明", out)
+	if !errors.Is(err, errDeliveryIncomplete) || !strings.Contains(err.Error(), "3 次") || out != "" {
+		t.Fatalf("out=%q err=%v, want resumable failure after three empty responses", out, err)
 	}
 	if len(chain) < 1 {
 		t.Fatal("对话链必须保留，不能像旧版那样丢弃")
@@ -146,6 +147,13 @@ func TestToolLoopEmptyFallbackExhausted(t *testing.T) {
 	}
 	if nudges != 2 {
 		t.Fatalf("nudges = %d, want 2（最多自动续接 2 次）", nudges)
+	}
+
+	// A real proposal still proceeds to the ordinary approval stage.
+	task.Files = []Change{{Path: "draft.txt"}}
+	out, _, err = a.toolLoop(ctx, cfg, input, ProfileParams{}, nil, task, map[string]Change{}, 0)
+	if err != nil || !strings.Contains(out, "1 项文件提案") {
+		t.Fatalf("proposal unavailable for review: out=%q err=%v", out, err)
 	}
 }
 
@@ -184,5 +192,96 @@ func TestAnalyzeShellFailureDwgHint(t *testing.T) {
 	out2 := analyzeShellFailure("apt-get install libredwg-dev", "permission denied", 1, nil)
 	if !strings.Contains(out2, "apt") && !strings.Contains(out2, "root") {
 		t.Fatalf("apt 失败未提示无 root: %s", out2)
+	}
+}
+
+func TestStreamErrorAfterToolFragment(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sseSeq(w, w.(http.Flusher), []string{
+			`{"choices":[{"delta":{"content":"partial","tool_calls":[{"index":0,"id":"fragment","function":{"name":"write_file","arguments":"{"}}]}}]}`,
+			`{"error":{"message":"Codex request timed out fixture-secret","type":"bridge_error"},"usage":{"total_tokens":23}}`,
+		})
+	}))
+	defer srv.Close()
+	cfg := Settings{BaseURL: srv.URL, APIKey: "fixture-secret", Model: "test"}
+	out, calls, usage, _, err := completeStream(context.Background(), cfg, []Message{{Role: "user", Content: "hi"}}, ProfileParams{}, nil, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "Codex request timed out") || strings.Contains(err.Error(), cfg.APIKey) || out != "partial" || len(calls) != 0 || usage.Total != 23 {
+		t.Fatalf("out=%q calls=%d tokens=%d err=%v", out, len(calls), usage.Total, err)
+	}
+}
+
+func TestStreamFailureCheckpointResume(t *testing.T) {
+	for _, tc := range []struct {
+		name, chunk, code, reason string
+		attempts                  int32
+	}{
+		{"BridgeTimeout", `{"error":{"message":"Codex request timed out","type":"bridge_error"}}`, "TIMEOUT", "Codex request timed out", 2},
+		{"EarlyEOF", `{"choices":[]}`, "CONNECTION_FAILED", "EOF", 2},
+		{"Empty", emptyChunk, "EMPTY_RESPONSE", "3 次", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Stream   bool
+					Messages []Message
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					return
+				}
+				if !body.Stream {
+					jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "fixture title"}}}})
+					return
+				}
+				n := attempts.Add(1)
+				switch {
+				case n == 1:
+					outputLimitSSECalls(w, []ToolCall{readCall("read_file", `{"path":"evidence.txt"}`)})
+				case n <= 1+tc.attempts:
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprintf(w, "data: %s\n\n", tc.chunk)
+					if tc.chunk == emptyChunk {
+						fmt.Fprint(w, "data: [DONE]\n\n")
+					}
+				default:
+					found := false
+					for _, m := range body.Messages {
+						if m.Role == "tool" && strings.Contains(m.Content, "receipt-967") {
+							found = true
+						}
+					}
+					if !found {
+						t.Error("resumed request missing original tool result")
+					}
+					sseRaw(w, w.(http.Flusher), `{"choices":[{"delta":{"content":"receipt-967"},"finish_reason":"stop"}]}`)
+				}
+			}))
+			defer srv.Close()
+			a := testApp(t)
+			a.settings.BaseURL, a.settings.Model = srv.URL, "test"
+			a.settings.Models = nil
+			a.settings.ModelProviders = nil
+			if err := os.WriteFile(filepath.Join(a.workPath, "evidence.txt"), []byte("receipt-967"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			session := &Session{ID: newID()}
+			task := &Task{ID: newID(), Mode: "chat", Prompt: "读取 evidence.txt 并回答内容", Status: "running", Model: "test", Strategy: "manual", Profile: "default", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: "local", Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 4)}
+			session.Runs = []*Task{task}
+			a.sessions[session.ID] = session
+			cfg, _ := settingsForSelectedModel(a.settings, task.Model)
+			a.execute(context.Background(), session, task, cfg, []Message{{Role: "user", Content: task.Prompt}}, nil, map[string]Change{}, ProfileParams{})
+			if task.Status != "paused" || !task.CanResume || task.CheckpointStep != "chat" || !strings.Contains(task.Error, tc.reason) || attempts.Load() != 1+tc.attempts || len(task.Files) != 0 || len(task.ToolUses) != 1 {
+				t.Fatalf("status=%s resume=%v requests=%d tools=%d files=%d err=%s", task.Status, task.CanResume, attempts.Load(), len(task.ToolUses), len(task.Files), task.Error)
+			}
+			if n := len(task.RequestSnapshots); n == 0 || task.RequestSnapshots[n-1].FailureCode != tc.code {
+				t.Fatalf("missing %s snapshot", tc.code)
+			}
+			requireStatus(t, request(a, "POST", "/api/sessions/"+session.ID+"/runs/"+task.ID+"/resume", map[string]any{}), 202)
+			resumed := waitFileApplyFollowup(t, a, session, "completed")
+			if resumed.ResumedFrom != task.ID || len(resumed.ToolUses) != 1 || len(resumed.Steps) == 0 || !strings.Contains(resumed.Steps[0].Content, "receipt-967") {
+				t.Fatalf("resumedFrom=%q tools=%d requests=%d", resumed.ResumedFrom, len(resumed.ToolUses), attempts.Load())
+			}
+		})
 	}
 }

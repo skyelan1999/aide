@@ -458,6 +458,9 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 
 // streamChunk 是上游 SSE 每个 data 行解析后的结构（流式专用）。
 type streamChunk struct {
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
 	Choices []struct {
 		Delta struct {
 			Content          string `json:"content"`
@@ -641,6 +644,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	toolCallsByIndex := map[int]*ToolCall{}
 	toolArgumentsByIndex := map[int]*strings.Builder{}
 	var finishReason string
+	var streamErr error
 	streamEnded := false
 	var usage *providerUsage
 	idleWatch := startStreamIdleWatch(streamCtx, cancelStream, idleTimeout)
@@ -681,6 +685,19 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		idleWatch.activity()
 		if chunk.Usage != nil {
 			usage = chunk.Usage
+		}
+		if chunk.Error != nil {
+			detail := strings.TrimSpace(chunk.Error.Message)
+			if cfg.APIKey != "" {
+				detail = strings.ReplaceAll(detail, cfg.APIKey, "<redacted>")
+			}
+			detail = strings.ReplaceAll(detail, cfg.BaseURL, "<model-endpoint>")
+			detail = truncateRunes(redactSystemLog(detail), 500)
+			streamErr = errIncompleteProviderStream
+			if detail != "" {
+				streamErr = fmt.Errorf("%w：%s", streamErr, detail)
+			}
+			break
 		}
 		if len(chunk.Choices) == 0 {
 			continue
@@ -774,14 +791,18 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		rec.(func(TokenUsage))(tu)
 	}
 	rateMeter.finish(tu.Completion)
-	if emptyOutput {
-		return "", nil, tu, finishReason, &emptyCompletionError{finish: finishReason}
+	if streamErr != nil {
+		return text, nil, tu, "", streamErr
 	}
+
 	if streamCtx.Err() != nil {
 		return text, nil, tu, finishReason, streamCtx.Err()
 	}
 	if !streamEnded && finishReason == "" {
-		return text, nil, tu, "", fmt.Errorf("%w: %w，已保留部分正文；请从检查点继续", errIncompleteProviderStream, io.ErrUnexpectedEOF)
+		return text, nil, tu, "", fmt.Errorf("%w: %w；请从检查点继续", errIncompleteProviderStream, io.ErrUnexpectedEOF)
+	}
+	if emptyOutput {
+		return "", nil, tu, finishReason, &emptyCompletionError{finish: finishReason}
 	}
 	cacheText, cacheCalls, cacheSuccess = text, calls, true
 	return text, calls, tu, finishReason, nil
