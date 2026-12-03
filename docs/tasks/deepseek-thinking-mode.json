@@ -1,0 +1,75 @@
+{
+  "id": "deepseek-thinking-mode",
+  "request": "对照 DeepSeek 官方思考模式文档，把 DeepSeek support 的能力补齐",
+  "baseline": "1b40a2a769c74be114a41f495e1ce839829c0500",
+  "initial_status": "独立工作树从 origin/main 建立；保留 Mac 日常工作树与已运行的 Aide。",
+  "acceptance": [
+    "官方 Chat Completions 的 Flash（含旧名）和 V4 Pro 支持关闭、低／高／最高推理强度；自动保留上游默认。",
+    "按模型和思考模式处理采样字段，保留 Profile 的显式输出上限。",
+    "流式、普通 JSON 及流式回落 JSON 保留同一模型工具续接所需推理状态；无工具、关闭思考或其他模型与端点不发送。",
+    "实际 Aide 会话流程使用本地模拟 API 验证工具真实读文件、完成复核和会话落盘后的新一轮回放。"
+  ],
+  "scope": [
+    "Aide 官方 DeepSeek Chat Completions 请求适配、推理状态和预算",
+    "模型策略选项与双语用户文档；DeepSeekSupporter 计价与余额档案保持不变",
+    "不新增 Anthropic/Responses 传输；不调用付费 API、不发布市场、不重启日常实例"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对官方思考模式与精确模型名，区分插件计价和主程序协议。",
+      "evidence": [
+        "https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/",
+        "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按官方 HTTPS 端点和精确模型识别；推理状态独立于正文，作为检查点和会话回放元数据。",
+      "evidence": [
+        "internal/server/provider_deepseek.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加推理强度映射、Flash/Pro 采样规则、同模型推理回放及估算。",
+      "evidence": [
+        "internal/server/provider_deepseek.go",
+        "internal/server/workflow.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "在 Mac 上用离线 Docker 运行 42 项选定 Go 回归和独立 DeepSeekSupporter 计价兼容回归；主程序编译通过。未调用真实 DeepSeek API。",
+      "evidence": [
+        "Go 1.26.0 alpine: go test ./internal/server -run Test(DeepSeek|OpenAI|Reasoning|ToolLoopBatchesReasoning|EmptyLengthCheckpointResumeRealEndpoint|ContextRecovery|AttachmentContextUsesModelBudget) -count=1",
+        "Go 1.26.11 Debian / Node 24.23.0: go test ./internal/server -run TestProviderSupportDeepSeekPeakCacheAndCalendarEstimate|TestDeepSeek -count=1",
+        "Go 1.26.0 alpine: go build -o /tmp/aide-deepseek ./cmd/aide"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录思考开关、参数效力和支持范围。",
+      "evidence": [
+        "docs/user-guide.md",
+        "docs/en/user-guide.md",
+        "docs/architecture.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树，无用户会话数据和临时文件提交。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "只交付本地实现提交；未推送、发市场、重启或修改正在使用的 Mac 应用。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "日常实例未修改；如需放弃，本地分支可不合并。",
+  "handoff": "分支 feat/deepseek-thinking-mode；真实 DeepSeek API 和运行中的桌面程序未验收。"
+}

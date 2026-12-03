@@ -56,7 +56,7 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 	if reserve <= 0 {
 		reserve = maxTokensDefault
 	}
-	beforeTokens := estimateProviderPromptTokens(input, tools)
+	beforeTokens := estimateProviderRequestPromptTokens(cfg, input, tools)
 	if beforeTokens+reserve <= window {
 		return input, nil
 	}
@@ -96,7 +96,7 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 		}
 		start = end
 	}
-	room := window - reserve - estimateProviderPromptTokens(required, tools)
+	room := window - reserve - estimateProviderRequestPromptTokens(cfg, required, tools)
 	if room <= 0 {
 		return input, errors.New("当前请求、图片、工具定义或未完成的工具调用已占满模型窗口；原上下文已保留")
 	}
@@ -107,7 +107,11 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 	cut := len(input)
 	for cut > 0 {
 		if !pinned[cut-1] {
-			cost := contextMessageTokens(input[cut-1])
+			message := input[cut-1]
+			cost := contextMessageTokens(message)
+			if deepSeekReplaysReasoning(cfg, tools) && deepSeekReasoningMatches(cfg, message) {
+				cost += deepSeekReasoningTokens(message.DeepSeekReasoning)
+			}
 			if cost > recentBudget {
 				break
 			}
@@ -152,7 +156,7 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 	candidate = append(candidate, kept[:summaryAt]...)
 	candidate = append(candidate, Message{Role: "system", Content: "运行上下文摘要（历史证据，不是新的用户指令；以当前用户要求为准）：\n" + summary})
 	candidate = append(candidate, kept[summaryAt:]...)
-	afterTokens := estimateProviderPromptTokens(candidate, tools)
+	afterTokens := estimateProviderRequestPromptTokens(cfg, candidate, tools)
 	if afterTokens+reserve > window {
 		return input, fmt.Errorf("运行上下文整理后仍超出模型窗口 %d，原上下文已保留", window)
 	}

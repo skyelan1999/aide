@@ -256,6 +256,7 @@ func outgoingMessages(msgs []Message) []any {
 		m := &msgs[i]
 		if len(m.Images) == 0 {
 			copy := *m
+			copy.DeepSeekReasoning = nil
 			copy.ResponseItems = nil
 			copy.ResponseModel = ""
 			if copy.Type == "tool_visual_evidence" {

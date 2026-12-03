@@ -45,7 +45,7 @@ OpenAI 官方端点（`api.openai.com`）在手动和自动模型选择下均自
 | `internal/server/server.go` | 路由、鉴权、配置、会话存储、统计与费率、构建身份 |
 | `workflow.go` | 任务状态、工具循环、提案、应用、摘要压缩 |
 | `context.go` | 上下文预览、预算拦截、请求快照 |
-| `provider.go` / `provider_responses.go` | 提供商协议适配、请求、参数、usage、超时及流式输出 |
+| `provider.go` / `provider_responses.go` / `provider_deepseek.go` | 提供商协议适配、请求、参数、usage、超时及流式输出 |
 | `profiles.go` | 内置/用户 Profile、策略文件、参数校验 |
 | `workspace_config.go` / `ssh_session.go` | 工作区身份、本地映射、SSH/SFTP 生命周期 |
 | `files.go` / `sources.go` / `mcp_source.go` | 路径/内容策略、读写冲突、引用来源与受限 stdio / Streamable HTTP MCP 驱动 |
