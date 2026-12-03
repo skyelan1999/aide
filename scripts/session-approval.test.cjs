@@ -73,3 +73,93 @@ test('restrictive session menu explicitly consents to pending refusals', () => {
   assert.match(setter,/await change\(false\)/);
   assert.match(setter,/await change\(true\)/);
 });
+
+function firstApprovalFixture(options = {}) {
+  const calls = [], states = [];
+  const state = {session: null, token: 'test', pendingSessionId: '', attachments: [{name:'draft.txt'}]};
+  const choice = {model:'draft-model', strategy:'manual'};
+  const ctx = {
+    state, sessionSeq: {value:0}, chatRecoveryEpoch: 0, lockScreen: {locked:false},
+    t: s => s, toast: s => calls.push(['note', s]),
+    recoveryScope: () => 'workspace-a',
+    syncComposerApproval() {}, updateSendEnabled() {states.push(state.approvalModeBusy);},
+    sessionModelPreferences(session) {assert.equal(session,null); return choice;},
+    scheduleChatRecovery() {calls.push(['draft',state.session.id]);},
+    refreshChatDraftChoices() {}, renderSession() {}, loadSessions: async () => [],
+    schedulePoll() {}, selectSession: async () => {},
+    window: {AideSessionModelSelection: {
+      async applyDraft(session, value) {assert.equal(value,choice);calls.push(['model',session.id]);},
+    }},
+    confirmSessionApprovalRisk: async () => {calls.push(['risk']); return options.confirm !== false;},
+    requestMasterAuth: async ({authBody}) => {
+      assert.equal(state.approvalModeBusy,true); calls.push(['auth',authBody.approvalSessionId,authBody.approvalMode]);
+      if (options.auth) return options.auth(ctx);
+      return {approvalGrant:'once'};
+    },
+    api: async (url, request) => {
+      assert.equal(state.approvalModeBusy,true); calls.push([request.method,url]);
+      if (url === '/sessions') {
+        assert.equal(request.method,'POST');
+        if (options.onCreate) options.onCreate(ctx);
+        return {id:'new',runs:[],approvalMode:''};
+      }
+      const body = JSON.parse(request.body);
+      assert.equal(url,'/sessions/new/approval-mode');
+      if (body.mode === 'assisted_auto') {
+        assert.equal(body.grant,'once'); assert.equal(body.riskConfirmation,'我熟知并已确认风险');
+      } else assert.equal(body.grant,'');
+      return options.save ? options.save(body) : {ok:true,mode:body.mode};
+    },
+  };
+  vm.createContext(ctx);
+  for (const fn of ['currentSessionApprovalMode','sessionApprovalDenies','setSessionApprovalMode']) vm.runInContext(sourceFunction(app,fn),ctx);
+  return {ctx, state, calls, states};
+}
+
+test('first-send approval creates an empty session, saves its model and binds authorization before unblocking send', async () => {
+  const {ctx,state,calls,states}=firstApprovalFixture();
+  await ctx.setSessionApprovalMode('assisted_auto');
+  assert.deepEqual(calls.slice(0,6),[['risk'],['POST','/sessions'],['model','new'],['draft','new'],['auth','new','assisted_auto'],['PUT','/sessions/new/approval-mode']]);
+  assert.deepEqual(states,[true,false]);
+  assert.equal(state.session.approvalMode,'assisted_auto');
+  assert.deepEqual(state.session.runs,[]);
+  assert.deepEqual(state.attachments,[{name:'draft.txt'}]);
+});
+
+test('first-send restrictive approval uses no elevated grant', async () => {
+  const {ctx,state,calls}=firstApprovalFixture();
+  await ctx.setSessionApprovalMode('reject_all');
+  assert.equal(state.session.approvalMode,'reject_all');
+  assert.equal(calls.some(([action])=>['auth','risk'].includes(action)),false);
+});
+
+test('risk cancellation does not create a session; credential cancellation leaves normal mode on empty session', async () => {
+  const refused=firstApprovalFixture({confirm:false});
+  await refused.ctx.setSessionApprovalMode('assisted_auto');
+  assert.deepEqual(refused.calls,[['risk']]);
+  assert.equal(refused.state.session,null);
+  const cancelled=firstApprovalFixture({auth:()=>null});
+  await cancelled.ctx.setSessionApprovalMode('assisted_auto');
+  assert.equal(cancelled.state.session.approvalMode,'');
+  assert.equal(cancelled.calls.some(([action])=>action==='PUT'),false);
+});
+
+test('changing session during risk authorization or creation never applies the mode to another session', async () => {
+  for (const options of [
+    {auth:ctx=>{ctx.sessionSeq.value++;ctx.state.session={id:'another',approvalMode:''};return {approvalGrant:'once'};}},
+    {onCreate:ctx=>{ctx.sessionSeq.value++;ctx.state.session={id:'another',approvalMode:''};}},
+  ]) {
+    const {ctx,state,calls}=firstApprovalFixture(options);
+    await ctx.setSessionApprovalMode('assisted_auto');
+    assert.equal(state.session.id,'another');
+    assert.equal(state.session.approvalMode,'');
+    assert.equal(calls.some(([action])=>action==='PUT'),false);
+  }
+});
+
+test('failed persistence is not shown as selected', async () => {
+  const {ctx,state}=firstApprovalFixture({save:()=>{throw new Error('disk');}});
+  await assert.rejects(ctx.setSessionApprovalMode('reject_all'),/disk/);
+  assert.equal(state.session.approvalMode,'');
+  assert.equal(state.approvalModeBusy,false);
+});
