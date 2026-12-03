@@ -6196,6 +6196,7 @@ const MODEL_PROVIDER_PRESETS = [
     { id: 'deepseek', name: 'DeepSeek', baseURL: 'https://api.deepseek.com' },
     { id: 'openai', name: 'OpenAI', baseURL: 'https://api.openai.com/v1' },
     { id: 'gemini', name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini' },
+    { id: 'gemini-openai', name: 'Google Gemini (OpenAI compatible)', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/', starterModel: { id: 'gemini-flash-latest', name: 'Gemini Flash (latest)' } },
     { id: 'qwen', name: '通义千问 / DashScope', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
     { id: 'xiaomi-mimo', name: '小米 MiMo（按量计费）', baseURL: 'https://api.xiaomimimo.com/v1' },
     { id: 'xiaomi-mimo-token-plan', name: '小米 MiMo Token Plan（中国集群）', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' },
@@ -6233,6 +6234,10 @@ $('add-model-provider').onclick = () => {
     const preset = MODEL_PROVIDER_PRESETS.find((item) => item.id === $('provider-preset').value) || MODEL_PROVIDER_PRESETS.at(-1);
     const id = makeModelProviderID(preset.id);
     state.modelDraft.providers.push({ id, name: preset.name, baseURL: preset.baseURL, protocol: preset.protocol || 'openai-compatible', keys: [], activeKeyId: '' });
+    const starter = preset.starterModel;
+    if (starter && state.modelDraft.models.length < 64 && !state.modelDraft.models.some((model) => model.id === starter.id)) {
+        state.modelDraft.models.push({ ...starter, providerId: id });
+    }
     state.modelDraft.expandedProviders.add(id);
     renderModelList();
 };
@@ -7284,7 +7289,7 @@ function renderComputerControlSettings() {
     const permissionNames = { screenRecording: t('屏幕录制'), accessibility: t('辅助功能') };
     let permissionBusy = false;
     const showPermissions = (status) => {
-        executionHint.textContent = status.virtualPointers === true && status.backgroundControl === true ? t('每个会话显示独立颜色的虚拟光标。支持后台操作的软件可同时工作，需要系统鼠标或键盘的操作会排队。') : t('当前控制服务未提供虚拟光标或后台操作能力。');
+        executionHint.textContent = status.virtualPointers === true ? (status.backgroundControl === true ? t('每个会话显示独立颜色的虚拟光标。支持后台操作的软件可同时工作，需要系统鼠标或键盘的操作会排队。') : t('Windows 会在已批准的操作后短暂显示虚拟光标；不支持后台控制。')) : t('当前控制服务未提供虚拟光标或后台操作能力。');
         permissionList.replaceChildren();
         const platform = status.platform || '';
         const items = status.permissions || (platform === 'macos' ? { screenRecording: { required: true, granted: status.screenRecording === true, supported: true }, accessibility: { required: true, granted: status.accessibility === true, supported: true } } : platform === 'windows' ? { screenRecording: { required: false, granted: true, supported: true }, accessibility: { required: false, granted: false, supported: false } } : platform === 'linux-x11' ? { screenRecording: { required: false, granted: true, supported: true }, accessibility: { required: false, granted: false, supported: false } } : {});

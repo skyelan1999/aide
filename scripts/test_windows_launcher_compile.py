@@ -6,6 +6,7 @@ executable is never installed or published and cannot provide host helpers.
 """
 import os
 import importlib.util
+import argparse
 from pathlib import Path
 import re
 import subprocess
@@ -16,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--native-only', action='store_true', help='compile/link the real launcher and run its native self-test without the separate CMD proxy fixtures')
+    args = parser.parse_args()
     if os.name != 'nt':
         raise SystemExit('NOT_RUN: Windows SDK compiler required')
     vswhere = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -42,7 +46,7 @@ def main():
         (folder / 'embedded.hpp').write_text('\n'.join(declarations), encoding='utf-8')
         command = folder / 'check.cmd'
         command.write_text('@echo off\ncall "' + installation + '\\Common7\\Tools\\VsDevCmd.bat" -arch=x64\n'
-            'if errorlevel 1 exit /b 1\ncl /nologo /utf-8 /std:c++17 /EHsc /DUNICODE /D_UNICODE /I"' + str(folder) + '" /I"' + str(sdk) + '" "' + str(ROOT / 'native/windows-launcher/main.cpp') + '" "' + str(ROOT / 'native/windows-launcher/third_party/miniz/miniz_tinfl.c') + '" /Fe:launcher-test.exe /link advapi32.lib bcrypt.lib ws2_32.lib shell32.lib ole32.lib uuid.lib winhttp.lib user32.lib comctl32.lib crypt32.lib gdi32.lib gdiplus.lib dwmapi.lib\n'
+            'if errorlevel 1 exit /b 1\ncl /nologo /utf-8 /std:c++17 /EHsc /DUNICODE /D_UNICODE /I"' + str(folder) + '" /I"' + str(sdk) + '" "' + str(ROOT / 'native/windows-launcher/main.cpp') + '" "' + str(ROOT / 'native/windows-launcher/third_party/miniz/miniz_tinfl.c') + '" /Fe:launcher-test.exe /link advapi32.lib bcrypt.lib ws2_32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib uiautomationcore.lib winhttp.lib user32.lib comctl32.lib crypt32.lib gdi32.lib gdiplus.lib dwmapi.lib\n'
             'if errorlevel 1 exit /b 1\nlauncher-test.exe --self-test\n')
         subprocess.run(['cmd.exe', '/d', '/c', str(command)], check=True, cwd=folder)
         binary = folder / 'launcher-test.exe'
@@ -61,9 +65,11 @@ def main():
                 assert not (root / '.aide-data').exists(), 'dry run mutated launcher state'
                 if allowed:
                     assert 'Dry run:' in result.stdout
-        from test_windows_bat_entrypoints import check
-        check(binary, folder, installation)
-    print('PASS real Win32 launcher compile/link and native self-test; fixture executable removed')
+        if not args.native_only:
+            from test_windows_bat_entrypoints import check
+            check(binary, folder, installation)
+    suffix = '; CMD proxy fixtures not run' if args.native_only else ''
+    print('PASS real Win32 launcher compile/link and native self-test; fixture executable removed' + suffix)
 
 
 if __name__ == '__main__':

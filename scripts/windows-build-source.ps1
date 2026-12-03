@@ -38,15 +38,18 @@ if ($RecycleBootstrapCache) {
         $cli = Get-Command docker.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
         $pruneArguments = @('buildx', 'prune', '--builder', $name, '--force', '--filter', 'type=regular',
             '--filter', 'until=24h', '--max-used-space', '5GB')
-        # Use the verified executable directly. Preserve the CMD console/handles
-        # instead of starting a console-less process from a redirected BAT.
-        $proc = Start-Process -FilePath $cli.Path -ArgumentList $pruneArguments -NoNewWindow -PassThru -ErrorAction Stop
+        # Keep the Process returned by CreateProcess rather than Start-Process's
+        # reopened process wrapper, which can lose a fast child's exit status.
+        # All arguments are fixed literals or the validated builder name above.
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = $cli.Path
+        $start.Arguments = $pruneArguments -join ' '
+        $start.UseShellExecute = $false
+        $proc = [System.Diagnostics.Process]::Start($start)
         $stage = 'prune wait'
         try {
-            # Windows PowerShell otherwise loses ExitCode after the process exits.
-            [void]$proc.Handle
             if (-not $proc.WaitForExit(45000)) {
-                Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                try { $proc.Kill() } catch [InvalidOperationException] { }
                 Write-Host '[Aide] Bootstrap cache cleanup timed out; the compiled launcher is retained.'
             } elseif ($proc.ExitCode -ne 0) {
                 Write-Host '[Aide] Bootstrap cache cleanup did not finish; the compiled launcher is retained.'
