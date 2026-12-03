@@ -410,6 +410,7 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 		}
 	}
 	task.Applied = true
+	a.finalizeProposalDeliveryLocked(task)
 	task.Status = "completed"
 	task.Error = ""
 	s.Checked = false

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -274,6 +275,8 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 		return
 	}
 	d := &TaskDelivery{State: "missing", Kind: task.Delivery.Kind, Reason: "提案已应用，尚未验证交付文件", CheckedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	remaining := int64(deliveryBaselineReadBytes)
+	invalidMXL := false
 	for _, f := range task.Files {
 		if !proposalMatchesDeliveryFormat(task, d.Kind, f.Path) {
 			d.State = "pending_execution"
@@ -281,13 +284,23 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 			continue
 		}
 		b, err := a.readAppliedProposalLocked(task, f)
-		if err == nil && len(b) > 0 && string(b) == f.Content {
-			d.Artifacts = append(d.Artifacts, proposalDisplayPath(f))
+		if err != nil || len(b) == 0 || string(b) != f.Content {
+			continue
 		}
+		// An exact readback proves the write, not that a binary score is valid.
+		// Use the same bounded format check as linked artifact delivery.
+		if strings.EqualFold(filepath.Ext(f.Path), ".mxl") && !validCompressedMusicXML(bytes.NewReader(b), int64(len(b)), &remaining) {
+			invalidMXL = true
+			continue
+		}
+		d.Artifacts = append(d.Artifacts, proposalDisplayPath(f))
 	}
 	if len(d.Artifacts) > 0 {
 		d.State = "delivered"
 		d.Reason = ""
+	} else if invalidMXL {
+		d.State = "pending_execution"
+		d.Reason = "文件已保存，但未通过压缩 MusicXML 格式验证，尚未交付有效乐谱"
 	} else {
 		d.Reason = "前置源码提案已应用，目标制品尚未执行或验证"
 	}
