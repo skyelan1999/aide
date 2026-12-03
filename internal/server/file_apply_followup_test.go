@@ -342,3 +342,48 @@ func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestFileApplyFollowupStillRequiresTheRequestedArtifact(t *testing.T) {
+	a := testApp(t)
+	provider := newToolProvider(t, []func() (string, []ToolCall){
+		func() (string, []ToolCall) { return "STEP 已生成：[下载](part.step)", nil },
+	})
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+	parent.Prompt = "请生成 STEP 文件"
+	parent.Delivery = &TaskDelivery{State: "pending_approval", Kind: "file"}
+	a.reviewPendingFiles(context.Background(), parent)
+	child := waitFileApplyFollowup(t, a, s, "paused")
+	if child.FileAppliedFrom != parent.ID || !child.CanResume || child.Delivery == nil || child.Delivery.State != "missing" {
+		t.Fatalf("unverified delivery was not paused: status=%s canResume=%v delivery=%+v", child.Status, child.CanResume, child.Delivery)
+	}
+	if _, err := os.Stat(filepath.Join(a.workPath, "part.step")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected artifact state: %v", err)
+	}
+}
+
+func TestFileApplyFollowupCanDeliverANewVerifiedArtifact(t *testing.T) {
+	a := testApp(t)
+	provider := newToolProvider(t, []func() (string, []ToolCall){
+		func() (string, []ToolCall) {
+			// Test delivery lineage and file verification only, not CAD geometry.
+			err := putText(a.workspace, "part.step", []byte("ISO-10303-21;\nEND-ISO-10303-21;\n"))
+			if err != nil {
+				t.Errorf("write fixture artifact: %v", err)
+			}
+			return "STEP 已生成：[下载](part.step)", nil
+		},
+	})
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+	parent.Prompt = "请生成 STEP 文件"
+	parent.Delivery = &TaskDelivery{State: "pending_approval", Kind: "file"}
+	a.reviewPendingFiles(context.Background(), parent)
+	child := waitFileApplyFollowup(t, a, s, "completed")
+	if child.FileAppliedFrom != parent.ID || child.Delivery == nil || child.Delivery.State != "delivered" ||
+		len(child.Delivery.Artifacts) != 1 || child.Delivery.Artifacts[0] != "part.step" {
+		t.Fatalf("new artifact not delivered: status=%s delivery=%+v", child.Status, child.Delivery)
+	}
+}

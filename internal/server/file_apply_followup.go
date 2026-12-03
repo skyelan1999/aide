@@ -128,6 +128,14 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 		AgentToolsSet: true, AgentTools: fileApplyFollowupTools(parent), Steer: make(chan string, 4),
 		Steps: []Step{}, Files: []Change{}, Commands: []string{},
 	}
+	// A verified write may be only a prerequisite. Carry the unresolved
+	// file intent to the delivery gate without changing the follow-up label
+	// or routing native media jobs through this path.
+	if parent.Delivery != nil && parent.Delivery.Kind == "file" && parent.Delivery.State != "delivered" {
+		if prompt := taskMediaPrompt(parent); requiredDeliveryKind(prompt) == "file" {
+			task.MediaPrompt = prompt
+		}
+	}
 	payload, err := json.Marshal(map[string]any{
 		"operation":           "approved_files_applied_and_verified",
 		"sourceRunId":         parent.ID,
