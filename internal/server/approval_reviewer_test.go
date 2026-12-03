@@ -122,3 +122,42 @@ func TestAssistedBasicCommandRecoversAndExecutesOnce(t *testing.T) {
 		t.Fatal("approved directory was not created")
 	}
 }
+
+func TestAssistedExportScriptHandoff(t *testing.T) {
+	for _, tc := range []struct {
+		name, decision, recovery string
+		wantHint                 bool
+	}{
+		{"unverified-script", "manual", exportScriptRecovery, true},
+		{"ordinary-refusal", "manual", "", false},
+		{"unknown-recovery", "manual", "other", false},
+		{"invalid-approval", "approve", exportScriptRecovery, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t)
+			var calls atomic.Int32
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				verdict, _ := json.Marshal(approvalVerdict{Decision: tc.decision, Reason: "审核无法核实导出脚本正文", Recovery: tc.recovery})
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: string(verdict)}}}})
+			}))
+			defer model.Close()
+			a.settings.Model, a.settings.BaseURL = "test", model.URL
+			task := &Task{ID: "export", Prompt: "从结果数据新建 XLSX", AutoReview: true, Status: "running", WorkspaceID: a.wsID()}
+			s := &Session{ID: "export-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+			a.sessions[s.ID] = s
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			result, ran := a.approvedShell(ctx, task, "python3 export.py", 0)
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if tc.name == "ordinary-refusal" && !strings.Contains(result, assistedShellDenied+"审核无法核实导出脚本正文") {
+				t.Fatalf("missing reason for rejected command: %q", result)
+			}
+			if ran || calls.Load() != 1 || len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Status != "declined" ||
+				strings.Contains(result, exportScriptHint) != tc.wantHint || strings.Contains(task.ApprovalReviews[0].Reason, exportScriptHint) != tc.wantHint {
+				t.Fatalf("unexpected shell result %q, receipts %+v", result, task.ApprovalReviews)
+			}
+		})
+	}
+}

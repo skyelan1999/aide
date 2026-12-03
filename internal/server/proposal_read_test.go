@@ -91,3 +91,48 @@ func TestReadProposalScopeAndPaging(t *testing.T) {
 		t.Fatal("workspace switch accepted")
 	}
 }
+
+func TestReadProposalReviewTimingTracksReturnedCurrentCandidates(t *testing.T) {
+	a, old, current := proposalReadFixture(t)
+	current.Status = "running"
+	current.Files = []Change{{Path: "new.txt", Content: "ready"}}
+	for _, args := range []map[string]any{{"limit": float64(1)}, {"path": "new.txt"}} {
+		receipt := proposalReadJSON(t, a, current, args)
+		if timing, _ := receipt["reviewTiming"].(string); !strings.Contains(timing, "finish the current response") {
+			t.Fatalf("missing handoff on current candidate: %v", receipt)
+		}
+	}
+	for _, args := range []map[string]any{{"offset": float64(1)}, {"runId": old.ID, "path": "draft.py"}} {
+		if _, ok := proposalReadJSON(t, a, current, args)["reviewTiming"]; ok {
+			t.Fatal("a historical candidate was presented as pending in this response")
+		}
+	}
+	current.Files[0].Applied = true
+	if _, ok := proposalReadJSON(t, a, current, map[string]any{"path": "new.txt"})["reviewTiming"]; ok {
+		t.Fatal("applied file requested a second review")
+	}
+}
+
+func TestReadProposalDeclineReasonBoundToReviewedGroup(t *testing.T) {
+	a, old, current := proposalReadFixture(t)
+	old.Status, old.ApprovalState = "failed", "manual"
+	old.ApprovalReviews = []ApprovalReview{{Kind: "files", Status: "declined", Workspace: old.WorkspaceID, Reason: "scope unclear", Fingerprint: approvalFingerprint(approvalFilesFingerprint(old.Files))}}
+	if !recoverSessionAtStartup(a.sessions["own"]) || old.ApprovalState != "declined" {
+		t.Fatal("verified terminal rejection was lost on restart")
+	}
+	get := func() map[string]any {
+		return proposalReadJSON(t, a, current, map[string]any{})["deniedFileReviewByRun"].(map[string]any)
+	}
+	if get()[old.ID] != "scope unclear" {
+		t.Fatal("missing matching file verdict")
+	}
+	old.Files[0].Content += "changed"
+	if len(get()) != 0 {
+		t.Fatal("stale reason attached to a changed batch")
+	}
+	old.Files = append(old.Files, Change{Source: "other", Path: "notes.txt"})
+	old.ApprovalReviews[0].Fingerprint = approvalFingerprint(approvalFilesFingerprint(old.Files))
+	if len(get()) != 0 {
+		t.Fatal("verdict from another source exposed")
+	}
+}

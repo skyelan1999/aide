@@ -39,7 +39,7 @@ type deliveryFileBefore struct {
 
 func deliveryFileType(p string) bool {
 	switch strings.ToLower(filepath.Ext(p)) {
-	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".tif", ".tiff", ".avif", ".mp4", ".mp3", ".wav", ".pdf", ".docx", ".xlsx", ".pptx", ".dxf", ".stl", ".step", ".stp", ".zip":
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".tif", ".tiff", ".avif", ".mp4", ".mp3", ".wav", ".pdf", ".docx", ".xlsx", ".pptx", ".dxf", ".stl", ".step", ".stp", ".zip", ".mxl":
 		return true
 	}
 	return false

@@ -1,0 +1,54 @@
+{
+  "id": "1094",
+  "request": "修复旧 XLS 工作簿读取，在 Aide 复测食品样本题",
+  "baseline": "f87a4f9a055c5af386b6003bd2023af89f7ec6c7",
+  "initial_status": "",
+  "acceptance": [
+    "旧工作簿按地址读取保存的单元格值，共用原分页和工作区权限",
+    "旧工作簿写操作被拒",
+    "真实 Aide 会话读取两张原表并交付评分"
+  ],
+  "scope": [
+    "office_document_read 的 XLS 只读支持与运行依赖"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现 BIFF 工作簿在扩展名分派阶段被拒绝",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用工作区来源、锁、快照、页长及版本哈希，离线内置 xlrd 2.0.2",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "只读原始单元格与公式缓存，禁用旧格式写入",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "TestOfficeLegacyWorkbook 和 TestOfficeDocument 系列通过 Go race",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "工具说明标明旧格式只读及公式缓存语义",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}

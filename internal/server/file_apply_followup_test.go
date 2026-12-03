@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -216,7 +217,7 @@ func TestFileApplyFollowupDoesNotRunForDeniedStaleFailedOrManualApply(t *testing
 
 func TestFileApplyFollowupAssistedApprovalDoesNotCarryOverToTestCommand(t *testing.T) {
 	a := testApp(t)
-	var reviewerRequests, continuationRequests atomic.Int32
+	var reviewerRequests, continuationRequests, commandReviews atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Messages []Message `json:"messages"`
@@ -238,7 +239,15 @@ func TestFileApplyFollowupAssistedApprovalDoesNotCarryOverToTestCommand(t *testi
 				reviewerRequests.Add(1)
 				out.Content = `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"exact authorized file"}`
 			} else {
-				out.Content = "Fixture subject"
+				if strings.Contains(in.Messages[0].Content, "独立的操作审批员") {
+					commandReviews.Add(1)
+					if !strings.Contains(in.Messages[1].Content, "Create saved.txt") {
+						t.Error("missing original authorization")
+					}
+					out.Content = `{"decision":"manual","risk":"high","authorized":false,"reason":"outside task"}`
+				} else {
+					out.Content = "Fixture subject"
+				}
 			}
 		} else {
 			switch continuationRequests.Add(1) {
@@ -263,27 +272,73 @@ func TestFileApplyFollowupAssistedApprovalDoesNotCarryOverToTestCommand(t *testi
 	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
 	s, original := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
 	a.reviewPendingFiles(context.Background(), original)
-	paused := waitFileApplyFollowup(t, a, s, "awaiting_clarification")
-	if paused.ApprovalState != "manual" || paused.AutoReview || continuationRequests.Load() < 1 || reviewerRequests.Load() != 1 {
-		t.Fatalf("a follow-up shell command did not stay in normal explicit approval: %#v (%d/%d)", paused.ApprovalState, reviewerRequests.Load(), continuationRequests.Load())
-	}
-	if _, err := os.Stat(filepath.Join(a.workPath, "unauthorized.txt")); !os.IsNotExist(err) {
-		t.Fatalf("unapproved follow-up wrote: %v", err)
-	}
-	var question struct {
-		QuestionID    string `json:"questionId"`
-		ApprovalRound string `json:"approvalRound"`
-	}
-	if err := json.Unmarshal(paused.PendingQuestion, &question); err != nil {
-		t.Fatal(err)
-	}
-	route := "/api/sessions/" + s.ID + "/runs/" + paused.ID + "/answer"
-	requireStatus(t, request(a, "POST", route, map[string]any{"answer": "拒绝", "questionId": question.QuestionID, "round": question.ApprovalRound}), 200)
-	waitFileApplyFollowup(t, a, s, "completed")
-	if continuationRequests.Load() < 2 || reviewerRequests.Load() != 1 {
-		t.Fatalf("unexpected follow-up request count: %d/%d", continuationRequests.Load(), reviewerRequests.Load())
+	child := waitFileApplyFollowup(t, a, s, "completed")
+	if !child.AutoReview || continuationRequests.Load() < 2 || reviewerRequests.Load() != 1 || commandReviews.Load() != 1 {
+		t.Fatalf("fresh reviews: files %d commands %d", reviewerRequests.Load(), commandReviews.Load())
 	}
 	if _, err := os.Stat(filepath.Join(a.workPath, "unauthorized.txt")); !os.IsNotExist(err) {
 		t.Fatalf("declined command wrote: %v", err)
+	}
+}
+
+func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
+	a := testApp(t)
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	script := "import os, sys\nif sys.argv[1] == 'isolated':\n assert os.getcwd() not in sys.path and os.path.abspath('runtime') not in sys.path\nprint(__name__, sys.argv[1])\n"
+	f := Change{Path: "job.py", Content: script, Applied: true}
+	parent.Applied, parent.Files, parent.FileApplyFollowupID = true, []Change{f}, "child"
+	child := &Task{ID: "child", FileAppliedFrom: parent.ID, AutoReview: true, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev}
+	s.Runs = append(s.Runs, child)
+	filename := filepath.Join(a.workPath, "job.py")
+	if err := os.WriteFile(filename, []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
+	e, cmd := a.followupScriptLocked(child, "python3 job.py ok")
+	if e == nil || e.Source != script || e.SHA256 != hash([]byte(script)) {
+		t.Fatal("missing approval evidence")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("requires python3")
+	}
+	run := func() (string, error) {
+		c := exec.Command("sh", "-c", cmd)
+		c.Dir = a.workPath
+		b, e := c.CombinedOutput()
+		return string(b), e
+	}
+	if out, err := run(); err != nil || strings.TrimSpace(out) != "__main__ ok" {
+		t.Fatalf("approved: %s %v", out, err)
+	}
+	isolated, checked := a.followupScriptLocked(child, "PYTHONPATH=runtime python3 -I -B job.py isolated")
+	if isolated == nil || !isolated.IsolatedImports {
+		t.Fatal("missing isolated-import evidence")
+	}
+	check := exec.Command("sh", "-c", checked)
+	check.Dir = a.workPath
+	if out, err := check.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "__main__ isolated" {
+		t.Fatalf("isolated: %s %v", out, err)
+	}
+	parent.AgentRoot = a.snapshotAgentRootLocked()
+	child.AgentRoot = parent.AgentRoot
+	for _, from := range []string{parent.ID, ""} {
+		if from == "" {
+			child.WorkspaceRev++
+		}
+		child.FileAppliedFrom = from
+		ev, checked := a.followupScriptLocked(child, "PYTHONPATH=runtime python3 -B job.py ok")
+		if ev == nil || ev.SHA256 != e.SHA256 || !strings.HasPrefix(checked, "PYTHONPATH=runtime python3 -B -I -c ") {
+			t.Fatal("missing pinned bytecode-disabled invocation")
+		}
+	}
+	if err := os.WriteFile(filename, []byte("print('replacement')"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err == nil || !strings.Contains(out, "reviewed script changed") {
+		t.Fatalf("changed: %s %v", out, err)
+	}
+	for _, raw := range []string{"python3 job.py ok", "python3 job.py && pwd", "cd ../elsewhere && python3 job.py", "python3 /etc/job.py"} {
+		if e, c := a.followupScriptLocked(child, raw); e != nil || c != raw {
+			t.Errorf("unexpected evidence for %s", raw)
+		}
 	}
 }

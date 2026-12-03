@@ -40,9 +40,13 @@ type officeDocumentRequest struct {
 	Offset    int              `json:"offset"`
 }
 
-func (a *App) officeDocumentArea(in officeDocumentRequest) (knowledgeArea, error) {
-	if safePath(in.Path) != nil || !officeStructuredExtension(path.Ext(in.Path)) {
+func (a *App) officeDocumentArea(in officeDocumentRequest, write bool) (knowledgeArea, error) {
+	ext := strings.ToLower(path.Ext(in.Path))
+	if safePath(in.Path) != nil || (!officeStructuredExtension(ext) && ext != ".xls") {
 		return knowledgeArea{}, errors.New("Office 文件路径无效或为备份文件")
+	}
+	if write && ext == ".xls" {
+		return knowledgeArea{}, errors.New("旧版 XLS 工作簿仅支持读取")
 	}
 	return a.knowledgeViewerArea(in.Root, in.Source, in.Origin, in.Workspace)
 }
@@ -173,7 +177,7 @@ func (a *App) officeDocumentRead(ctx context.Context, ar knowledgeArea, in offic
 		return nil, errors.New("Office 解析结果无效")
 	}
 	out["hash"] = hex.EncodeToString(checksum.Sum(nil))
-	out["readOnly"] = in.ReadOnly || in.Origin != "" || !officeAreaWritable(ar)
+	out["readOnly"] = ext == ".xls" || in.ReadOnly || in.Origin != "" || !officeAreaWritable(ar)
 	out["path"] = in.Path
 	if err := a.checkOfficeDocumentRead(ctx, ar, ai, expectedWorkspace, generation); err != nil {
 		return nil, err
@@ -185,7 +189,7 @@ func (a *App) officeDocumentRead(ctx context.Context, ar knowledgeArea, in offic
 // AI additionally requires a current task and AI-visible source. It cannot use
 // a viewer token or a writable reference to bypass those checks.
 func (a *App) officeDocumentOperation(ctx context.Context, in officeDocumentRequest, write, ai bool, expectedWorkspace string) (map[string]any, error) {
-	ar, e := a.officeDocumentArea(in)
+	ar, e := a.officeDocumentArea(in, write)
 	if e != nil {
 		return nil, e
 	}

@@ -257,3 +257,68 @@ func TestEmptyLengthRecoveryDoesNotBlindRetryDifferentProviderError(t *testing.T
 		t.Fatalf("lost recoverable context: status=%s messages=%d", task.OutputLimitRecovery, len(task.CheckpointMessages))
 	}
 }
+
+func TestFlashHighRecoveryOutputBudget(t *testing.T) {
+	cfg := Settings{Model: "deepseek-flash", ReasoningEffort: "high"}
+	input := []Message{{Role: "user", Content: "test"}}
+	n := estimateProviderPromptTokens(input, nil)
+	for _, tc := range []struct {
+		profile             string
+		budget, space, want int
+	}{
+		{"default", 8192, 60000, 32768}, {"default", 8192, 10000, 10000}, {"default", 8192, 8192, 8192},
+		{"precise", 8192, 60000, 8192}, {"custom", 8192, 60000, 8192}, {"default", 4096, 60000, 4096},
+	} {
+		if got := recoveryMaxTokens(cfg, tc.profile, tc.budget, n+tc.space, input, nil); got != tc.want {
+			t.Fatalf("profile=%s budget=%d space=%d got=%d want=%d", tc.profile, tc.budget, tc.space, got, tc.want)
+		}
+	}
+	cfg.ReasoningEffort = "off"
+	if got := recoveryMaxTokens(cfg, "default", 8192, 65536, input, nil); got != 8192 {
+		t.Fatal(got)
+	}
+}
+
+func TestFlashHighEmptyLengthRetriesWithLargerBudget(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+			Stream    bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if !body.Stream {
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "fixture"}}}})
+			return
+		}
+		round := n.Add(1)
+		want := 8192
+		if round == 2 {
+			want = 32768
+		}
+		if body.MaxTokens != want {
+			t.Errorf("request %d max_tokens=%d want=%d", round, body.MaxTokens, want)
+		}
+		switch round {
+		case 1:
+			sseRaw(w, w.(http.Flusher), `{"choices":[{"delta":{},"finish_reason":"length"}]}`)
+		case 2:
+			outputLimitSSECalls(w, []ToolCall{readCall("list_files", `{"path":"."}`)})
+		default:
+			sseRaw(w, w.(http.Flusher), `{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}`)
+		}
+	}))
+	defer srv.Close()
+	a := testApp(t)
+	cfg := Settings{BaseURL: srv.URL, Model: "deepseek-flash", ReasoningEffort: "high"}
+	a.settings.Models = []ModelRef{{ID: cfg.Model, ContextWindow: 65536}}
+	task := &Task{ID: newID(), Mode: "chat", Profile: "default", Status: "running", Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 4)}
+	registerHarnessFixtureTask(t, a, task)
+	out, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: "list files"}}, ProfileParams{MaxTokens: 8192}, nil, task, map[string]Change{}, 0)
+	if err != nil || out != "done" || n.Load() < 3 {
+		t.Fatalf("out=%q requests=%d err=%v", out, n.Load(), err)
+	}
+}

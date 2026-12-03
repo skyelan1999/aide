@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -239,5 +240,223 @@ func TestManualApplyRefreshesPendingDocumentReceipt(t *testing.T) {
 	}
 	if len(task.Steps) != 1 || !strings.Contains(task.Steps[0].Content, "读回一致") || strings.Contains(task.Steps[0].Content, "尚未全部应用") {
 		t.Fatalf("manual application left stale receipt: %+v", task.Steps)
+	}
+}
+
+func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
+	const approve = `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"requested local edit"}`
+	for _, tc := range []struct {
+		name, first, second string
+		calls               int32
+		applied             bool
+	}{
+		{"truncated", "", approve, 2, true},
+		{"invalid-twice", "{", "{", 2, false},
+		{"reject", `{"decision":"reject","reason":"out of scope","risk":"high"}`, approve, 1, false},
+		{"outside", `{"decision":"approve","reason":"outside","risk":"low","authorized":true,"withinWorkspace":false}`, approve, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t)
+			task := &Task{ID: "file-review", Prompt: "Create example.txt in the workspace", Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID(), Files: []Change{{Path: "example.txt", Content: "example"}}}
+			s := &Session{ID: "file-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+			a.sessions[s.ID] = s
+			var n atomic.Int32
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				text := tc.first
+				if n.Add(1) > 1 {
+					text = tc.second
+				}
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"finish_reason": "length", "message": Message{Role: "assistant", Content: text}}}})
+			}))
+			defer model.Close()
+			a.settings.Model, a.settings.BaseURL = "test", model.URL
+			a.reviewPendingFiles(context.Background(), task)
+			b, err := os.ReadFile(filepath.Join(a.workPath, "example.txt"))
+			if n.Load() != tc.calls || task.Applied != tc.applied || len(task.ApprovalReviews) != 1 {
+				t.Fatalf("calls %d, applied %v, receipts %d", n.Load(), task.Applied, len(task.ApprovalReviews))
+			}
+			if tc.applied {
+				if err != nil || string(b) != "example" || task.ApprovalReviews[0].Risk != "low" {
+					t.Fatalf("file or receipt mismatch: %q %v %+v", b, err, task.ApprovalReviews[0])
+				}
+			} else if !os.IsNotExist(err) || task.ApprovalReviews[0].Status != "declined" {
+				t.Fatalf("file was not declined: %v %+v", err, task.ApprovalReviews[0])
+			}
+		})
+	}
+}
+
+func TestAssistedReviewRehydratesLargeWorkspacePreview(t *testing.T) {
+	a := testApp(t)
+	original := strings.Repeat("<n/>", 5900) + "old ending"
+	after := strings.TrimSuffix(original, "old ending") + "new ending"
+	path := "large.xml"
+	if err := os.WriteFile(filepath.Join(a.workPath, path), []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	task := &Task{ID: "large-review", Prompt: "Update large.xml ending", Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID()}
+	a.rememberWorkspaceRead(task, path, []byte(original))
+	f := task.readSnapshots[path]
+	f.Content = after
+	task.Files = []Change{f}
+	session := &Session{ID: "large-owner", Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[session.ID] = session
+	var checked atomic.Bool
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Messages []Message }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) < 2 {
+			t.Error("missing reviewer input")
+			return
+		}
+		var input struct{ Files []Change }
+		text := request.Messages[1].Content
+		if len(text) > 64000 || json.Unmarshal([]byte(text), &input) != nil || len(input.Files) != 1 ||
+			input.Files[0].Before != original || input.Files[0].Content != after || input.Files[0].BaseHash != hash([]byte(original)) {
+			t.Error("incomplete or oversized independent review evidence")
+		}
+		checked.Store(true)
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"exact authorized update"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.BaseURL, a.settings.Model = model.URL, "test"
+	a.reviewPendingFiles(context.Background(), task)
+	if !checked.Load() || task.ApprovalState != "recommended" || task.Applied {
+		t.Fatalf("expected independent review and normal application gate, got %s", task.ApprovalState)
+	}
+	// Change the bytes beyond the retained prefix, after the recommendation.
+	if err := os.WriteFile(filepath.Join(a.workPath, path), []byte(original+" changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a.applyRecommendedFiles(session.ID, task.ID, task.approvalGeneration)
+	b, err := os.ReadFile(filepath.Join(a.workPath, path))
+	if err != nil || string(b) != original+" changed" || task.Applied {
+		t.Fatal("overwrote a stale base")
+	}
+}
+
+func TestAssistedPreviewRequiresExactPrefixAndHash(t *testing.T) {
+	a := testApp(t)
+	original := strings.Repeat("a", maxReadSnapshotPreview-1) + "语尾"
+	p := "split.txt"
+	if err := os.WriteFile(filepath.Join(a.workPath, p), []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	preview := workspaceReadPreview([]byte(original), int64(len(original)))
+	base := hash([]byte(original))
+	for _, tc := range []struct {
+		before, digest string
+		valid          bool
+	}{
+		{preview, base, true}, {string([]rune(preview)), base, true},
+		{"b" + preview[1:], base, false}, {preview, hash([]byte("other")), false},
+		{strings.TrimSuffix(preview, readSnapshotTruncated), base, false},
+	} {
+		f, ok := a.prepareAssistedLocalProposalLocked(Change{Path: p, BaseHash: tc.digest, Before: tc.before})
+		if ok != tc.valid || ok && f.Before != original {
+			t.Fatalf("unexpected preparation: %t, want %t", ok, tc.valid)
+		}
+	}
+}
+
+func TestAssistedFileReviewRetainsTextSizeLimit(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "large-input", Prompt: "Create large.xml", Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID(), Files: []Change{{Path: "large.xml", Content: strings.Repeat("<n/>", 16001)}}}
+	s := &Session{ID: "owner", Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[s.ID] = s
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("oversized proposal reached the reviewer") }))
+	defer model.Close()
+	a.settings.BaseURL, a.settings.Model = model.URL, "test"
+	a.reviewPendingFiles(context.Background(), task)
+	if task.Applied || len(task.ApprovalReviews) != 1 || !strings.Contains(task.ApprovalReviews[0].Reason, "限额") {
+		t.Fatal("oversized proposal was not held for manual review")
+	}
+}
+
+func TestFileReviewBatchesPreserveScopeAndRequireEveryVerdict(t *testing.T) {
+	for _, decline := range []bool{false, true} {
+		a := testApp(t)
+		prompt := "Create a.txt and b.txt following job/instruction.md"
+		task := &Task{ID: "batch", Prompt: prompt, Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID(), Files: []Change{{Path: "a.txt", Content: strings.Repeat("<甲>", 7000)}, {Path: "b.txt", Content: strings.Repeat("<乙>", 7000)}}, readSnapshots: map[string]Change{}}
+		doc := "Create two test files."
+		task.readSnapshots["job/instruction.md"] = Change{Path: "job/instruction.md", Before: doc, BaseHash: hash([]byte(doc))}
+		session := &Session{ID: "owner", Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: prompt}}}
+		a.sessions[session.ID] = session
+		n := 0
+		m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct{ Messages []Message }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			input := body.Messages[len(body.Messages)-1].Content
+			var v struct {
+				UserRequest             string
+				Files                   []Change
+				ReferencedTaskDocuments map[string]string
+				ExecutionIntent         approvalExecutionIntent
+			}
+			if err := json.Unmarshal([]byte(input), &v); err != nil || len(input) > 64000 || len(v.Files) != 1 || !strings.Contains(v.UserRequest, prompt) || v.ReferencedTaskDocuments["job/instruction.md"] != doc || len(v.ExecutionIntent.Targets) != 2 || n >= 2 || v.Files[0].Content != task.Files[n].Content {
+				t.Error("incomplete review evidence")
+				return
+			}
+			for _, f := range task.Files {
+				if _, err := os.Stat(filepath.Join(a.workPath, f.Path)); !os.IsNotExist(err) {
+					t.Error("early apply")
+				}
+			}
+			n++
+			verdict := `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"eligible"}`
+			if decline && n == 2 {
+				verdict = `{"decision":"manual","risk":"medium","reason":"needs more context"}`
+			}
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: verdict}}}})
+		}))
+		a.settings.BaseURL, a.settings.Model = m.URL, "test"
+		a.reviewPendingFiles(context.Background(), task)
+		m.Close()
+		if n != 2 || len(task.ApprovalReviews) != 1 || !strings.Contains(task.ApprovalReviews[0].Reason, "2/2") || (!decline) != (task.ApprovalState == "recommended") {
+			t.Fatalf("wrong aggregate: %d %+v", n, task.ApprovalReviews)
+		}
+	}
+}
+
+func TestFileReviewBatchesShowDependencyInAnotherBatch(t *testing.T) {
+	files := []Change{
+		{Path: "evaluate.py", Before: strings.Repeat("a", 24000), Content: "from metrics import compute_metrics\n" + strings.Repeat("#", 14000)},
+		{Path: "metrics.py", Before: strings.Repeat("b", 24000), Content: "def compute_metrics(): pass\n" + strings.Repeat("#", 14000)},
+	}
+	payloads, err := fileReviewBatches("Update evaluator", "/workspace", "workspace-write", "local", nil, files)
+	if err != nil || len(payloads) != 2 {
+		t.Fatalf("batches=%d err=%v", len(payloads), err)
+	}
+	for i, p := range payloads {
+		var in struct{ Files, RelatedProposedFiles []Change }
+		if len(p) > 64000 || json.Unmarshal([]byte(p), &in) != nil || len(in.Files) != 1 || len(in.RelatedProposedFiles) != 1 {
+			t.Fatal("incomplete batch")
+		}
+		if in.Files[0] != files[i] || in.RelatedProposedFiles[0].Content != files[1-i].Content || in.RelatedProposedFiles[0].Path != files[1-i].Path {
+			t.Fatal("wrong after-image or incomplete full review")
+		}
+	}
+}
+
+func TestFileReviewBatchesSharedLinesPreserveBothVersions(t *testing.T) {
+	common := strings.Repeat("公共文本 <&>\n", 1600)
+	before := common + "before\n" + common
+	after := common + "after\n" + common
+	change := Change{Path: "file.py", Before: before, Content: after, BaseHash: hash([]byte(before))}
+	got, err := fileReviewBatches("review file.py", "/workspace", "local", "local", nil, []Change{change})
+	if err != nil || len(got) != 1 || len(got[0]) > 64000 {
+		t.Fatalf("lossless review did not fit: %v", err)
+	}
+	var payload struct {
+		Files []struct{ CommonPrefix, Before, Content, CommonSuffix, BaseHash string }
+	}
+	if err := json.Unmarshal([]byte(got[0]), &payload); err != nil || len(payload.Files) != 1 {
+		t.Fatal("invalid review payload")
+	}
+	file := payload.Files[0]
+	if file.CommonPrefix+file.Before+file.CommonSuffix != before || file.CommonPrefix+file.Content+file.CommonSuffix != after || file.BaseHash != change.BaseHash {
+		t.Fatal("missing original, candidate, or version identity")
 	}
 }

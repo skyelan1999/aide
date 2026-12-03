@@ -125,7 +125,9 @@ func sessionCatalogueMetadata(s *Session) *Session {
 				view.Status = "cancelled"
 			}
 		}
-		view.ApprovalState = "manual"
+		if task.Status != "failed" || task.ApprovalState != "declined" {
+			view.ApprovalState = "manual"
+		}
 		m.Runs = append(m.Runs, view)
 	}
 	return m
@@ -164,7 +166,12 @@ func recoverSessionAtStartup(s *Session) bool {
 		if task == nil {
 			continue
 		}
-		if task.ApprovalState != "" && task.ApprovalState != "manual" {
+		if declinedFileReview(task) != nil {
+			if task.ApprovalState != "declined" {
+				task.ApprovalState = "declined"
+				changed = true
+			}
+		} else if task.ApprovalState != "" && task.ApprovalState != "manual" {
 			task.ApprovalState = "manual"
 			changed = true
 		}
