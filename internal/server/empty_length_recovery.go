@@ -38,7 +38,8 @@ func recoveryMaxTokens(cfg Settings, profile string, budget, window int, message
 	if cfg.Model != "deepseek-flash" || cfg.ReasoningEffort != "high" || profile != "default" || budget != maxTokensDefault {
 		return budget
 	}
-	available := window - estimateProviderPromptTokens(messages, tools)
+	// Count the same provider-specific history that will go on the wire.
+	available := window - estimateProviderRequestPromptTokens(cfg, messages, tools)
 	return max(budget, min(4*maxTokensDefault, available))
 }
 

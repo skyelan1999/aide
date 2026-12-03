@@ -279,6 +279,41 @@ func TestFlashHighRecoveryOutputBudget(t *testing.T) {
 	}
 }
 
+func TestFlashHighRecoveryAccountsForReplayedReasoning(t *testing.T) {
+	cfg := Settings{BaseURL: "https://api.deepseek.com/v1", Model: "deepseek-flash", ReasoningEffort: "high"}
+	reason := &deepSeekReasoning{Model: cfg.Model, Text: strings.Repeat("synthetic reasoning ", 1400)}
+	input := []Message{{Role: "user", Content: "fixture"}, {Role: "assistant", Content: "earlier result", DeepSeekReasoning: reason}, {Role: "user", Content: outputLimitNudge}}
+	tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "fixture"}}}
+	base := estimateProviderPromptTokens(input, tools)
+	const remaining = 9000
+	window := base + deepSeekReasoningTokens(reason) + remaining
+	got := recoveryMaxTokens(cfg, "default", maxTokensDefault, window, input, tools)
+	wire, err := json.Marshal(buildChatBody(cfg, input, ProfileParams{MaxTokens: got}, tools, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		MaxTokens int `json:"max_tokens"`
+		Messages  []struct {
+			Reasoning string `json:"reasoning_content"`
+		}
+	}
+	if err := json.Unmarshal(wire, &request); err != nil {
+		t.Fatal(err)
+	}
+	if len(request.Messages) != len(input) || request.Messages[1].Reasoning != reason.Text || request.MaxTokens != remaining {
+		t.Fatalf("recovery request max_tokens=%d, want %d with retained reasoning on wire", request.MaxTokens, remaining)
+	}
+	if got := recoveryMaxTokens(cfg, "custom", maxTokensDefault, window, input, tools); got != maxTokensDefault {
+		t.Fatalf("custom request max_tokens=%d, want %d", got, maxTokensDefault)
+	}
+	cfg.BaseURL = "https://proxy.example/v1"
+	want := min(4*maxTokensDefault, window-base)
+	if got := recoveryMaxTokens(cfg, "default", maxTokensDefault, window, input, tools); got != want {
+		t.Fatalf("proxy does not replay reasoning: max_tokens=%d, want %d", got, want)
+	}
+}
+
 func TestFlashHighEmptyLengthRetriesWithLargerBudget(t *testing.T) {
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
