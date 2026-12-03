@@ -43,6 +43,8 @@ if ($RecycleBootstrapCache) {
         $proc = Start-Process -FilePath $cli.Path -ArgumentList $pruneArguments -NoNewWindow -PassThru -ErrorAction Stop
         $stage = 'prune wait'
         try {
+            # Windows PowerShell otherwise loses ExitCode after the process exits.
+            [void]$proc.Handle
             if (-not $proc.WaitForExit(45000)) {
                 Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue
                 Write-Host '[Aide] Bootstrap cache cleanup timed out; the compiled launcher is retained.'
