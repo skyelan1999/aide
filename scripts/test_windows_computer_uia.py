@@ -25,7 +25,7 @@ def main():
             'if errorlevel 1 exit /b 1\ncl /nologo /utf-8 /std:c++17 /EHsc /DUNICODE /D_UNICODE '
             '/I"' + str(ROOT / 'native/windows-launcher') + '" '
             '"' + str(ROOT / 'scripts/fixtures/windows_computer_uia.cpp') + '" '
-            '/Fe:"' + str(binary) + '" /link ole32.lib oleaut32.lib uuid.lib uiautomationcore.lib user32.lib gdi32.lib gdiplus.lib bcrypt.lib crypt32.lib ws2_32.lib\n'
+            '/Fe:"' + str(binary) + '" /link ole32.lib oleaut32.lib uuid.lib uiautomationcore.lib user32.lib gdi32.lib gdiplus.lib bcrypt.lib crypt32.lib ws2_32.lib winhttp.lib shell32.lib advapi32.lib\n'
             'if errorlevel 1 exit /b 1\n"' + str(binary) + '"\n', encoding='utf-8')
         subprocess.run(['cmd.exe', '/d', '/c', str(command)], check=True, cwd=folder, timeout=90)
     print('PASS Windows UIA smoke: editable value/button found; password value excluded')

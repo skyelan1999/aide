@@ -48,3 +48,10 @@ python scripts/agent-route.py verify quick
 `Windows Desktop Check` 只做验证，不调用 Delivery 或发布 Release：Linux 分别交叉编译 AMD64/ARM64；Windows runner 用单独测试 EXE 和合成 localhost TLS 服务，实际检查 WebView2 窗口、应用内新标签、共享存储、沙箱 MessagePort、插件页原生桥隔离、未保存关闭取消及下载取消。测试 EXE 不编译进产品；测试不读真实账户、启动 Docker 或发起真实 Hello 注册/签名。合成界面不等于 Compare/ProfessionalProject 真正功能或用户设备验收。
 
 精确通过/未执行项、源码与构建证据见 [任务记录](../tasks/windows-desktop-20261103.json)。Windows Hello 硬件签名、用户环境完整 build/start 和实际插件操作仍须在对应 Windows 设备验证，不能用跨编译或隔离窗口测试替代。
+
+
+### 前台操作、控件读取与离线听写
+
+Windows 原生电脑控制可以对已批准的前台窗口执行拖拽、滚动等操作，验证进程和窗口身份，输入串行执行，不允许后台控制。只读 UI Automation 检查受前台窗口、授权范围及节点数限制，不返回密码控件的内容。虚拟指针仅提示已批准操作，不授予额外权限。
+
+Windows 本机听写须在活动工作台发起，并且每次会话明确确认后才开启麦克风。识别由系统 SAPI 及本机语言组件处理；Aide 不上传音频、不回退到云服务。切换、隐藏、最小化或关闭窗口会取消。自动化包含独立原生夹具和 200% 缩放模拟；真实桌面、真实麦克风及代表性应用仍需在 Windows 上验收。
