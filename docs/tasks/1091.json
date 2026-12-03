@@ -1,0 +1,54 @@
+{
+  "id": "1091",
+  "request": "导出脚本正文无法核实且辅助审批拒绝时，给出纯数据与单独导出建议",
+  "baseline": "0bf78f162723b6852498db5e339cf583a740cb05",
+  "initial_status": "",
+  "acceptance": [
+    "导出脚本不可核实时，执行端和审批记录都提供纯数据交接建议",
+    "普通拒绝、无效批准或未知建议不触发导出提示",
+    "更新后的服务可运行独立评测"
+  ],
+  "scope": [
+    "Shell 会话辅助审批回执与导出指导"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "passed",
+      "summary": "关联 #1091",
+      "evidence": []
+    },
+    "design": {
+      "status": "passed",
+      "summary": "使用可选的审核原因分类，由后端生成固定提示",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "passed",
+      "summary": "在本轮拒绝回执与 Shell 工具返回中提供建议",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}

@@ -210,7 +210,7 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	}
 	a.mu.Unlock()
 	if !approved {
-		a.rejectAssistedAutoApproval(task, round, gen)
+		a.rejectAssistedAutoApproval(task, round, gen, false)
 	}
 	if session != nil {
 		a.broadcastSessionsChanged(session.ID)

@@ -117,7 +117,7 @@ func TestSessionAssistedAutoDeclinesWithoutHuman(t *testing.T) {
 	task.answerRound, task.approvalGeneration = 2, 3
 	session := &Session{ID: "assisted", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{task}}
 	a.sessions[session.ID] = session
-	a.rejectAssistedAutoApproval(task, 2, 3)
+	a.rejectAssistedAutoApproval(task, 2, 3, false)
 	select {
 	case answer := <-task.AnswerCh:
 		if answer != "拒绝" {

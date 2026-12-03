@@ -12,6 +12,7 @@ type approvalVerdict struct {
 	WithinWorkspace bool   `json:"withinWorkspace"`
 	Authorized      bool   `json:"authorized"`
 	Reason          string `json:"reason"`
+	Recovery        string `json:"recovery,omitempty"`
 }
 
 // Retry empty/format recovery once, never retry an explicit manual verdict

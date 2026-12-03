@@ -155,7 +155,11 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	}
 	if !readOnlyAllowed(command) && !remembered {
 		q, _ := json.Marshal(map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)})
-		if a.awaitUserAnswer(ctx, task, q) != "确认" {
+		switch a.awaitUserAnswer(ctx, task, q) {
+		case "确认":
+		case exportScriptDenied:
+			return exportScriptDenied, false
+		default:
 			return "用户未批准执行该命令；命令没有运行。", false
 		}
 	}
