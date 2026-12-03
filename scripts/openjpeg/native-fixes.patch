@@ -1,5 +1,5 @@
 diff --git a/src/bin/common/color.c b/src/bin/common/color.c
-index e4924a15..1a13b0c1 100644
+index e4924a1..1a13b0c 100644
 --- a/src/bin/common/color.c
 +++ b/src/bin/common/color.c
 @@ -1097,79 +1097,39 @@ void color_cmyk_to_rgb(opj_image_t *image)
@@ -113,7 +113,7 @@ index e4924a15..1a13b0c1 100644
 -
  }/* color_esycc_to_rgb() */
 diff --git a/src/lib/openjp2/cio.h b/src/lib/openjp2/cio.h
-index 7caee30a..12c545b1 100644
+index 7caee30..12c545b 100644
 --- a/src/lib/openjp2/cio.h
 +++ b/src/lib/openjp2/cio.h
 @@ -313,6 +313,8 @@ OPJ_OFF_T opj_stream_skip(opj_stream_private_t * p_stream, OPJ_OFF_T p_size,
@@ -126,7 +126,7 @@ index 7caee30a..12c545b1 100644
  
  /**
 diff --git a/src/lib/openjp2/ht_dec.c b/src/lib/openjp2/ht_dec.c
-index 2984f560..8cfc64f3 100644
+index 2984f56..8cfc64f 100644
 --- a/src/lib/openjp2/ht_dec.c
 +++ b/src/lib/openjp2/ht_dec.c
 @@ -2617,6 +2617,10 @@ OPJ_BOOL opj_t1_ht_decode_cblk(opj_t1_t *t1,
@@ -174,7 +174,7 @@ index 2984f560..8cfc64f3 100644
                                      dp[3 * stride] |= ((cwd & 1) << 31) | val;
                                      cwd >>= 1;
 diff --git a/src/lib/openjp2/j2k.c b/src/lib/openjp2/j2k.c
-index 0d5e6572..15a6b071 100644
+index 0d5e657..d49cbe4 100644
 --- a/src/lib/openjp2/j2k.c
 +++ b/src/lib/openjp2/j2k.c
 @@ -1457,7 +1457,7 @@ static void  opj_j2k_read_int16_to_float(const void * p_src_data,
@@ -407,8 +407,20 @@ index 0d5e6572..15a6b071 100644
              /* Add the marker to the codestream index*/
              if (OPJ_FALSE == opj_j2k_add_tlmarker(p_j2k->m_current_tile_number,
                                                    p_j2k->cstr_index,
+@@ -10201,8 +10259,9 @@ OPJ_BOOL opj_j2k_decode_tile(opj_j2k_t * p_j2k,
+         } else if (l_current_marker != J2K_MS_SOT) {
+             if (opj_stream_get_number_byte_left(p_stream) == 0) {
+                 p_j2k->m_specific_param.m_decoder.m_state = J2K_STATE_NEOC;
+-                opj_event_msg(p_manager, EVT_WARNING, "Stream does not end with EOC\n");
+-                return OPJ_TRUE;
++                opj_event_msg(p_manager, p_j2k->m_cp.strict ? EVT_ERROR : EVT_WARNING,
++                              "Stream does not end with EOC\n");
++                return p_j2k->m_cp.strict ? OPJ_FALSE : OPJ_TRUE;
+             }
+             opj_event_msg(p_manager, EVT_ERROR, "Stream too short, expected SOT\n");
+             return OPJ_FALSE;
 diff --git a/src/lib/openjp2/j2k.h b/src/lib/openjp2/j2k.h
-index bcf70a41..f9645ed6 100644
+index bcf70a4..f9645ed 100644
 --- a/src/lib/openjp2/j2k.h
 +++ b/src/lib/openjp2/j2k.h
 @@ -206,6 +206,7 @@ typedef struct opj_tccp {
@@ -435,8 +447,90 @@ index bcf70a41..f9645ed6 100644
      /** to tell the tile part length */
      OPJ_UINT32 m_sot_length;
      /** Only tiles index in the correct range will be decoded.*/
+diff --git a/src/lib/openjp2/jp2.c b/src/lib/openjp2/jp2.c
+index 3d16d10..4d5cc92 100644
+--- a/src/lib/openjp2/jp2.c
++++ b/src/lib/openjp2/jp2.c
+@@ -2285,27 +2285,36 @@ static OPJ_BOOL opj_jp2_read_header_procedure(opj_jp2_t *jp2,
+         return OPJ_FALSE;
+     }
+ 
+-    while (opj_jp2_read_boxhdr(&box, &l_nb_bytes_read, stream, p_manager)) {
+-        /* is it the codestream box ? */
++    for (;;) {
++        if (!opj_jp2_read_boxhdr(&box, &l_nb_bytes_read, stream, p_manager)) {
++            /* Only EOF before reading any bytes of the next box is clean,
++             * and only after finding the codestream. An incomplete or
++             * unsupported extended header has already consumed bytes. */
++            if (l_nb_bytes_read == UINT32_MAX &&
++                    (jp2->jp2_state & JP2_STATE_CODESTREAM) &&
++                    (!stream->m_user_data_length ||
++                     opj_stream_get_number_byte_left(stream) == 0)) {
++                break;
++            }
++            opj_event_msg(p_manager, EVT_ERROR, "Invalid or incomplete JP2 box header\n");
++            opj_free(l_current_data);
++            return OPJ_FALSE;
++        }
++
++        if (box.length < l_nb_bytes_read) {
++            opj_event_msg(p_manager, EVT_ERROR, "invalid box size %u (%x)\n", box.length,
++                          box.type);
++            opj_free(l_current_data);
++            return OPJ_FALSE;
++        }
++
+         if (box.type == JP2_JP2C) {
+             if (jp2->jp2_state & JP2_STATE_HEADER) {
+                 jp2->jp2_state |= JP2_STATE_CODESTREAM;
+                 opj_free(l_current_data);
+                 return OPJ_TRUE;
+-            } else {
+-                opj_event_msg(p_manager, EVT_ERROR, "bad placed jpeg codestream\n");
+-                opj_free(l_current_data);
+-                return OPJ_FALSE;
+             }
+-        } else if (box.length == 0) {
+-            opj_event_msg(p_manager, EVT_ERROR, "Cannot handle box of undefined sizes\n");
+-            opj_free(l_current_data);
+-            return OPJ_FALSE;
+-        }
+-        /* testcase 1851.pdf.SIGSEGV.ce9.948 */
+-        else if (box.length < l_nb_bytes_read) {
+-            opj_event_msg(p_manager, EVT_ERROR, "invalid box size %d (%x)\n", box.length,
+-                          box.type);
++            opj_event_msg(p_manager, EVT_ERROR, "bad placed jpeg codestream\n");
+             opj_free(l_current_data);
+             return OPJ_FALSE;
+         }
+@@ -2711,6 +2720,12 @@ static OPJ_BOOL opj_jp2_read_jp2h(opj_jp2_t *jp2,
+         return OPJ_FALSE;
+     }
+ 
++    /* T.800 I.5.3: one and only one top-level JP2 Header box. */
++    if (jp2->has_jp2h) {
++        opj_event_msg(p_manager, EVT_ERROR, "Duplicate JP2 Header box\n");
++        return OPJ_FALSE;
++    }
++
+     jp2->jp2_img_state = JP2_IMG_STATE_NONE;
+ 
+     /* iterate while remaining data */
+@@ -2729,6 +2744,12 @@ static OPJ_BOOL opj_jp2_read_jp2h(opj_jp2_t *jp2,
+             return OPJ_FALSE;
+         }
+ 
++        /* JP2 Header boxes cannot be children of another JP2 Header. */
++        if (box.type == JP2_JP2H) {
++            opj_event_msg(p_manager, EVT_ERROR, "Nested JP2 Header box\n");
++            return OPJ_FALSE;
++        }
++
+         l_current_handler = opj_jp2_img_find_handler(box.type);
+         l_current_data_size = box.length - l_box_size;
+         p_header_data += l_box_size;
 diff --git a/src/lib/openjp2/openjpeg.c b/src/lib/openjp2/openjpeg.c
-index 382d8f4f..0eae819a 100644
+index 382d8f4..0eae819 100644
 --- a/src/lib/openjp2/openjpeg.c
 +++ b/src/lib/openjp2/openjpeg.c
 @@ -86,6 +86,168 @@ OPJ_BOOL OPJ_CALLCONV opj_set_error_handler(opj_codec_t * p_codec,
@@ -609,7 +703,7 @@ index 382d8f4f..0eae819a 100644
  
  static OPJ_SIZE_T opj_read_from_file(void * p_buffer, OPJ_SIZE_T p_nb_bytes,
 diff --git a/src/lib/openjp2/openjpeg.h b/src/lib/openjp2/openjpeg.h
-index fe2f1ee0..3f04ba16 100644
+index fe2f1ee..3f04ba1 100644
 --- a/src/lib/openjp2/openjpeg.h
 +++ b/src/lib/openjp2/openjpeg.h
 @@ -613,6 +613,11 @@ typedef struct opj_dparameters {
@@ -635,7 +729,7 @@ index fe2f1ee0..3f04ba16 100644
  ==========================================================
     event manager functions definitions
 diff --git a/src/lib/openjp2/opj_malloc.c b/src/lib/openjp2/opj_malloc.c
-index dca91bfc..df0c219e 100644
+index dca91bf..df0c219 100644
 --- a/src/lib/openjp2/opj_malloc.c
 +++ b/src/lib/openjp2/opj_malloc.c
 @@ -40,6 +40,44 @@
@@ -684,7 +778,7 @@ index dca91bfc..df0c219e 100644
  {
      void* ptr;
 diff --git a/src/lib/openjp2/t1.c b/src/lib/openjp2/t1.c
-index 98dce47f..38b07ffe 100644
+index 98dce47..48c5487 100644
 --- a/src/lib/openjp2/t1.c
 +++ b/src/lib/openjp2/t1.c
 @@ -1340,7 +1340,7 @@ static void opj_t1_enc_clnpass(
@@ -745,8 +839,69 @@ index 98dce47f..38b07ffe 100644
                  break;
              }
  
+@@ -2147,34 +2151,37 @@ static OPJ_BOOL opj_t1_decode_cblk(opj_t1_t *t1,
+         }
+ 
+         opq_mqc_finish_dec(mqc);
+-    }
+ 
+-    if (check_pterm) {
+-        if (mqc->bp + 2 < mqc->end) {
+-            if (p_manager_mutex) {
+-                opj_mutex_lock(p_manager_mutex);
+-            }
+-            opj_event_msg(p_manager, EVT_WARNING,
+-                          "PTERM check failure: %d remaining bytes in code block (%d used / %d)\n",
+-                          (int)(mqc->end - mqc->bp) - 2,
+-                          (int)(mqc->bp - mqc->start),
+-                          (int)(mqc->end - mqc->start));
+-            if (p_manager_mutex) {
+-                opj_mutex_unlock(p_manager_mutex);
+-            }
+-        } else if (mqc->end_of_byte_stream_counter > 2) {
+-            if (p_manager_mutex) {
+-                opj_mutex_lock(p_manager_mutex);
+-            }
+-            opj_event_msg(p_manager, EVT_WARNING,
+-                          "PTERM check failure: %d synthesized 0xFF markers read\n",
+-                          mqc->end_of_byte_stream_counter);
+-            if (p_manager_mutex) {
+-                opj_mutex_unlock(p_manager_mutex);
++        /* Each MQ segment owns a separate decoder state. RAW bypass
++         * segments do not use MQ arithmetic termination. */
++        if (check_pterm && type == T1_TYPE_MQ) {
++            if (mqc->bp < mqc->end && mqc->end - mqc->bp > 2) {
++                if (p_manager_mutex) {
++                    opj_mutex_lock(p_manager_mutex);
++                }
++                opj_event_msg(p_manager, EVT_WARNING,
++                              "PTERM check failure: %d remaining bytes in code block (%d used / %d)\n",
++                              (int)(mqc->end - mqc->bp) - 2,
++                              (int)(mqc->bp - mqc->start),
++                              (int)(mqc->end - mqc->start));
++                if (p_manager_mutex) {
++                    opj_mutex_unlock(p_manager_mutex);
++                }
++            } else if (mqc->end_of_byte_stream_counter > 2) {
++                if (p_manager_mutex) {
++                    opj_mutex_lock(p_manager_mutex);
++                }
++                opj_event_msg(p_manager, EVT_WARNING,
++                              "PTERM check failure: %d synthesized 0xFF markers read\n",
++                              mqc->end_of_byte_stream_counter);
++                if (p_manager_mutex) {
++                    opj_mutex_unlock(p_manager_mutex);
++                }
+             }
+         }
+     }
+ 
++
+     /* Restore original t1->data is needed */
+     if (cblk->decoded_data) {
+         t1->data = original_t1_data;
 diff --git a/src/lib/openjp2/t2.c b/src/lib/openjp2/t2.c
-index 4e8cf601..89998074 100644
+index 4e8cf60..8999807 100644
 --- a/src/lib/openjp2/t2.c
 +++ b/src/lib/openjp2/t2.c
 @@ -1684,7 +1684,9 @@ static OPJ_BOOL opj_t2_init_seg(opj_tcd_cblk_dec_t* cblk,
@@ -761,7 +916,7 @@ index 4e8cf601..89998074 100644
      } else if (cblksty & J2K_CCP_CBLKSTY_LAZY) {
          if (first) {
 diff --git a/src/lib/openjp2/tcd.c b/src/lib/openjp2/tcd.c
-index 5d466fb4..c33df5dd 100644
+index 5d466fb..6f37df8 100644
 --- a/src/lib/openjp2/tcd.c
 +++ b/src/lib/openjp2/tcd.c
 @@ -1107,9 +1107,8 @@ static INLINE OPJ_BOOL opj_tcd_init_tile(opj_tcd_t *p_tcd, OPJ_UINT32 p_tile_no,
@@ -788,7 +943,25 @@ index 5d466fb4..c33df5dd 100644
                              opj_event_msg(manager, EVT_ERROR,
                                            "Not enough memory for current precinct codeblock element\n");
                              return OPJ_FALSE;
-@@ -2207,6 +2205,15 @@ static OPJ_BOOL opj_tcd_mct_decode(opj_tcd_t *p_tcd, opj_event_mgr_t *p_manager)
+@@ -2053,14 +2051,11 @@ static OPJ_BOOL opj_tcd_t1_decode(opj_tcd_t *p_tcd, opj_event_mgr_t *p_manager)
+ 
+     p_manager_mutex = opj_mutex_create();
+ 
+-    /* Only enable PTERM check if we decode all layers */
+-    if (p_tcd->tcp->num_layers_to_decode == p_tcd->tcp->numlayers &&
+-            (l_tccp->cblksty & J2K_CCP_CBLKSTY_PTERM) != 0) {
+-        check_pterm = OPJ_TRUE;
+-    }
+-
+     for (compno = 0; compno < l_tile->numcomps;
+             ++compno, ++l_tile_comp, ++l_tccp) {
++        /* Check only when all layers are decoded and this component uses PTERM. */
++        check_pterm = (p_tcd->tcp->num_layers_to_decode == p_tcd->tcp->numlayers &&
++                       (l_tccp->cblksty & J2K_CCP_CBLKSTY_PTERM) != 0);
+         if (p_tcd->used_component != NULL && !p_tcd->used_component[compno]) {
+             continue;
+         }
+@@ -2207,6 +2202,15 @@ static OPJ_BOOL opj_tcd_mct_decode(opj_tcd_t *p_tcd, opj_event_mgr_t *p_manager)
                  } else {
                      l_data[i] = (OPJ_BYTE*) l_tile_comp->data_win;
                  }
@@ -804,7 +977,7 @@ index 5d466fb4..c33df5dd 100644
                  ++l_tile_comp;
              }
  
-@@ -2319,12 +2326,17 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
+@@ -2319,12 +2323,17 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
              continue;
          }
  
@@ -826,7 +999,7 @@ index 5d466fb4..c33df5dd 100644
                      ++l_current_ptr;
                  }
                  l_current_ptr += l_stride;
-@@ -2332,16 +2344,17 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
+@@ -2332,16 +2341,17 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
          } else {
              for (j = 0; j < l_height; ++j) {
                  for (i = 0; i < l_width; ++i) {
@@ -852,7 +1025,7 @@ index 5d466fb4..c33df5dd 100644
                      ++l_current_ptr;
                  }
 diff --git a/src/lib/openjp2/tgt.c b/src/lib/openjp2/tgt.c
-index 711d753f..c235b39f 100644
+index 711d753..c235b39 100644
 --- a/src/lib/openjp2/tgt.c
 +++ b/src/lib/openjp2/tgt.c
 @@ -244,7 +244,7 @@ void opj_tgt_reset(opj_tgt_tree_t *p_tree)
@@ -864,32 +1037,3 @@ index 711d753f..c235b39f 100644
          l_current_node->low = 0;
          l_current_node->known = 0;
          ++l_current_node;
-diff --git a/src/lib/openjp2/jp2.c b/src/lib/openjp2/jp2.c
---- a/src/lib/openjp2/jp2.c
-+++ b/src/lib/openjp2/jp2.c
-@@ -2711,6 +2711,12 @@
-         return OPJ_FALSE;
-     }
- 
-+    /* T.800 I.5.3: one and only one top-level JP2 Header box. */
-+    if (jp2->has_jp2h) {
-+        opj_event_msg(p_manager, EVT_ERROR, "Duplicate JP2 Header box\n");
-+        return OPJ_FALSE;
-+    }
-+
-     jp2->jp2_img_state = JP2_IMG_STATE_NONE;
- 
-     /* iterate while remaining data */
-@@ -2726,6 +2732,12 @@
-         if (box.length > p_header_size) {
-             opj_event_msg(p_manager, EVT_ERROR,
-                           "Stream error while reading JP2 Header box: box length is inconsistent.\n");
-+            return OPJ_FALSE;
-+        }
-+
-+        /* JP2 Header boxes cannot be children of another JP2 Header. */
-+        if (box.type == JP2_JP2H) {
-+            opj_event_msg(p_manager, EVT_ERROR, "Nested JP2 Header box\n");
-             return OPJ_FALSE;
-         }
- 
