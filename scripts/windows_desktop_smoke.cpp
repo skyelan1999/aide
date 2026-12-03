@@ -142,7 +142,7 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
     if(v.is_null())return;
     if(!v.is_object()||!v.contains("id"))throw std::runtime_error("Native viewer rejected the scoped route from a workbench tab");
     auto view=FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr);
-    if(!view||view==testApp->window||GetWindow(view,GW_OWNER)!=testApp->window||testApp->tabs.size()!=2)throw std::runtime_error("Workbench viewer did not open a separate window");
+    if(!view||view==testApp->window||GetWindow(view,GW_OWNER)!=nullptr||(GetWindowLongPtrW(view,GWL_EXSTYLE)&(WS_EX_APPWINDOW|WS_EX_TOOLWINDOW))!=WS_EX_APPWINDOW||testApp->tabs.size()!=2)throw std::runtime_error("Workbench viewer did not open a separate window");
     results["pluginTabOpenedNativeViewer"]=true;phase=23;
     testApp->active()->web->ExecuteScript(L"AideNativeWorkbenchWindow.close(window.fixturePopupViewer.id)",nullptr);
    });
@@ -168,8 +168,11 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  }
  else if(phase==8&&fs::exists(viewerReceipt)){
    HWND view=FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr);
-   if(!view||view==testApp->window||GetWindow(view,GW_OWNER)!=testApp->window||testApp->tabs.size()!=1)throw std::runtime_error("Viewer is not an independent native window");
+   if(!view||view==testApp->window||GetWindow(view,GW_OWNER)!=nullptr||(GetWindowLongPtrW(view,GWL_EXSTYLE)&(WS_EX_APPWINDOW|WS_EX_TOOLWINDOW))!=WS_EX_APPWINDOW||testApp->tabs.size()!=1)throw std::runtime_error("Viewer is not an independent native window");
    ShowWindow(view,SW_MAXIMIZE);if(!IsZoomed(view))throw std::runtime_error("Viewer is not maximizable");
+   SendMessageW(view,WM_SYSCOMMAND,SC_MINIMIZE,0);if(!IsIconic(view)||IsIconic(testApp->window))throw std::runtime_error("Viewer did not minimize independently");
+   SendMessageW(view,WM_SYSCOMMAND,SC_RESTORE,0);if(IsIconic(view)||!IsWindowVisible(view)||!IsZoomed(view))throw std::runtime_error("Viewer did not restore to the prior maximized state");
+   results["viewerMinimizeRestorePreservesHost"]=true;
    results["viewerNavigatedScopedTLSRoute"]=true;results["viewerNativeWindowMaximizedWithoutNewTab"]=true;
    capture(L"terminal-viewer-native.bmp",view);phase=9;
    testApp->active()->web->ExecuteScript(L"AideNativeWorkbenchWindow.close(window.viewerState.id)",nullptr);

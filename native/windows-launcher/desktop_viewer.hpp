@@ -84,8 +84,8 @@ public:
   RECT bounds{0,0,1280,800};MONITORINFO monitor{};monitor.cbSize=sizeof(monitor);
   if(GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor))bounds=monitor.rcWork;
   const auto width=std::min(1200,int(bounds.right-bounds.left)),height=std::min(850,int(bounds.bottom-bounds.top));
-  auto hwnd=CreateWindowExW(0,viewerClass.c_str(),L"Aide · Terminal Graphics",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
-   bounds.left+(bounds.right-bounds.left-width)/2,bounds.top+(bounds.bottom-bounds.top-height)/2,width,height,owner,nullptr,instance,view.get());
+  auto hwnd=CreateWindowExW(WS_EX_APPWINDOW,viewerClass.c_str(),L"Aide · Terminal Graphics",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+   bounds.left+(bounds.right-bounds.left-width)/2,bounds.top+(bounds.bottom-bounds.top-height)/2,width,height,nullptr,nullptr,instance,view.get());
   if(!hwnd){done(0);return;}
   const auto id=++nextId;views.emplace(id,view);
   auto ready=callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,HRESULT,ICoreWebView2Controller*>([this,view,id,pin,done](HRESULT result,auto* controller){

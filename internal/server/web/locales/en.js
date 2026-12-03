@@ -1462,6 +1462,7 @@ window.aideEnglish = {
     "仅支持 ZIP 文件": "ZIP files only",
     "需要工作目录中的 ZIP 文件": "A ZIP file in the workspace is required",
     "已解压到：": "Extracted to: ",
+    "正在解压…": "Extracting…",
     "正在解压「{0}」…": "Extracting “{0}”…",
     "解压失败：{0}": "Extraction failed: {0}",
     "正在读取压缩包…": "Reading archive…",
