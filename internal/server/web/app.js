@@ -4265,19 +4265,26 @@ function fileIconMarkup(kind) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (glyphs[kind] || glyphs.file) + '</svg>';
 }
 // Keep the original name node intact so inline rename only edits the name.
-function fileEntryName(file, nameSpan) {
+function fileEntryName(file, nameSpan, extractable = false) {
     const metadata = file.unix;
-    if (!metadata || typeof metadata.owner !== 'string' || !metadata.owner || typeof metadata.group !== 'string' || !metadata.group || !/^[dlpscb-][r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-][+@.]?$/.test(metadata.permissions || ''))
+    const hasMetadata = !!metadata && typeof metadata.owner === 'string' && !!metadata.owner && typeof metadata.group === 'string' && !!metadata.group && /^[dlpscb-][r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-][+@.]?$/.test(metadata.permissions || '');
+    if (!hasMetadata && !extractable)
         return nameSpan;
     const label = el('span', 'file-label');
-    const meta = el('small', 'file-unix-meta', metadata.owner + ':' + metadata.group + '  ' + metadata.permissions);
-    meta.title = t('所有者：{0} · 所属组：{1} · 权限：{2}', metadata.owner, metadata.group, metadata.permissions);
-    meta.setAttribute('aria-label', meta.title);
-    label.append(nameSpan, meta);
+    label.append(nameSpan);
+    if (hasMetadata) {
+        const meta = el('small', 'file-unix-meta', metadata.owner + ':' + metadata.group + '  ' + metadata.permissions);
+        meta.title = t('所有者：{0} · 所属组：{1} · 权限：{2}', metadata.owner, metadata.group, metadata.permissions);
+        meta.setAttribute('aria-label', meta.title);
+        label.append(meta);
+    }
+    if (extractable)
+        label.append(el('small', 'file-row-extracting', t('正在解压…')));
     return label;
 }
 function renderFileEntries() {
     const files = state.fileEntries;
+    const extractionTarget = { root: state.root, source: currentFileTarget().source };
     $('files').replaceChildren();
     if (!files.length)
         $('files').append(el('p', 'muted', state.fileSearch.trim() ? t("未找到匹配文件") : t("目录为空")));
@@ -4293,7 +4300,12 @@ function renderFileEntries() {
         const icon = el('span', 'file-icon file-icon-' + iconKind);
         icon.setAttribute('aria-hidden', 'true');
         icon.innerHTML = fileIconMarkup(iconKind);
-        b.append(icon, fileEntryName(file, nameSpan));
+        const extractable = !file.dir && isSupportedArchivePath(file.path);
+        b.append(icon, fileEntryName(file, nameSpan, extractable));
+        if (extractable) {
+            b.dataset.fileExtractKey = fileExtractionKey(extractionTarget, file.path);
+            setFileExtractionRow(b, activeFileExtractions.has(b.dataset.fileExtractKey));
+        }
         if (file.dir)
             b.append(el('small', '', '›'));
         b.title = file.path;
@@ -4638,9 +4650,21 @@ async function addCompareContextMenuItems(menu, before, file, target, selectedPa
     menu.style.top = Math.max(8, Math.min(parseFloat(menu.style.top) || 8, innerHeight - Math.min(menu.offsetHeight, innerHeight - 16) - 8)) + 'px';
 }
 const activeFileExtractions = new Set();
+function fileExtractionKey(target, path) {
+    return JSON.stringify([state.config?.workspaceId, target.root, target.source, path]);
+}
+function setFileExtractionRow(row, running) {
+    row.classList.toggle('is-extracting', running);
+}
+function syncFileExtractionRows(key, running) {
+    $('files').querySelectorAll('[data-file-extract-key]').forEach(row => {
+        if (row.dataset.fileExtractKey === key)
+            setFileExtractionRow(row, running);
+    });
+}
 async function extractFileEntry(file, target) {
     const workspace = state.config?.workspaceId;
-    const key = JSON.stringify([workspace, target.root, target.source, file.path]);
+    const key = fileExtractionKey(target, file.path);
     const status = $('file-extract-status');
     const name = file.name || file.path.split('/').at(-1) || file.path;
     const report = (message, phase) => {
@@ -4651,26 +4675,26 @@ async function extractFileEntry(file, target) {
     if (activeFileExtractions.has(key))
         return;
     activeFileExtractions.add(key);
-    status.dataset.task = key;
+    syncFileExtractionRows(key, true);
     report(t('正在解压「{0}」…', name), 'running');
     try {
         const out = await api('/file/extract', { method: 'POST', body: JSON.stringify({ ...target, path: file.path }) });
         if (state.config?.workspaceId !== workspace)
             return;
         const message = t('已解压到：') + out.path;
-        if (status.dataset.task === key)
-            report(message, 'success');
+        report(message, 'success');
         if (state.root === target.root && currentFileTarget().source === target.source) {
             void loadFiles().catch(() => { });
         }
     }
     catch (err) {
-        if (state.config?.workspaceId === workspace && status.dataset.task === key) {
+        if (state.config?.workspaceId === workspace) {
             report(t('解压失败：{0}', err.message || String(err)), 'error');
         }
     }
     finally {
         activeFileExtractions.delete(key);
+        syncFileExtractionRows(key, false);
     }
 }
 function openFileContextMenu(ev, rowBtn, nameSpan, file) {
@@ -4756,6 +4780,10 @@ function openFileContextMenu(ev, rowBtn, nameSpan, file) {
         extract.classList.add('disabled');
         extract.disabled = true;
         extract.title = t('不支持此归档格式');
+    }
+    if (!extract.disabled && activeFileExtractions.has(fileExtractionKey(target, file.path))) {
+        extract.disabled = true;
+        extract.textContent = t('正在解压…');
     }
     download.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); downloadFileEntry(file, !!file.dir, target); };
     copyTo.onclick = (e) => { e.stopPropagation(); closeFileContextMenu(); openFileTransferPicker('copy', selectedPaths, target); };
