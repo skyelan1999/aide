@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -182,5 +183,45 @@ func TestCompleteStreamStopsAfterIdleTimeout(t *testing.T) {
 	case <-closed:
 	case <-time.After(time.Second):
 		t.Fatal("provider request was not cancelled after idle timeout")
+	}
+}
+
+func TestChatStreamWireAndOutputLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		budget, chunks int
+		largeText      bool
+		wantError      string
+	}{
+		{"standard-wire-limit", 8192, 130, false, "wire limit"},
+		{"long-output-budget", 32768, 130, false, ""},
+		{"decoded-output-limit", 32768, 130, true, "decoded output limit"},
+		{"bounded-wire-allowance", 131072, 514, false, "wire limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			padding := strings.Repeat("x", 64<<10)
+			line := `data: {"metadata":"` + padding + `","choices":[{"delta":{"reasoning_content":"x"}}]}` + "\n\n"
+			if tc.largeText {
+				line = `data: {"choices":[{"delta":{"reasoning_content":"` + padding + `"}}]}` + "\n\n"
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for i := 0; i < tc.chunks; i++ {
+					if _, err := io.WriteString(w, line); err != nil {
+						return
+					}
+				}
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer srv.Close()
+			out, _, _, _, err := completeStream(context.Background(), Settings{BaseURL: srv.URL, Model: "test"}, []Message{{Role: "user", Content: "test"}}, ProfileParams{MaxTokens: tc.budget}, nil, nil, nil, nil)
+			if tc.wantError == "" {
+				if err != nil || out != "done" {
+					t.Fatalf("unexpected response: %q %v", out, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("want %s, got %v", tc.wantError, err)
+			}
+		})
 	}
 }

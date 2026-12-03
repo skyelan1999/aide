@@ -192,7 +192,7 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 	session.ApprovalMode = input.Mode
 	pending := []*Task{}
 	for _, task := range session.Runs {
-		task.AutoReview = task.FileAppliedFrom == "" && a.sessionAutoReviewLocked(session, task.AssistantManaged)
+		task.AutoReview = a.sessionAutoReviewLocked(session, task.AssistantManaged) && (task.FileAppliedFrom == "" || session.ApprovalMode == sessionApprovalAssistedAuto)
 		switch task.Status {
 		case "running", "awaiting_approval", "awaiting_clarification", "queued", "paused":
 			task.approvalGeneration++
@@ -340,7 +340,7 @@ func (a *App) autoApplySessionFiles(task *Task) {
 
 // rejectAssistedAutoApproval implements the no-human branch of assisted_auto:
 // an absent, negative, timed-out or uncertain review declines the operation.
-func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uint64) {
+func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uint64, exportHandoff bool, shellDenial string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	session := a.approvalSessionLocked(task)
@@ -351,16 +351,24 @@ func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uin
 		task.Error = "辅助通过审批的拒绝审计写入失败: " + err.Error()
 	}
 	task.ApprovalState = "declined"
+	answer := "拒绝"
+	if shellDenial != "" {
+		answer = assistedShellDenied + truncateRunes(shellDenial, 600)
+	}
 	if len(task.ApprovalReviews) > 0 {
 		receipt := &task.ApprovalReviews[len(task.ApprovalReviews)-1]
 		receipt.Status = "declined"
 		receipt.Reason = strings.TrimSpace(receipt.Reason + "；会话辅助通过模式已自动拒绝，未转人工")
+		if exportHandoff && receipt.Kind == "shell" {
+			receipt.Reason += "。" + exportScriptHint
+			answer = exportScriptDenied
+		}
 	}
 	if err := a.save(session); err != nil {
 		return
 	}
 	select {
-	case task.AnswerCh <- "拒绝":
+	case task.AnswerCh <- answer:
 		task.approvalAnswered = true
 	default:
 	}

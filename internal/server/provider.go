@@ -18,6 +18,12 @@ import (
 
 const providerStreamTimeout = 2 * time.Hour
 const providerStreamIdleTimeout = 3 * time.Minute
+const maxChatDeltaBytes = 8 << 20
+
+// Per-token SSE envelopes can occupy much more space than their decoded delta.
+func chatStreamWireLimit(maxTokens int) int {
+	return min(max(maxTokens, 8<<10), 32<<10) * 1024
+}
 
 type streamIdleWatch struct {
 	activityCh chan struct{}
@@ -661,11 +667,12 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	defer idleWatch.stop()
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20) // 单个 chunk 上限 1 MiB
-	streamBytes := 0
+	wireLimit := chatStreamWireLimit(params.MaxTokens)
+	streamBytes, deltaBytes := 0, 0
 	for scanner.Scan() {
-		streamBytes += len(scanner.Bytes())
-		if streamBytes > 8<<20 {
-			return content.String(), nil, TokenUsage{}, "", errors.New("provider stream exceeds 8 MiB byte limit")
+		streamBytes += len(scanner.Bytes()) + 1
+		if streamBytes > wireLimit {
+			return content.String(), nil, TokenUsage{}, "", fmt.Errorf("provider stream exceeds %d byte wire limit", wireLimit)
 		}
 		select {
 		case <-streamCtx.Done():
@@ -713,6 +720,13 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			continue
 		}
 		delta := chunk.Choices[0].Delta
+		deltaBytes += len(delta.Content) + len(delta.ReasoningContent)
+		for _, tc := range delta.ToolCalls {
+			deltaBytes += len(tc.ID) + len(tc.ProviderCallID) + len(tc.Type) + len(tc.Function.Name) + len(tc.Function.Arguments)
+		}
+		if deltaBytes > maxChatDeltaBytes {
+			return content.String(), nil, TokenUsage{}, "", errors.New("provider stream exceeds 8 MiB decoded output limit")
+		}
 		if fr := chunk.Choices[0].FinishReason; fr != "" {
 			finishReason = fr // 记录最后一个非空 finish_reason，空响应时据此给出可解释原因
 		}

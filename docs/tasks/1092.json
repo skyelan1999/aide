@@ -1,0 +1,54 @@
+{
+  "id": "1092",
+  "request": "多文件独立审批按实际内容分批，改完重跑未通过的食品样本题",
+  "baseline": "6da15df5357b020fa9ae08a51098cc7589d89e11",
+  "initial_status": "",
+  "acceptance": [
+    "完整文件按 UTF-8 JSON 实际字节分批，每批附真实授权及整组目标",
+    "第二批拒绝时第一批不提前落盘",
+    "在更新后的本机服务复测食品样本题并使用原评分器"
+  ],
+  "scope": [
+    "多文件独立审批、审核证据以及对应回归"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "关联 #1092",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "原应用单保持整体，只对完整文件分批审查",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现字节计量、授权与目标证据、逐批决定聚合",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Docker Go 回归通过：TestFileReviewBatchesPreserveScopeAndRequireEveryVerdict 等",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 artifact-execution.md",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本提交后重新编译。",
+  "handoff": ""
+}

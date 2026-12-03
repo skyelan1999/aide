@@ -1,0 +1,66 @@
+{
+  "id": "flash-output-recovery",
+  "request": "修复 #1079 默认高推理续接预算并验证",
+  "baseline": "356cfdf0f93d2e5f2b46d52c62ec3253253f0dca",
+  "initial_status": "",
+  "acceptance": [
+    "默认 Flash 高推理连续空 length 续接时，在模型上下文余量范围内允许扩大输出预算。",
+    "保护自定义配置；普通请求继续沿用配置预算。"
+  ],
+  "scope": [
+    "模型工具循环的有界恢复请求、文档和回归验证。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "实际请求两次耗尽默认 8192 输出预算。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1079"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅恢复请求使用空闲上下文，保持路由、模型、推理强度与审批。",
+      "evidence": [
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "按有效模型、推理和 profile 区分预算。",
+      "evidence": [
+        "internal/server/empty_length_recovery.go",
+        "internal/server/workflow.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "race 下通过 FlashHigh、EmptyLength、ToolLoopEmptyFallback、StreamFailureCheckpointResume 相关用例。模拟服务收到依次为 8192、32768、8192 的实际请求。",
+      "evidence": [
+        "internal/server/empty_length_recovery_test.go"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充预算边界与适用范围。",
+      "evidence": [
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查提交范围和空白差异。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本地验证分支。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本提交。",
+  "handoff": "关联 #1079，独立评分结果另存于本地评测记录。"
+}

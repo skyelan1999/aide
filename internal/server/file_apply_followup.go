@@ -120,6 +120,7 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 	task := &Task{
 		ID: newID(), Mode: "chat", Prompt: "系统续接：已批准文件落盘后的核验与后续工作",
 		Status: "running", Created: time.Now().UTC().Format(time.RFC3339Nano),
+		AutoReview:      session.ApprovalMode == sessionApprovalAssistedAuto,
 		FileAppliedFrom: parent.ID, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev,
 		WorkspaceMode: parent.WorkspaceMode, WorkspaceRemotePath: parent.WorkspaceRemotePath,
 		AgentRoot: parent.AgentRoot, WorktreeID: parent.WorktreeID, Model: parent.Model,

@@ -324,6 +324,7 @@ Additional execution guidance: Use read_proposal to inspect and repair this chat
 
 var builtinTools = append([]any{
 	proposalReadTool,
+	proposalStageTool,
 	imageViewTool,
 	artifactPrepareTool,
 	pluginRoutingTool,
@@ -342,7 +343,7 @@ var builtinTools = append([]any{
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_add_comment", "description": "给 .docx 精确选中的 quote 原文添加原生 Word 批注；支持本地/SSH 工作区及已授权引用；写入需要 RW。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}, "quote": map[string]any{"type": "string", "description": "文档中已存在的原文片段"}, "text": map[string]any{"type": "string", "description": "批注内容"}, "author": map[string]any{"type": "string", "description": "可选，默认 aide"}, "anchorIndex": map[string]any{"type": "integer", "description": "可选：quote 第几次出现（0 起始），默认 0"}}, "required": []string{"path", "quote", "text"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_resolve_comment", "description": "把 .docx 的原生批注标记为已解决（Word 2016+ commentsExtended 格式）。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}, "id": map[string]any{"type": "string", "description": "批注 id（docx_list_comments 返回的 id）"}}, "required": []string{"path", "id"}}}},
 	writeFileTool,
-	map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Execute a shell command in the sandbox. Read-only commands run immediately; commands that may write files, change external state, or use the network pause for explicit user confirmation.", "parameters": map[string]any{"type": "object", "properties": map[string]any{approvalPurposeField: approvalPurposeSchema(), "command": map[string]any{"type": "string"}, "memoryMiB": map[string]any{"type": "integer", "minimum": 128, "maximum": 1536, "description": "Local Linux command RSS budget in MiB, default768. Sampled group/descendant monitor; not a hard cgroup limit. Over-budget commands fail for repair; split heavy CAD workloads rather than retrying unchanged."}}, "required": []string{"command"}}}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Execute a shell command in the sandbox. Read-only commands run immediately; commands that may write files, change external state, or use the network pause for explicit user confirmation.", "parameters": map[string]any{"type": "object", "properties": map[string]any{approvalPurposeField: approvalPurposeSchema(), "command": map[string]any{"type": "string"}, "pythonRuntime": map[string]any{"type": "string", "enum": []string{"pinned"}, "description": "For local assisted approval, run a single previously applied Python entry with the operator's verified pure-Python dependency archive. Use command 'python3 -I -B relative/script.py args'. Disables site startup, project imports and user packages. Fails if no runtime is provisioned."}, "memoryMiB": map[string]any{"type": "integer", "minimum": 128, "maximum": 1536, "description": "Local Linux command RSS budget in MiB, default768. Sampled group/descendant monitor; not a hard cgroup limit. Over-budget commands fail for repair; split heavy CAD workloads rather than retrying unchanged."}}, "required": []string{"command"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "spawn_subagent", "description": "Spawn a sub-agent session to handle an independent subtask. The sub-agent runs in a separate session linked to this one; when it finishes it auto-archives. Returns the sub-session ID and title.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string", "description": "The subtask instruction for the sub-agent"}, "agent": map[string]any{"type": "string", "description": "Optional configured agent name from the catalog"}, "profile": map[string]any{"type": "string", "description": "Optional profile id (default/precise/creative/...) chosen by matching ACTUAL sampling params (temperature/top_p/max_tokens) to the subtask; omit to use defaults"}}}, "required": []string{"task"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "read_skill", "description": "Read an operator-configured Skill by its catalog name. Skill instructions do not grant tool permissions.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}, "required": []string{"name"}}}},
 	workflowInputsTool,
@@ -1068,6 +1069,16 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 			}
 		}
 	}
+	if task.Status == "paused" && task.CanResume && task.OutputLimitRecovery == "" {
+		task.OutputLimitReads = collectOutputLimitReadEvidence(task)
+		// Ordinary resume carries workspace reads only. Reference bindings keep
+		// their own recovery rules and require a new read.
+		for key, evidence := range task.OutputLimitReads {
+			if key != evidence.Path {
+				delete(task.OutputLimitReads, key)
+			}
+		}
+	}
 	a.syncPlanOutcomeLocked(s, task)
 	a.rememberTaskOutputLocked(s, task, answer)
 	if err == nil {
@@ -1204,21 +1215,27 @@ func (a *App) proposalBase(task *Task, p string, versions map[string]Change, roo
 	return v, ok, nil
 }
 
+const readSnapshotTruncated = "\n…（原文件预览截断；应用仍按完整内容哈希校验）"
+
+func workspaceReadPreview(content []byte, totalBytes int64) string {
+	prefix := content[:min(len(content), maxReadSnapshotPreview)]
+	if int64(len(prefix)) < totalBytes {
+		return string(prefix) + readSnapshotTruncated
+	}
+	return string(prefix)
+}
+
 func (a *App) rememberWorkspaceRead(task *Task, p string, content []byte) {
 	if task == nil || safePath(p) != nil || len(content) > 60<<10 {
 		return
 	}
 	p = path.Clean(p)
-	preview := content
-	if len(preview) > maxReadSnapshotPreview {
-		preview = append(append([]byte(nil), preview[:maxReadSnapshotPreview]...), []byte("\n…（原文件预览截断；应用仍按完整内容哈希校验）")...)
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if task.readSnapshots == nil {
 		task.readSnapshots = map[string]Change{}
 	}
-	change := Change{Path: p, BaseHash: hash(content), Before: string(preview)}
+	change := Change{Path: p, BaseHash: hash(content), Before: workspaceReadPreview(content, int64(len(content)))}
 	task.readSnapshots[p] = change
 	delete(task.restoredOutputLimitReads, p)
 }
@@ -1327,7 +1344,7 @@ func (a *App) storeReadSnapshotLocked(task *Task, key, p string, coverage readCo
 	}
 	before := coverage.Preview
 	if coverage.PreviewTruncated {
-		before += "\n…（原文件预览截断；应用仍按完整内容哈希校验）"
+		before += readSnapshotTruncated
 	}
 	task.readSnapshots[key] = Change{Path: p, BaseHash: coverage.Hash, Before: before}
 	delete(task.restoredOutputLimitReads, key)
@@ -1682,8 +1699,8 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		resumed.OutputLimitRecovery = outputLimitResuming
 		resumed.ModelSelection = cloneModelSelection(&choice)
 		resumed.CheckpointMessages = outputLimitInstruction(resumed.CheckpointMessages)
-		a.restoreOutputLimitReadsLocked(&resumed)
 	}
+	a.restoreOutputLimitReadsLocked(&resumed)
 	if recoveryDecision != nil {
 		applyRecoveryContinuation(&resumed, orig.ID, review, recoveryDecision)
 	}
@@ -2680,6 +2697,24 @@ func takeSteer(task *Task) (string, bool) {
 	}
 }
 
+// Empty worker collections report transient queue state. Count a streak of
+// polls separately so productive work can take place between checks.
+type toolRepeatCounts struct {
+	bySignature      map[string]int
+	emptyCollections int
+}
+
+func (c *toolRepeatCounts) observe(call ToolCall, result string) int {
+	if call.Function.Name == "environment_collect_ready" && result == "[]" {
+		c.emptyCollections++
+		return c.emptyCollections
+	}
+	c.emptyCollections = 0
+	signature := call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result
+	c.bySignature[signature]++
+	return c.bySignature[signature]
+}
+
 // toolLoop 与模型交互并执行工具调用（≤10 轮）；写操作只生成提案（P2/P3 原则保留）。
 // 返回最终答复与该步骤的完整对话链（含工具调用与原始结果，R05 证据链跨步骤保留）。
 // 每轮实际发出的请求体以快照记录（R08-04：预览与真实请求的可比证据）。
@@ -2781,7 +2816,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	if environmentPool != nil {
 		environmentPool.toolBudget = maxToolCalls
 	}
-	repeatedCallResults := map[string]int{}
+	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
 	a.mu.Lock()
@@ -2805,6 +2840,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		return out, chain, err
 	}
+	expandRecoveryOutput := lengthRetryUsed
 	for round := 0; round < maxRounds; round++ {
 		// 插话优先：从第二轮起先吸收已到达的插话，长工具链结束后也能立刻生效。
 		// 首轮沿用原有语义，避免把任务开始前预置的输入并进第一次请求。
@@ -2878,18 +2914,25 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		a.mu.Lock()
 		requestWindow := a.modelWindow(cfg.Model)
 		a.mu.Unlock()
+		// Keep the configured budget on ordinary rounds. A retry may use the
+		// unused context space after the original request has already fit.
+		requestParams := params
+		if expandRecoveryOutput {
+			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, tools)
+			expandRecoveryOutput = false
+		}
 		snapshotIndex := -1
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
 			a.mu.Lock()
 			if task.Parallel != nil && hasParallelBriefing(input) {
-				task.Parallel.MainContext = requestContext(input, tools, params.MaxTokens, requestWindow)
+				task.Parallel.MainContext = requestContext(input, tools, requestParams.MaxTokens, requestWindow)
 			}
 			if !task.SnapshotsTruncated && len(task.RequestSnapshots) < 12 {
 				task.RequestSnapshots = append(task.RequestSnapshots, RequestSnapshot{
 					Purpose:   stepName + "#" + fmt.Sprint(round),
 					Model:     cfg.Model,
-					MaxTokens: params.MaxTokens,
+					MaxTokens: requestParams.MaxTokens,
 					Messages:  append([]Message{}, input...),
 					Tools:     tools,
 					Body:      append(json.RawMessage{}, body...),
@@ -2978,7 +3021,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return prose, unissuedTools
 		}
 		requestModel := func() (string, []ToolCall, TokenUsage, string, error) {
-			out, calls, usage, finish, err := completeStream(roundCtx, cfg, input, params, tools, rec, onDelta, onReasoning)
+			out, calls, usage, finish, err := completeStream(roundCtx, cfg, input, requestParams, tools, rec, onDelta, onReasoning)
 			// SSE reports an entirely empty declared call as an empty completion.
 			// Treat it like the equivalent JSON reply at the tool protocol boundary.
 			var empty *emptyCompletionError
@@ -3024,6 +3067,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return false, errors.Join(errDeliveryIncomplete, errors.New(outputLimitPauseMessage))
 			}
 			lengthRetryUsed = true
+			expandRecoveryOutput = true
 			a.publishStream(task.ID, streamEvent{Event: "note", Text: outputLimitRetryNote, Round: round})
 			return true, nil
 		}
@@ -3458,13 +3502,17 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if parallelReadBatch {
 				result = readBatchResults[callIndex]
 			} else {
-				result = a.executeToolCall(context.WithValue(ctx, pluginImageKey{}, imageSink), call, task, versions)
+				toolCtx := context.WithValue(ctx, pluginImageKey{}, imageSink)
+				if call.Function.Name == "submit_file_proposals" && len(calls) == 1 && stepName == "chat" {
+					toolCtx = context.WithValue(toolCtx, proposalStageKey{}, true)
+				}
+				result = a.executeToolCall(toolCtx, call, task, versions)
 				close(hbStop)
 			}
-			signature := call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result
-			repeatedCallResults[signature]++
-			repeats := repeatedCallResults[signature]
-			if repeats >= 3 {
+			repeats := repeatCounts.observe(call, result)
+			if repeats >= 3 && repeatCounts.emptyCollections > 0 {
+				result += "\n\n[系统提示] 连续收取没有就绪的 worker。如果只需等待正在运行的任务，请用 environment_collect_ready(wait=true) 等待下一项结果；如果没有未完成的任务，请继续主任务。"
+			} else if repeats >= 3 {
 				result += fmt.Sprintf("\n\n[系统提示] 相同工具、参数和结果已出现 %d 次；请停止原样重试，复用当前结果，换一种排查方法或向用户说明阻碍。", repeats)
 			}
 			// 失败反馈循环：检测工具是否返回错误结果，连续失败时注入明确提示
@@ -3525,13 +3573,22 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				saveCheckpoint()
 				return "", input, ctx.Err()
 			}
+			if call.Function.Name == "submit_file_proposals" && result == proposalStageReceipt && len(task.Steer) == 0 {
+				if err := a.checkTaskDelivery(task, result); err != nil {
+					return result, input, err
+				}
+				return result, input, nil
+			}
 			if repeats >= 8 && !parallelReadBatch {
 				msg := "同一工具调用的参数与结果已重复 8 次，本步骤已暂停重复探测；请点击「继续」换一种方法，或核查远端路径与命令。"
+				if repeatCounts.emptyCollections > 0 {
+					msg = "连续 8 次收取均无就绪的工作环境，本步骤已暂停空轮询。继续后请检查队列；有未结束任务时，用 environment_collect_ready(wait=true) 等待。"
+				}
 				for _, skipped := range calls[callIndex+1:] {
 					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
 				}
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
-				return msg, input, nil
+				return msg, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 			}
 		}
 		if parallelReadBatch && ctx.Err() != nil {
@@ -5421,6 +5478,13 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	if call.Function.Name == "skill_library" {
 		return a.executeSkillLibrary(ctx, call, task, "")
 	}
+	if call.Function.Name == "submit_file_proposals" {
+		result, err := a.proposalStage(ctx, task, args)
+		if err != nil {
+			return failure(err.Error())
+		}
+		return result
+	}
 	if call.Function.Name == "read_proposal" {
 		result, err := a.readProposal(task, args)
 		if err != nil {
@@ -5792,6 +5856,15 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		raw, _ := json.Marshal(result)
 		return string(raw)
 	case "write_file":
+		content, validContent := args["content"].(string)
+		if _, copyDraft := args["contentFromRead"]; copyDraft {
+			var err error
+			content, err = a.proposalContentFromRead(task, versions, args, wsRoot, mode)
+			if err != nil {
+				return failure(err.Error())
+			}
+			validContent = true
+		}
 		if _, withdraw := args["proposalWithdraw"]; withdraw {
 			result, err := a.withdrawPendingProposal(task, args)
 			if err != nil {
@@ -5806,9 +5879,8 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 			}
 			return result
 		}
-		content, validContent := args["content"].(string)
 		if !validContent {
-			return failure("write_file requires complete string content, proposalPatch or proposalWithdraw")
+			return failure("write_file requires complete string content, contentFromRead, proposalPatch or proposalWithdraw")
 		}
 		pathStr := str("path")
 		var bindingRoot *os.Root
@@ -5833,6 +5905,12 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		resourceCtx, err := shellMemoryBudgetContext(ctx, args["memoryMiB"])
 		if err != nil {
 			return failure(err.Error())
+		}
+		if value, exists := args["pythonRuntime"]; exists {
+			if value != "pinned" {
+				return failure("unsupported Python runtime")
+			}
+			resourceCtx = context.WithValue(resourceCtx, pinnedPythonRuntimeKey{}, true)
 		}
 		result, ok := a.approvedShell(resourceCtx, task, str("command"), 0)
 		if !ok {
@@ -6269,9 +6347,9 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	a.autoDeclineSessionQuestion(task)
 	if task.FileAppliedFrom == "" {
 		go a.autoAnswerFullApproval(task)
-		go a.reviewPendingCommand(task)
 		go a.reviewPendingSurfaceAction(task)
 	}
+	go a.reviewPendingCommand(task)
 	var answer string
 	waitStarted := time.Now()
 	select {

@@ -21,7 +21,7 @@ type artifactPathBefore struct {
 
 var artifactPrepareTool = map[string]any{"type": "function", "function": map[string]any{
 	"name":        "prepare_artifacts",
-	"description": "Before exporting artifact files, record the exact intended local-workspace output paths. This read-only operation captures backend before-state evidence for completion checks when a large workspace's initial scan is incomplete. Call before creating/modifying the outputs. No file is written or approved; unchanged old files never become new delivery. Up to16 paths per call/128 per task. Normal command and write approvals still apply.",
+	"description": "Record intended paths for binary media, Office/PDF, CAD, ZIP, or compressed MusicXML exports before writing them. Source code and plain-text outputs do not need this tool. This read-only operation captures backend before-state evidence for completion checks when a large workspace's initial scan is incomplete. Call before creating/modifying the outputs. No file is written or approved; unchanged old files never become new delivery. Up to16 paths per call/128 per task. Normal command and write approvals still apply.",
 	"parameters": map[string]any{"type": "object", "properties": map[string]any{
 		"paths": map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "items": map[string]any{"type": "string"}},
 	}, "required": []string{"paths"}, "additionalProperties": false},
@@ -72,8 +72,11 @@ func (a *App) prepareArtifacts(ctx context.Context, task *Task, args map[string]
 	seen := map[string]bool{}
 	for _, v := range values {
 		p, ok := v.(string)
-		if !ok || len(p) > 4096 || safePath(p) != nil || !deliveryFileType(p) {
-			return "", errors.New("invalid artifact path or unsupported artifact extension")
+		if !ok || len(p) > 4096 || safePath(p) != nil {
+			return "", errors.New("each artifact path must be a safe, workspace-relative file path")
+		}
+		if !deliveryFileType(p) {
+			return "", fmt.Errorf("prepare_artifacts does not track %q. Use write_file or edit_file directly for source or text proposals. Generated text outputs can be read back after running the approved producer", p)
 		}
 		p = filepath.ToSlash(filepath.Clean(p))
 		if seen[p] {

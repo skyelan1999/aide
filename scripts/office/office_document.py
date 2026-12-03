@@ -6,6 +6,7 @@ text run. Complex field/object/track-change paragraphs are readable, not editabl
 """
 import json
 import re
+from pathlib import Path
 import sys
 import zipfile
 from lxml import etree as ET
@@ -100,37 +101,71 @@ def blocks(archive, kind, read_part):
                    'part': part, 'paragraph': index}, tree, paragraph
 
 
+def xls_cells(book):
+    import xlrd
+    for name in book.sheet_names():
+        sheet = book.sheet_by_name(name)
+        for row in range(sheet.nrows):
+            for col, cell in enumerate(sheet.row(row)):
+                if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+                    continue
+                value = cell.value
+                if cell.ctype == xlrd.XL_CELL_DATE:
+                    value = xlrd.xldate_as_datetime(value, book.datemode).isoformat()
+                elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
+                    value = 'TRUE' if value else 'FALSE'
+                elif cell.ctype == xlrd.XL_CELL_ERROR:
+                    value = xlrd.error_text_from_code.get(value, '#ERROR!')
+                ref = xlrd.cellname(row, col)
+                yield {'id': name + '!' + ref, 'sheet': name, 'cell': ref,
+                       'text': str(value), 'editable': False}
+        book.unload_sheet(name)
+
+
+def write_read_page(items, kind, spec, output):
+    offset = spec.get('offset', 0)
+    if not isinstance(offset, int) or offset < 0 or offset > 100000:
+        raise ValueError('invalid offset')
+    result = []
+    total_chars = 0
+    more = False
+    for number, block in enumerate(items):
+        if number < offset:
+            continue
+        if len(block['text']) > 60000 and not result:
+            block['text'] = block['text'][:60000]
+            block['editable'] = False
+            block['textTruncated'] = True
+        if len(result) >= 200 or total_chars + len(block['text']) > 60000:
+            more = True
+            break
+        result.append(block)
+        total_chars += len(block['text'])
+    data = json.dumps({'format': kind, 'blocks': result, 'offset': offset,
+                       'nextOffset': offset + len(result) if more else None,
+                       'truncated': more}, ensure_ascii=False).encode('utf-8')
+    if len(data) > READ_RESULT_BUDGET:
+        raise ValueError('Office 输出超过结果大小限制')
+    with open(output, 'wb') as f:
+        f.write(data)
+
+
 def execute(operation, source, kind, spec, output):
+    if kind == 'xls' and operation == 'read':
+        if Path(source).stat().st_size > READ_XML_BUDGET:
+            raise ValueError('XLS 工作簿超过读取限制')
+        sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor' / 'xlrd-2.0.2-py2.py3-none-any.whl'))
+        import xlrd
+        with xlrd.open_workbook(source, on_demand=True, ragged_rows=True) as book:
+            write_read_page(xls_cells(book), kind, spec, output)
+        return
     if kind not in ('docx', 'xlsx', 'pptx'):
         raise ValueError('AI structure/edit supports docx, xlsx, pptx; convert legacy/ODF using the editor first')
     with zipfile.ZipFile(source) as archive:
         if operation == 'read':
-            offset = spec.get('offset', 0)
-            if not isinstance(offset, int) or offset < 0 or offset > 100000:
-                raise ValueError('invalid offset')
-            result = []
-            total_chars = 0
-            more = False
             parts = OfficeReadParts(archive)
-            for number, (block, _, _) in enumerate(blocks(archive, kind, parts.read)):
-                if number < offset:
-                    continue
-                if len(block['text']) > 60000 and not result:
-                    block['text'] = block['text'][:60000]
-                    block['editable'] = False
-                    block['textTruncated'] = True
-                if len(result) >= 200 or total_chars + len(block['text']) > 60000:
-                    more = True
-                    break
-                result.append(block)
-                total_chars += len(block['text'])
-            data = json.dumps({'format': kind, 'blocks': result, 'offset': offset,
-                               'nextOffset': offset + len(result) if more else None,
-                               'truncated': more}, ensure_ascii=False).encode('utf-8')
-            if len(data) > READ_RESULT_BUDGET:
-                raise ValueError('Office 输出超过结果大小限制')
-            with open(output, 'wb') as f:
-                f.write(data)
+            write_read_page((block for block, _, _ in blocks(archive, kind, parts.read)),
+                            kind, spec, output)
             return
         changes = spec.get('changes')
         if not isinstance(changes, list) or not 1 <= len(changes) <= 100:

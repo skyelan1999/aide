@@ -32,6 +32,42 @@ func proposalPatchArgs(run *Task, old, next string) map[string]any {
 	}}
 }
 
+func TestContentFromReadProducesReviewedCandidate(t *testing.T) {
+	a, _, _, task := proposalPatchFixture(t)
+	if err := a.workspace.WriteFile("candidate.txt", []byte("proposed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call := func(tool, args string) string {
+		return a.executeToolCall(context.Background(), testToolCall(tool, args), task, nil)
+	}
+	args := `{"path":"draft.py","contentFromRead":"candidate.txt"}`
+	call("write_file", args)
+	if len(task.Files) != 0 {
+		t.Fatal("unread source accepted")
+	}
+	call("read_file", `{"path":"candidate.txt"}`)
+	call("write_file", args)
+	if len(task.Files) != 0 {
+		t.Fatal("unread destination accepted")
+	}
+	call("read_file", `{"path":"draft.py"}`)
+	out := call("write_file", args)
+	if len(task.Files) != 1 || task.Files[0].Content != "proposed" || task.Files[0].BaseHash != hash([]byte("disk before\n")) || task.Files[0].Applied {
+		t.Fatalf("expected a pending, versioned candidate: %s", out)
+	}
+	if err := a.workspace.WriteFile("candidate.txt", []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call("write_file", args)
+	if task.Files[0].Content != "proposed" {
+		t.Fatal("stale source admitted")
+	}
+	disk, err := a.workspace.ReadFile("draft.py")
+	if err != nil || string(disk) != "disk before\n" {
+		t.Fatalf("destination changed: %q %v", disk, err)
+	}
+}
+
 func TestProposalPatchHistoricalCandidatePreservesBaselineAndDisk(t *testing.T) {
 	a, _, old, current := proposalPatchFixture(t)
 	original := old.Files[0]
@@ -223,5 +259,54 @@ func TestProposalPatchNormalApplyRetainsStaleDiskProtection(t *testing.T) {
 				t.Fatal("normal approval failed", response.Code, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestProposalPatchCarryUnchangedDeclinedFile(t *testing.T) {
+	a, _, old, current := proposalPatchFixture(t)
+	args := proposalPatchArgs(old, "one", "two")
+	args["proposalPatch"].(map[string]any)["replacements"] = []any{}
+	if _, err := a.patchPendingProposal(current, args, nil, false); err == nil {
+		t.Fatal("accepted an empty edit without a declined batch")
+	}
+	old.ApprovalState = "declined"
+	if _, err := a.patchPendingProposal(current, args, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	got := current.Files[0]
+	if got.Content != old.Files[0].Content || got.BaseHash != old.Files[0].BaseHash || got.Applied {
+		t.Fatal("unchanged sibling lost its baseline or inherited approval")
+	}
+}
+
+func TestProposalPatchAfterRestartRequiresMatchingRootAndBaseline(t *testing.T) {
+	a, _, old, current := proposalPatchFixture(t)
+	current.WorkspaceMode, old.WorkspaceMode = "local", "local"
+	current.AgentRoot = AgentRoot{ID: current.WorkspaceID, ContainerAbs: "/workspace", DisplayHost: a.workPath}
+	old.AgentRoot = current.AgentRoot
+	old.WorkspaceRev++
+	args := proposalPatchArgs(old, "one", "two")
+	old.AgentRoot.DisplayHost += "-other"
+	if _, err := a.patchPendingProposal(current, args, nil, false); err == nil {
+		t.Fatal("crossed the original root")
+	}
+	old.AgentRoot = current.AgentRoot
+	if sameProposalWorkspace(current, old, "reference") {
+		t.Fatal("rebound reference exposed")
+	}
+	if err := os.WriteFile(filepath.Join(a.workPath, "draft.py"), []byte("newer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.patchPendingProposal(current, args, nil, false); err == nil {
+		t.Fatal("reused stale disk baseline")
+	}
+	if err := os.WriteFile(filepath.Join(a.workPath, "draft.py"), []byte("disk before\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.patchPendingProposal(current, args, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if current.Files[0].Applied || !current.Files[0].NoSymlinks {
+		t.Fatal("rebind bypassed review or bound path checks")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"strings"
 	"unicode/utf8"
@@ -15,11 +16,12 @@ const proposalPatchEditBytes = 64 << 10
 
 var writeFileTool = map[string]any{"type": "function", "function": map[string]any{
 	"name":        "write_file",
-	"description": "Create, revise or withdraw a file proposal, never apply it. Supply exactly one of content, proposalPatch or proposalWithdraw. To revise a pending local workspace candidate, inspect read_proposal then use proposalPatch with its exact SHA256 and ordered literal replacements; oldText must match exactly once. A historical edit creates a current-run candidate retaining its original disk baseline. To retract a rejected unsaved local workspace candidate, use proposalWithdraw with its exact SHA256 and reason; original candidate/tool records are archived, no disk file is deleted or written. runId selects the same-chat/workspace source run; withdrawal from another active/completed run or a batch with any saved/history-pending file is rejected. Normal approval, visibility, editor, binding and disk-version checks remain required for remaining proposals. Existing disk files must first be fully read or attached for content proposals. New documents use source=system-docs or a user-authorized visible writable source; patch/withdraw support workspace only. Do not read pending candidates as disk files. 使用 PjPlan 时，先查询分类并按插件设置生成文件名。",
+	"description": "Create, revise or withdraw a file proposal, never apply it. Supply exactly one of content, contentFromRead, proposalPatch or proposalWithdraw. To revise a pending local workspace candidate, inspect read_proposal then use proposalPatch with its exact SHA256 and ordered literal replacements; oldText must match exactly once. A historical edit creates a current-run candidate retaining its original disk baseline. To retract a rejected unsaved local workspace candidate, use proposalWithdraw with its exact SHA256 and reason; original candidate/tool records are archived, no disk file is deleted or written. runId selects the same-chat/workspace source run; withdrawal from another active/completed run or a batch with any saved/history-pending file is rejected. Normal approval, visibility, editor, binding and disk-version checks remain required for remaining proposals. Existing disk files must first be fully read or attached for content proposals. New documents use source=system-docs or a user-authorized visible writable source; patch/withdraw support workspace only. Do not read pending candidates as disk files. 使用 PjPlan 时，先查询分类并按插件设置生成文件名。",
 	"parameters": map[string]any{"type": "object", "properties": map[string]any{
 		approvalPurposeField: approvalPurposeSchema(),
 		"source":             map[string]any{"type": "string", "description": "system-docs or a visible writable reference ID; omitted means workspace. proposalPatch is workspace-only."},
 		"path":               map[string]any{"type": "string"},
+		"contentFromRead":    map[string]any{"type": "string", "description": "Instead of content, use the exact bytes of a previously fully read or attached local workspace text file (up to 48 KiB). The source hash is rechecked. The destination still needs its own read baseline and normal proposal review. Use for staging a complete draft without reprinting it."},
 		"content":            map[string]any{"type": "string", "description": "Complete content; mutually exclusive with proposalPatch. Empty string explicitly proposes an empty file."},
 		"proposalWithdraw": map[string]any{"type": "object", "properties": map[string]any{
 			"runId":  map[string]any{"type": "string", "description": "Optional same-chat/workspace unsaved source run; default current run."},
@@ -29,12 +31,42 @@ var writeFileTool = map[string]any{"type": "function", "function": map[string]an
 		"proposalPatch": map[string]any{"type": "object", "properties": map[string]any{
 			"runId":  map[string]any{"type": "string", "description": "Optional pending source run in this chat and workspace; default current run."},
 			"sha256": map[string]any{"type": "string", "description": "Exact SHA256 from read_proposal."},
-			"replacements": map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "items": map[string]any{"type": "object", "properties": map[string]any{
+			"replacements": map[string]any{"type": "array", "minItems": 0, "maxItems": 16, "description": "Use an empty array only to include an unchanged file from a paused, interrupted, or declined batch in a new proposal for independent review. Specify the historical runId and exact sha256.", "items": map[string]any{"type": "object", "properties": map[string]any{
 				"oldText": map[string]any{"type": "string"}, "newText": map[string]any{"type": "string"},
 			}, "required": []string{"oldText", "newText"}, "additionalProperties": false}},
 		}, "required": []string{"sha256", "replacements"}, "additionalProperties": false},
 	}, "required": []string{"path"}},
 }}
+
+func (a *App) proposalContentFromRead(task *Task, versions map[string]Change, args map[string]any, root *os.Root, mode string) (string, error) {
+	source, ok := args["contentFromRead"].(string)
+	if !ok || safePath(source) != nil || source != path.Clean(source) || source == "." || root == nil || mode == "ssh" {
+		return "", errors.New("contentFromRead requires a local workspace text path")
+	}
+	for _, key := range []string{"content", "proposalPatch", "proposalWithdraw"} {
+		if _, exists := args[key]; exists {
+			return "", errors.New("contentFromRead must be the only content operation")
+		}
+	}
+	if ref, _ := args["source"].(string); ref != "" {
+		return "", errors.New("contentFromRead is workspace-only")
+	}
+	version, found, err := a.proposalBase(task, source, versions, root)
+	if err != nil || !found || version.BaseHash == "" {
+		return "", errors.New("fully read or attach the draft in this workspace before proposing it")
+	}
+	window, err := readTextWindowWithOpener(source, boundFileOpener(root), 0, 0, true, 0, maxReadToolWindow)
+	if err != nil {
+		return "", err
+	}
+	if window.Hash != version.BaseHash || window.Size != int64(len(window.Content)) || window.TooLarge {
+		return "", errors.New("draft has changed or exceeds the 48 KiB contentFromRead limit")
+	}
+	if err := validateTextContent(window.Content); err != nil {
+		return "", err
+	}
+	return string(window.Content), nil
+}
 
 // patchPendingProposal edits candidate bytes only. Historical candidates retain
 // their original disk baseline; this never manufactures a new disk read receipt.
@@ -71,8 +103,8 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 	}
 	expected = strings.ToLower(expected)
 	edits, ok := patch["replacements"].([]any)
-	if !ok || len(edits) == 0 || len(edits) > 16 {
-		return "", errors.New("proposalPatch requires 1..16 exact replacements")
+	if !ok || len(edits) > 16 {
+		return "", errors.New("proposalPatch requires an array of at most 16 exact replacements")
 	}
 	type replacement struct{ old, new string }
 	replacements := make([]replacement, 0, len(edits))
@@ -122,13 +154,20 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 	}
 	var origin *Task
 	for _, run := range session.Runs {
-		if run.ID == runID && run.WorkspaceID == task.WorkspaceID && run.WorkspaceRev == task.WorkspaceRev {
+		if run.ID == runID && sameProposalWorkspace(task, run, "") {
 			origin = run
 			break
 		}
 	}
 	if origin == nil || origin.Applied {
 		return "", errors.New("pending source run not found in this chat and workspace")
+	}
+	if len(edits) == 0 {
+		inactive := origin.Status == "paused" || origin.Status == "interrupted" ||
+			(origin.Status == "failed" && origin.ApprovalState == "declined")
+		if origin == task || !inactive {
+			return "", errors.New("empty replacements require a previous paused, interrupted or declined batch")
+		}
 	}
 	var source *Change
 	for i := range origin.Files {
@@ -142,6 +181,12 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 	}
 	if hash([]byte(source.Content)) != expected {
 		return "", errors.New("candidate SHA256 changed; inspect the current proposal before editing")
+	}
+	rebound := origin.WorkspaceRev != task.WorkspaceRev
+	if rebound {
+		if err := checkBoundVersion(a.workspace, p, source.BaseHash); err != nil {
+			return "", fmt.Errorf("historical draft disk baseline changed: %w", err)
+		}
 	}
 	index := -1
 	for i := range task.Files {
@@ -164,7 +209,7 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 		}
 	}
 	change := Change{Path: p, Content: content, BaseHash: source.BaseHash, Before: source.Before,
-		NoSymlinks: source.NoSymlinks || bound, ApprovalPurpose: purpose}
+		NoSymlinks: source.NoSymlinks || bound || rebound, ApprovalPurpose: purpose}
 	if index < 0 {
 		task.Files = append(task.Files, change)
 	} else {

@@ -332,3 +332,31 @@ pathlib.Path(sys.argv[-1]).write_text('{"blocks": [{"text": "test data"}]}')
 		t.Fatal("private Office snapshot was not removed", leftover, err)
 	}
 }
+
+func TestOfficeLegacyWorkbookReadOnly(t *testing.T) {
+	useSourceOfficeScripts(t)
+	a := testApp(t)
+	fixture, err := os.ReadFile("testdata/office/legacy.xls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dwgWrite(t, a, "sheet.xls", fixture)
+	in := officeDocumentRequest{Path: "sheet.xls", Offset: 1}
+	result, err := a.officeDocumentOperation(context.Background(), in, false, true, a.wsID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := result["blocks"].([]any)
+	if result["readOnly"] != true || result["hash"] != hash(fixture) || len(blocks) != 2 {
+		t.Fatalf("bad XLS page: %+v", result)
+	}
+	first := blocks[0].(map[string]any)
+	second := blocks[1].(map[string]any)
+	if first["id"] != "校准!B2" || first["text"] != "12.5" || first["editable"] != false || second["id"] != "空白!A2" {
+		t.Fatal(blocks)
+	}
+	in.Hash = hash(fixture)
+	if _, err = a.officeDocumentOperation(context.Background(), in, true, true, a.wsID()); err == nil {
+		t.Fatal("legacy workbook accepted a write")
+	}
+}

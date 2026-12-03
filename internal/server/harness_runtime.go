@@ -145,17 +145,60 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	if err := shellSandboxPolicy(mode, command, remote, false); err != nil {
 		return err.Error(), false
 	}
+	pinned, _ := ctx.Value(pinnedPythonRuntimeKey{}).(bool)
+	if pinned && (!strings.HasPrefix(command, "python3 -I -B ") || remote || mode == "danger-full-access") {
+		return "pinned Python requires a direct python3 -I -B script invocation in a restricted local sandbox", false
+	}
 	remembered := false
-	if !readOnlyAllowed(command) && task.FileAppliedFrom == "" {
+	if !pinned && !readOnlyAllowed(command) && task.FileAppliedFrom == "" {
 		var err error
 		remembered, err = a.approveRememberedShell(task, command, approvalPurposeFromContext(ctx))
 		if err != nil {
 			return "审批记录保存失败，命令未运行: " + err.Error(), false
 		}
 	}
-	if !readOnlyAllowed(command) && !remembered {
-		q, _ := json.Marshal(map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)})
-		if a.awaitUserAnswer(ctx, task, q) != "确认" {
+	if pinned || !readOnlyAllowed(command) && !remembered {
+		a.mu.Lock()
+		script, checkedCommand := a.followupScriptLocked(task, command)
+		a.mu.Unlock()
+		if pinned {
+			if script == nil || !script.IsolatedImports {
+				return "pinned Python requires an unchanged, previously applied entry in this assisted-auto session", false
+			}
+			rt, err := readPinnedPythonRuntime(pythonRuntimeDir)
+			if err != nil {
+				return "pinned Python runtime unavailable: " + err.Error(), false
+			}
+			script.Runtime = rt
+			checkedCommand = pinnedPythonCommand(command, script, pythonRuntimeDir)
+		}
+		reviewCtx := ctx
+		if script != nil {
+			reviewCtx = context.WithValue(ctx, reviewedPythonContextKey{}, script)
+		}
+		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)}
+		if script != nil {
+			question["reviewedEntrySHA256"] = script.SHA256
+			if script.Runtime != nil {
+				question["pinnedPythonRuntime"] = script.Runtime
+			}
+		}
+		q, _ := json.Marshal(question)
+		answer := a.awaitUserAnswer(reviewCtx, task, q)
+		switch answer {
+		case "确认":
+			if script != nil {
+				if reason, bad := shellPathGuard(command, cwd); bad {
+					return reason, false
+				}
+				command = checkedCommand
+			}
+		case exportScriptDenied:
+			return exportScriptDenied, false
+		default:
+			if strings.HasPrefix(answer, assistedShellDenied) {
+				return answer, false
+			}
 			return "用户未批准执行该命令；命令没有运行。", false
 		}
 	}

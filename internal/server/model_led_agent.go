@@ -196,7 +196,14 @@ func (a *App) agentCompletionReview(task *Task) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var b strings.Builder
-	b.WriteString(taskExecutionPolicy(task).CompletionInstruction + "\n")
+	pendingFiles := agentPendingFileApproval(task)
+	instruction := taskExecutionPolicy(task).CompletionInstruction
+	if !pendingFiles || instruction != defaultExecutionPolicy(0).CompletionInstruction {
+		b.WriteString(instruction + "\n")
+	}
+	if pendingFiles {
+		b.WriteString("【文件审批交接自检】本次检查的对象是提案是否已准备好提交独立审批。已有完整候选且下一步依赖落盘时，现在结束本阶段，简述候选与待验证项。审批在响应结束后开始。仅在已发现具体缺项时继续修改；读取旧磁盘版本或轮询待审状态都不能开始审批。\n")
+	}
 	b.WriteString("原用户目标（本轮插话仍按前文生效）：" + boundedEvidenceText(task.Prompt, 8000) + "\n")
 	if task.AgentPlan != nil {
 		p, _ := json.Marshal(task.AgentPlan)
@@ -214,12 +221,14 @@ func (a *App) agentCompletionReview(task *Task) string {
 		}
 		fmt.Fprintf(&b, "工具记录%d %s 参数：%s；返回：%s\n", i+1, use.Tool, boundedEvidenceText(use.Args, 1000), string(result))
 	}
+	if pendingFiles {
+		b.WriteString("待验证事项留给落盘后的阶段。仅报告当前候选和实际验证范围，不得把待审文件称为已交付。")
+		return b.String()
+	}
 	b.WriteString("\n实际来源与参数账本（早期记录仍保留，不以最近16条替代覆盖）：" + researchEvidenceReport(task.ToolUses, task.ResearchFindings) + "\n")
 	b.WriteString("完整结果已在前文；本账本只展示最近16条的摘要，不代表其他资料已读取。\n")
 	b.WriteString("若本轮实际生成了用户要求的文件，请在最终回复中提供相对于当前工作区的 Markdown 文件链接，如 [文件](项目目录/文件.step)，以便系统核查实际新产物；只有反引号文件名或路径不是可核查的交付链接。待审批候选仍不是磁盘文件，不得伪造链接或将其称为已交付。\n")
-	if agentPendingFileApproval(task) {
-		b.WriteString("当前有未完成正常应用的文件候选。完成必要审阅和修正后结束本轮，使系统进入原有文件应用审批；不得运行未应用候选。依赖应用的后续计划保持未完成，审批交接不表示用户总目标已完成。不要仅为反复报告同一应用门禁而重复读取候选或更新计划；候选修订和新增实际操作仍需按证据复核。\n")
-	}
+
 	b.WriteString("不要把本次自检当作新的用户请求。直接面向原用户交付所需结果，不叙述内部审核指令或账本流程。不要重复读取已有成功结果的同一文件来证明自己完成；只有用户要求复核、内容发生变化或现有读取不完整时才再次读取。若计划仍有未交付项，仅有正文写作而没有工具执行也应继续，不要为触发检查而凑调用。若文档/正文或计划尚未交付完，继续追加未完成部分，不要把简短摘要或继续承诺当作最终成果；已交付正文不重复。若确实完成或受阻，按真实结果更新计划状态，再准确报告结果及缺口。")
 	return b.String()
 }
