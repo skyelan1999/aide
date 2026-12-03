@@ -114,6 +114,9 @@ static void layoutCaptures(bool dark){
  // single display. It does not claim physical multi-monitor hardware coverage.
  RECT narrow{};GetWindowRect(app.window,&narrow);SendMessageW(app.window,WM_DPICHANGED,MAKEWPARAM(144,144),reinterpret_cast<LPARAM>(&narrow));compactChromeChecks();
  RedrawWindow(app.window,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);capture(dark?L"compact-dark-150.bmp":L"compact-light-150.bmp");
+ RECT scaled=narrow;scaled.right=scaled.left+MulDiv(narrow.right-narrow.left,192,144);scaled.bottom=scaled.top+MulDiv(narrow.bottom-narrow.top,192,144);
+ SendMessageW(app.window,WM_DPICHANGED,MAKEWPARAM(192,192),reinterpret_cast<LPARAM>(&scaled));compactChromeChecks();
+ RedrawWindow(app.window,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);capture(dark?L"compact-dark-200.bmp":L"compact-light-200.bmp");results["syntheticDpi200Capture"]=true;
  SendMessageW(app.window,WM_DPICHANGED,MAKEWPARAM(dpi,dpi),reinterpret_cast<LPARAM>(&original));for(int i=9;i>=before;i--)TabCtrl_DeleteItem(app.bar,i);TabCtrl_SetCurSel(app.bar,int(app.selected));app.resize();results["narrowOverflowAndSyntheticDpi"]=true;
 }
 static void pollScript(const std::wstring& script,std::function<void(const json&)> done){
