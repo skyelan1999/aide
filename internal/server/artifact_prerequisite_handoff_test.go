@@ -114,3 +114,33 @@ func TestArtifactPrerequisiteMixedFilesOnlyTargetIsDelivered(t *testing.T) {
 		}
 	}
 }
+
+func TestAppliedTextProposalIsNotCompressedMusicXMLDelivery(t *testing.T) {
+	a := testApp(t)
+	const content = "preparation notes, not a compressed score\n"
+	task := &Task{ID: newID(), Mode: "chat", Prompt: "生成 MXL 乐谱", Status: "awaiting_approval",
+		WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision,
+		Files: []Change{{Path: "score.mxl", Content: content}}}
+	registerHarnessFixtureTask(t, a, task)
+	if err := a.prepareTaskDeliveryBaseline(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.checkTaskDelivery(task, "提交待审批文件"); err != nil || task.Delivery == nil || task.Delivery.State != "pending_approval" {
+		t.Fatalf("approval handoff failed: %v %+v", err, task.Delivery)
+	}
+	a.mu.Lock()
+	owner := a.approvalSessionLocked(task)
+	a.mu.Unlock()
+	w := request(a, "POST", "/api/sessions/"+owner.ID+"/runs/"+task.ID+"/apply", map[string]any{"remember": false})
+	requireStatus(t, w, 200)
+	got, err := os.ReadFile(filepath.Join(a.workPath, "score.mxl"))
+	if err != nil || string(got) != content || !task.Applied {
+		t.Fatalf("approved bytes were not saved: %v, applied=%v", err, task.Applied)
+	}
+	if task.Delivery == nil || task.Delivery.State != "pending_execution" || len(task.Delivery.Artifacts) != 0 || task.DeliveryBaseline == nil {
+		t.Fatalf("saved text was mistaken for an MXL score: delivery=%+v", task.Delivery)
+	}
+	if !strings.Contains(task.Delivery.Reason, "MusicXML") {
+		t.Fatalf("missing specific format explanation: %s", task.Delivery.Reason)
+	}
+}

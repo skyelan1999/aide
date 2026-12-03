@@ -450,3 +450,30 @@ done
 		t.Fatalf("source write left staging files: %v %v", entries, err)
 	}
 }
+
+func TestAppliedBoundSourceLeavesRequestedArtifactPendingExecution(t *testing.T) {
+	a := testApp(t)
+	docs := bindProposalDocs(t, a, "docs-A")
+	s, task := documentProposalTask(a)
+	task.Prompt = "生成 STEP 文件"
+	task.WorkspaceRev = a.wsRevision
+	task.Mode = "chat"
+	const source = "# fixture generator; never executed\n"
+	if _, err := proposeDocument(a, task, nil, "build.py", source); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.prepareTaskDeliveryBaseline(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.checkTaskDelivery(task, "源码等待正常应用"); err != nil || task.Delivery == nil || task.Delivery.State != "pending_approval" {
+		t.Fatalf("approval handoff failed: %v %+v", err, task.Delivery)
+	}
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/apply", nil), 200)
+	got, err := os.ReadFile(filepath.Join(docs, "build.py"))
+	if err != nil || string(got) != source || !task.Applied {
+		t.Fatalf("bound source was not saved: %v, applied=%v", err, task.Applied)
+	}
+	if task.Delivery == nil || task.Delivery.State != "pending_execution" || len(task.Delivery.Artifacts) != 0 || task.DeliveryBaseline == nil {
+		t.Fatalf("bound source stayed awaiting approval or was mistaken for STEP: %+v", task.Delivery)
+	}
+}
