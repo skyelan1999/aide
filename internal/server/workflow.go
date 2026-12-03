@@ -970,7 +970,10 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 			}
 		} else {
 			task.Steps[index].Status = "completed"
-			messages = append(chain, Message{Role: "assistant", Content: out})
+			messages = chain
+			if finalDeepSeekReasoning(chain, out) == nil {
+				messages = append(chain, Message{Role: "assistant", Content: out})
+			}
 			task.CheckpointStep = ""
 			task.CheckpointMessages = append([]Message(nil), messages...)
 		}
@@ -1067,6 +1070,15 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 	}
 	a.syncPlanOutcomeLocked(s, task)
 	a.rememberTaskOutputLocked(s, task, answer)
+	if err == nil {
+		if reason := finalDeepSeekReasoning(messages, answer); reason != nil && len(s.Messages) > 0 {
+			last := &s.Messages[len(s.Messages)-1]
+			if last.Role == "assistant" && last.SourceRunID == task.ID &&
+				(last.Content == answer || strings.HasSuffix(last.Content, "\n\n"+answer)) {
+				last.DeepSeekReasoning = reason
+			}
+		}
+	}
 	if task.Parallel != nil && (task.Parallel.Phase == "merging" || task.Parallel.Phase == "fallback" && task.Parallel.MainContext != nil) {
 		if err == nil {
 			task.Parallel.Phase = "completed"
@@ -3133,8 +3145,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		task.ContextAnchor = &ContextUsageAnchor{
 			ContextWindow: requestWindow,
 			Scope:         scope,
-			Usage:         usage, PromptEstimate: estimateProviderPromptTokens(input, tools),
-			CompletionEstimate: contextMessageTokens(Message{Role: "assistant", Content: out, ToolCalls: calls}),
+			Usage:         usage, PromptEstimate: estimateProviderRequestPromptTokens(cfg, input, tools),
+			CompletionEstimate: contextMessageTokens(Message{Role: "assistant", Content: out, ToolCalls: calls}) + deepSeekReasoningTokens(usage.deepSeekReasoning),
 			HeaderFingerprint:  contextHeaderFingerprint(cfg, system, tools),
 			CompactedAt:        compactedAt,
 			SummaryFingerprint: contextSummaryFingerprint(input),
@@ -3168,7 +3180,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			} else if strings.TrimSpace(out) != "" {
 				// 纯正文 length：保留已流式输出内容，让模型接着写（不回退既有流式保留修复）。
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "回答被输出上限截断，正在自动续写…", Round: round})
-				input = append(input, Message{Role: "assistant", Content: out})
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
 				input = append(input, Message{Role: "user", Content: "【系统】你上一段输出因达到单次输出上限被截断。请直接接着上面未完成的内容继续输出，不要重复已写过的部分、不要重新开头。"})
 				saveCheckpoint()
 				continue
@@ -3203,7 +3215,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			case steer := <-task.Steer:
 				// out 为空时不追加空 assistant 消息，避免上下文里出现空白轮次
 				if strings.TrimSpace(out) != "" {
-					input = append(input, Message{Role: "assistant", Content: out})
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
 				}
 				a.mu.Lock()
 				if (requiredDeliveryKind(steer) != "" || mediaStopInstruction(steer) || strings.HasPrefix(strings.TrimSpace(steer), "不要生成")) && task.MediaGeneration == nil {
@@ -3220,7 +3232,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				task.Queue = task.Queue[1:]
 				a.mu.Unlock()
 				if strings.TrimSpace(out) != "" {
-					input = append(input, Message{Role: "assistant", Content: out})
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
 				}
 				a.mu.Lock()
 				if (requiredDeliveryKind(queued) != "" || mediaStopInstruction(queued) || strings.HasPrefix(strings.TrimSpace(queued), "不要生成")) && task.MediaGeneration == nil {
@@ -3238,7 +3250,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				toolNoticeCorrected = true
 				if strings.TrimSpace(out) != "" {
-					input = append(input, Message{Role: "assistant", Content: out})
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
 				}
 				input = append(input, Message{Role: "user", Content: unissuedToolCorrection})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "尚未收到工具调用，正在请求模型使用工具协议…", Round: round})
@@ -3269,14 +3281,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			a.mu.Unlock()
 			if needsReview {
-				input = append(input, Message{Role: "assistant", Content: out}, Message{Role: "user", Content: a.agentCompletionReview(task)})
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: a.agentCompletionReview(task)})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在检查目标、计划与执行证据…", Round: round})
 				saveCheckpoint()
 				continue
 			}
 			if clarificationCorrections == 0 && round+1 < maxRounds && needsClarificationCard(out, tools) {
 				clarificationCorrections++
-				input = append(input, Message{Role: "assistant", Content: out}, Message{Role: "user", Content: clarificationCardCorrection})
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: clarificationCardCorrection})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在将必要问题转为询问卡片…", Round: round})
 				saveCheckpoint()
 				continue
@@ -3286,7 +3298,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return researchContinuationNotCompleted, input, nil
 				}
 				researchContinuations++
-				input = append(input, Message{Role: "assistant", Content: out}, Message{Role: "user", Content: researchContinuationCorrection})
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: researchContinuationCorrection})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在执行已承诺的后续读取…", Round: round})
 				saveCheckpoint()
 				continue
@@ -3299,14 +3311,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return "资料覆盖声明未通过工具证据检查；本轮不支持全篇已读或官方渠道已查尽的结论。实际范围：" + a.researchStatus(task), input, nil
 				}
 				coverageCorrections++
-				input = append(input, Message{Role: "assistant", Content: out}, Message{Role: "user", Content: "【来源覆盖纠正】回复的全篇/查尽结论超出真实工具覆盖。根据以下真实账本补读相关缺页或缩小结论，不需为无关章节凑全篇：" + a.researchStatus(task)})
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: "【来源覆盖纠正】回复的全篇/查尽结论超出真实工具覆盖。根据以下真实账本补读相关缺页或缩小结论，不需为无关章节凑全篇：" + a.researchStatus(task)})
 				saveCheckpoint()
 				continue
 			}
 
 			if environmentPool != nil {
 				if ids := environmentPool.uncollected(); len(ids) > 0 {
-					input = append(input, Message{Role: "assistant", Content: out}, Message{Role: "user", Content: fmt.Sprintf("Runtime receipt: these environment jobs are not yet collected: %q. Call environment_collect with wait=true for each, reconcile results, then complete the user task. Do not claim they completed until collected.", ids)})
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: fmt.Sprintf("Runtime receipt: these environment jobs are not yet collected: %q. Call environment_collect with wait=true for each, reconcile results, then complete the user task. Do not claim they completed until collected.", ids)})
 					continue
 				}
 			}
@@ -3317,6 +3329,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if err := a.checkTaskDelivery(task, out); err != nil {
 					return out, input, err
 				}
+			}
+			if usage.deepSeekReasoning != nil {
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
 			}
 			return out, input, nil
 		}

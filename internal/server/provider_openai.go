@@ -63,6 +63,9 @@ func modelReasoningEfforts(cfg Settings) []string {
 	if modelCapabilityStatus(cfg, "reasoning") == "unsupported" {
 		return []string{"auto"}
 	}
+	if deepSeekChatFamily(cfg) != "" {
+		return []string{"auto", "off", "low", "high", "max"}
+	}
 	if providerUsesOpenAIReasoningEffort(cfg) {
 		return []string{"auto", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 	}
@@ -84,6 +87,16 @@ func modelReasoningEfforts(cfg Settings) []string {
 }
 
 func adaptedReasoningEffort(cfg Settings, effort string) string {
+	if deepSeekChatFamily(cfg) != "" {
+		switch effort {
+		case "minimal":
+			effort = "low"
+		case "medium", "xhigh":
+			effort = "high"
+		case "ultra":
+			effort = "max"
+		}
+	}
 	for _, option := range modelReasoningEfforts(cfg) {
 		if option == effort {
 			return effort
