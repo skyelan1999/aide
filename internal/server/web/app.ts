@@ -1009,8 +1009,16 @@ function adoptSessionIfChanged(s?: any) {
   }
   const next = sessionRevision(s);
   if (next === state.sessionJSON) return false;
+  const priorRuns = state.session?.id === s.id ? state.session?.runs : null;
+  const priorStatuses = new Map((priorRuns || []).map((run: any) => [run.id, run.status]));
+  const statusChanged = (s.runs || []).some((run: any) =>
+    priorStatuses.has(run.id) && priorStatuses.get(run.id) !== run.status);
   state.sessionJSON = next;
   state.session = s;
+  // Detail may learn about completion before the SSE done handler or poll.
+  // Refresh the authoritative full-session summary even if no active run is
+  // left to poll; a detail window alone cannot clear other runs' badges.
+  if (statusChanged) scheduleSessionsRefresh();
   return true;
 }
 function renderLiveTool(runId?: any) {
