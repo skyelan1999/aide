@@ -85,6 +85,7 @@ def check(binary, folder, installation):
         assert 'synthetic-secret' not in result.stdout+result.stderr
         assert log.count('docker:buildx:create')==1,log
         assert log.count('cache:scoped')==1 and log.index('native:host-stop') < log.index('cache:scoped') < log.index('docker:buildx:stop'),(log,result.stdout,result.stderr)
+        assert 'cache cleanup did not finish' not in result.stdout,(log,result.stdout,result.stderr)
         # Repeat with the stale host to exercise reuse of the same owned cache.
         shutil.copy2(folder/'old.exe',root/'aide-launcher.exe');calls.write_text('')
         run(root,'build',args='',env=environment)
