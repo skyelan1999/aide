@@ -87,6 +87,12 @@ jobs:
       - name: Actual Windows atomic state writes, process jobs and stop recovery
         shell: cmd
         run: python scripts/ci/windows_stop_recovery.py
+      - name: Isolated Windows control, read-only accessibility and local speech fixtures
+        shell: cmd
+        run: |
+          python scripts/ci/windows_computer_bridge.py || exit /b 1
+          python scripts/test_windows_computer_uia.py || exit /b 1
+          python scripts/test_windows_speech_bridge.py || exit /b 1
       - name: Actual isolated WebView2 app tabs, sandbox port, dialogs and auth guard
         shell: cmd
         run: python scripts/ci/windows_desktop_ui.py
