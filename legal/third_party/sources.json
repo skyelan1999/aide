@@ -175,5 +175,12 @@
     "source": "https://www.mozilla.org/MPL/2.0/index.txt",
     "path": "legal/third_party/collabora/MPL-2.0.txt",
     "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"
+  },
+  {
+    "package": "xlrd",
+    "version": "2.0.2",
+    "source": "https://files.pythonhosted.org/packages/1a/62/c8d562e7766786ba6587d09c5a8ba9f718ed3fa8af7f4553e8f91c36f302/xlrd-2.0.2-py2.py3-none-any.whl#xlrd-2.0.2.dist-info/LICENSE",
+    "path": "legal/third_party/pypi/xlrd/LICENSE",
+    "sha256": "b5a5dbce60265e305a815a6cb83ed07f24519d8ba644f2a307994488bced8815"
   }
 ]

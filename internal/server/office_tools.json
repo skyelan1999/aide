@@ -38,7 +38,7 @@
     "type": "function",
     "function": {
       "name": "office_document_read",
-      "description": "Read saved DOCX, XLSX or PPTX blocks with IDs and file hash. Use nextOffset for later blocks. The source must be visible to AI.",
+      "description": "Read saved DOCX, XLSX, PPTX or legacy XLS blocks with IDs and file hash. XLS is read-only and returns stored cell values including cached formula results. Use nextOffset for later blocks. The source must be visible to AI.",
       "parameters": {
         "type": "object",
         "required": [
