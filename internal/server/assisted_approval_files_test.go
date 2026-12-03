@@ -371,3 +371,51 @@ func TestAssistedFileReviewRetainsTextSizeLimit(t *testing.T) {
 		t.Fatal("oversized proposal was not held for manual review")
 	}
 }
+
+func TestFileReviewBatchesPreserveScopeAndRequireEveryVerdict(t *testing.T) {
+	for _, decline := range []bool{false, true} {
+		a := testApp(t)
+		prompt := "Create a.txt and b.txt following job/instruction.md"
+		task := &Task{ID: "batch", Prompt: prompt, Status: "awaiting_approval", AutoReview: true, WorkspaceID: a.wsID(), Files: []Change{{Path: "a.txt", Content: strings.Repeat("<甲>", 7000)}, {Path: "b.txt", Content: strings.Repeat("<乙>", 7000)}}, readSnapshots: map[string]Change{}}
+		doc := "Create two test files."
+		task.readSnapshots["job/instruction.md"] = Change{Path: "job/instruction.md", Before: doc, BaseHash: hash([]byte(doc))}
+		session := &Session{ID: "owner", Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: prompt}}}
+		a.sessions[session.ID] = session
+		n := 0
+		m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct{ Messages []Message }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			input := body.Messages[len(body.Messages)-1].Content
+			var v struct {
+				UserRequest             string
+				Files                   []Change
+				ReferencedTaskDocuments map[string]string
+				ExecutionIntent         approvalExecutionIntent
+			}
+			if err := json.Unmarshal([]byte(input), &v); err != nil || len(input) > 64000 || len(v.Files) != 1 || !strings.Contains(v.UserRequest, prompt) || v.ReferencedTaskDocuments["job/instruction.md"] != doc || len(v.ExecutionIntent.Targets) != 2 || n >= 2 || v.Files[0].Content != task.Files[n].Content {
+				t.Error("incomplete review evidence")
+				return
+			}
+			for _, f := range task.Files {
+				if _, err := os.Stat(filepath.Join(a.workPath, f.Path)); !os.IsNotExist(err) {
+					t.Error("early apply")
+				}
+			}
+			n++
+			verdict := `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"eligible"}`
+			if decline && n == 2 {
+				verdict = `{"decision":"manual","risk":"medium","reason":"needs more context"}`
+			}
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: verdict}}}})
+		}))
+		a.settings.BaseURL, a.settings.Model = m.URL, "test"
+		a.reviewPendingFiles(context.Background(), task)
+		m.Close()
+		if n != 2 || len(task.ApprovalReviews) != 1 || !strings.Contains(task.ApprovalReviews[0].Reason, "2/2") || (!decline) != (task.ApprovalState == "recommended") {
+			t.Fatalf("wrong aggregate: %d %+v", n, task.ApprovalReviews)
+		}
+	}
+}
