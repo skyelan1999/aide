@@ -40,10 +40,11 @@ func approvalFilesFingerprint(files []Change) string {
 		Binding                 string `json:",omitempty"`
 		TargetPath              string `json:",omitempty"`
 		NoSymlinks              bool   `json:",omitempty"`
+		ExecutionContract       string `json:",omitempty"`
 	}
 	values := make([]item, 0, len(files))
 	for _, f := range files {
-		values = append(values, item{f.Path, f.BaseHash, f.Content, f.Source, f.Binding, f.TargetPath, f.NoSymlinks})
+		values = append(values, item{f.Path, f.BaseHash, f.Content, f.Source, f.Binding, f.TargetPath, f.NoSymlinks, executionFileAuthorization(f)})
 	}
 	b, _ := json.Marshal(values)
 	return string(b)

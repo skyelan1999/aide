@@ -1,0 +1,138 @@
+=== RUN   TestAttachmentBudgetBeyondLegacy195KiB
+=== RUN   TestAttachmentBudgetBeyondLegacy195KiB/ascii
+2026/11/29 13:46:28 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:46:28 startup: stage=initial-integrity elapsed=445ms total=450ms
+2026/11/29 13:46:28 startup: stage=configuration-and-plugins elapsed=7ms total=457ms
+2026/11/29 13:46:28 startup: stage=session-load-and-recovery elapsed=0s total=457ms
+2026/11/29 13:46:28 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:28 startup: stage=ready elapsed=8ms total=465ms
+=== RUN   TestAttachmentBudgetBeyondLegacy195KiB/unicode
+2026/11/29 13:46:29 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:46:29 startup: stage=initial-integrity elapsed=383ms total=388ms
+2026/11/29 13:46:29 startup: stage=configuration-and-plugins elapsed=6ms total=394ms
+2026/11/29 13:46:29 startup: stage=session-load-and-recovery elapsed=0s total=394ms
+2026/11/29 13:46:29 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:29 startup: stage=ready elapsed=3ms total=397ms
+--- PASS: TestAttachmentBudgetBeyondLegacy195KiB (2.93s)
+    --- PASS: TestAttachmentBudgetBeyondLegacy195KiB/ascii (1.44s)
+    --- PASS: TestAttachmentBudgetBeyondLegacy195KiB/unicode (1.50s)
+=== RUN   TestAttachmentBudgetMultipleFilesAndCapacity
+2026/11/29 13:46:31 startup: stage=session-rebalance elapsed=7ms total=7ms
+2026/11/29 13:46:31 startup: stage=initial-integrity elapsed=382ms total=388ms
+2026/11/29 13:46:31 startup: stage=configuration-and-plugins elapsed=6ms total=394ms
+2026/11/29 13:46:31 startup: stage=session-load-and-recovery elapsed=0s total=395ms
+2026/11/29 13:46:31 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:31 startup: stage=ready elapsed=5ms total=400ms
+2026/11/29 13:46:31 [WARN] AIDE-INCIDENT incident=108c5542b99fd0d5b1dd69bcd41c5a9a request=954ca6f7c73b0deda950b0c325213f7d run= module=workflow phase=http plugin= version= tool= code=INVALID_REQUEST fingerprint=0148da4c929bad237b49a1a80340c6aa4f248018cc307bcb0673e3299eed6727
+2026/11/29 13:46:31 [WARN] AIDE-INCIDENT incident=b629e15437be11ca8cd2cb5e5cc704d3 request=134191a04d278b2f55890ba836726a79 run= module=context phase=http plugin= version= tool= code=INVALID_REQUEST fingerprint=3a9ae79bd80213ce9129674a50a3a7779acccb057acaf4536b720a690b48083f
+--- PASS: TestAttachmentBudgetMultipleFilesAndCapacity (0.79s)
+=== RUN   TestAttachmentBudgetProcessingGuardDoesNotReturnPartialInput
+2026/11/29 13:46:31 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:32 startup: stage=initial-integrity elapsed=391ms total=395ms
+2026/11/29 13:46:32 startup: stage=configuration-and-plugins elapsed=6ms total=401ms
+2026/11/29 13:46:32 startup: stage=session-load-and-recovery elapsed=0s total=401ms
+2026/11/29 13:46:32 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:32 startup: stage=ready elapsed=6ms total=407ms
+--- PASS: TestAttachmentBudgetProcessingGuardDoesNotReturnPartialInput (0.61s)
+=== RUN   TestAttachmentContextResourceBoundary
+2026/11/29 13:46:32 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:32 startup: stage=initial-integrity elapsed=361ms total=365ms
+2026/11/29 13:46:32 startup: stage=configuration-and-plugins elapsed=6ms total=371ms
+2026/11/29 13:46:32 startup: stage=session-load-and-recovery elapsed=0s total=371ms
+2026/11/29 13:46:32 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:32 startup: stage=ready elapsed=3ms total=374ms
+--- PASS: TestAttachmentContextResourceBoundary (0.83s)
+=== RUN   TestAttachmentContextUsesModelBudget
+=== RUN   TestAttachmentContextUsesModelBudget/ascii-old-boundary
+2026/11/29 13:46:33 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:33 startup: stage=initial-integrity elapsed=366ms total=370ms
+2026/11/29 13:46:33 startup: stage=configuration-and-plugins elapsed=7ms total=377ms
+2026/11/29 13:46:33 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:46:33 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:33 startup: stage=ready elapsed=3ms total=380ms
+2026/11/29 13:46:34 [WARN] AIDE-INCIDENT incident=5cd37e66a988a379dacaf3a6e6e7f2da request=70fb80f64b09360a319cdd266d61c4ea run= module=workflow phase=http plugin= version= tool= code=INVALID_REQUEST fingerprint=0148da4c929bad237b49a1a80340c6aa4f248018cc307bcb0673e3299eed6727
+=== RUN   TestAttachmentContextUsesModelBudget/chinese-old-boundary
+2026/11/29 13:46:34 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:35 startup: stage=initial-integrity elapsed=375ms total=379ms
+2026/11/29 13:46:35 startup: stage=configuration-and-plugins elapsed=6ms total=385ms
+2026/11/29 13:46:35 startup: stage=session-load-and-recovery elapsed=0s total=386ms
+2026/11/29 13:46:35 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:35 startup: stage=ready elapsed=3ms total=389ms
+2026/11/29 13:46:36 [WARN] AIDE-INCIDENT incident=713879295ce647da6ddcc131bc4da729 request=c1fdc421f907ed4b4d838ea0226727c3 run= module=workflow phase=http plugin= version= tool= code=INVALID_REQUEST fingerprint=0148da4c929bad237b49a1a80340c6aa4f248018cc307bcb0673e3299eed6727
+=== RUN   TestAttachmentContextUsesModelBudget/multiple-large-files
+2026/11/29 13:46:36 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:37 startup: stage=initial-integrity elapsed=370ms total=374ms
+2026/11/29 13:46:37 startup: stage=configuration-and-plugins elapsed=5ms total=380ms
+2026/11/29 13:46:37 startup: stage=session-load-and-recovery elapsed=0s total=380ms
+2026/11/29 13:46:37 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:37 startup: stage=ready elapsed=3ms total=383ms
+2026/11/29 13:46:39 [WARN] AIDE-INCIDENT incident=be9a155ad2231f072f69deafc0e878f9 request=3d08b45dd6c469f4136dc73c8dc81edb run= module=workflow phase=http plugin= version= tool= code=INVALID_REQUEST fingerprint=0148da4c929bad237b49a1a80340c6aa4f248018cc307bcb0673e3299eed6727
+--- PASS: TestAttachmentContextUsesModelBudget (5.81s)
+    --- PASS: TestAttachmentContextUsesModelBudget/ascii-old-boundary (1.71s)
+    --- PASS: TestAttachmentContextUsesModelBudget/chinese-old-boundary (1.77s)
+    --- PASS: TestAttachmentContextUsesModelBudget/multiple-large-files (2.33s)
+=== RUN   TestAttachmentContextUnreadableDoesNotSilentlyOmit
+2026/11/29 13:46:39 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:39 startup: stage=initial-integrity elapsed=372ms total=377ms
+2026/11/29 13:46:39 startup: stage=configuration-and-plugins elapsed=5ms total=382ms
+2026/11/29 13:46:39 startup: stage=session-load-and-recovery elapsed=0s total=382ms
+2026/11/29 13:46:39 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:39 startup: stage=ready elapsed=4ms total=386ms
+--- PASS: TestAttachmentContextUnreadableDoesNotSilentlyOmit (0.39s)
+=== RUN   TestAttachmentContextLargeDocumentsKeepTruncationNotice
+2026/11/29 13:46:39 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:39 startup: stage=initial-integrity elapsed=367ms total=371ms
+2026/11/29 13:46:39 startup: stage=configuration-and-plugins elapsed=5ms total=377ms
+2026/11/29 13:46:39 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:46:39 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:39 startup: stage=ready elapsed=11ms total=387ms
+--- PASS: TestAttachmentContextLargeDocumentsKeepTruncationNotice (0.70s)
+=== RUN   TestAttachmentContextDocx
+2026/11/29 13:46:40 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:40 startup: stage=initial-integrity elapsed=356ms total=360ms
+2026/11/29 13:46:40 startup: stage=configuration-and-plugins elapsed=5ms total=365ms
+2026/11/29 13:46:40 startup: stage=session-load-and-recovery elapsed=0s total=366ms
+2026/11/29 13:46:40 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:40 startup: stage=ready elapsed=3ms total=368ms
+--- PASS: TestAttachmentContextDocx (0.47s)
+=== RUN   TestAttachmentContextXlsx
+2026/11/29 13:46:40 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:40 startup: stage=initial-integrity elapsed=359ms total=363ms
+2026/11/29 13:46:40 startup: stage=configuration-and-plugins elapsed=5ms total=368ms
+2026/11/29 13:46:40 startup: stage=session-load-and-recovery elapsed=0s total=369ms
+2026/11/29 13:46:40 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:40 startup: stage=ready elapsed=3ms total=372ms
+--- PASS: TestAttachmentContextXlsx (0.54s)
+=== RUN   TestAttachmentContextPdf
+2026/11/29 13:46:41 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:41 startup: stage=initial-integrity elapsed=364ms total=368ms
+2026/11/29 13:46:41 startup: stage=configuration-and-plugins elapsed=5ms total=373ms
+2026/11/29 13:46:41 startup: stage=session-load-and-recovery elapsed=0s total=374ms
+2026/11/29 13:46:41 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:41 startup: stage=ready elapsed=3ms total=377ms
+--- PASS: TestAttachmentContextPdf (0.46s)
+=== RUN   TestAttachmentContextUnsupportedBinary
+2026/11/29 13:46:41 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:41 startup: stage=initial-integrity elapsed=363ms total=367ms
+2026/11/29 13:46:41 startup: stage=configuration-and-plugins elapsed=5ms total=373ms
+2026/11/29 13:46:41 startup: stage=session-load-and-recovery elapsed=0s total=373ms
+2026/11/29 13:46:41 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:41 startup: stage=ready elapsed=3ms total=376ms
+--- PASS: TestAttachmentContextUnsupportedBinary (0.38s)
+=== RUN   TestAttachmentContextUnsupportedImageBecomesReference
+2026/11/29 13:46:41 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:42 startup: stage=initial-integrity elapsed=360ms total=365ms
+2026/11/29 13:46:42 startup: stage=configuration-and-plugins elapsed=5ms total=369ms
+2026/11/29 13:46:42 startup: stage=session-load-and-recovery elapsed=0s total=369ms
+2026/11/29 13:46:42 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:42 startup: stage=ready elapsed=3ms total=372ms
+--- PASS: TestAttachmentContextUnsupportedImageBecomesReference (0.37s)
+=== RUN   TestAttachmentContextDirectory
+2026/11/29 13:46:42 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:46:42 startup: stage=initial-integrity elapsed=367ms total=371ms
+2026/11/29 13:46:42 startup: stage=configuration-and-plugins elapsed=5ms total=376ms
+2026/11/29 13:46:42 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:46:42 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:46:42 startup: stage=ready elapsed=5ms total=382ms
+--- PASS: TestAttachmentContextDirectory (0.38s)
+PASS

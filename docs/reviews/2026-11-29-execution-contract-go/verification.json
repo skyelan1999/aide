@@ -1,0 +1,151 @@
+{
+  "schema": "aide.execution-contract-go-verification.v1",
+  "date_local": "2026-11-29",
+  "timezone": "Asia/Shanghai",
+  "completed_at_utc": "2026-11-29T13:51:38.417151+00:00",
+  "status": "pass_for_documented_scope",
+  "baseline": "3158be748166b116b3f59f6038d18c82a03f0cda",
+  "branch": "research/execution-contract-prototype-20261129",
+  "worktree": "/Users/skyelan/WorkTrees/aide-execution-contract-prototype-20261129",
+  "go_source_sha256": {
+    "internal/server/approval_policy.go": "c77763c9e53ffed21c5d2034c7fe7b949c28e2f08f41d0dbd042f16a3b78ae92",
+    "internal/server/attachments.go": "8d1c7c6608b3b2ad9a4e3da6333eabd3d06a5bfecf57b969cf5ad2b05dfebcb5",
+    "internal/server/context.go": "1ddc67f65369819566dc82084878ba38fca2efd28aceadbf41548621c0e3f4e9",
+    "internal/server/execution_context_evidence.go": "aec45f44143201ddd5b3333da53a6092f49c4e22c691cfca6a4c353ffd49836d",
+    "internal/server/execution_context_evidence_test.go": "e807ca67a9b4764e4f0c71e8a040cb29dee30d82abf62c34ddf0be5873cbe7ae",
+    "internal/server/execution_contract_integration_test.go": "30a5c66009c5da80261760ab989054b11c88472e945401bb017f34fd2276a8c1",
+    "internal/server/execution_contract_start_test.go": "9659379f18c309d7a8b0731345eebcd44bee5fcc616ab0c189bda1d2118f0b3c",
+    "internal/server/execution_file_contract.go": "71a7e2f731f1a6a3ecbc301f6874a1c26f698849fb00e22b9bf87d4c9c0c7e59",
+    "internal/server/execution_file_contract_test.go": "5156e30e7fec800c0ac59a61e3355482f6c752fa71a125202e21164a80a309d6",
+    "internal/server/proposal_patch.go": "241bdf007ae6eeb5a0f1938d8e549cb42ae0f94bbb7dcabf9e07b4ed65724136",
+    "internal/server/proposal_withdraw.go": "1ab9a18e0d9559e08c033ddc428bcf18efbae0284593805633ef319833191c3e",
+    "internal/server/server.go": "5ef4829858cc12292a37bac22736fb62a65e344f011e17e6e81bf192539789d0",
+    "internal/server/workflow.go": "c14a4ecd3b71e3e6a55d446489242ac3e4af70cddd28b4677104cc3270fafb7f"
+  },
+  "container_source_matches": true,
+  "toolchain": {
+    "image": "aide-gemini-test:dev",
+    "image_id": "sha256:e153bf67e4875b8f2790ffa5a3b9e4dc585b97201e03509d30cd389c771d1413",
+    "go": "go version go1.26.11 linux/arm64",
+    "network": "none",
+    "race": true,
+    "memory": "4GiB",
+    "cpus": 2
+  },
+  "checks": {
+    "go_contracts": {
+      "status": "pass",
+      "top_level_tests": 18,
+      "leaf_cases": 42,
+      "cases": [
+        "TestExecutionEvidenceOptInAndCheckpointPersistence",
+        "TestExecutionEvidenceAttachmentUsesAssemblyDigest",
+        "TestExecutionEvidenceReadFilePartialAndNegative",
+        "TestExecutionEvidenceRequestFreezesDependencies",
+        "TestExecutionEvidenceBoundedReceiptsAndWireRoles",
+        "TestExecutionEvidenceSummaryAndSessionUnion",
+        "TestExecutionEvidenceDynamicContextIsOpaqueAndNotWireMetadata",
+        "TestExecutionEvidenceUnsupportedToolAndObservationBudget",
+        "TestExecutionEvidencePersistenceFailurePropagatesToNextTask",
+        "TestExecutionContractToolLoopFaultMatrix/baseline",
+        "TestExecutionContractToolLoopFaultMatrix/basis_changed_during_provider",
+        "TestExecutionContractToolLoopFaultMatrix/target_changed",
+        "TestExecutionContractToolLoopFaultMatrix/unrelated_changed",
+        "TestExecutionContractToolLoopFaultMatrix/negative_appeared",
+        "TestExecutionContractToolLoopFaultMatrix/payload_tampered",
+        "TestExecutionContractToolLoopFaultMatrix/restart_pending",
+        "TestExecutionContractToolLoopFaultMatrix/restart_stale_basis",
+        "TestExecutionContractToolLoopFaultMatrix/feature_off_compatibility",
+        "TestExecutionContractToolLoopFaultMatrix/same_response_read_then_write",
+        "TestExecutionContractStartTaskAttachmentBoundary/attachment_unchanged",
+        "TestExecutionContractStartTaskAttachmentBoundary/attachment_changed_after_request",
+        "TestExecutionFileContractHostBindingAndTamper/content",
+        "TestExecutionFileContractHostBindingAndTamper/base",
+        "TestExecutionFileContractHostBindingAndTamper/path",
+        "TestExecutionFileContractHostBindingAndTamper/evidence",
+        "TestExecutionFileContractHostBindingAndTamper/purpose",
+        "TestExecutionFileContractHostBindingAndTamper/missing",
+        "TestExecutionFileContractModelCannotSupplyContract",
+        "TestExecutionFileContractUnknownPersistsAndBlocksReplacement/dispatched",
+        "TestExecutionFileContractUnknownPersistsAndBlocksReplacement/unknown",
+        "TestExecutionFileContractMultipleFilesAndPartial/independent",
+        "TestExecutionFileContractMultipleFilesAndPartial/dependent_partial",
+        "TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/disabled_tool",
+        "TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/read_only",
+        "TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/workspace_revision",
+        "TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/root_path",
+        "TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/opaque",
+        "TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/missing",
+        "TestExecutionFileContractRechecksAfterHistoryWait/basis",
+        "TestExecutionFileContractRechecksAfterHistoryWait/approval_generation",
+        "TestExecutionFileContractRechecksAfterHistoryWait/disabled_tool",
+        "TestExecutionFileContractUnsupportedSourceAndForgedMap"
+      ],
+      "race_reports": 0
+    },
+    "go_regressions": {
+      "status": "pass_after_environment_retest",
+      "unique_top_level_tests": 108,
+      "initial_pass": 106,
+      "initial_failure": "OpenBLAS memory allocation in two attachment tests",
+      "retested_attachment_tests": 13,
+      "retest_env": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "AIDE_OFFICE_SCRIPTS": "/src/scripts/office"
+      },
+      "excluded": [
+        "TestContextRecoveryLiveModels"
+      ]
+    },
+    "go_vet": {
+      "status": "pass",
+      "command": [
+        "go",
+        "vet",
+        "-mod=vendor",
+        "./internal/server"
+      ]
+    },
+    "python_unittest": {
+      "status": "pass",
+      "methods": 39,
+      "includes_fault_matrix": true
+    },
+    "python_fault_matrix": {
+      "total": 63,
+      "passed": 63,
+      "failed": 0,
+      "adapters": 3,
+      "scenarios": 21
+    },
+    "quick": {
+      "status": "pass",
+      "commands": 360,
+      "fingerprint": "23ac37faf9a845e95a034e09a12780fa53eed77c60a7c3f48380faeaa14dda94",
+      "initial_failure": "59 commands lacked TypeScript; offline npm ci then complete rerun passed"
+    },
+    "format_diff": {
+      "status": "pass"
+    },
+    "docs": {
+      "status": "pass",
+      "note": "Final docs check log accompanies receipt"
+    }
+  },
+  "real_model_calls": 0,
+  "committed": false,
+  "pushed": false,
+  "published": false,
+  "daily_service_updated": false,
+  "not_run": [
+    "Full Go shard suite",
+    "Real model evaluation",
+    "Browser/manual UI approval",
+    "Go process-kill or power-loss experiment",
+    "Cross-build upgrade contract replay",
+    "External-writer atomicity",
+    "Performance benchmark"
+  ],
+  "claim_boundary": "Current source and local deterministic tests only; no production or paper novelty claim."
+}

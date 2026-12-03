@@ -263,6 +263,7 @@ func outgoingMessages(msgs []Message) []any {
 				copy.Type = ""
 				copy.Content += "\n[Image payload absent in this request. Regenerate before making further visual claims.]"
 			}
+			copy.ContextOpaqueReason = ""
 			copy.SourceRunID = ""
 			copy.CreatedAt = ""
 			out[i] = copy

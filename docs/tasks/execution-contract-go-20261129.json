@@ -1,0 +1,89 @@
+{
+  "id": "execution-contract-go-20261129",
+  "request": "那就继续，先把真实上下文来源捕获和文件动作接入 Aide 的 Go 执行循环，沿用这套故障测试验证，暂时不调用模型、不发布，跑完把结果和剩余问题给我。",
+  "baseline": "3158be748166b116b3f59f6038d18c82a03f0cda",
+  "initial_status": "?? docs/architecture/execution-contract-prototype.md\n?? docs/reviews/2026-11-29-execution-contract/\n?? docs/tasks/execution-contract-prototype-20261129.json\n?? scripts/research/",
+  "acceptance": [
+    "Aide实际provider请求序列化回调捕获上下文及来源摘要，绑定真实读取内容并随会话保存恢复",
+    "本地文件提案绑定请求证据、目标基线和精确载荷，审批与写入前校验，依据漂移时拒绝",
+    "通过真实Go toolLoop与本地HTTP协议替身执行故障矩阵，独立检查目标文件；不调用真实模型",
+    "复跑第一阶段三类适配器63格故障矩阵，记录源码指纹及剩余限制",
+    "不提交、不推送、不发布、不替换日常运行服务"
+  ],
+  "scope": [
+    "internal/server execution evidence and local file contract integration/tests",
+    "docs/architecture/execution-contract-prototype.md",
+    "docs/reviews/2026-11-29-execution-contract-go/",
+    "docs/tasks/execution-contract-go-20261129.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "沿用已确认研究方案，先实现本地文件来源与执行边界；用户明确禁止模型调用与发布。",
+      "evidence": [
+        "request",
+        "acceptance",
+        "scope"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "默认关闭研究开关；持久化可信主机sidecar；冻结请求时来源、精确文件载荷；未覆盖来源拒绝强模式提交。",
+      "evidence": [
+        "internal/server/workflow.go",
+        "internal/server/approval_policy.go",
+        "internal/server/execution_context_evidence.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "默认关闭的Go来源捕获及本地文件契约已接入startTask/toolLoop/read_file/提案/审批writer；未覆盖来源fail closed。",
+      "evidence": [
+        "internal/server/execution_context_evidence.go",
+        "internal/server/execution_file_contract.go",
+        "internal/server/workflow.go",
+        "internal/server/approval_policy.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "受限范围验收：Go race新增18函数42叶用例通过；108既有回归在两项OpenBLAS环境失败复测后全部取得通过；vet通过；Python39含63格矩阵通过，CLI63格复跑通过；quick360通过。未跑全量Go/真实模型/浏览器/Go进程强杀。",
+      "evidence": [
+        "docs/reviews/2026-11-29-execution-contract-go/verification.json",
+        "docs/reviews/2026-11-29-execution-contract-go/go-contract-tests.txt",
+        "docs/reviews/2026-11-29-execution-contract-go/go-regression-tests.txt",
+        "docs/reviews/2026-11-29-execution-contract-go/go-attachment-retest.txt",
+        "docs/reviews/2026-11-29-execution-contract-go/python-unittest.txt",
+        "docs/reviews/2026-11-29-execution-contract-go/python-fault-matrix.json",
+        "docs/reviews/2026-11-29-execution-contract-go/quick-summary.json"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新Go阶段规范、验收报告、可复跑命令、完整覆盖边界及剩余问题，文档检查通过。",
+      "evidence": [
+        "docs/architecture/execution-contract-prototype.md",
+        "docs/reviews/2026-11-29-execution-contract-go/README.md",
+        "docs/reviews/2026-11-29-execution-contract-go/docs-check.txt"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已核对源码与未跟踪文件归属；移除本任务隔离测试容器和两个可再生源码tar，保留全部研究源码、测试日志、离线依赖及第一阶段成果。日常服务未操作。",
+      "evidence": [
+        ".agent-state/execution-contract-go/cleanup.json",
+        "docs/reviews/2026-11-29-execution-contract-go/verification.json"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户明确暂不发布；未提交、未推送、未构建发布镜像、未重启日常服务。",
+      "evidence": [
+        "request"
+      ]
+    }
+  },
+  "release_authorization": "用户明确：暂时不调用模型、不发布。",
+  "rollback": "隔离worktree新增实现；生产未变更。实验开关默认关闭；已启用任务的证据仍保留强制检查。",
+  "handoff": "源码位于隔离研究worktree，未提交推送发布或更新日常服务。下一步：精确来源图/覆盖范围、跨任务未决账本与效果调和、Go真实崩溃与外部写者边界、模型及论文对照实验。"
+}

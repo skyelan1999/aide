@@ -48,16 +48,17 @@ type Step struct {
 	Reasoning      string          `json:"reasoning,omitempty"` // 模型思考链（折叠回看，不并入正文）
 }
 type Change struct {
-	HistoryPending  bool             `json:"historyPending,omitempty"`
-	ApprovalPurpose *approvalPurpose `json:"approvalPurpose,omitempty"`
-	Source          string           `json:"source,omitempty"`
-	Binding         string           `json:"binding,omitempty"`
-	TargetPath      string           `json:"targetPath,omitempty"`
-	Path            string           `json:"path"`
-	Content         string           `json:"content"`
-	BaseHash        string           `json:"baseHash"`
-	Before          string           `json:"before"`
-	Applied         bool             `json:"applied,omitempty"`
+	FileContract    *FileActionContract `json:"fileContract,omitempty"`
+	HistoryPending  bool                `json:"historyPending,omitempty"`
+	ApprovalPurpose *approvalPurpose    `json:"approvalPurpose,omitempty"`
+	Source          string              `json:"source,omitempty"`
+	Binding         string              `json:"binding,omitempty"`
+	TargetPath      string              `json:"targetPath,omitempty"`
+	Path            string              `json:"path"`
+	Content         string              `json:"content"`
+	BaseHash        string              `json:"baseHash"`
+	Before          string              `json:"before"`
+	Applied         bool                `json:"applied,omitempty"`
 
 	NoSymlinks bool `json:"noSymlinks,omitempty"` // captured host file-binding constraint
 }
@@ -170,6 +171,7 @@ type AgentRoot struct {
 }
 
 type Task struct {
+	ExecutionEvidence *TaskEvidence                 `json:"executionEvidence,omitempty"`
 	DiagnosticTraceID string                        `json:"diagnosticTraceId,omitempty"`
 	Environments      *ExecutionEnvironmentProgress `json:"environments,omitempty"`
 	FlowInputs        []FlowInput                   `json:"flowInputs,omitempty"`
@@ -671,6 +673,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task.HarnessConfig = &harness
+	a.initializeTaskEvidenceLocked(task, s, versions)
 	// R08-04：与 /api/context-preview 共用同一构建器；超限在此可解释拦截（Provider 不会收到该调用）
 	preview := a.buildContextPreviewWithTask(s, in.Prompt, in.Mode, contextText, images, cfg, params, true, policy, harness, task, in.AvatarFeedback)
 	// 阶段/自动编排提示会追加到同一首条 system 消息，必须先计入再检查窗口。
@@ -825,6 +828,9 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 }
 func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings, messages []Message, firstInput []Message, versions map[string]Change, params ProfileParams) {
 	bindTaskToSessionLineage(s, task)
+	a.mu.Lock()
+	a.initializeTaskEvidenceLocked(task, s, versions)
+	a.mu.Unlock()
 	runTimeout := taskExecutionTimeout(task)
 	// 模型 API Key 从加密 vault 解密注入 cfg。已配置 key 但 vault 未解锁时明确失败，
 	// 不静默发空 Authorization 让上游回 401。
@@ -1134,7 +1140,12 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 	a.finishStream(task.ID, task.Status, task.Error)
 }
 
-func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[string]Change) error {
+func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[string]Change) (resultErr error) {
+	defer func() {
+		if resultErr != nil {
+			a.markExecutionEvidenceOpaque(task, "untracked_proposal_error_feedback")
+		}
+	}()
 	raw = strings.TrimSpace(raw)
 	if strings.HasPrefix(raw, "```") {
 		raw = strings.TrimPrefix(raw, "```json")
@@ -1155,6 +1166,8 @@ func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[st
 	seen := map[string]bool{}
 	for i := range p.Files {
 		f := &p.Files[i]
+		f.FileContract = nil
+		f.HistoryPending = false
 		if f.Source != "" || f.Binding != "" || f.TargetPath != "" {
 			return errors.New("文档来源提案请使用 write_file(source=system-docs)，不能由方案 JSON 指定目录快照")
 		}
@@ -1182,7 +1195,20 @@ func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[st
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	for _, old := range task.Files {
+		if executionFileActionUnresolved(old) {
+			return fileContractError("cannot_replace_unknown_action")
+		}
+	}
+	for i := range p.Files {
+		if err := a.bindExecutionFileContractLocked(task, &p.Files[i]); err != nil {
+			return err
+		}
+	}
 	task.Files = p.Files
+	for _, f := range task.Files {
+		a.rememberExecutionProposalTargetLocked(task, f)
+	}
 	task.Commands = p.Commands
 	return a.save(s)
 }
@@ -1457,6 +1483,7 @@ func (a *App) retryTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, replayErr)
 		return
 	}
+	a.initializeTaskEvidenceLocked(task, replay, versions)
 	preview := a.buildContextPreviewWithTask(replay, orig.Prompt, orig.Mode, contextText, images, cfg, params, true, policy, harness, task, avatarEnabled)
 	a.applyWorkflowContextWithPolicy(preview, orig.Mode, orig.WorkflowPhase, policy)
 	if preview.OverLimit {
@@ -2077,10 +2104,18 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 		return
 	}
 	if hasDocumentChanges(task.Files) {
+		if executionFileContractsRequired(task) {
+			fail(w, 409, fileContractError("unsupported_document_write"))
+			return
+		}
 		a.applyDocumentProposalLocked(w, r, s, task)
 		return
 	}
 	if a.workspaceMode() == "ssh" {
+		if executionFileContractsRequired(task) {
+			fail(w, 409, fileContractError("unsupported_remote_write"))
+			return
+		}
 		for _, f := range task.Files {
 			if pwChangeNoSymlinks(task, f) {
 				fail(w, 409, errors.New("文件绑定提案仅支持本地工作区"))
@@ -2091,6 +2126,10 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 		return
 	}
 	for _, f := range task.Files {
+		if err := a.validateExecutionFileContractLocked(task, f, a.workspace); err != nil {
+			fail(w, 409, err)
+			return
+		}
 		check := checkVersion
 		if pwChangeNoSymlinks(task, f) {
 			check = checkBoundVersion
@@ -2111,6 +2150,9 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 	}
 	// Per-file atomic replacement. Record every successful write so partial I/O
 	// failures are visible and retries do not overwrite already-applied files.
+	contractBatchFingerprint := approvalFilesFingerprint(task.Files)
+	contractApprovalRevision := a.approvalPolicy.Revision
+	contractApprovalGeneration := task.approvalGeneration
 	for i := range task.Files {
 		f := &task.Files[i]
 		if f.Applied && !f.HistoryPending {
@@ -2128,6 +2170,35 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 			read, write = readBoundText, putBoundText
 		}
 		writeErr := a.withMarkdownHistory("workspace:"+identity, original.Path, []byte(original.Content), func(p string) ([]byte, error) { return read(root, p) }, func() error {
+			if original.FileContract != nil {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				if a.sessionLocked(s.ID) != s || s.Deleted || task.Status != "awaiting_approval" ||
+					i >= len(task.Files) || task.Files[i] != original || a.approvalPolicy.Revision != contractApprovalRevision || task.approvalGeneration != contractApprovalGeneration ||
+					approvalFilesFingerprint(task.Files) != contractBatchFingerprint || sandboxMode(a.settings.SandboxMode) == "read-only" {
+					return fileContractError("approval_or_task_changed_before_commit")
+				}
+				if err := a.validateExecutionFileContractLocked(task, original, root); err != nil {
+					return err
+				}
+				if original.Applied {
+					return checkBoundVersion(root, original.Path, hash([]byte(original.Content)))
+				}
+				original.FileContract.State = "dispatched"
+				if err := a.save(s); err != nil {
+					original.FileContract.State = "prepared"
+					return fileContractError("dispatch_record_failed: " + err.Error())
+				}
+				if err := write(root, original.Path, []byte(original.Content)); err != nil {
+					original.FileContract.State = "unknown"
+					return err
+				}
+				if err := checkBoundVersion(root, original.Path, hash([]byte(original.Content))); err != nil {
+					original.FileContract.State = "unknown"
+					return err
+				}
+				return nil
+			}
 			if original.Applied {
 				// Repair only the archive. The saved file keeps its inode, bytes and mtime.
 				check := checkVersion
@@ -2145,6 +2216,13 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 		}
 		f = &task.Files[i]
 		if err := writeErr; err != nil {
+			var contractErr *executionFileContractError
+			if errors.As(err, &contractErr) {
+				task.Error = "应用被拒绝（已应用项保留）: " + err.Error()
+				_ = a.save(s)
+				fail(w, 409, err)
+				return
+			}
 			var saved *markdownPostWriteError
 			if errors.As(err, &saved) {
 				check := checkVersion
@@ -2155,12 +2233,18 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 					// This state comes only from a successful writer and exact readback,
 					// never from finding coincidentally identical bytes at a new path.
 					f.Applied, f.HistoryPending = true, true
+					if f.FileContract != nil {
+						f.FileContract.State = "verified"
+					}
 				} else {
 					err = fmt.Errorf("%w；已保存文件读回复核失败: %v", err, verifyErr)
 				}
 			}
 			task.Error = "部分应用失败: " + err.Error()
 			if saveErr := a.save(s); saveErr != nil {
+				if f.FileContract != nil && (f.Applied || executionFileActionUnresolved(*f)) {
+					f.FileContract.State = "unknown"
+				}
 				task.Error += "；应用记录保存失败: " + saveErr.Error()
 			}
 			fail(w, 500, errors.New(task.Error))
@@ -2168,12 +2252,18 @@ func (a *App) applyTaskAudited(w http.ResponseWriter, r *http.Request, snapshot 
 		}
 		f.Applied = true
 		f.HistoryPending = false
+		if f.FileContract != nil {
+			f.FileContract.State = "verified"
+		}
 		if task.Status != "awaiting_approval" {
 			_ = a.save(s)
 			fail(w, 409, errors.New("文件已保存，但任务状态已变化"))
 			return
 		}
 		if err := a.save(s); err != nil {
+			if f.FileContract != nil {
+				f.FileContract.State = "unknown"
+			}
 			fail(w, 500, fmt.Errorf("文件已写入，但记录保存失败: %w", err))
 			return
 		}
@@ -2720,6 +2810,15 @@ func (c *toolRepeatCounts) observe(call ToolCall, result string) int {
 // 每轮实际发出的请求体以快照记录（R08-04：预览与真实请求的可比证据）。
 func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, params ProfileParams, tools []any, task *Task, versions map[string]Change, stepIndex int, checkpoints ...func(string, []Message)) (string, []Message, error) {
 	ctx = withIncidentTask(ctx, task)
+	a.mu.Lock()
+	a.initializeTaskEvidenceLocked(task, a.approvalSessionLocked(task), versions)
+	for _, message := range input {
+		if message.ContextOpaqueReason != "" {
+			taskEvidenceOpaque(task, message.ContextOpaqueReason)
+		}
+	}
+	a.syncTaskEvidenceLocked(task)
+	a.mu.Unlock()
 	defer a.observeIncidentPanic(ctx, incident{Module: "workflow", Phase: "execute"})
 	if err := a.prepareTaskDeliveryBaseline(ctx, task); err != nil {
 		return "", input, err
@@ -2925,6 +3024,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
 			a.mu.Lock()
+			a.captureRequestEvidenceLocked(task, input, body, cfg.Model)
 			if task.Parallel != nil && hasParallelBriefing(input) {
 				task.Parallel.MainContext = requestContext(input, tools, requestParams.MaxTokens, requestWindow)
 			}
@@ -5413,6 +5513,7 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	if args == nil {
 		args = map[string]any{}
 	}
+	a.executionOpaqueTool(task, call.Function.Name, args)
 	// Approval copy belongs to this call only. It is not part of the
 	// operation's arguments, signatures, permission checks or plugin payload.
 	var purpose *approvalPurpose
@@ -5666,6 +5767,7 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 			return failure("缺少 path 参数")
 		}
 		if pending := a.pendingNewFileRead(task, p, sourceID); pending != "" {
+			a.markExecutionEvidenceOpaque(task, "proposal_source_unsupported")
 			return pending
 		}
 		// Office 文件经当前任务绑定的工作区或引用读取原始字节，再在隔离临时文件中提取文本。
@@ -5688,7 +5790,15 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 				raw, err = read(wsRoot, p)
 			}
 			if err != nil {
+				if sourceID == "" && mode != "ssh" && errors.Is(err, os.ErrNotExist) {
+					a.rememberExecutionRead(task, p, "", false)
+				} else {
+					a.markExecutionEvidenceOpaque(task, "read_error_source_unsupported")
+				}
 				return failure("读取失败: " + err.Error())
+			}
+			if sourceID == "" && mode != "ssh" {
+				a.rememberExecutionRead(task, p, hash(raw), true)
 			}
 			out, err := officeExtractText(raw, ext)
 			if err != nil {
@@ -5719,7 +5829,15 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 				window, readErr = readTextWindowWithOpener(p, opener, off, lim, byteMode || !segmented, byteOff, byteLim)
 			}
 			if readErr != nil {
+				if mode != "ssh" && errors.Is(readErr, os.ErrNotExist) {
+					a.rememberExecutionRead(task, p, "", false)
+				} else {
+					a.markExecutionEvidenceOpaque(task, "read_error_source_unsupported")
+				}
 				return failure("读取失败: " + readErr.Error())
+			}
+			if mode != "ssh" {
+				a.rememberExecutionRead(task, p, window.Hash, true)
 			}
 			if window.TooLarge {
 				return failure(fmt.Sprintf("该行或字节段超过约 48 KiB，未计入完整读取基线；请使用 byteOffset=%d 和 byteLimit=%d 按 UTF-8 字节分段，后续从返回的 byteEnd 继续", window.LineStart, maxReadToolWindow))
@@ -6394,7 +6512,12 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 }
 
 // recordToolProposal 把工具写操作转为待批准提案。
-func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[string]any, bindingRoots ...*os.Root) (string, error) {
+func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[string]any, bindingRoots ...*os.Root) (result string, resultErr error) {
+	defer func() {
+		if resultErr != nil {
+			a.markExecutionEvidenceOpaque(task, "untracked_proposal_error_feedback")
+		}
+	}()
 	if err := a.nativeEditorWriteError(); err != nil {
 		return "", err
 	}
@@ -6405,6 +6528,12 @@ func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[s
 		content, _ := p["content"].(string)
 		purpose, _ := p[approvalPurposeField].(*approvalPurpose)
 		if sourceID, _ := p["source"].(string); sourceID != "" {
+			a.mu.Lock()
+			strong := executionFileContractsRequired(task)
+			a.mu.Unlock()
+			if strong {
+				return "", fileContractError("unsupported_source_write")
+			}
 			return a.recordDocumentProposal(task, versions, sourceID, pathStr, content, purpose)
 		}
 		if err := safePath(pathStr); err != nil {
@@ -6443,13 +6572,23 @@ func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[s
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		for _, old := range task.Files {
+			if old.Path == pathStr && old.Source == "" && executionFileActionUnresolved(old) {
+				return "", fileContractError("cannot_replace_unknown_action")
+			}
+		}
+		if err := a.bindExecutionFileContractLocked(task, &change); err != nil {
+			return "", err
+		}
 		for i := range task.Files {
 			if task.Files[i].Path == pathStr && task.Files[i].Source == "" {
 				task.Files[i] = change
+				a.rememberExecutionProposalTargetLocked(task, change)
 				return "已更新文件修改提案：" + pathStr + "（等待用户批准应用）", nil
 			}
 		}
 		task.Files = append(task.Files, change)
+		a.rememberExecutionProposalTargetLocked(task, change)
 		return "已生成文件修改提案：" + pathStr + "（本轮模型结束后审批应用；现在尚未写入，请勿提前读回或重复重试）", nil
 	case "command":
 		cmd, _ := p["command"].(string)
@@ -6878,6 +7017,7 @@ type CompactionReceipt struct {
 
 func compactedSessionCandidate(sess *Session, snap compactSnapshot, split int, summary string, beforeTokens int) Session {
 	candidate := *sess
+	candidate.ExecutionEvidence = cloneCandidateEvidence(sess.ExecutionEvidence)
 	candidate.Compact = summary
 	candidate.CompactedMessages = snap.prevCount + split
 	candidate.CompactedAt = time.Now().UTC().Format(time.RFC3339Nano)

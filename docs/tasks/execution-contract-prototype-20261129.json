@@ -1,0 +1,92 @@
+{
+  "id": "execution-contract-prototype-20261129",
+  "request": "那就按这个方案开始做，先完成契约规范、三类适配器原型和不调用模型的故障注入测试，跑完后把结果和剩余问题给我。",
+  "baseline": "3158be748166b116b3f59f6038d18c82a03f0cda",
+  "initial_status": "",
+  "acceptance": [
+    "契约v1规范明确数据、状态、假设、未知效果与来源依赖失效",
+    "真实文件、受管Node插件子进程、本地HTTP持久服务三类原型可运行",
+    "确定性故障矩阵及独立目标端oracle，记录每场景实际结果",
+    "覆盖重启恢复与不盲重试，保留未决及部分成功语义",
+    "所有测试不调用模型、不读取凭据、不连接生产服务",
+    "报告实际结果、源码指纹及尚未接入主程序的限制"
+  ],
+  "scope": [
+    "scripts/research/execution_contracts/",
+    "docs/architecture/execution-contract-prototype.md",
+    "docs/reviews/2026-11-29-execution-contract/",
+    "docs/tasks/execution-contract-prototype-20261129.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户授权第一阶段原型与无模型故障测试；独立worktree，范围固定。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "标准库Python研究原型；单owner契约、持久caller ledger、保守输入依赖；三类接收端原型，不接Aide生产。",
+      "evidence": [
+        "scripts/research/execution_contracts/contracts.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "独立Python标准库原型、契约/持久依赖图/调用方账本、三类真实适配器完成；未导入生产运行时。",
+      "evidence": [
+        "scripts/research/execution_contracts/"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "39/39 unittest方法（含63格矩阵）通过15.635秒；独立CLI矩阵63/63；真实os._exit退出恢复；Node语法通过；10文件源码SHA256匹配。无模型调用。",
+      "evidence": [
+        "docs/reviews/2026-11-29-execution-contract/fault-matrix.json",
+        "docs/reviews/2026-11-29-execution-contract/unittest.txt"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "契约规范及验收报告完成；check_docs PASS 593 Markdown / 2602 local links。已明确pending、遗漏依赖反例和计数盲区。",
+      "evidence": [
+        "docs/architecture/execution-contract-prototype.md",
+        "docs/reviews/2026-11-29-execution-contract/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅本任务scope新增文件；临时目标/HTTP服务自动关闭；无凭据或生产内容；源码空白检查通过。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户本阶段要求研究原型及无模型测试，不包含合并/发布/部署；无运行服务重启。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "删除或停用该独立研究原型即可；未修改生产状态或数据。保留worktree及验收记录供审阅。",
+  "handoff": "第一阶段完成，代码在research/execution-contract-prototype-20261129独立worktree，未提交/推送。下一步为实际provider输入来源捕获和Aide Go文件动作接入；自动契约推断、任意外部写者、跨owner、Windows及模型实验未完成。",
+  "verification_commands": [
+    {
+      "command": "python3 -m unittest discover -s scripts/research/execution_contracts/tests -v",
+      "result": "PASS 39/39 in 15.635s (contains 63 matrix cells)"
+    },
+    {
+      "command": "python3 -m scripts.research.execution_contracts.run_fault_matrix --output docs/reviews/2026-11-29-execution-contract/fault-matrix.json",
+      "result": "PASS 63/63; 21 scenarios x 3 adapters; model_calls=0"
+    },
+    {
+      "command": "node --check scripts/research/execution_contracts/fixtures/managed_plugin.js",
+      "result": "PASS"
+    },
+    {
+      "command": "python3 scripts/check_docs.py",
+      "result": "PASS 593 Markdown / 2602 local links"
+    },
+    {
+      "command": "SHA-256 compare current Python/JS against fault-matrix.json source_sha256",
+      "result": "PASS 10/10"
+    }
+  ]
+}

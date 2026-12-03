@@ -20,6 +20,7 @@ type proposalWithdrawal struct {
 }
 
 func (a *App) withdrawPendingProposal(task *Task, args map[string]any) (string, error) {
+	defer a.markExecutionEvidenceOpaque(task, "proposal_withdraw_feedback_unsupported")
 	if err := a.nativeEditorWriteError(); err != nil {
 		return "", err
 	}
@@ -105,6 +106,9 @@ func (a *App) withdrawPendingProposal(task *Task, args map[string]any) (string, 
 	}
 	index := -1
 	for i, candidate := range origin.Files {
+		if executionFileActionUnresolved(candidate) {
+			return "", fileContractError("cannot_withdraw_unknown_action")
+		}
 		if candidate.Applied || candidate.HistoryPending {
 			return "", errors.New("cannot withdraw from a batch that has saved files or pending history recovery")
 		}

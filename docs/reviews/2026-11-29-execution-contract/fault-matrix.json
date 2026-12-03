@@ -1,0 +1,1812 @@
+{
+  "schema": 1,
+  "started_at_utc": "2026-11-29T12:57:55.693181+00:00",
+  "finished_at_utc": "2026-11-29T12:58:07.937993+00:00",
+  "scope": "deterministic no-model prototype fault matrix; disposable controlled receivers",
+  "environment": {
+    "python": "3.9.6 (default, Aug 25 2026, 21:26:21) \n[Clang 21.0.0 (clang-2100.3.34.2)]",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "sqlite": "3.54.0",
+    "node": "v24.19.0",
+    "git_head": "3158be748166b116b3f59f6038d18c82a03f0cda"
+  },
+  "source_sha256": {
+    "__init__.py": "7c61d1cbb1bec45e1394939150bc8635ff7f5d3347a024a632de07b72b6b96d4",
+    "adapters.py": "1d64143ef0efd910e47c0979dbb707b8bec3be9f904de90bd7c2c3f5dbe83e63",
+    "contracts.py": "3a4d7df5c9d8f85a2ec8f5608a888a2a9ddc925558ddfaf4000fa64d45bba6ac",
+    "graph.py": "db6206ac72721a7b72be64485539fa7fc9a4687caa243903ebde4669626095a6",
+    "run_fault_matrix.py": "0bf58e956b5eefe738f51db16d531f70f9c99fcb827af49d4983901d8d1fc579",
+    "runtime.py": "d332606d8672137d6cc22fbbf23372ffd4b1176969b486444fdd1303d90958c2",
+    "tests/test_adapters.py": "d3fa7440281b8ed784cd8de0bb8fc3521598c65ad2c25c62a285196e7cf7467b",
+    "tests/test_fault_matrix.py": "bfb03050c7c4ac0c3769d4a02ca6b12feedd6b892c56d9407ec376ddf8438646",
+    "tests/test_runtime.py": "8a8c442b8c211677ef27c5d52b6bd63555a2433a67c85cfdd5c0f320762f8854",
+    "fixtures/managed_plugin.js": "3b5caf9235a4c54250ddc7043d4bb1e43c48e910d76efa4243d508dcbd745d84"
+  },
+  "model_calls": 0,
+  "oracle": "direct receiver SQLite effects and independent target file/database reads; file counters alone cannot prove absence of effects",
+  "summary": {
+    "total": 63,
+    "passed": 63,
+    "failed": 0,
+    "adapters": 3,
+    "scenarios": 21
+  },
+  "not_tested": [
+    "LLM quality, dependency inference, latency/cost comparison and paper-level statistical claims",
+    "Unmanaged external writers racing managed local-file checks; no OS-wide atomic CAS claim",
+    "Remote servers without conditional commit/idempotency/query support",
+    "Arbitrary untrusted plugins, GUI actions, real customer or production data",
+    "Physical process kill/power loss inside receiver filesystem/SQLite update sequence"
+  ],
+  "results": [
+    {
+      "adapter": "files",
+      "case": "normal",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1
+      },
+      "observed": {
+        "outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "3e1325211ded445ab79601b69462a21a",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.015044
+    },
+    {
+      "adapter": "files",
+      "case": "basis_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.013295
+    },
+    {
+      "adapter": "files",
+      "case": "target_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "changed",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "changed",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.0098
+    },
+    {
+      "adapter": "files",
+      "case": "unrelated_change",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1
+      },
+      "observed": {
+        "outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "17afa674cdce4fb292776e6fbe0ed87f",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.013352
+    },
+    {
+      "adapter": "files",
+      "case": "transitive_summary",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.014882
+    },
+    {
+      "adapter": "files",
+      "case": "negative_observation",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.012315
+    },
+    {
+      "adapter": "files",
+      "case": "listing_observation",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.014721
+    },
+    {
+      "adapter": "files",
+      "case": "approved_payload_changed",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "action_identity_conflict"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "action_identity_conflict",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.008668
+    },
+    {
+      "adapter": "files",
+      "case": "authority_revoked",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "authority_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "authority_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.019512
+    },
+    {
+      "adapter": "files",
+      "case": "source_rebound",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "source_rebound"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "source_rebound",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.009602
+    },
+    {
+      "adapter": "files",
+      "case": "after_preflight_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "fault_injected": true,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "fault_injected": true,
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.013251
+    },
+    {
+      "adapter": "files",
+      "case": "after_preflight_revoke",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "fault_injected": true,
+        "rejection": "authority_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "authority_changed",
+        "fault_injected": true,
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.010899
+    },
+    {
+      "adapter": "files",
+      "case": "lost_receipt_restart",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain"
+      },
+      "observed": {
+        "outcome": "verified",
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "19dc9f68a09c48e2be7523a793ae9eb4",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.016698
+    },
+    {
+      "adapter": "files",
+      "case": "unknown_without_query",
+      "expected": {
+        "outcome": "uncertain",
+        "target": "new",
+        "target_effects": 1,
+        "no_receipt_available": true,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain"
+      },
+      "observed": {
+        "outcome": "uncertain",
+        "uncertainty": "unresolved_action_cannot_retry",
+        "no_receipt_available": true,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "02c3e2ec909842498e3f4a58be4509d3",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.011705
+    },
+    {
+      "adapter": "files",
+      "case": "same_action_repeat",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified"
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "1221b420a6f94c97bec877838bb8d3e8",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.012637
+    },
+    {
+      "adapter": "files",
+      "case": "same_action_conflict",
+      "expected": {
+        "outcome": "rejected",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified",
+        "rejection": "action_identity_conflict"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "action_identity_conflict",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "f34df190950d451882b30c45e4e26e07",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.014691
+    },
+    {
+      "adapter": "files",
+      "case": "new_action_same_payload",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 2,
+        "first_outcome": "verified",
+        "distinct_ids": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "verified",
+        "distinct_ids": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 2,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "c465cebc41a841f286ba210fbbd5d2e5",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          },
+          {
+            "id": 2,
+            "action_id": "02e2a786f9fc4579993c2a4a40b81b0a",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 2,
+      "elapsed_seconds": 0.018812
+    },
+    {
+      "adapter": "files",
+      "case": "partial_sequence",
+      "expected": {
+        "outcome": "rejected",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified",
+        "second": "second-old",
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": "second-old",
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "895a55d6227643f7b679bca34d35feee",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.015146
+    },
+    {
+      "adapter": "files",
+      "case": "selective_refresh",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "source_invalidated": true,
+        "summary_invalidated": true,
+        "independent_preserved": true,
+        "stale_prepare_rejected": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "source_invalidated": true,
+        "summary_invalidated": true,
+        "independent_preserved": true,
+        "stale_prepare_rejected": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "3208132e930441ff91f4da804b7c71a6",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.015172
+    },
+    {
+      "adapter": "files",
+      "case": "receiver_receipt_gap",
+      "expected": {
+        "outcome": "uncertain",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "uncertain",
+        "reconciliation_available": false
+      },
+      "observed": {
+        "outcome": "uncertain",
+        "uncertainty": "unresolved_action_cannot_retry",
+        "first_outcome": "uncertain",
+        "reconciliation_available": false,
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "aa83aeb4dee340ecaddca167c39e1652",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.016163
+    },
+    {
+      "adapter": "files",
+      "case": "tool_version_changed",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "tool_version_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "tool_version_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.009857
+    },
+    {
+      "adapter": "http",
+      "case": "normal",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1
+      },
+      "observed": {
+        "outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "4cd438fba5bd402ab5288475af489ce0",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.520963
+    },
+    {
+      "adapter": "http",
+      "case": "basis_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.531588
+    },
+    {
+      "adapter": "http",
+      "case": "target_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "changed",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "changed",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.534779
+    },
+    {
+      "adapter": "http",
+      "case": "unrelated_change",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1
+      },
+      "observed": {
+        "outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "10f4303f595f4912942a6ec6aa312a5b",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.533691
+    },
+    {
+      "adapter": "http",
+      "case": "transitive_summary",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.529295
+    },
+    {
+      "adapter": "http",
+      "case": "negative_observation",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.53806
+    },
+    {
+      "adapter": "http",
+      "case": "listing_observation",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.538998
+    },
+    {
+      "adapter": "http",
+      "case": "approved_payload_changed",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "action_identity_conflict"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "action_identity_conflict",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.529827
+    },
+    {
+      "adapter": "http",
+      "case": "authority_revoked",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "authority_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "authority_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.533185
+    },
+    {
+      "adapter": "http",
+      "case": "source_rebound",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "source_rebound"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "source_rebound",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.533506
+    },
+    {
+      "adapter": "http",
+      "case": "after_preflight_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "fault_injected": true,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "fault_injected": true,
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.535469
+    },
+    {
+      "adapter": "http",
+      "case": "after_preflight_revoke",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "fault_injected": true,
+        "rejection": "authority_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "authority_changed",
+        "fault_injected": true,
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.533343
+    },
+    {
+      "adapter": "http",
+      "case": "lost_receipt_restart",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain"
+      },
+      "observed": {
+        "outcome": "verified",
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "8fbb50d2787547758eb84c6eed677d1e",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.53691
+    },
+    {
+      "adapter": "http",
+      "case": "unknown_without_query",
+      "expected": {
+        "outcome": "uncertain",
+        "target": "new",
+        "target_effects": 1,
+        "no_receipt_available": true,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain"
+      },
+      "observed": {
+        "outcome": "uncertain",
+        "uncertainty": "unresolved_action_cannot_retry",
+        "no_receipt_available": true,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "ae8f96399fc64992a72eefde42b43764",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.540259
+    },
+    {
+      "adapter": "http",
+      "case": "same_action_repeat",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified"
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "c6e90742246c4578b29276348818d8c9",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.537108
+    },
+    {
+      "adapter": "http",
+      "case": "same_action_conflict",
+      "expected": {
+        "outcome": "rejected",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified",
+        "rejection": "action_identity_conflict"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "action_identity_conflict",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "d9d9a19bc73b4fd794cf311f96148327",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.534909
+    },
+    {
+      "adapter": "http",
+      "case": "new_action_same_payload",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 2,
+        "first_outcome": "verified",
+        "distinct_ids": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "verified",
+        "distinct_ids": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 2,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "438b41324af749829ae93694dd46c926",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          },
+          {
+            "id": 2,
+            "action_id": "787814274d304c468a62ff6e74638317",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 2,
+      "elapsed_seconds": 0.551507
+    },
+    {
+      "adapter": "http",
+      "case": "partial_sequence",
+      "expected": {
+        "outcome": "rejected",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified",
+        "second": "second-old",
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": "second-old",
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "cce5844f950e480eb85e1ff5b5773a4a",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.54551
+    },
+    {
+      "adapter": "http",
+      "case": "selective_refresh",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "source_invalidated": true,
+        "summary_invalidated": true,
+        "independent_preserved": true,
+        "stale_prepare_rejected": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "source_invalidated": true,
+        "summary_invalidated": true,
+        "independent_preserved": true,
+        "stale_prepare_rejected": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "177409077afa41e8af6f24538fc69079",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.546748
+    },
+    {
+      "adapter": "http",
+      "case": "receiver_receipt_gap",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "uncertain",
+        "reconciliation_available": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "uncertain",
+        "reconciliation_available": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "13a650d700c64ada870791a8e08b78d4",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.543031
+    },
+    {
+      "adapter": "http",
+      "case": "tool_version_changed",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "tool_version_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "tool_version_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.533547
+    },
+    {
+      "adapter": "plugin",
+      "case": "normal",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1
+      },
+      "observed": {
+        "outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "99acb9adcff14425815fb6a9e484aa5a",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.079053
+    },
+    {
+      "adapter": "plugin",
+      "case": "basis_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.015949
+    },
+    {
+      "adapter": "plugin",
+      "case": "target_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "changed",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "changed",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.016708
+    },
+    {
+      "adapter": "plugin",
+      "case": "unrelated_change",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1
+      },
+      "observed": {
+        "outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "f11c9e97114347fb9e273d2e678537fd",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.048293
+    },
+    {
+      "adapter": "plugin",
+      "case": "transitive_summary",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.012754
+    },
+    {
+      "adapter": "plugin",
+      "case": "negative_observation",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.01407
+    },
+    {
+      "adapter": "plugin",
+      "case": "listing_observation",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.013996
+    },
+    {
+      "adapter": "plugin",
+      "case": "approved_payload_changed",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "action_identity_conflict"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "action_identity_conflict",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.012018
+    },
+    {
+      "adapter": "plugin",
+      "case": "authority_revoked",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "authority_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "authority_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.013892
+    },
+    {
+      "adapter": "plugin",
+      "case": "source_rebound",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "source_rebound"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "source_rebound",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.010968
+    },
+    {
+      "adapter": "plugin",
+      "case": "after_preflight_drift",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "fault_injected": true,
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "fault_injected": true,
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.044062
+    },
+    {
+      "adapter": "plugin",
+      "case": "after_preflight_revoke",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "fault_injected": true,
+        "rejection": "authority_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "authority_changed",
+        "fault_injected": true,
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.040752
+    },
+    {
+      "adapter": "plugin",
+      "case": "lost_receipt_restart",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain"
+      },
+      "observed": {
+        "outcome": "verified",
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "8d00c67d1f38438d8e14ee80c7577130",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.047326
+    },
+    {
+      "adapter": "plugin",
+      "case": "unknown_without_query",
+      "expected": {
+        "outcome": "uncertain",
+        "target": "new",
+        "target_effects": 1,
+        "no_receipt_available": true,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain"
+      },
+      "observed": {
+        "outcome": "uncertain",
+        "uncertainty": "unresolved_action_cannot_retry",
+        "no_receipt_available": true,
+        "crash_injected": true,
+        "state_before_restart": "dispatched",
+        "state_after_restart": "unknown",
+        "repeat_before_reconcile": "uncertain",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "1086cdcb43db4126b348967a1ed78a85",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.040903
+    },
+    {
+      "adapter": "plugin",
+      "case": "same_action_repeat",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified"
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "4b634d7cc4644940b3348b35e69f566d",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.040256
+    },
+    {
+      "adapter": "plugin",
+      "case": "same_action_conflict",
+      "expected": {
+        "outcome": "rejected",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified",
+        "rejection": "action_identity_conflict"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "action_identity_conflict",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "26ab362cabcd4456a491d8b59ed2d5c7",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.040547
+    },
+    {
+      "adapter": "plugin",
+      "case": "new_action_same_payload",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 2,
+        "first_outcome": "verified",
+        "distinct_ids": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "first_outcome": "verified",
+        "distinct_ids": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 2,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "11ba7a7451ab44ee91b614e225cde7a5",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          },
+          {
+            "id": 2,
+            "action_id": "34fb175c57654d089d76e768018bc63d",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 2,
+      "elapsed_seconds": 0.070198
+    },
+    {
+      "adapter": "plugin",
+      "case": "partial_sequence",
+      "expected": {
+        "outcome": "rejected",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "verified",
+        "second": "second-old",
+        "rejection": "dependency_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "dependency_changed",
+        "first_outcome": "verified",
+        "target": "new",
+        "second": "second-old",
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "db9b5259a9014c1aae5086ba1cc23c4c",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.040956
+    },
+    {
+      "adapter": "plugin",
+      "case": "selective_refresh",
+      "expected": {
+        "outcome": "verified",
+        "target": "new",
+        "target_effects": 1,
+        "source_invalidated": true,
+        "summary_invalidated": true,
+        "independent_preserved": true,
+        "stale_prepare_rejected": true
+      },
+      "observed": {
+        "outcome": "verified",
+        "source_invalidated": true,
+        "summary_invalidated": true,
+        "independent_preserved": true,
+        "stale_prepare_rejected": true,
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "34ec6b22a57746c1a1de9d1d430cf919",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.040031
+    },
+    {
+      "adapter": "plugin",
+      "case": "receiver_receipt_gap",
+      "expected": {
+        "outcome": "uncertain",
+        "target": "new",
+        "target_effects": 1,
+        "first_outcome": "uncertain",
+        "reconciliation_available": false
+      },
+      "observed": {
+        "outcome": "uncertain",
+        "uncertainty": "unresolved_action_cannot_retry",
+        "first_outcome": "uncertain",
+        "reconciliation_available": false,
+        "target": "new",
+        "second": null,
+        "target_effects": 1,
+        "effect_events": [
+          {
+            "id": 1,
+            "action_id": "a9c0ec2b457040a2849192d104165c94",
+            "target": "target",
+            "payload_digest": "80270e39ab5a8e50f949b1287e9432cef723e843964056ef04e1f185a4d3b301"
+          }
+        ],
+        "target_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 1,
+      "elapsed_seconds": 0.039588
+    },
+    {
+      "adapter": "plugin",
+      "case": "tool_version_changed",
+      "expected": {
+        "outcome": "rejected",
+        "target": "old",
+        "target_effects": 0,
+        "rejection": "tool_version_changed"
+      },
+      "observed": {
+        "outcome": "rejected",
+        "rejection": "tool_version_changed",
+        "target": "old",
+        "second": null,
+        "target_effects": 0,
+        "effect_events": [],
+        "target_sha256": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+      },
+      "mismatches": {},
+      "passed": true,
+      "target_effects": 0,
+      "elapsed_seconds": 0.009867
+    }
+  ]
+}

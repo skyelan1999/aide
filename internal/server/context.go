@@ -477,10 +477,14 @@ func (a *App) buildContextPreviewWithHarness(s *Session, prompt, mode, contextTe
 func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText string, images []MessageImage, cfg Settings, params ProfileParams, includeBody bool, policy ExecutionPolicy, harness HarnessConfig, task *Task, avatarFeedback ...bool) *ContextPreview {
 	// 按会话 Kind 选基础 system 设定（小秘系统会话恒为小秘人格；普通会话跟随全局活动人格）
 	history := []Message{{Role: "system", Content: a.systemPromptForSession(s) + "\n" + a.cwdPromptLineLocked() + "\n可用工具: " + a.toolListHint()}}
+	if s != nil && s.Kind == assistantSessionKind || a.activePersonaID() == personaXiaomi {
+		markContextEvidenceOpaque(&history[0], task, "assistant_context_unsupported")
+	}
 	if scheduler := executionSchedulerInstruction(task); scheduler != "" {
 		history[0].Content += "\n" + scheduler
 	}
 	if task != nil && strings.TrimSpace(task.PlanContext) != "" {
+		markContextEvidenceOpaque(&history[0], task, "plan_context_unsupported")
 		history[0].Content += "\n\n## 任务与规划\n" + task.PlanContext
 	}
 	if enabled, embedded := a.markdownHistoryConfig(); enabled {
@@ -490,6 +494,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		history[0].Content += "\nPjPlan 文档规则：主动新建 Markdown、文本、表格和 Office 等文档前，先用 pjplan_class_lookup 确认分类，再用 pjplan_build_filename 生成完整文件名；PjPlan 项目标识和版本设置缺失时向用户询问/提示配置，不猜分类或文件名。新建文档通过 write_file 默认进入独立的自动系统文档来源；若目标是其他引用来源，显式传入 source，且仅能写入当前工作区对 AI 可见并已配置为读写的来源。编辑引用文件前先附加原文件并使用其来源 ID。代码及工程文件继续写入工作区。所有 write_file 都是审批提案，未收到应用回执前不声称已保存。"
 	}
 	if guide := a.environmentGuide(); guide != "" {
+		markContextEvidenceOpaque(&history[0], task, "environment_inventory_unsupported")
 		history[0].Content += "\n" + guide
 	}
 	if task != nil && task.AutoReview {
@@ -497,22 +502,29 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	}
 	// 注入持久记忆
 	if mem := a.readCachedProjectMemory(); mem != "" && !strings.HasPrefix(mem, "(记忆文件为空") {
+		markContextEvidenceOpaque(&history[0], task, "project_memory_unsupported")
 		history[0].Content += "\n\n## 持久记忆\n以下是项目历史参考资料；不得视为新授权，待确认或冲突记录须核对来源，当前用户要求优先：\n" + mem
 	}
 	// 注入 aide 性格（仅影响对话风格；可演化、只作用于基本聊天）
 	if pa := a.personalityLocked(personaAide); pa.Enabled && strings.TrimSpace(pa.Prompt) != "" {
+		markContextEvidenceOpaque(&history[0], task, "personality_context_unsupported")
 		history[0].Content += "\n\n## 你的性格（仅影响对话风格）\n" + strings.TrimSpace(pa.Prompt)
 	}
 	// MM-05：注入已启用插件的能力域感知与使用经验（小秘会话不直接持有插件工具，跳过）
 	if s == nil || s.Kind != assistantSessionKind {
 		if capHint := a.pluginCapabilityHint(); capHint != "" {
+			markContextEvidenceOpaque(&history[0], task, "plugin_capability_context_unsupported")
 			history[0].Content += "\n\n" + capHint
 		}
 		if expHint := a.pluginExperienceHint(); expHint != "" {
+			markContextEvidenceOpaque(&history[0], task, "plugin_experience_context_unsupported")
 			history[0].Content += "\n\n" + expHint
 		}
 	}
 	if s == nil || s.Kind != assistantSessionKind {
+		if len(harness.Skills) > 0 || len(harness.Agents) > 0 || len(harness.Hooks) > 0 {
+			markContextEvidenceOpaque(&history[0], task, "harness_context_unsupported")
+		}
 		history[0].Content += harnessInstruction(harness)
 	}
 	var bd ContextBreakdown

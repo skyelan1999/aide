@@ -1,0 +1,44 @@
+test_concurrent_same_action_is_idempotent (test_adapters.AdapterTests) ... ok
+test_dependency_changed_after_preflight (test_adapters.AdapterTests) ... ok
+test_exact_grant_and_new_action_same_payload (test_adapters.AdapterTests) ... ok
+test_file_pending_does_not_become_verified_after_restart (test_adapters.AdapterTests) ... ok
+test_file_rename_before_sqlite_commit_boundary (test_adapters.AdapterTests) ... ok
+test_file_write_failure_is_uncertain_and_no_blind_retry (test_adapters.AdapterTests) ... ok
+test_listing_and_unrelated_changes (test_adapters.AdapterTests) ... ok
+test_listing_managed_aba (test_adapters.AdapterTests) ... ok
+test_managed_aba_and_negative_dependency (test_adapters.AdapterTests) ... ok
+test_plugin_subprocess_returns_candidate_then_host_writes (test_adapters.AdapterTests) ... ok
+test_real_file_dependency_and_receipt (test_adapters.AdapterTests) ... ok
+test_revoke_rebind_and_tool_version (test_adapters.AdapterTests) ... ok
+test_traversal_and_symlinks_rejected (test_adapters.AdapterTests) ... ok
+test_api_does_not_allow_remote_hosts (test_adapters.HTTPAdapterTests) ... ok
+test_api_negative_listing_grant_and_revocation (test_adapters.HTTPAdapterTests) ... ok
+test_postcommit_rejection_is_uncertain_not_false_no_effect (test_adapters.HTTPAdapterTests) ... ok
+test_transactional_dependencies_and_lost_receipt (test_adapters.HTTPAdapterTests) ... ok
+test_two_different_actions_for_same_version_only_one_commits (test_adapters.HTTPAdapterTests) ... ok
+test_all_adapter_scenario_pairs (test_fault_matrix.FaultMatrixTests) ... ok
+test_cli_writes_json_and_rejects_invalid_case (test_fault_matrix.FaultMatrixTests) ... ok
+test_report_has_reproducibility_and_boundary_metadata (test_fault_matrix.FaultMatrixTests) ... ok
+test_actual_process_exit_reconciles_once (test_runtime.RuntimeTests) ... ok
+test_before_dispatch_exit_leaves_approved (test_runtime.RuntimeTests) ... ok
+test_caller_intent_persistence_failure_prevents_dispatch (test_runtime.RuntimeTests) ... ok
+test_caller_receipt_persistence_failure_recovers_by_query (test_runtime.RuntimeTests) ... ok
+test_capture_detects_read_race (test_runtime.RuntimeTests) ... ok
+test_conflicting_versions_cannot_derive (test_runtime.RuntimeTests) ... ok
+test_contract_strict_version_types (test_runtime.RuntimeTests) ... ok
+test_cross_owner_rejected (test_runtime.RuntimeTests) ... ok
+test_graph_persists_and_refreshes_after_restart (test_runtime.RuntimeTests) ... ok
+test_late_result_cannot_derive_from_invalid_inputs (test_runtime.RuntimeTests) ... ok
+test_managed_aba_not_hidden_by_equal_content (test_runtime.RuntimeTests) ... ok
+test_missing_declared_input_is_an_explicit_negative_control (test_runtime.RuntimeTests) ... ok
+test_new_action_id_cannot_bypass_unknown (test_runtime.RuntimeTests) ... ok
+test_post_effect_rejection_is_not_reported_as_no_effect (test_runtime.RuntimeTests) ... ok
+test_query_unavailable_does_not_authorize_retry (test_runtime.RuntimeTests) ... ok
+test_runtime_exclusive_ownership (test_runtime.RuntimeTests) ... ok
+test_unapproved_cannot_execute (test_runtime.RuntimeTests) ... ok
+test_wrong_receipt_remains_unknown_and_can_reconcile (test_runtime.RuntimeTests) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 15.635s
+
+OK

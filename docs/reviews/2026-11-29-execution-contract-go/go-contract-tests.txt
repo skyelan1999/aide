@@ -1,0 +1,397 @@
+=== RUN   TestExecutionEvidenceOptInAndCheckpointPersistence
+2026/11/29 13:41:57 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:41:57 startup: stage=initial-integrity elapsed=373ms total=377ms
+2026/11/29 13:41:57 startup: stage=configuration-and-plugins elapsed=8ms total=385ms
+2026/11/29 13:41:57 startup: stage=session-load-and-recovery elapsed=0s total=386ms
+2026/11/29 13:41:57 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:41:57 startup: stage=ready elapsed=8ms total=393ms
+--- PASS: TestExecutionEvidenceOptInAndCheckpointPersistence (0.40s)
+=== RUN   TestExecutionEvidenceAttachmentUsesAssemblyDigest
+2026/11/29 13:41:57 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:41:57 startup: stage=initial-integrity elapsed=362ms total=366ms
+2026/11/29 13:41:57 startup: stage=configuration-and-plugins elapsed=6ms total=372ms
+2026/11/29 13:41:57 startup: stage=session-load-and-recovery elapsed=0s total=372ms
+2026/11/29 13:41:57 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:41:57 startup: stage=ready elapsed=4ms total=376ms
+--- PASS: TestExecutionEvidenceAttachmentUsesAssemblyDigest (0.38s)
+=== RUN   TestExecutionEvidenceReadFilePartialAndNegative
+2026/11/29 13:41:57 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:41:58 startup: stage=initial-integrity elapsed=360ms total=364ms
+2026/11/29 13:41:58 startup: stage=configuration-and-plugins elapsed=6ms total=370ms
+2026/11/29 13:41:58 startup: stage=session-load-and-recovery elapsed=0s total=371ms
+2026/11/29 13:41:58 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:41:58 startup: stage=ready elapsed=4ms total=374ms
+2026/11/29 13:41:58 [ERROR] AIDE-INCIDENT incident=037387c6e48ce51afee6569e01b9d069 request= run=172e3fb68732a8657ab74389c72591d2 module=tools phase=execute plugin= version= tool=read_file code=OPERATION_FAILED fingerprint=b76a4b6d11e16a0797b21afc0b366bca3b05d17d21a7e0c1c0f4b601298b5d35
+--- PASS: TestExecutionEvidenceReadFilePartialAndNegative (0.38s)
+=== RUN   TestExecutionEvidenceRequestFreezesDependencies
+2026/11/29 13:41:58 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:41:58 startup: stage=initial-integrity elapsed=365ms total=370ms
+2026/11/29 13:41:58 startup: stage=configuration-and-plugins elapsed=7ms total=377ms
+2026/11/29 13:41:58 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:41:58 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:41:58 startup: stage=ready elapsed=3ms total=380ms
+--- PASS: TestExecutionEvidenceRequestFreezesDependencies (0.39s)
+=== RUN   TestExecutionEvidenceBoundedReceiptsAndWireRoles
+2026/11/29 13:41:58 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:41:58 startup: stage=initial-integrity elapsed=366ms total=370ms
+2026/11/29 13:41:58 startup: stage=configuration-and-plugins elapsed=6ms total=376ms
+2026/11/29 13:41:58 startup: stage=session-load-and-recovery elapsed=0s total=376ms
+2026/11/29 13:41:58 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:41:58 startup: stage=ready elapsed=3ms total=379ms
+--- PASS: TestExecutionEvidenceBoundedReceiptsAndWireRoles (0.76s)
+=== RUN   TestExecutionEvidenceSummaryAndSessionUnion
+2026/11/29 13:41:59 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:41:59 startup: stage=initial-integrity elapsed=365ms total=369ms
+2026/11/29 13:41:59 startup: stage=configuration-and-plugins elapsed=6ms total=375ms
+2026/11/29 13:41:59 startup: stage=session-load-and-recovery elapsed=0s total=375ms
+2026/11/29 13:41:59 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:41:59 startup: stage=ready elapsed=3ms total=378ms
+--- PASS: TestExecutionEvidenceSummaryAndSessionUnion (0.38s)
+=== RUN   TestExecutionEvidenceDynamicContextIsOpaqueAndNotWireMetadata
+2026/11/29 13:41:59 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:00 startup: stage=initial-integrity elapsed=367ms total=371ms
+2026/11/29 13:42:00 startup: stage=configuration-and-plugins elapsed=5ms total=377ms
+2026/11/29 13:42:00 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:42:00 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:00 startup: stage=ready elapsed=3ms total=380ms
+--- PASS: TestExecutionEvidenceDynamicContextIsOpaqueAndNotWireMetadata (0.41s)
+=== RUN   TestExecutionEvidenceUnsupportedToolAndObservationBudget
+2026/11/29 13:42:00 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:00 startup: stage=initial-integrity elapsed=367ms total=371ms
+2026/11/29 13:42:00 startup: stage=configuration-and-plugins elapsed=5ms total=376ms
+2026/11/29 13:42:00 startup: stage=session-load-and-recovery elapsed=0s total=376ms
+2026/11/29 13:42:00 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:00 startup: stage=ready elapsed=3ms total=379ms
+--- PASS: TestExecutionEvidenceUnsupportedToolAndObservationBudget (0.38s)
+=== RUN   TestExecutionEvidencePersistenceFailurePropagatesToNextTask
+2026/11/29 13:42:00 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:00 startup: stage=initial-integrity elapsed=366ms total=370ms
+2026/11/29 13:42:00 startup: stage=configuration-and-plugins elapsed=6ms total=375ms
+2026/11/29 13:42:00 startup: stage=session-load-and-recovery elapsed=0s total=376ms
+2026/11/29 13:42:00 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:00 startup: stage=ready elapsed=3ms total=379ms
+--- PASS: TestExecutionEvidencePersistenceFailurePropagatesToNextTask (0.38s)
+=== RUN   TestExecutionContractToolLoopFaultMatrix
+=== RUN   TestExecutionContractToolLoopFaultMatrix/baseline
+2026/11/29 13:42:00 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:42:01 startup: stage=initial-integrity elapsed=364ms total=368ms
+2026/11/29 13:42:01 startup: stage=configuration-and-plugins elapsed=9ms total=377ms
+2026/11/29 13:42:01 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:42:01 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:01 startup: stage=ready elapsed=3ms total=381ms
+=== RUN   TestExecutionContractToolLoopFaultMatrix/basis_changed_during_provider
+2026/11/29 13:42:02 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:02 startup: stage=initial-integrity elapsed=366ms total=370ms
+2026/11/29 13:42:02 startup: stage=configuration-and-plugins elapsed=6ms total=376ms
+2026/11/29 13:42:02 startup: stage=session-load-and-recovery elapsed=0s total=376ms
+2026/11/29 13:42:02 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:02 startup: stage=ready elapsed=3ms total=379ms
+2026/11/29 13:42:02 [ERROR] AIDE-INCIDENT incident=ba99aaf661b5cc136d36bdeee05e28ac request= run=3da3d8623c32d4f4d29ff436db90b19d module=tools phase=execute plugin= version= tool=write_file code=OPERATION_FAILED fingerprint=048290df335f41ac3bcbef96bc7119d7d9a4f002d106f783557aa52de353cbc6
+=== RUN   TestExecutionContractToolLoopFaultMatrix/target_changed
+2026/11/29 13:42:02 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:03 startup: stage=initial-integrity elapsed=405ms total=409ms
+2026/11/29 13:42:03 startup: stage=configuration-and-plugins elapsed=5ms total=414ms
+2026/11/29 13:42:03 startup: stage=session-load-and-recovery elapsed=0s total=414ms
+2026/11/29 13:42:03 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:03 startup: stage=ready elapsed=3ms total=417ms
+2026/11/29 13:42:03 [WARN] AIDE-INCIDENT incident=52f0db4cb2ceb427f1047b7eb01ce3e0 request=3b82950650bfe177dcdcb2923010ceae run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionContractToolLoopFaultMatrix/unrelated_changed
+2026/11/29 13:42:03 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:04 startup: stage=initial-integrity elapsed=367ms total=371ms
+2026/11/29 13:42:04 startup: stage=configuration-and-plugins elapsed=5ms total=377ms
+2026/11/29 13:42:04 startup: stage=session-load-and-recovery elapsed=0s total=377ms
+2026/11/29 13:42:04 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:04 startup: stage=ready elapsed=3ms total=380ms
+=== RUN   TestExecutionContractToolLoopFaultMatrix/negative_appeared
+2026/11/29 13:42:05 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:42:05 startup: stage=initial-integrity elapsed=382ms total=387ms
+2026/11/29 13:42:05 startup: stage=configuration-and-plugins elapsed=7ms total=393ms
+2026/11/29 13:42:05 startup: stage=session-load-and-recovery elapsed=0s total=394ms
+2026/11/29 13:42:05 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:05 startup: stage=ready elapsed=3ms total=397ms
+2026/11/29 13:42:05 [ERROR] AIDE-INCIDENT incident=81fca4f7a22fcb554afce20d269449a0 request= run=a8a3fcb4767e837c3fceb556256a993e module=tools phase=execute plugin= version= tool=read_file code=OPERATION_FAILED fingerprint=b76a4b6d11e16a0797b21afc0b366bca3b05d17d21a7e0c1c0f4b601298b5d35
+2026/11/29 13:42:06 [WARN] AIDE-INCIDENT incident=1c768837eb62abf95e14834514a1d028 request=beb386a22f32a7641337aecc68915721 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionContractToolLoopFaultMatrix/payload_tampered
+2026/11/29 13:42:06 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:06 startup: stage=initial-integrity elapsed=373ms total=377ms
+2026/11/29 13:42:06 startup: stage=configuration-and-plugins elapsed=6ms total=383ms
+2026/11/29 13:42:06 startup: stage=session-load-and-recovery elapsed=0s total=383ms
+2026/11/29 13:42:06 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:06 startup: stage=ready elapsed=3ms total=386ms
+2026/11/29 13:42:07 [WARN] AIDE-INCIDENT incident=bce8e040a35fc4ff3e375ae5c6093fec request=975627cda920204a41936828161febc9 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionContractToolLoopFaultMatrix/restart_pending
+2026/11/29 13:42:07 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:42:07 startup: stage=initial-integrity elapsed=368ms total=373ms
+2026/11/29 13:42:07 startup: stage=configuration-and-plugins elapsed=5ms total=378ms
+2026/11/29 13:42:07 startup: stage=session-load-and-recovery elapsed=0s total=378ms
+2026/11/29 13:42:07 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:07 startup: stage=ready elapsed=3ms total=382ms
+2026/11/29 13:42:08 startup: stage=session-rebalance elapsed=51ms total=51ms
+2026/11/29 13:42:08 startup: stage=initial-integrity elapsed=202ms total=253ms
+2026/11/29 13:42:08 startup: stage=configuration-and-plugins elapsed=4ms total=257ms
+2026/11/29 13:42:08 startup: stage=session-load-and-recovery elapsed=1ms total=258ms
+2026/11/29 13:42:08 startup: sessions=2 deferred=0 recovered=0 decoded=2 reused=4
+2026/11/29 13:42:08 startup: stage=ready elapsed=44ms total=302ms
+=== RUN   TestExecutionContractToolLoopFaultMatrix/restart_stale_basis
+2026/11/29 13:42:09 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:09 startup: stage=initial-integrity elapsed=368ms total=372ms
+2026/11/29 13:42:09 startup: stage=configuration-and-plugins elapsed=6ms total=378ms
+2026/11/29 13:42:09 startup: stage=session-load-and-recovery elapsed=0s total=378ms
+2026/11/29 13:42:09 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:09 startup: stage=ready elapsed=3ms total=381ms
+2026/11/29 13:42:09 startup: stage=session-rebalance elapsed=50ms total=50ms
+2026/11/29 13:42:10 startup: stage=initial-integrity elapsed=193ms total=243ms
+2026/11/29 13:42:10 startup: stage=configuration-and-plugins elapsed=4ms total=247ms
+2026/11/29 13:42:10 startup: stage=session-load-and-recovery elapsed=1ms total=248ms
+2026/11/29 13:42:10 startup: sessions=2 deferred=0 recovered=0 decoded=2 reused=4
+2026/11/29 13:42:10 startup: stage=ready elapsed=43ms total=290ms
+2026/11/29 13:42:10 [WARN] AIDE-INCIDENT incident=ccc86e58cc5d9ecb5ad6b0ca50d36aef request=24a40aa21655ac20ebcdf96cd637c930 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionContractToolLoopFaultMatrix/feature_off_compatibility
+2026/11/29 13:42:10 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:10 startup: stage=initial-integrity elapsed=377ms total=381ms
+2026/11/29 13:42:10 startup: stage=configuration-and-plugins elapsed=5ms total=386ms
+2026/11/29 13:42:10 startup: stage=session-load-and-recovery elapsed=0s total=387ms
+2026/11/29 13:42:10 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:10 startup: stage=ready elapsed=3ms total=390ms
+=== RUN   TestExecutionContractToolLoopFaultMatrix/same_response_read_then_write
+2026/11/29 13:42:11 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:12 startup: stage=initial-integrity elapsed=379ms total=383ms
+2026/11/29 13:42:12 startup: stage=configuration-and-plugins elapsed=6ms total=389ms
+2026/11/29 13:42:12 startup: stage=session-load-and-recovery elapsed=0s total=389ms
+2026/11/29 13:42:12 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:12 startup: stage=ready elapsed=4ms total=393ms
+2026/11/29 13:42:12 [ERROR] AIDE-INCIDENT incident=ce0411609723d78efd6a1bb4eda397fb request= run=1f8a588c319d5ae6b87064144f0a590d module=tools phase=execute plugin= version= tool=write_file code=OPERATION_FAILED fingerprint=048290df335f41ac3bcbef96bc7119d7d9a4f002d106f783557aa52de353cbc6
+--- PASS: TestExecutionContractToolLoopFaultMatrix (11.48s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/baseline (1.28s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/basis_changed_during_provider (0.74s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/target_changed (1.12s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/unrelated_changed (1.28s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/negative_appeared (1.12s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/payload_tampered (1.10s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/restart_pending (1.63s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/restart_stale_basis (1.44s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/feature_off_compatibility (1.12s)
+    --- PASS: TestExecutionContractToolLoopFaultMatrix/same_response_read_then_write (0.65s)
+=== RUN   TestExecutionContractStartTaskAttachmentBoundary
+=== RUN   TestExecutionContractStartTaskAttachmentBoundary/attachment_unchanged
+2026/11/29 13:42:12 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:12 startup: stage=initial-integrity elapsed=375ms total=379ms
+2026/11/29 13:42:12 startup: stage=configuration-and-plugins elapsed=6ms total=385ms
+2026/11/29 13:42:12 startup: stage=session-load-and-recovery elapsed=0s total=385ms
+2026/11/29 13:42:12 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:12 startup: stage=ready elapsed=3ms total=388ms
+=== RUN   TestExecutionContractStartTaskAttachmentBoundary/attachment_changed_after_request
+2026/11/29 13:42:13 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:13 startup: stage=initial-integrity elapsed=369ms total=374ms
+2026/11/29 13:42:13 startup: stage=configuration-and-plugins elapsed=5ms total=379ms
+2026/11/29 13:42:13 startup: stage=session-load-and-recovery elapsed=0s total=379ms
+2026/11/29 13:42:13 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:13 startup: stage=ready elapsed=3ms total=382ms
+2026/11/29 13:42:14 [ERROR] AIDE-INCIDENT incident=dd13c17fba5c0f11db79873943ba0db7 request=9d014f90477236bfbab38fae62a53d7a run=f7ee08c2bdb05517123c3a0f3d142c4e module=tools phase=execute plugin= version= tool=write_file code=OPERATION_FAILED fingerprint=048290df335f41ac3bcbef96bc7119d7d9a4f002d106f783557aa52de353cbc6
+--- PASS: TestExecutionContractStartTaskAttachmentBoundary (2.46s)
+    --- PASS: TestExecutionContractStartTaskAttachmentBoundary/attachment_unchanged (1.23s)
+    --- PASS: TestExecutionContractStartTaskAttachmentBoundary/attachment_changed_after_request (1.23s)
+=== RUN   TestExecutionFileContractHostBindingAndTamper
+=== RUN   TestExecutionFileContractHostBindingAndTamper/content
+2026/11/29 13:42:14 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:15 startup: stage=initial-integrity elapsed=379ms total=384ms
+2026/11/29 13:42:15 startup: stage=configuration-and-plugins elapsed=54ms total=438ms
+2026/11/29 13:42:15 startup: stage=session-load-and-recovery elapsed=0s total=438ms
+2026/11/29 13:42:15 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:15 startup: stage=ready elapsed=6ms total=444ms
+2026/11/29 13:42:15 [WARN] AIDE-INCIDENT incident=da5060f1b33153df94f98b9d4308fc8f request=e4d7b263ec136a39e6f7efff1fe8e843 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractHostBindingAndTamper/base
+2026/11/29 13:42:15 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:15 startup: stage=initial-integrity elapsed=381ms total=386ms
+2026/11/29 13:42:15 startup: stage=configuration-and-plugins elapsed=5ms total=391ms
+2026/11/29 13:42:15 startup: stage=session-load-and-recovery elapsed=0s total=391ms
+2026/11/29 13:42:15 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:15 startup: stage=ready elapsed=3ms total=394ms
+2026/11/29 13:42:16 [WARN] AIDE-INCIDENT incident=1316c684b70793b855a33da5fe5083c7 request=b8037bd7cc5ecdf98ee929c812fba15f run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractHostBindingAndTamper/path
+2026/11/29 13:42:16 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:42:16 startup: stage=initial-integrity elapsed=369ms total=373ms
+2026/11/29 13:42:16 startup: stage=configuration-and-plugins elapsed=5ms total=379ms
+2026/11/29 13:42:16 startup: stage=session-load-and-recovery elapsed=0s total=379ms
+2026/11/29 13:42:16 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:16 startup: stage=ready elapsed=3ms total=382ms
+2026/11/29 13:42:17 [WARN] AIDE-INCIDENT incident=0d3e6465ded06793f4e846547537e7cc request=9b41afd8b840c3d3967e3c157e4aba8e run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractHostBindingAndTamper/evidence
+2026/11/29 13:42:17 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:17 startup: stage=initial-integrity elapsed=370ms total=374ms
+2026/11/29 13:42:17 startup: stage=configuration-and-plugins elapsed=5ms total=379ms
+2026/11/29 13:42:17 startup: stage=session-load-and-recovery elapsed=0s total=380ms
+2026/11/29 13:42:17 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:17 startup: stage=ready elapsed=3ms total=382ms
+2026/11/29 13:42:17 [WARN] AIDE-INCIDENT incident=b29801070bed20fa139ea921af3e5949 request=e42974f9d685bf850e75d6412d466dd2 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractHostBindingAndTamper/purpose
+2026/11/29 13:42:17 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:18 startup: stage=initial-integrity elapsed=369ms total=374ms
+2026/11/29 13:42:18 startup: stage=configuration-and-plugins elapsed=6ms total=380ms
+2026/11/29 13:42:18 startup: stage=session-load-and-recovery elapsed=0s total=380ms
+2026/11/29 13:42:18 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:18 startup: stage=ready elapsed=3ms total=383ms
+2026/11/29 13:42:18 [WARN] AIDE-INCIDENT incident=9aaf74a6bb51d56be63c972f9c906801 request=62b0ac50126746b7761be4241e1a68ef run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractHostBindingAndTamper/missing
+2026/11/29 13:42:18 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:18 startup: stage=initial-integrity elapsed=367ms total=371ms
+2026/11/29 13:42:18 startup: stage=configuration-and-plugins elapsed=5ms total=376ms
+2026/11/29 13:42:18 startup: stage=session-load-and-recovery elapsed=0s total=376ms
+2026/11/29 13:42:18 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:18 startup: stage=ready elapsed=3ms total=379ms
+2026/11/29 13:42:19 [WARN] AIDE-INCIDENT incident=de3cab28cc0b3c98611fa3eb860909b3 request=f71e94df8ea3e0154f88a45c4fd235c9 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+--- PASS: TestExecutionFileContractHostBindingAndTamper (4.39s)
+    --- PASS: TestExecutionFileContractHostBindingAndTamper/content (0.77s)
+    --- PASS: TestExecutionFileContractHostBindingAndTamper/base (0.79s)
+    --- PASS: TestExecutionFileContractHostBindingAndTamper/path (0.71s)
+    --- PASS: TestExecutionFileContractHostBindingAndTamper/evidence (0.71s)
+    --- PASS: TestExecutionFileContractHostBindingAndTamper/purpose (0.71s)
+    --- PASS: TestExecutionFileContractHostBindingAndTamper/missing (0.70s)
+=== RUN   TestExecutionFileContractModelCannotSupplyContract
+2026/11/29 13:42:19 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:19 startup: stage=initial-integrity elapsed=371ms total=375ms
+2026/11/29 13:42:19 startup: stage=configuration-and-plugins elapsed=5ms total=379ms
+2026/11/29 13:42:19 startup: stage=session-load-and-recovery elapsed=0s total=380ms
+2026/11/29 13:42:19 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:19 startup: stage=ready elapsed=3ms total=383ms
+--- PASS: TestExecutionFileContractModelCannotSupplyContract (0.71s)
+=== RUN   TestExecutionFileContractUnknownPersistsAndBlocksReplacement
+=== RUN   TestExecutionFileContractUnknownPersistsAndBlocksReplacement/dispatched
+2026/11/29 13:42:19 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:20 startup: stage=initial-integrity elapsed=382ms total=386ms
+2026/11/29 13:42:20 startup: stage=configuration-and-plugins elapsed=5ms total=391ms
+2026/11/29 13:42:20 startup: stage=session-load-and-recovery elapsed=0s total=391ms
+2026/11/29 13:42:20 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:20 startup: stage=ready elapsed=3ms total=394ms
+2026/11/29 13:42:20 [WARN] AIDE-INCIDENT incident=981d128775a154460e85d8cee2ef8707 request=b63b30698b90bbc0ac56c84b97cd5c5a run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractUnknownPersistsAndBlocksReplacement/unknown
+2026/11/29 13:42:20 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:20 startup: stage=initial-integrity elapsed=372ms total=376ms
+2026/11/29 13:42:20 startup: stage=configuration-and-plugins elapsed=5ms total=381ms
+2026/11/29 13:42:20 startup: stage=session-load-and-recovery elapsed=0s total=382ms
+2026/11/29 13:42:20 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:20 startup: stage=ready elapsed=3ms total=385ms
+2026/11/29 13:42:21 [WARN] AIDE-INCIDENT incident=a9d86da636218600e2458bcfaac30188 request=1e4b779b85fb8a08ca41ceb0700c6df8 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+--- PASS: TestExecutionFileContractUnknownPersistsAndBlocksReplacement (1.45s)
+    --- PASS: TestExecutionFileContractUnknownPersistsAndBlocksReplacement/dispatched (0.72s)
+    --- PASS: TestExecutionFileContractUnknownPersistsAndBlocksReplacement/unknown (0.73s)
+=== RUN   TestExecutionFileContractMultipleFilesAndPartial
+=== RUN   TestExecutionFileContractMultipleFilesAndPartial/independent
+2026/11/29 13:42:21 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:21 startup: stage=initial-integrity elapsed=375ms total=379ms
+2026/11/29 13:42:21 startup: stage=configuration-and-plugins elapsed=5ms total=384ms
+2026/11/29 13:42:21 startup: stage=session-load-and-recovery elapsed=0s total=384ms
+2026/11/29 13:42:21 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:21 startup: stage=ready elapsed=3ms total=387ms
+=== RUN   TestExecutionFileContractMultipleFilesAndPartial/dependent_partial
+2026/11/29 13:42:22 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:22 startup: stage=initial-integrity elapsed=375ms total=379ms
+2026/11/29 13:42:22 startup: stage=configuration-and-plugins elapsed=5ms total=385ms
+2026/11/29 13:42:22 startup: stage=session-load-and-recovery elapsed=0s total=385ms
+2026/11/29 13:42:22 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:22 startup: stage=ready elapsed=3ms total=388ms
+2026/11/29 13:42:22 [WARN] AIDE-INCIDENT incident=5889ab14851576f11425fcce63d3c5f3 request=87fef2b94471e6c170cb499ea378b0cb run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+2026/11/29 13:42:22 [WARN] AIDE-INCIDENT incident=1d25d7293284d3d7e05d82339ef8e779 request=ea6609e84aab34f2a60f7512a7e28d7a run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+--- PASS: TestExecutionFileContractMultipleFilesAndPartial (1.49s)
+    --- PASS: TestExecutionFileContractMultipleFilesAndPartial/independent (0.74s)
+    --- PASS: TestExecutionFileContractMultipleFilesAndPartial/dependent_partial (0.74s)
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/disabled_tool
+2026/11/29 13:42:22 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:23 startup: stage=initial-integrity elapsed=377ms total=381ms
+2026/11/29 13:42:23 startup: stage=configuration-and-plugins elapsed=5ms total=386ms
+2026/11/29 13:42:23 startup: stage=session-load-and-recovery elapsed=0s total=386ms
+2026/11/29 13:42:23 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:23 startup: stage=ready elapsed=3ms total=389ms
+2026/11/29 13:42:23 [WARN] AIDE-INCIDENT incident=212a0b5ee29d064d69dc4c4decdcde6e request=cd449533ffb38db7bf1288bc0f6f7153 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/read_only
+2026/11/29 13:42:23 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:42:23 startup: stage=initial-integrity elapsed=402ms total=406ms
+2026/11/29 13:42:23 startup: stage=configuration-and-plugins elapsed=5ms total=412ms
+2026/11/29 13:42:23 startup: stage=session-load-and-recovery elapsed=0s total=412ms
+2026/11/29 13:42:23 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:23 startup: stage=ready elapsed=3ms total=415ms
+2026/11/29 13:42:24 [WARN] AIDE-INCIDENT incident=be51f1203021315ed03be32831db4895 request=8c3a8a9a4bcba8e7af513299177680bc run= module=workflow phase=http plugin= version= tool= code=ACCESS_DENIED fingerprint=f430e5e4687f7ce20f10d069be5d19800111ab707231e501e8344d940f9a64d4
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/workspace_revision
+2026/11/29 13:42:24 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:24 startup: stage=initial-integrity elapsed=375ms total=379ms
+2026/11/29 13:42:24 startup: stage=configuration-and-plugins elapsed=5ms total=384ms
+2026/11/29 13:42:24 startup: stage=session-load-and-recovery elapsed=0s total=384ms
+2026/11/29 13:42:24 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:24 startup: stage=ready elapsed=3ms total=387ms
+2026/11/29 13:42:25 [WARN] AIDE-INCIDENT incident=9f32a7dd6126a84579d067ec432f7d38 request=ab2046007b36bdfedaf7c721604a609e run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/root_path
+2026/11/29 13:42:25 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:25 startup: stage=initial-integrity elapsed=380ms total=384ms
+2026/11/29 13:42:25 startup: stage=configuration-and-plugins elapsed=5ms total=390ms
+2026/11/29 13:42:25 startup: stage=session-load-and-recovery elapsed=0s total=390ms
+2026/11/29 13:42:25 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:25 startup: stage=ready elapsed=3ms total=393ms
+2026/11/29 13:42:25 [WARN] AIDE-INCIDENT incident=f81250e6694fe31d94f9aa6d0f0e90a0 request=78006479174d720395fee464b14b39eb run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/opaque
+2026/11/29 13:42:25 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:26 startup: stage=initial-integrity elapsed=411ms total=415ms
+2026/11/29 13:42:26 startup: stage=configuration-and-plugins elapsed=5ms total=421ms
+2026/11/29 13:42:26 startup: stage=session-load-and-recovery elapsed=0s total=421ms
+2026/11/29 13:42:26 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:26 startup: stage=ready elapsed=3ms total=424ms
+2026/11/29 13:42:26 [WARN] AIDE-INCIDENT incident=3460a1c5343ff31e97e3997e0603e9de request=dfe1f9fa51d22d2500bb0c0a7926e3b4 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/missing
+2026/11/29 13:42:26 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:26 startup: stage=initial-integrity elapsed=381ms total=385ms
+2026/11/29 13:42:26 startup: stage=configuration-and-plugins elapsed=6ms total=390ms
+2026/11/29 13:42:26 startup: stage=session-load-and-recovery elapsed=0s total=391ms
+2026/11/29 13:42:26 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:26 startup: stage=ready elapsed=3ms total=393ms
+2026/11/29 13:42:27 [WARN] AIDE-INCIDENT incident=c4093538793b8152daac102662bf4162 request=bc0058056ca0f9b54321edc64721b5dc run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+--- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace (4.42s)
+    --- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/disabled_tool (0.72s)
+    --- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/read_only (0.75s)
+    --- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/workspace_revision (0.73s)
+    --- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/root_path (0.74s)
+    --- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/opaque (0.76s)
+    --- PASS: TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace/missing (0.73s)
+=== RUN   TestExecutionFileContractRechecksAfterHistoryWait
+=== RUN   TestExecutionFileContractRechecksAfterHistoryWait/basis
+2026/11/29 13:42:27 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:27 startup: stage=initial-integrity elapsed=380ms total=384ms
+2026/11/29 13:42:27 startup: stage=configuration-and-plugins elapsed=5ms total=389ms
+2026/11/29 13:42:27 startup: stage=session-load-and-recovery elapsed=0s total=390ms
+2026/11/29 13:42:27 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:27 startup: stage=ready elapsed=3ms total=392ms
+2026/11/29 13:42:27 [WARN] AIDE-INCIDENT incident=386f80b56ae11dbc7f5fc2718f98df4c request=00ab05befc7b1a3e765e1da6211cc5b3 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractRechecksAfterHistoryWait/approval_generation
+2026/11/29 13:42:27 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:28 startup: stage=initial-integrity elapsed=386ms total=390ms
+2026/11/29 13:42:28 startup: stage=configuration-and-plugins elapsed=5ms total=395ms
+2026/11/29 13:42:28 startup: stage=session-load-and-recovery elapsed=0s total=395ms
+2026/11/29 13:42:28 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:28 startup: stage=ready elapsed=3ms total=398ms
+2026/11/29 13:42:28 [WARN] AIDE-INCIDENT incident=14e7d9bb6d6205e4d334461087718af9 request=5ddbba9b1d22c0a516c9c705e80b519f run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+=== RUN   TestExecutionFileContractRechecksAfterHistoryWait/disabled_tool
+2026/11/29 13:42:28 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:29 startup: stage=initial-integrity elapsed=385ms total=390ms
+2026/11/29 13:42:29 startup: stage=configuration-and-plugins elapsed=5ms total=395ms
+2026/11/29 13:42:29 startup: stage=session-load-and-recovery elapsed=0s total=395ms
+2026/11/29 13:42:29 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:29 startup: stage=ready elapsed=4ms total=399ms
+2026/11/29 13:42:29 [WARN] AIDE-INCIDENT incident=8af89c59901643a4eeeb67eab7c3e5e2 request=0a1ab9471c134ced3dc8e2c6e546a0c6 run= module=workflow phase=http plugin= version= tool= code=STATE_CONFLICT fingerprint=e291e1a10722bfce10e6df90a32447db73d09bd079d1ef4396a614342d5e3db7
+--- PASS: TestExecutionFileContractRechecksAfterHistoryWait (2.21s)
+    --- PASS: TestExecutionFileContractRechecksAfterHistoryWait/basis (0.74s)
+    --- PASS: TestExecutionFileContractRechecksAfterHistoryWait/approval_generation (0.74s)
+    --- PASS: TestExecutionFileContractRechecksAfterHistoryWait/disabled_tool (0.73s)
+=== RUN   TestExecutionFileContractUnsupportedSourceAndForgedMap
+2026/11/29 13:42:29 startup: stage=session-rebalance elapsed=4ms total=4ms
+2026/11/29 13:42:29 startup: stage=initial-integrity elapsed=384ms total=389ms
+2026/11/29 13:42:29 startup: stage=configuration-and-plugins elapsed=5ms total=394ms
+2026/11/29 13:42:29 startup: stage=session-load-and-recovery elapsed=0s total=394ms
+2026/11/29 13:42:29 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:29 startup: stage=ready elapsed=3ms total=396ms
+2026/11/29 13:42:29 startup: stage=session-rebalance elapsed=5ms total=5ms
+2026/11/29 13:42:30 startup: stage=initial-integrity elapsed=378ms total=383ms
+2026/11/29 13:42:30 startup: stage=configuration-and-plugins elapsed=5ms total=387ms
+2026/11/29 13:42:30 startup: stage=session-load-and-recovery elapsed=0s total=388ms
+2026/11/29 13:42:30 startup: sessions=0 deferred=0 recovered=0 decoded=0 reused=0
+2026/11/29 13:42:30 startup: stage=ready elapsed=3ms total=391ms
+--- PASS: TestExecutionFileContractUnsupportedSourceAndForgedMap (0.79s)
+PASS

@@ -72,6 +72,7 @@ func (a *App) proposalContentFromRead(task *Task, versions map[string]Change, ar
 // their original disk baseline; this never manufactures a new disk read receipt.
 // All normal write_file policy, binding and editor checks run before dispatch.
 func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *approvalPurpose, bound bool) (string, error) {
+	defer a.markExecutionEvidenceOpaque(task, "proposal_patch_feedback_unsupported")
 	if err := a.nativeEditorWriteError(); err != nil {
 		return "", err
 	}
@@ -128,6 +129,9 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if executionFileContractsRequired(task) {
+		return "", fileContractError("proposal_patch_unsupported")
+	}
 	if task == nil || task.Status != "running" || task.Applied || task.WorkspaceID == "" || task.WorkspaceID != a.wsID() || task.WorkspaceRev != a.wsRevision {
 		return "", errors.New("candidate edit requires the active task in its original workspace")
 	}
@@ -161,6 +165,9 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 	}
 	if origin == nil || origin.Applied {
 		return "", errors.New("pending source run not found in this chat and workspace")
+	}
+	if executionFileContractsRequired(origin) {
+		return "", fileContractError("contracted_source_patch_unsupported")
 	}
 	if len(edits) == 0 {
 		inactive := origin.Status == "paused" || origin.Status == "interrupted" ||
