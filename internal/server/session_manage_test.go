@@ -3,10 +3,58 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+type blockingSessionListWriter struct {
+	header  http.Header
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w *blockingSessionListWriter) Header() http.Header { return w.header }
+func (w *blockingSessionListWriter) WriteHeader(int)     {}
+func (w *blockingSessionListWriter) Write(p []byte) (int, error) {
+	close(w.entered)
+	<-w.release
+	return len(p), nil
+}
+
+func TestSessionListDoesNotHoldAppLockDuringResponseWrite(t *testing.T) {
+	a := testApp(t)
+	w := &blockingSessionListWriter{header: make(http.Header), entered: make(chan struct{}), release: make(chan struct{})}
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	done := make(chan struct{})
+	go func() {
+		a.listSessions(w, req)
+		close(done)
+	}()
+	select {
+	case <-w.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session list did not write its response")
+	}
+	acquired := make(chan struct{})
+	go func() {
+		a.mu.Lock()
+		a.mu.Unlock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+	case <-time.After(2 * time.Second):
+		close(w.release)
+		<-done
+		t.Fatal("session list held the global app lock during response write")
+	}
+	close(w.release)
+	<-done
+}
 
 // TestSessionPinArchiveListAndPersistence 置顶/归档、列表过滤与排序、持久化。
 func TestSessionPinArchiveListAndPersistence(t *testing.T) {

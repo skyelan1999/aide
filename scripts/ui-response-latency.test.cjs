@@ -15,7 +15,7 @@ function findNode(root,predicate){
 function node(tag='div',cls='',text=''){
  const classes=new Set(cls.split(' '));return {tag,children:[],dataset:{},attributes:{},style:{},textContent:text,classList:{contains:c=>classes.has(c),toggle(c,value){if(value===undefined)value=!classes.has(c);if(value)classes.add(c);else classes.delete(c);return value;}},
  contains(target){return !!target && !!findNode(this,child=>child===target);},
- append(...items){this.children.push(...items);},replaceChildren(...items){this.paints=(this.paints||0)+1;this.children=items.flatMap(n=>n.tag==='fragment'?n.children:[n]);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){this.focused=true;}};
+ append(...items){this.children.push(...items.flatMap(n=>n.tag==='fragment'?n.children:[n]));},replaceChildren(...items){this.paints=(this.paints||0)+1;this.children=items.flatMap(n=>n.tag==='fragment'?n.children:[n]);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){this.focused=true;}};
 }
 async function settings(){
  const nodes=Object.fromEntries(['settings-sheet','settings-backdrop','settings-sheet-close','settings-content','settings-nav'].map(k=>[k,node()]));let request=deferred(),requests=0,renders=0,frames=[];
@@ -80,6 +80,50 @@ async function sessions(){
  await new Promise(resolve=>setImmediate(resolve));
  requests[offset+1].resolve([{...active[0],title:'手工项目名'}]);requests[offset+2].resolve([]);await saved;
  assert.equal(header.textContent,'手工项目名');
- console.log('PASS local group expansion, atomic list paint, identical-snapshot DOM reuse and latest workspace/token request ownership');
+ const many=Array.from({length:254},(_,i)=>({id:'s'+i,number:i+1,title:'Session '+(i+1),preview:'preview',status:'paused'}));
+ offset=requests.length;const windowed=c.loadSessions();requests[offset].resolve(many);requests[offset+1].resolve([]);await windowed;
+ assert.equal(list.children.length,40,'a large workspace mounts only the first sidebar window');
+ assert.equal(list.dataset.sessionTotal,'254','windowing retains the full session count');
+ list.clientHeight=600;list.scrollTop=3500;list.scrollHeight=4000;list.onscroll();
+ assert.equal(list.children.length,80,'approaching the lower edge mounts the next window');
+ list.onscroll();assert.equal(list.children.length,120,'further scrolling keeps existing rows and appends more');
+ assert.ok(doc.getElementById('session-select-s119'),'newly mounted rows remain fully interactive');
+ doc.activeElement=doc.getElementById('session-select-s119');
+ offset=requests.length;const refreshed=c.loadSessions();requests[offset].resolve(many.map((s,i)=>i?s:{...s,title:'Updated first'}));requests[offset+1].resolve([]);await refreshed;
+ assert.equal(list.children.length,120,'background refreshes preserve the mounted range instead of remounting all 254 rows');
+ assert.ok(doc.getElementById('session-select-s119').focused,'background refreshes preserve focus inside the mounted range');
+ while(list.children.length<254)list.onscroll();
+ assert.ok(doc.getElementById('session-select-s253'),'every offscreen session remains reachable by scrolling');
+ assert.equal(list.onscroll,null,'the scroll listener is released after all rows are mounted');
+ console.log('PASS local group expansion, bounded sidebar mounting, scroll expansion, atomic list paint and latest request ownership');
 }
-(async()=>{if(!process.argv[3]||process.argv[3]==='settings')await settings();if(!process.argv[3]||process.argv[3]==='sessions')await sessions();})().catch(error=>{console.error(error);process.exitCode=1;});
+async function sessionEvents(){
+ let timer=null,managementRefreshes=0;const requests=[],listeners={};
+ class FakeEventSource{constructor(url){this.url=url;}addEventListener(name,fn){listeners[name]=fn;}close(){}}
+ const c={state:{token:'test',session:{id:'current'}},lockScreen:{locked:false},
+  window:{AideManagement:{refresh:async()=>{managementRefreshes++;}},AideTaskOutcome:{refreshSession(){}},addEventListener(){}},
+  EventSource:FakeEventSource,action:fn=>fn,
+  loadSessions:()=>{const d=deferred();requests.push(d);return d.promise;},
+  setTimeout:(fn,delay)=>{assert.equal(delay,300);timer=fn;return 1;},clearTimeout:()=>{timer=null;},
+  refreshApprovalPolicy:async()=>{},recoveryScope:()=>'workspace',sessionSeq:{value:0},
+  getSessionWindow:async()=>({}),sessionRevision:()=>'',renderSession(){},renderSessionCompactionIndicators(){},
+  refreshSessionSoon(){}};
+ vm.createContext(c);
+ vm.runInContext(excerpt('let sessionsEv','/* ── 小秘系统会话密码门'),c);
+ c.setupGlobalEvents();
+ listeners['sessions-changed']({data:JSON.stringify({sessionId:'one'})});
+ assert.equal(requests.length,0);assert.equal(managementRefreshes,0,'session activity must not poll management proposals');
+ assert.ok(timer,'the first event schedules a refresh');
+ const firstRun=timer();timer=null;
+ assert.equal(requests.length,1);
+ for(let i=0;i<30;i++)listeners['sessions-changed']({data:JSON.stringify({sessionId:'one'})});
+ assert.equal(requests.length,1,'an event burst must not overlap full-list requests');
+ requests[0].resolve([]);await firstRun;
+ assert.ok(timer,'one trailing refresh preserves events received during the request');
+ const trailingRun=timer();timer=null;assert.equal(requests.length,2);
+ requests[1].resolve([]);await trailingRun;assert.equal(timer,null);
+ listeners['sessions-changed']({data:JSON.stringify({sessionId:''})});
+ assert.equal(managementRefreshes,1,'management-wide changes retain immediate refresh');
+ console.log('PASS session event burst coalescing, single-flight refresh and management refresh scoping');
+}
+(async()=>{if(!process.argv[3]||process.argv[3]==='settings')await settings();if(!process.argv[3]||process.argv[3]==='sessions'){await sessions();await sessionEvents();}})().catch(error=>{console.error(error);process.exitCode=1;});

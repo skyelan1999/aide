@@ -43,7 +43,8 @@ function sessionStatusPresentation(s, isSub = false) {
     };
     return meta[status] || null;
 }
-let sessionListRequest = 0, sessionListPaintKey = '';
+const SESSION_LIST_WINDOW = 40;
+let sessionListRequest = 0, sessionListPaintKey = '', sessionListVisibleCount = SESSION_LIST_WINDOW, sessionListScope = '';
 async function loadSessions() {
     const scope = recoveryScope(), token = state.token, sequence = ++sessionListRequest;
     const selectedId = state.session?.id, previousTitle = state.session?.title;
@@ -70,10 +71,11 @@ function renderSessionList(snapshot) {
     for (const session of sessions)
         if (session.kind === 'assistant')
             renderAssistantEntry(session);
-    const paintKey = () => JSON.stringify([snapshot.scope, snapshot.token, document.documentElement.lang, state.pendingSessionId || state.session?.id, sessions, archived, subGroupState]);
-    if (paintKey() === sessionListPaintKey)
+    const paintKey = JSON.stringify([snapshot.scope, snapshot.token, document.documentElement.lang, state.pendingSessionId || state.session?.id, sessions, archived, subGroupState]);
+    if (paintKey === sessionListPaintKey)
         return;
     const list = document.createDocumentFragment();
+    const rows = [];
     // 层级：无 parentId 为主会话；有 parentId 为子会话。active 列表里的子会话=运行中（未归档），archived 列表里的=完成后自动归档。
     const childrenOf = {}, doneChildrenOf = {}, mains = [];
     sessions.forEach((s) => {
@@ -87,7 +89,7 @@ function renderSessionList(snapshot) {
     archived.forEach((s) => { if (s.parentId)
         (doneChildrenOf[s.parentId] = doneChildrenOf[s.parentId] || []).push(s); });
     if (!sessions.length)
-        list.append(el('p', 'sessions-empty', t("还没有会话。\n从一个想法开始吧。")));
+        rows.push(() => el('p', 'sessions-empty', t("还没有会话。\n从一个想法开始吧。")));
     // 单个会话条目（主/子共用）：主会话原样；子会话加 sub-session 缩进类与 ↳ 前缀
     const buildItem = (s, isSub) => {
         const isActive = (state.pendingSessionId || state.session?.id) === s.id;
@@ -224,34 +226,38 @@ function renderSessionList(snapshot) {
     };
     const renderedMains = new Set(mains.map((m) => m.id));
     mains.forEach((m) => {
-        list.append(buildItem(m, false));
+        rows.push(() => buildItem(m, false));
         // 运行中子会话（未归档）：直接缩进列出，运行灯复用 dot-running
-        (childrenOf[m.id] || []).forEach((c) => list.append(buildItem(c, true)));
+        (childrenOf[m.id] || []).forEach((c) => rows.push(() => buildItem(c, true)));
         // 完成后自动归档的子会话：折叠组，默认展开最近 3 个
         const done = doneChildrenOf[m.id] || [];
         if (done.length) {
             const st = subGroupState[m.id] = subGroupState[m.id] || { collapsed: false, expandAll: false };
-            const toggle = el('button', 'sub-group-toggle');
-            toggle.type = 'button';
-            toggle.id = 'session-group-toggle-' + m.id;
-            toggle.setAttribute('aria-expanded', String(!st.collapsed));
-            toggle.onclick = () => { st.collapsed = !st.collapsed; renderSessionList(snapshot); };
-            const caret = el('span', 'sub-group-caret', st.collapsed ? '▸' : '▾');
-            caret.setAttribute('aria-hidden', 'true');
-            toggle.append(caret);
-            toggle.append(el('span', 'sub-group-title', t("子会话 ({0})", done.length)));
-            list.append(toggle);
+            rows.push(() => {
+                const toggle = el('button', 'sub-group-toggle');
+                toggle.type = 'button';
+                toggle.id = 'session-group-toggle-' + m.id;
+                toggle.setAttribute('aria-expanded', String(!st.collapsed));
+                toggle.onclick = () => { st.collapsed = !st.collapsed; renderSessionList(snapshot); };
+                const caret = el('span', 'sub-group-caret', st.collapsed ? '▸' : '▾');
+                caret.setAttribute('aria-hidden', 'true');
+                toggle.append(caret);
+                toggle.append(el('span', 'sub-group-title', t("子会话 ({0})", done.length)));
+                return toggle;
+            });
             if (!st.collapsed) {
                 const shown = st.expandAll ? done : done.slice(0, 3);
-                shown.forEach((c) => list.append(buildItem(c, true)));
+                shown.forEach((c) => rows.push(() => buildItem(c, true)));
                 if (done.length > 3) {
-                    const more = el('button', 'sub-group-toggle sub-group-more');
-                    more.type = 'button';
-                    more.id = 'session-group-more-' + m.id;
-                    more.setAttribute('aria-expanded', String(st.expandAll));
-                    more.onclick = (e) => { e.stopPropagation(); st.expandAll = !st.expandAll; renderSessionList(snapshot); };
-                    more.append(el('span', '', st.expandAll ? t("收起") : t("展开全部 (+{0})", done.length - 3)));
-                    list.append(more);
+                    rows.push(() => {
+                        const more = el('button', 'sub-group-toggle sub-group-more');
+                        more.type = 'button';
+                        more.id = 'session-group-more-' + m.id;
+                        more.setAttribute('aria-expanded', String(st.expandAll));
+                        more.onclick = (e) => { e.stopPropagation(); st.expandAll = !st.expandAll; renderSessionList(snapshot); };
+                        more.append(el('span', '', st.expandAll ? t("收起") : t("展开全部 (+{0})", done.length - 3)));
+                        return more;
+                    });
                 }
             }
         }
@@ -259,28 +265,71 @@ function renderSessionList(snapshot) {
     // 父会话已归档而子会话仍在活动列表中的孤儿子会话：顶层兜底渲染，避免丢失
     Object.keys(childrenOf).forEach((pid) => {
         if (!renderedMains.has(pid))
-            childrenOf[pid].forEach((c) => list.append(buildItem(c, true)));
+            childrenOf[pid].forEach((c) => rows.push(() => buildItem(c, true)));
     });
+    if (sessionListScope !== snapshot.scope) {
+        sessionListScope = snapshot.scope;
+        sessionListVisibleCount = SESSION_LIST_WINDOW;
+    }
     const sessionsNode = $('sessions');
     const focusedId = sessionsNode.contains(document.activeElement) ? document.activeElement?.id : '';
+    let renderedCount = Math.min(sessionListVisibleCount, rows.length);
+    for (let i = 0; i < renderedCount; i++)
+        list.append(rows[i]());
     sessionsNode.replaceChildren(list);
+    sessionsNode.dataset.sessionTotal = String(rows.length);
+    sessionsNode.dataset.sessionRendered = String(renderedCount);
+    sessionsNode.onscroll = renderedCount < rows.length ? () => {
+        if (sessionsNode.scrollTop + sessionsNode.clientHeight < sessionsNode.scrollHeight - 240)
+            return;
+        const start = renderedCount;
+        renderedCount = Math.min(rows.length, renderedCount + SESSION_LIST_WINDOW);
+        if (renderedCount === start)
+            return;
+        sessionListVisibleCount = renderedCount;
+        const more = document.createDocumentFragment();
+        for (let i = start; i < renderedCount; i++)
+            more.append(rows[i]());
+        sessionsNode.append(more);
+        sessionsNode.dataset.sessionRendered = String(renderedCount);
+        renderSessionCompactionIndicators();
+        if (renderedCount === rows.length)
+            sessionsNode.onscroll = null;
+    } : null;
     if (focusedId)
         document.getElementById(focusedId)?.focus({ preventScroll: true });
     renderSessionCompactionIndicators();
-    sessionListPaintKey = paintKey();
+    sessionListPaintKey = paintKey;
 }
 // 全局 SSE（#60）：后端在会话创建/归档/置顶/状态变更时广播 sessions-changed，前端自动刷新侧栏。
-// - 300ms 节流合并；subGroupState 跨重渲染保留（折叠/展开不丢）；
-// - 侧栏刷新不抢输入焦点；当前成果总览独立按会话事件读取。
+// - 300ms 节流合并；同一时刻最多一个自动列表请求，请求期间的事件只保留一次尾随刷新；
+// - subGroupState 跨重渲染保留（折叠/展开不丢）；侧栏刷新不抢输入焦点；
+// - 当前成果总览独立按会话事件读取；管理提案只在全局变更时刷新。
 // - 单轮成果保持自己的快照／轮询归属，重连时只唤醒仍打开的总览。
-let sessionsEv = null, sessionsEvTimer = 0;
+let sessionsEv = null, sessionsEvTimer = 0, sessionsRefreshBusy = false, sessionsRefreshPending = false;
+async function runScheduledSessionsRefresh() {
+    sessionsEvTimer = 0;
+    if (sessionsRefreshBusy)
+        return;
+    sessionsRefreshBusy = true;
+    try {
+        sessionsRefreshPending = false;
+        await loadSessions();
+    }
+    catch (_) {
+        // 自动刷新失败保留现有列表，后续事件或手动刷新会重试。
+    }
+    finally {
+        sessionsRefreshBusy = false;
+        if (sessionsRefreshPending && !sessionsEvTimer)
+            sessionsEvTimer = setTimeout(runScheduledSessionsRefresh, 300);
+    }
+}
 function scheduleSessionsRefresh() {
-    if (sessionsEvTimer)
-        return; // 300ms 内多次事件合并为一次
-    sessionsEvTimer = setTimeout(() => {
-        sessionsEvTimer = 0;
-        action(loadSessions)().catch(() => { });
-    }, 300);
+    sessionsRefreshPending = true;
+    if (sessionsEvTimer || sessionsRefreshBusy)
+        return;
+    sessionsEvTimer = setTimeout(runScheduledSessionsRefresh, 300);
 }
 let assistantResultRefreshBusy = false;
 async function refreshAssistantResults() {
@@ -311,9 +360,12 @@ function setupGlobalEvents() {
         sessionsEv = new EventSource('/api/events?access_token=' + encodeURIComponent(state.token));
         sessionsEv.addEventListener('sessions-changed', (event) => {
             scheduleSessionsRefresh();
-            window.AideManagement?.refresh();
             try {
                 const changed = JSON.parse(event.data);
+                // Session execution events are frequent and do not alter management
+                // proposals. Only global changes need an immediate management refresh.
+                if (!changed.sessionId)
+                    window.AideManagement?.refresh();
                 if (typeof changed.sessionId === 'string') {
                     window.AideTaskOutcome?.refreshSession(changed.sessionId);
                     if (state.session?.kind === 'assistant' && changed.sessionId === state.session.id)

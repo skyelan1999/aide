@@ -3225,7 +3225,6 @@ func sessionListPreview(s *Session) string {
 
 func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	showArchived := r.URL.Query().Get("archived") == "1"
 	type item struct {
 		ID, Title, Created, Status, Updated, ParentID string
@@ -3264,6 +3263,9 @@ func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 	for i, it := range items {
 		out[i] = map[string]any{"id": it.ID, "title": it.Title, "preview": it.Preview, "created": it.Created, "status": it.Status, "updated": it.Updated, "pinned": it.Pinned, "archived": it.Archived, "checked": it.Checked, "parentId": it.ParentID, "autoArchived": it.AutoArchived, "number": it.Number, "kind": it.Kind}
 	}
+	a.mu.Unlock()
+	// The response contains only detached summary values. Do not hold the global
+	// session lock while a slow client blocks the response write.
 	jsonOut(w, 200, out)
 }
 func (a *App) createSession(w http.ResponseWriter, r *http.Request) {
