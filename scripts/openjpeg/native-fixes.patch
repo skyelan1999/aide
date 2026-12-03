@@ -901,10 +901,53 @@ index 98dce47..48c5487 100644
      if (cblk->decoded_data) {
          t1->data = original_t1_data;
 diff --git a/src/lib/openjp2/t2.c b/src/lib/openjp2/t2.c
-index 4e8cf60..8999807 100644
+index 4e8cf60..1607720 100644
 --- a/src/lib/openjp2/t2.c
 +++ b/src/lib/openjp2/t2.c
-@@ -1684,7 +1684,9 @@ static OPJ_BOOL opj_t2_init_seg(opj_tcd_cblk_dec_t* cblk,
+@@ -457,6 +457,15 @@ OPJ_BOOL opj_t2_decode_packets(opj_tcd_t* tcd,
+ 
+         while (opj_pi_next(l_current_pi)) {
+             OPJ_BOOL skip_packet = OPJ_FALSE;
++            /* T.800 B.11 permits omitting whole packets at the end of a
++             * tile representation. A tile buffer that ended at a packet
++             * boundary has no in-band header for the scheduled tail. Keep
++             * resolution bookkeeping as for explicit empty packets, but
++             * do not consume a header or alter the code-block state.
++             * PPM/PPT can still supply headers without in-band bytes. */
++            const OPJ_BOOL omitted_tail = p_max_len == 0 &&
++                                          l_current_data != p_src &&
++                                          !l_cp->ppm && !l_tcp->ppt;
+             JAS_FPRINTF(stderr,
+                         "packet offset=00000166 prg=%d cmptno=%02d rlvlno=%02d prcno=%03d lyrno=%02d\n\n",
+                         l_current_pi->poc.prg1, l_current_pi->compno, l_current_pi->resno,
+@@ -502,12 +511,11 @@ OPJ_BOOL opj_t2_decode_packets(opj_tcd_t* tcd,
+                                     l_current_pi->precno, l_current_pi->layno, skip_packet ? "skipped" : "kept");
+                 */
+             }
++            l_nb_bytes_read = 0;
+             if (!skip_packet) {
+-                l_nb_bytes_read = 0;
+-
+                 first_pass_failed[l_current_pi->compno] = OPJ_FALSE;
+ 
+-                if (! opj_t2_decode_packet(p_t2, p_tile, l_tcp, l_current_pi, l_current_data,
++                if (!omitted_tail && !opj_t2_decode_packet(p_t2, p_tile, l_tcp, l_current_pi, l_current_data,
+                                            &l_nb_bytes_read, p_max_len, l_pack_info, p_manager)) {
+                     opj_pi_destroy(l_pi, l_nb_pocs);
+                     opj_free(first_pass_failed);
+@@ -517,9 +525,8 @@ OPJ_BOOL opj_t2_decode_packets(opj_tcd_t* tcd,
+                 l_img_comp = &(l_image->comps[l_current_pi->compno]);
+                 l_img_comp->resno_decoded = opj_uint_max(l_current_pi->resno,
+                                             l_img_comp->resno_decoded);
+-            } else {
+-                l_nb_bytes_read = 0;
+-                if (! opj_t2_skip_packet(p_t2, p_tile, l_tcp, l_current_pi, l_current_data,
++            } else if (!omitted_tail) {
++                if (!opj_t2_skip_packet(p_t2, p_tile, l_tcp, l_current_pi, l_current_data,
+                                          &l_nb_bytes_read, p_max_len, l_pack_info, p_manager)) {
+                     opj_pi_destroy(l_pi, l_nb_pocs);
+                     opj_free(first_pass_failed);
+@@ -1684,7 +1691,9 @@ static OPJ_BOOL opj_t2_init_seg(opj_tcd_cblk_dec_t* cblk,
      seg = &cblk->segs[index];
      opj_tcd_reinit_segment(seg);
  
