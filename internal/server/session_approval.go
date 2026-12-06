@@ -264,7 +264,9 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	session := a.approvalSessionLocked(task)
-	if session == nil || task.FileAppliedFrom != "" || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered {
+	// 系统续接 run 同样是本会话的执行：全部通过必须覆盖它，否则落盘后的
+	// 每一步都会退回人工，等于把自动模式在续接里失效。文件提案本身仍走独立应用路径。
+	if session == nil || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered {
 		return
 	}
 	var question struct {
@@ -389,4 +391,17 @@ func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uin
 		task.approvalAnswered = true
 	default:
 	}
+}
+
+// sessionApprovalAutoReview decides whether an approval question belongs to
+// assisted review. The mode is authoritative so continuation runs, which may
+// carry a stale AutoReview flag, still behave like their session mode.
+func sessionApprovalAutoReview(task *Task, session *Session) bool {
+	if task != nil && task.AutoReview {
+		return true
+	}
+	if session == nil {
+		return false
+	}
+	return session.ApprovalMode == sessionApprovalAssistedAuto || session.ApprovalMode == sessionApprovalAssistedReject
 }

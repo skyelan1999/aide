@@ -6905,10 +6905,9 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	a.mu.Unlock()
 	a.publishStream(task.ID, streamEvent{Event: "clarification", Question: string(question)})
 	a.autoDeclineSessionQuestion(task)
-	if task.FileAppliedFrom == "" {
-		go a.autoAnswerFullApproval(task)
-		go a.reviewPendingSurfaceAction(task)
-	}
+	// 系统续接 run 也要按会话模式处理审批；只有文件应用路径本身另有守卫。
+	go a.autoAnswerFullApproval(task)
+	go a.reviewPendingSurfaceAction(task)
 	go a.reviewPendingCommand(task)
 	var answer string
 	waitStarted := time.Now()

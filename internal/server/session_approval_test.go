@@ -227,3 +227,51 @@ func TestSessionFullAutoAlreadySavedProposalIsNotReapplied(t *testing.T) {
 		t.Fatalf("undone proposal must not be reported as applied: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestFullAutoAnswersContinuationShellApproval(t *testing.T) {
+	a := testApp(t)
+	newTask := func(command string) *Task {
+		question, _ := json.Marshal(map[string]any{"type": "confirm", "approvalKind": "shell", "command": command})
+		return &Task{ID: "child", Status: "awaiting_clarification", FileAppliedFrom: "parent", AnswerCh: make(chan string, 1), PendingQuestion: question, WorkspaceID: a.wsID()}
+	}
+	task := newTask("cd sglang && python3 -B run_streaming_order_replay_standalone.py")
+	a.sessions["continuation"] = &Session{ID: "continuation", ApprovalMode: sessionApprovalFullAuto, Runs: []*Task{task}}
+	a.autoAnswerFullApproval(task)
+	if task.ApprovalState != "approved" {
+		t.Fatalf("continuation approval was not auto-confirmed: %q", task.ApprovalState)
+	}
+	select {
+	case answer := <-task.AnswerCh:
+		if answer != "确认" {
+			t.Fatalf("unexpected auto answer %q", answer)
+		}
+	default:
+		t.Fatal("continuation approval was not released")
+	}
+	protected := newTask("rm -rf build")
+	a.sessions["continuation"].Runs = []*Task{protected}
+	a.autoAnswerFullApproval(protected)
+	if protected.ApprovalState != "manual" || len(protected.AnswerCh) != 0 {
+		t.Fatalf("protected command must stay manual: %q", protected.ApprovalState)
+	}
+}
+
+func TestSessionApprovalAutoReviewFollowsMode(t *testing.T) {
+	task := &Task{ID: "child", FileAppliedFrom: "parent"}
+	for mode, want := range map[string]bool{
+		sessionApprovalAssistedAuto:  true,
+		sessionApprovalAssistedReject: true,
+		sessionApprovalFullAuto:      false,
+		sessionApprovalRejectAll:     false,
+		"":                           false,
+	} {
+		session := &Session{ID: "s", ApprovalMode: mode}
+		if got := sessionApprovalAutoReview(task, session); got != want {
+			t.Fatalf("mode %q: auto review=%v, want %v", mode, got, want)
+		}
+	}
+	task.AutoReview = true
+	if !sessionApprovalAutoReview(task, &Session{ID: "s"}) {
+		t.Fatal("explicit AutoReview must stay authoritative")
+	}
+}
