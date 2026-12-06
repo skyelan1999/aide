@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path"
 	"sort"
@@ -35,8 +36,21 @@ func isEmptyOutputLimit(out string, calls []ToolCall, finish string, err error) 
 
 // Flash counts reasoning against max_tokens. Leave custom budgets untouched
 // and avoid compacting history solely to increase a recovery request.
+func supportsExpandedOutputRecovery(cfg Settings) bool {
+	if cfg.Model == "deepseek-flash" && cfg.ReasoningEffort == "high" {
+		return true
+	}
+	// Token Plan 暴露带日期的 Flash 别名，且不要求显式推理档位就会吃满输出上限。
+	if cfg.Model != "deepseek-v4.1-flash-1017" {
+		return false
+	}
+	u, err := url.Parse(cfg.BaseURL)
+	return err == nil && u.Scheme == "https" && u.User == nil &&
+		strings.EqualFold(u.Hostname(), "token-plan.cn-beijing.maas.aliyuncs.com")
+}
+
 func recoveryMaxTokens(cfg Settings, profile string, budget, window int, messages []Message, tools []any) int {
-	if cfg.Model != "deepseek-flash" || cfg.ReasoningEffort != "high" || profile != "default" || budget != maxTokensDefault {
+	if !supportsExpandedOutputRecovery(cfg) || profile != "default" || budget != maxTokensDefault {
 		return budget
 	}
 	// Count the same provider-specific history that will go on the wire.

@@ -493,3 +493,28 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 		t.Fatalf("requests=%d tool receipts=%d out=%q err=%v", requests.Load(), len(task.ToolUses), out, err)
 	}
 }
+
+func TestBailianFlashRecoveryOutputBudget(t *testing.T) {
+	const endpoint = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+	input := []Message{{Role: "user", Content: "fixture"}, {Role: "user", Content: outputLimitNudge}}
+	for _, tc := range []struct {
+		name, base, model, profile string
+		budget, remaining, want    int
+	}{
+		{"default", endpoint, "deepseek-v4.1-flash-1017", "default", 8192, 40000, 32768},
+		{"context cap", endpoint, "deepseek-v4.1-flash-1017", "default", 8192, 9000, 9000},
+		{"no room to expand", endpoint, "deepseek-v4.1-flash-1017", "default", 8192, 8192, 8192},
+		{"custom", endpoint, "deepseek-v4.1-flash-1017", "custom", 8192, 40000, 8192},
+		{"explicit budget", endpoint, "deepseek-v4.1-flash-1017", "default", 16384, 40000, 16384},
+		{"different provider", "https://proxy.example/v1", "deepseek-v4.1-flash-1017", "default", 8192, 40000, 8192},
+		{"different model", endpoint, "mimo-v2.6-flash", "default", 8192, 40000, 8192},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Settings{BaseURL: tc.base, Model: tc.model}
+			window := estimateProviderRequestPromptTokens(cfg, input, nil) + tc.remaining
+			if got := recoveryMaxTokens(cfg, tc.profile, tc.budget, window, input, nil); got != tc.want {
+				t.Fatalf("max_tokens=%d, want %d", got, tc.want)
+			}
+		})
+	}
+}
