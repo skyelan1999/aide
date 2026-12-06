@@ -174,55 +174,32 @@ func completeQwenRealtime(ctx context.Context, cfg Settings, messages []Message,
 		}
 		lastOutputAt = now
 	}
+	stream := &realtimeProviderEventStream{read: read, kind: kind}
 	for {
-		e, err := read()
+		event, err := stream.Next()
 		if err != nil {
 			_, _, _, _, e2 := fail(err)
 			return text.String(), nil, TokenUsage{}, "", e2
 		}
-		switch kind(e) {
-		case "error":
-			return text.String(), nil, TokenUsage{}, "", fmt.Errorf("Realtime 模型返回错误；请检查服务状态，未自动重复请求")
-		case "response.text.delta", "response.audio_transcript.delta":
-			var delta string
-			_ = json.Unmarshal(e["delta"], &delta)
-			if text.Len()+len(delta) > 2<<20 {
+		switch event.Kind {
+		case ProviderEventError:
+			return text.String(), nil, TokenUsage{}, "", event.Err
+		case ProviderEventDelta:
+			if text.Len()+len(event.Text) > 2<<20 {
 				return text.String(), nil, TokenUsage{}, "", fmt.Errorf("Realtime 文本超过大小限制")
 			}
-			text.WriteString(delta)
-			markOutput(delta)
-			rateMeter.add(delta)
+			text.WriteString(event.Text)
+			markOutput(event.Text)
+			rateMeter.add(event.Text)
 			if onDelta != nil {
-				onDelta(delta)
+				onDelta(event.Text)
 			}
-		case "response.done":
-			var response struct {
-				Status string `json:"status"`
-				Output []struct {
-					Type      string `json:"type"`
-					CallID    string `json:"call_id"`
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"output"`
-				Usage struct {
-					Input  int `json:"input_tokens"`
-					Output int `json:"output_tokens"`
-					Total  int `json:"total_tokens"`
-				} `json:"usage"`
-			}
-			if json.Unmarshal(e["response"], &response) != nil || response.Status != "completed" {
+		case ProviderEventDone:
+			if event.Status != "completed" || event.Usage == nil {
 				return text.String(), nil, TokenUsage{}, "", fmt.Errorf("Realtime 本轮未完成，未自动重复请求")
 			}
-			var calls []ToolCall
-			for _, item := range response.Output {
-				if item.Type == "function_call" {
-					call := ToolCall{ID: item.CallID, Type: "function"}
-					call.Function.Name = item.Name
-					call.Function.Arguments = item.Arguments
-					calls = append(calls, call)
-				}
-			}
-			usage := TokenUsage{Prompt: response.Usage.Input, Completion: response.Usage.Output, Total: response.Usage.Total, Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt}
+			calls := event.Calls
+			usage := TokenUsage{Prompt: event.Usage.PromptTokens, Completion: event.Usage.CompletionTokens, Total: event.Usage.TotalTokens, Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt}
 			for _, call := range calls {
 				markOutput(call.Function.Name)
 				markOutput(call.Function.Arguments)

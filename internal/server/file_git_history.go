@@ -34,6 +34,7 @@ type gitHistorySide struct {
 }
 type gitHistoryRepo struct {
 	bin, base, dir, path string
+	gitDir               string
 	remoteCommand        func(context.Context, int64, ...string) ([]byte, error)
 	remoteRead           func(context.Context) ([]byte, error)
 }
@@ -44,7 +45,12 @@ func (g gitHistoryRepo) command(ctx context.Context, limit int64, args ...string
 	if g.remoteCommand != nil {
 		return g.remoteCommand(ctx, limit, args...)
 	}
-	fixed := []string{"--no-pager", "--literal-pathspecs", "-c", "safe.directory=" + g.dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", g.dir}
+	fixed := []string{"--no-pager", "--literal-pathspecs", "-c", "safe.directory=" + g.dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}
+	if g.gitDir != "" {
+		fixed = append(fixed, "--git-dir="+g.gitDir, "--work-tree="+g.dir)
+	} else {
+		fixed = append(fixed, "-C", g.dir)
+	}
 	cmd := exec.CommandContext(ctx, g.bin, append(fixed, args...)...)
 	for _, value := range os.Environ() {
 		if !strings.HasPrefix(value, "GIT_") {

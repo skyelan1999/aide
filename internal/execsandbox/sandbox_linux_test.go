@@ -94,6 +94,47 @@ func TestSandboxSymlinkAndScriptContainment(t *testing.T) {
 		t.Fatal("ungranted outside content readable")
 	}
 }
+func runNetworkFixture(t *testing.T, mode, workspace, command string, disabled bool) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd, cleanup, err := CommandWithNetwork(ctx, mode, workspace, command, disabled)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	cmd.Dir = workspace
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func TestSandboxNetworkDefaultPolicyExecutionPoint(t *testing.T) {
+	workspace, _ := sandboxFixture(t)
+	out, err := runNetworkFixture(t, "workspace-write", workspace, `printf LOCAL_OK`, true)
+	if err != nil || !strings.Contains(out, "LOCAL_OK") {
+		t.Fatalf("ordinary local command blocked: %q %v", out, err)
+	}
+	out, err = runNetworkFixture(t, "workspace-write", workspace, `python3 -c 'import socket; socket.socket()'`, true)
+	if err == nil {
+		t.Fatalf("socket creation escaped network sandbox: %s", out)
+	}
+	out, err = runNetworkFixture(t, "workspace-write", workspace, `exec 3<>/dev/tcp/127.0.0.1/9`, true)
+	if err == nil {
+		t.Fatalf("bash /dev/tcp escaped network sandbox: %s", out)
+	}
+}
+
+func TestSandboxNetworkPolicyIsExplicitAndFailClosed(t *testing.T) {
+	workspace, _ := sandboxFixture(t)
+	if _, _, err := CommandWithNetwork(context.Background(), "danger-full-access", workspace, "true", true); err == nil {
+		t.Fatal("full access silently accepted an unenforceable restricted-network claim")
+	}
+	out, err := runNetworkFixture(t, "workspace-write", workspace, `python3 -c 'import socket; s=socket.socket(); s.close(); print("NETWORK_ENABLED")'`, false)
+	if err != nil || !strings.Contains(out, "NETWORK_ENABLED") {
+		t.Fatalf("explicit network-enabled policy broke local socket setup: %q %v", out, err)
+	}
+}
+
 func TestSandboxPrivateTemporaryDirectory(t *testing.T) {
 	workspace, _ := sandboxFixture(t)
 	out, err := runFixture(t, "read-only", workspace, `echo temporary > "$TMPDIR/tmp.txt" && cat "$TMPDIR/tmp.txt"`)

@@ -102,11 +102,15 @@ func (c HarnessConfig) validate() error {
 		if err := check("hook", h.Name, "", h.Command); err != nil {
 			return err
 		}
-		if h.Event != "before_tool" && h.Event != "after_tool" {
-			return errors.New("hook event must be before_tool or after_tool")
+		event, ok := normalizeHarnessHookEvent(h.Event)
+		if !ok {
+			return errors.New("unsupported hook event")
 		}
 		if h.Tool != "*" && !harnessToolName.MatchString(h.Tool) {
 			return errors.New("invalid hook tool matcher")
+		}
+		if event != HookBeforeTool && event != HookAfterTool && h.Tool != "*" {
+			return errors.New("lifecycle hooks require tool matcher *")
 		}
 		if h.Command == "" || h.TimeoutSec < 1 || h.TimeoutSec > 120 {
 			return errors.New("hook requires command and timeoutSec 1..120")

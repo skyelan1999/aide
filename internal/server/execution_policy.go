@@ -13,28 +13,37 @@ import (
 	"unicode/utf8"
 )
 
+const toolMaxRoundsLimit = 10000
+
 // ExecutionPolicy controls the agent loop, never tool authorization. Each task
 // stores its own value so a settings edit cannot change a paused run's contract.
 type ExecutionPolicy struct {
-	Version               int    `json:"version"`
-	ChatBudgetSec         int    `json:"chatBudgetSec"`
-	WorkflowBudgetSec     int    `json:"workflowBudgetSec"`
-	ToolMaxRounds         int    `json:"toolMaxRounds"`
-	CompletionReviews     int    `json:"completionReviews"`
-	ResearchCorrections   int    `json:"researchCorrections"`
-	AgentInstruction      string `json:"agentInstruction"`
-	ResearchInstruction   string `json:"researchInstruction"`
-	CompletionInstruction string `json:"completionInstruction"`
+	Version                    int    `json:"version"`
+	ChatBudgetSec              int    `json:"chatBudgetSec"`
+	WorkflowBudgetSec          int    `json:"workflowBudgetSec"`
+	ToolMaxRounds              int    `json:"toolMaxRounds"`
+	FileApplyFollowupBudgetSec int    `json:"fileApplyFollowupBudgetSec"`
+	FileApplyFollowupMaxRounds int    `json:"fileApplyFollowupMaxRounds"`
+	CompletionReviews          int    `json:"completionReviews"`
+	ResearchCorrections        int    `json:"researchCorrections"`
+	AgentInstruction           string `json:"agentInstruction"`
+	ResearchInstruction        string `json:"researchInstruction"`
+	CompletionInstruction      string `json:"completionInstruction"`
 }
 
 func defaultExecutionPolicy(rounds int) ExecutionPolicy {
-	if rounds < 1 || rounds > 200 {
+	if rounds < 1 || rounds > toolMaxRoundsLimit {
 		rounds = 60
 	}
 	// Chat tasks default to the existing maximum active-execution budget so
 	// long investigations are not unexpectedly paused after six minutes. The
 	// persisted checkpoint/resume and explicit pause paths remain available.
-	return ExecutionPolicy{1, 7200, 900, rounds, 3, 2, modelLedInstruction, researchPipelineInstruction, completionInstruction}
+	return ExecutionPolicy{
+		Version: 1, ChatBudgetSec: 7200, WorkflowBudgetSec: 900, ToolMaxRounds: rounds,
+		CompletionReviews: 3, ResearchCorrections: 2,
+		AgentInstruction: modelLedInstruction, ResearchInstruction: researchPipelineInstruction,
+		CompletionInstruction: completionInstruction,
+	}
 }
 
 func (p ExecutionPolicy) validate() error {
@@ -44,8 +53,14 @@ func (p ExecutionPolicy) validate() error {
 	if p.ChatBudgetSec < 30 || p.ChatBudgetSec > 7200 || p.WorkflowBudgetSec < 30 || p.WorkflowBudgetSec > 7200 {
 		return errors.New("execution budgets must be 30..7200 seconds")
 	}
-	if p.ToolMaxRounds < 1 || p.ToolMaxRounds > 200 {
-		return errors.New("toolMaxRounds must be 1..200")
+	if p.ToolMaxRounds < 1 || p.ToolMaxRounds > toolMaxRoundsLimit {
+		return errors.New("toolMaxRounds must be 1..10000")
+	}
+	if v := p.FileApplyFollowupBudgetSec; v != 0 && (v < 30 || v > 7200) {
+		return errors.New("fileApplyFollowupBudgetSec must be 0 or 30..7200 seconds")
+	}
+	if p.FileApplyFollowupMaxRounds < 0 || p.FileApplyFollowupMaxRounds > toolMaxRoundsLimit {
+		return errors.New("fileApplyFollowupMaxRounds must be 0..10000")
 	}
 	if p.CompletionReviews < 0 || p.CompletionReviews > 10 || p.ResearchCorrections < 0 || p.ResearchCorrections > 10 {
 		return errors.New("review/correction limits must be 0..10")
@@ -74,6 +89,13 @@ func decodeExecutionPolicy(b []byte) (ExecutionPolicy, error) {
 	for _, key := range []string{"version", "chatBudgetSec", "workflowBudgetSec", "toolMaxRounds", "completionReviews", "researchCorrections", "agentInstruction", "researchInstruction", "completionInstruction"} {
 		if value, ok := fields[key]; !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return p, fmt.Errorf("missing policy field: %s", key)
+		}
+	}
+	// Version-1 documents saved before follow-up budgets were exposed omit
+	// these fields; omission has the same meaning as the new default (inherit).
+	for _, key := range []string{"fileApplyFollowupBudgetSec", "fileApplyFollowupMaxRounds"} {
+		if value, ok := fields[key]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return p, fmt.Errorf("null policy field: %s", key)
 		}
 	}
 	return p, p.validate()

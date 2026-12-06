@@ -42,6 +42,24 @@ func adaptQwenChatBody(cfg Settings, body map[string]any) {
 	}
 	delete(body, "thinking")
 	delete(body, "reasoning_effort")
+	// Qwen4 Max defaults to high thinking on Bailian. Disabling it must
+	// survive the generic compatibility adapter, especially for compaction.
+	if m == "qwen4-max" || m == "qwen4-max-preview" {
+		if modelCapabilityStatus(cfg, "reasoning") == "unsupported" {
+			return
+		}
+		switch cfg.ReasoningEffort {
+		case "off":
+			body["enable_thinking"] = false
+		case "minimal", "low":
+			body["enable_thinking"], body["reasoning_effort"] = true, "low"
+		case "medium", "high":
+			body["enable_thinking"], body["reasoning_effort"] = true, "high"
+		case "xhigh", "max":
+			body["enable_thinking"], body["reasoning_effort"] = true, "xhigh"
+		}
+		return
+	}
 	if strings.Contains(m, "omni") {
 		body["modalities"] = []string{"text"}
 	}

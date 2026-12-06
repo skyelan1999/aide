@@ -1,0 +1,59 @@
+{
+  "id": "compaction-empty-length",
+  "request": "上下文压缩摘要达到输出上限后空返回，导致任务失败",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/model_led_agent.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/server.go\n M internal/server/session_approval_test.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? docs/tasks/full-auto-apply-receipt.json\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "压缩请求的 off 对百炼 Qwen4 Max 明确映射为 enable_thinking=false，常规请求尊重用户选择。",
+    "空正文且 finish_reason=length 允许一次更紧凑的重生成，输出额度只在估算窗口允许时扩大。",
+    "空正常结束和内容过滤不自动补跑；仍无有效摘要则保留原历史。"
+  ],
+  "scope": [
+    "百炼 Qwen4 Max 的 Chat Completions 推理参数映射；上下文压缩的摘要重试、回归及文档。",
+    "不替换运行实例，不改变任务配置、审批或会话原始历史。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "真实症状是无正文的输出上限错误阻断上下文压缩。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "修复千问 4 协议参数映射，并使用现有严格校验流程做一次限额重生成。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增准确的百炼千问 4 适配和摘要独立重试；审批、历史快照提交机制不变。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "在 Mac 上旧实现复现，两处回归转绿，后端编译通过。",
+      "evidence": [
+        "旧版本：TestQwen4MaxThinkingWire 未发送推理开关；TestCompactionEmptyLengthRecovery 仅调用一次并报空返回。",
+        "go test ./internal/server -run Test(Qwen|Compaction|ContextRecovery|MalformedCompaction|Remediation.*Compaction|SessionFullAutoAlready) -count=1：通过（20.146 秒）。",
+        "go build ./cmd/aide：通过；仅本机隔离构建。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新摘要重生成、传输重试边界和百炼开关说明。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "git diff --check 干净；保留所有原有工作树改动。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未替换原生运行实例、未推送，未调用真实 provider 重跑评测。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "只撤销本任务的协议映射、重试及对应回归与文档；不回退已有工作树修改。",
+  "handoff": "运行版未更新，真实千问及第二题原生复跑尚未进行。"
+}

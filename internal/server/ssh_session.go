@@ -426,6 +426,10 @@ func (a *App) execRemote(ctx context.Context, command string, stdout, stderr io.
 }
 
 func (a *App) execRemoteSession(ctx context.Context, command string, stdout, stderr io.Writer, session *taskSSHSession) (int, error) {
+	return a.execRemoteSessionInput(ctx, command, nil, stdout, stderr, session)
+}
+
+func (a *App) execRemoteSessionInput(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer, session *taskSSHSession) (int, error) {
 	runID := fmt.Sprintf("%d-%d", time.Now().UnixNano(), atomic.AddInt64(&remoteRunSeq, 1))
 	pgidFile := "/tmp/.aide-remote-" + runID + ".pgid"
 	// EXIT cleanup preserves the user's last status, including an explicit exit.
@@ -443,6 +447,7 @@ func (a *App) execRemoteSession(ctx context.Context, command string, stdout, std
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/home/aide"}
+	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	// CommandContext 会在取消时终止本地 ssh 客户端；WaitDelay 防止失联的

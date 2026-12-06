@@ -12,7 +12,7 @@
 
 Aide 由 Go 服务、嵌入式浏览器 UI、工具运行时及按平台配置的原生桥接组成。浏览器和桌面壳共享后端，模型回答、工具执行、文件应用和实际验收分别留痕。本页描述 main 当前源码；实际安装包与验证身份以 [Releases](https://github.com/skyelan1999/aide/releases) 为准，不能把主干能力视为 v0.1.19.0-RC2 安装包已有功能。发行与运行身份见 [HANDOVER](../HANDOVER.md)，历史验收见 [验证记录](verification.md)。
 
-超长会话、摘要压缩、项目记忆及工业使用边界见[超长对话与工业复杂任务支持说明](industrial-long-conversation-support.md)。
+超长会话、摘要压缩、项目记忆及工业使用边界见[超长对话与工业复杂任务支持说明](industrial-long-conversation-support.md)。分层项目指令、声明式权限、headless CLI、统一 Provider 事件、插件 schema 预算与工作区差异见[Agent 内核](agent-core.md)。
 
 ## 系统结构
 
@@ -140,6 +140,7 @@ Git 文件比较接口见 [Markdown 编辑与文件历史](architecture/markdown
 | POST | `/api/sources/{id}/test` | 初始化 stdio MCP 并发现工具（仅保存安全摘要） |
 | GET | `/api/files`、`/api/file` | 目录/文本读取 |
 | GET | `/api/file/git-history` | 本地文件 Git 探测／最近提交／HEAD、提交、暂存区和磁盘的只读比较；参见[文件历史](architecture/markdown-editing-export.md#git-文件历史比较--git-file-history-comparison) |
+| GET | `/api/workspace/diff` | 工作区相对 HEAD、默认分支或会话起点的只读差异；见[Agent 内核](agent-core.md#工作区差异比较) |
 | PUT | `/api/file` | 保存；包含路径、正文、哈希和工作区身份 |
 | GET / POST | `/api/sessions` | 会话列表/创建 |
 | GET | `/api/sessions/{id}` | 会话、消息与任务 |

@@ -47,6 +47,32 @@ func boundedFileApplyText(s string, budget int) string {
 	return s[:cut] + "\n…"
 }
 
+func fileApplyFollowupSourcePolicy(source *Task) ExecutionPolicy {
+	policy := taskExecutionPolicy(source)
+	// The follow-up itself is a chat run. If the source was a workflow, use
+	// the source's actual workflow execution limit for the inherited time.
+	if source.Mode != "chat" {
+		policy.ChatBudgetSec = policy.WorkflowBudgetSec
+	}
+	return policy
+}
+
+// A linked follow-up is a separate execution segment. Zero means inherit
+// the source task's snapshotted budget, not unlimited execution.
+func fileApplyFollowupPolicy(policy, source, settings ExecutionPolicy) ExecutionPolicy {
+	policy.FileApplyFollowupBudgetSec = settings.FileApplyFollowupBudgetSec
+	policy.FileApplyFollowupMaxRounds = settings.FileApplyFollowupMaxRounds
+	policy.ChatBudgetSec, policy.ToolMaxRounds = source.ChatBudgetSec, source.ToolMaxRounds
+	if policy.FileApplyFollowupBudgetSec != 0 {
+		policy.ChatBudgetSec = policy.FileApplyFollowupBudgetSec
+	}
+	if policy.FileApplyFollowupMaxRounds != 0 {
+		policy.ToolMaxRounds = policy.FileApplyFollowupMaxRounds
+	}
+	policy.CompletionReviews, policy.ResearchCorrections = 0, 0
+	return policy
+}
+
 // The original task is already terminal and has no live checkpoints. Start a
 // linked run through the existing execution lane, never resurrect the old run.
 // The recorded link is persisted atomically with the new run before dispatch.
@@ -110,10 +136,8 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 		return
 	}
 	choice.Model = parent.Model
-	policy := taskExecutionPolicy(parent)
-	policy.ChatBudgetSec = min(policy.ChatBudgetSec, 120)
-	policy.ToolMaxRounds = min(policy.ToolMaxRounds, 8)
-	policy.CompletionReviews, policy.ResearchCorrections = 0, 0
+	sourcePolicy := fileApplyFollowupSourcePolicy(parent)
+	policy := fileApplyFollowupPolicy(sourcePolicy, sourcePolicy, sourcePolicy)
 	harness := taskHarnessConfig(parent)
 	// An after-apply run must not replay arbitrary configured side effects.
 	harness.Hooks = nil

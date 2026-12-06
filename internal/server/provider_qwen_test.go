@@ -136,3 +136,26 @@ func TestQwenRealtimeCancellation(t *testing.T) {
 		t.Fatal("cancellation did not close socket")
 	}
 }
+
+func TestQwen4MaxThinkingWire(t *testing.T) {
+	for _, base := range []string{
+		"https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+		"https://dashscope.aliyuncs.com/compatible-mode/v1",
+	} {
+		for _, tt := range []struct {
+			effort  string
+			enabled bool
+			wire    any
+		}{{"off", false, nil}, {"low", true, "low"}, {"medium", true, "high"}, {"high", true, "high"}, {"xhigh", true, "xhigh"}} {
+			cfg := Settings{BaseURL: base, Model: "qwen4-max", ReasoningEffort: tt.effort}
+			body := buildChatBody(cfg, nil, ProfileParams{MaxTokens: 1280}, nil, false)
+			if body["enable_thinking"] != tt.enabled || body["reasoning_effort"] != tt.wire || body["thinking"] != nil {
+				t.Errorf("%s/%s: enable_thinking=%v reasoning_effort=%v thinking=%v", base, tt.effort, body["enable_thinking"], body["reasoning_effort"], body["thinking"])
+			}
+		}
+	}
+	body := buildChatBody(Settings{BaseURL: "https://third-party.invalid/v1", Model: "qwen4-max", ReasoningEffort: "off"}, nil, ProfileParams{}, nil, false)
+	if body["enable_thinking"] != nil {
+		t.Fatal("DashScope options leaked to a third-party endpoint")
+	}
+}

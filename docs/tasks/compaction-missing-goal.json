@@ -1,0 +1,60 @@
+{
+  "id": "compaction-missing-goal",
+  "request": "修一下：原生会话摘要三次缺少 goal 导致当前轮次失败",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/context-recovery.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/context_recovery_test.go\n M internal/server/empty_length_recovery.go\n M internal/server/empty_length_recovery_test.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/length_continue_test.go\n M internal/server/model_led_agent.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/provider_qwen_test.go\n M internal/server/server.go\n M internal/server/session_approval_test.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? docs/tasks/compaction-empty-length.json\n?? docs/tasks/file-apply-followup-budget.json\n?? docs/tasks/full-auto-apply-receipt.json\n?? docs/tasks/provider-unexpected-eof-recovery.json\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/conversation-scroll.test.cjs\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "运行中摘要只缺 goal 且其余字段可校验时，使用已保留的当前用户请求作为目标，保留原会话历史。",
+    "不完整、类型非法或截断的摘要仍失败；不更改工作区、模型、审批或评分器。"
+  ],
+  "scope": [
+    "运行时上下文整理、摘要解析、Go 回归和设计文档。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "诊断运行中摘要连续缺失 goal 的失败。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只允许已匹配并保留的当前用户请求作为缺失 goal 的来源。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "恢复限定在运行中完整账本缺失 goal 的路径。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Mac Docker Go 定向回归及后端编译通过。",
+      "evidence": [
+        "go test ./internal/server -run Test(ContextRecovery|Compaction|Qwen|MalformedCompaction|Remediation.*Compaction) -count=1: PASS (14.969s)",
+        "go build ./cmd/aide: PASS",
+        "git diff --check: PASS"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档记录运行时修复与持久化压缩的差异。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅改上下文恢复、摘要校验、测试与文档；保留原工作树。",
+      "evidence": []
+    },
+    "release": {
+      "status": "pass",
+      "summary": "本机原生开发安装重新构建并正常启动；未提交、推送或对外发布。",
+      "evidence": [
+        "Docker runtime healthy; source fingerprint f051fa78457409670e54542be344468e34fc4e4100f5edb8f56eabb59fa5bddb",
+        "原生工作台显示 #368，模型仍为 qwen4-max；旧失败记录保留。未另起或重跑评测。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": "不重开评测会话，不更改评分器或评测工作区。"
+}

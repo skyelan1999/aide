@@ -1,0 +1,62 @@
+{
+  "id": "compaction-truncation-resume",
+  "request": "运行中压缩连续出现缺字段与 JSON 截断时，保留原生会话并继续",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/context-recovery.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/context_recovery.go\n M internal/server/context_recovery_test.go\n M internal/server/empty_length_recovery.go\n M internal/server/empty_length_recovery_test.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/length_continue_test.go\n M internal/server/model_led_agent.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/provider_qwen_test.go\n M internal/server/server.go\n M internal/server/session_approval_test.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? docs/tasks/compaction-empty-length.json\n?? docs/tasks/compaction-missing-goal.json\n?? docs/tasks/file-apply-followup-budget.json\n?? docs/tasks/full-auto-apply-receipt.json\n?? docs/tasks/output-limit-continue.json\n?? docs/tasks/provider-unexpected-eof-recovery.json\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/conversation-scroll.test.cjs\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "非空 length 摘要不会被当作正常 JSON；继续使用同一模型与原始信源压缩。",
+    "缺 goal 后遇到部分 length 能在第三次使用窗口安全预算恢复；过滤不重试。",
+    "压缩失败时保留原始上下文和可续接检查点。",
+    "摘要缺 goal 或省略部分字段时，以已固定的实质用户请求继续，不把“继续”当作任务目标。",
+    "模型仍无法输出可用摘要时，运行时本地保留请求、策略和完整工具交换并进入下一次模型请求，不提交不完整会话摘要。"
+  ],
+  "scope": [
+    "摘要终止原因传递、限额重试、后端状态与回归；不改模型、审批、评测内容或题目评分。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "验证原生会话连续摘要缺字段与 JSON 截断。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留协议终止原因；对截断扩大有限预算；原始检查点不丢弃。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在上限重试之外，保留实质用户目标和可用字段；失败时走请求内本地恢复，读取记录但不重放同样副作用。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Mac 定向 Go 回归 15.387 秒；挂载运行镜像的 Node v24.23.0 后恢复套件通过（5.118 秒）。",
+      "evidence": [
+        "TestContextRecoveryUsesPinnedGoalForIncompleteLedger",
+        "TestContextRecoveryLocalFallbackKeepsInstructionsAndRecentToolPair",
+        "TestContextRecoveryToolLoopContinuesWhenSummaryUnavailable"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新上下文恢复和限额语义。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留原有工作树，不改评测数据。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未推送或发布。Mac 原生本地构建和健康检查通过；原生 #368 从原检查点恢复，保留已有候选。",
+      "evidence": [
+        "bash build.command exit 0；原检查点 67145bfd… 的候选由续跑 3d43c5b0… 继承。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅撤销本任务涉及的增量改动；无持久数据迁移。",
+  "handoff": "本机运行新版；未开新会话，未改审批。正式评测结果待验证。"
+}

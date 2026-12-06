@@ -87,3 +87,57 @@ func TestMiMoUnauthorizedGuidance(t *testing.T) {
 		t.Error("MiMo HTTP 403 was treated as HTTP 401")
 	}
 }
+
+func TestBailianTokenPlanAuthenticationGuidance(t *testing.T) {
+	const secret = "sk-sp-test-only-secret"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+secret {
+			t.Error("request did not use the Token Plan credential as bearer")
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"invalid fixture credential ` + secret + `"}}`))
+	}))
+	defer srv.Close()
+
+	target, _ := url.Parse(srv.URL)
+	original := http.DefaultTransport
+	http.DefaultTransport = responsesTestTransport{target, original}
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	base := "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+	check := func(message string) {
+		t.Helper()
+		for _, want := range []string{"HTTP 401", "通义千问 Token Plan", "sk-sp-", "不可混用"} {
+			if !strings.Contains(message, want) {
+				t.Errorf("missing Token Plan guidance %q: %s", want, message)
+			}
+		}
+		if strings.Contains(message, secret) {
+			t.Error("Token Plan diagnostic exposed the test credential")
+		}
+	}
+	cfg := Settings{BaseURL: base, Model: "qwen3.8-max", APIKey: secret}
+	_, _, _, err := complete(context.Background(), cfg, nil, ProfileParams{}, nil, nil)
+	if err == nil {
+		t.Fatal("expected Token Plan authentication failure")
+	}
+	check(err.Error())
+	_, _, _, _, err = completeStream(context.Background(), cfg, nil, ProfileParams{}, nil, nil, nil, nil)
+	if err == nil {
+		t.Fatal("expected streaming Token Plan authentication failure")
+	}
+	check(err.Error())
+	a := testApp(t)
+	discovery := request(a, "POST", "/api/models", map[string]any{"baseURL": base, "apiKey": secret})
+	requireStatus(t, discovery, http.StatusBadRequest)
+	check(discovery.Body.String())
+
+	if err := bailianTokenPlanAuthenticationError(base, http.StatusForbidden); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
+		t.Errorf("Token Plan HTTP 403 did not get credential guidance: %v", err)
+	}
+	for _, unrelated := range []string{"https://token-plan.cn-beijing.maas.aliyuncs.com.example.invalid/v1", "http://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", "https://dashscope.aliyuncs.com/compatible-mode/v1"} {
+		if err := bailianTokenPlanAuthenticationError(unrelated, http.StatusUnauthorized); err != nil {
+			t.Errorf("unrelated endpoint %s got Token Plan guidance", unrelated)
+		}
+	}
+}

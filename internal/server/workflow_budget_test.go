@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -127,8 +128,75 @@ func TestToolCallBudgetFollowsConfiguredRounds(t *testing.T) {
 	if got := maxToolCallsForRounds(5); got != 64 {
 		t.Fatalf("minimum call budget=%d", got)
 	}
-	if got := maxToolCallsForRounds(200); got != 800 {
+	if got := maxToolCallsForRounds(10000); got != 40000 {
 		t.Fatalf("maximum configured call budget=%d", got)
+	}
+}
+
+func TestToolRoundLimitAllowsTenThousand(t *testing.T) {
+	p := defaultExecutionPolicy(10000)
+	if p.ToolMaxRounds != 10000 {
+		t.Fatalf("default policy rejected boundary: %d", p.ToolMaxRounds)
+	}
+	if err := p.validate(); err != nil {
+		t.Fatalf("10000 rounds should be valid: %v", err)
+	}
+	p.ToolMaxRounds++
+	if err := p.validate(); err == nil {
+		t.Fatal("10001 rounds should be rejected")
+	}
+	s := Settings{ToolMaxRounds: 10000}
+	validateSettings(&s)
+	if s.ToolMaxRounds != 10000 {
+		t.Fatalf("settings boundary changed to %d", s.ToolMaxRounds)
+	}
+	s.ToolMaxRounds++
+	validateSettings(&s)
+	if s.ToolMaxRounds != 60 {
+		t.Fatalf("out-of-range settings did not reset: %d", s.ToolMaxRounds)
+	}
+}
+
+func TestExecutionPolicyHandlersUseHTTP200(t *testing.T) {
+	a := testApp(t)
+	requireStatus(t, request(a, "GET", "/api/execution-policy", nil), 200)
+	p := defaultExecutionPolicy(10000)
+	requireStatus(t, request(a, "PUT", "/api/execution-policy", p), 200)
+}
+
+func TestToolRoundLimitGuidanceMatchesSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		providerOut string
+	}{
+		{name: "last round had text", providerOut: "阶段性正文"},
+		{name: "last round was empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t)
+			provider := newToolProvider(t, []func() (string, []ToolCall){
+				func() (string, []ToolCall) {
+					return tc.providerOut, []ToolCall{readCall("list_files", `{"path":"."}`)}
+				},
+			})
+			defer provider.Close()
+			a.settings = Settings{BaseURL: provider.URL, Model: "test", ToolMaxRounds: 1}
+			task := &Task{ID: newID(), Mode: "chat", Profile: "default", Status: "running", Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1), ExecutionPolicy: &ExecutionPolicy{ToolMaxRounds: 1}}
+			registerHarnessFixtureTask(t, a, task)
+			tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "list_files", "parameters": map[string]any{"type": "object"}}}}
+			out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "检查目录"}}, ProfileParams{MaxTokens: 8192}, tools, task, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"设置 → 执行策略 → 工具调用最大轮次", "输入框发送「继续」", "保存后对新任务生效"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("guidance missing %q: %s", want, out)
+				}
+			}
+			if strings.Contains(out, "设置→权限管理") || strings.Contains(out, "点击「继续」") {
+				t.Fatalf("stale or inoperable guidance: %s", out)
+			}
+		})
 	}
 }
 

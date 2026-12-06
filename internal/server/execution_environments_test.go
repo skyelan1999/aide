@@ -522,7 +522,7 @@ func TestExecutionEnvironmentAssistedShellReview(t *testing.T) {
 		changeWorkspace, cancelWorker, rejectMode, execute bool
 	}{
 		{name: "approve", decision: "approve", answer: "确认"},
-		{name: "uncertain", decision: "manual", answer: "拒绝"},
+		{name: "uncertain", decision: "manual", answer: assistedShellDenied + "fixture"},
 		{name: "workspace changed during review", decision: "approve", answer: "拒绝", changeWorkspace: true},
 		{name: "worker cancelled during review", decision: "approve", answer: "拒绝", cancelWorker: true},
 		{name: "assisted reject only records recommendation", decision: "approve", answer: "拒绝", rejectMode: true},

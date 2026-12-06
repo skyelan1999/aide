@@ -14,6 +14,7 @@ type approvalExecutionIntent struct {
 	WorkspaceMode          string                 `json:"workspaceMode,omitempty"`
 	ContainerIsolationNote string                 `json:"containerIsolationNote,omitempty"`
 	CommandSteps           []string               `json:"commandSteps,omitempty"`
+	CommandAnalysis        *ShellCommandAnalysis  `json:"commandAnalysis,omitempty"`
 	ParseStatus            string                 `json:"parseStatus,omitempty"`
 	Targets                []approvalIntentTarget `json:"targets,omitempty"`
 	TargetScopeWarning     string                 `json:"targetScopeWarning,omitempty"`
@@ -55,6 +56,8 @@ func shellApprovalExecutionIntentForCommand(command, cwd, sandbox, workspace str
 		return intent
 	}
 	intent.ParseStatus = "仅按受限字面语法解析"
+	analysis := analyzeShellCommand(command)
+	intent.CommandAnalysis = &analysis
 	intent.CommandSteps = make([]string, 0, len(commands))
 	for _, words := range commands {
 		name := path.Base(words[0])

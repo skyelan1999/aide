@@ -82,7 +82,7 @@ flowchart TD
 
 | 字段 | 合法区间 | 非法时回退 |
 | --- | --- | --- |
-| `toolMaxRounds` | `1..200` | `60`（`<=0` 或 `>200`） |
+| `toolMaxRounds` | `1..10000` | `60`（`<=0` 或 `>10000`） |
 | `shellTimeout` | `1..300` | `60`（`<=0` 或 `>300`） |
 | `lockTimeoutSec` | `>=0` | `0`（`<0`） |
 | `sandboxMode` | `read-only` / `workspace-write` / `danger-full-access` | `workspace-write` |

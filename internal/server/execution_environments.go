@@ -514,6 +514,8 @@ func (p *executionPool) newRuntime(dir, work string, j *executionJob) (*App, *Ta
 			t.AgentTools = append(t.AgentTools, name)
 		}
 	}
+	t.inheritProjectSpec(p.task)
+	t.Spec = freezeTaskSpec(t)
 	s := &Session{ID: newID(), Runs: []*Task{t}, Messages: inputForEnvironment(t.Prompt)}
 	a.sessions[s.ID] = s
 	return a, t, s, nil

@@ -328,3 +328,15 @@ func approvalCommandCannotRemember(command string) bool {
 	}
 	return false
 }
+
+// fullAutoConfirmableKind is the exhaustive list of execution approval kinds the
+// full-auto session mode may answer itself. File proposals keep their own
+// guarded apply path; any kind outside this list falls back to manual review
+// with a visible state instead of being silently skipped.
+func fullAutoConfirmableKind(kind string) bool {
+	switch kind {
+	case "shell", environmentShellKind, "environment", "browser-site", "browser-action", "computer-app", "computer-action", "tool":
+		return true
+	}
+	return false
+}

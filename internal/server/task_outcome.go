@@ -443,7 +443,7 @@ func taskOutcomeProjection(task *Task, sessionID string, number int, title strin
 		"summary":        map[string]any{"files": len(task.Files), "applicationRecords": applied, "writeTargets": len(allWriteTargets), "executions": len(task.ToolUses), "verificationReports": len(reports), "systemReceipts": len(receipts), "findings": len(task.ResearchFindings), "unknownOutcomes": len(unknown)},
 		"systemReceipts": receipts, "systemReceiptNote": "系统应用回执记录应用后的检查及其限制，不等于当前文件复核或完整产品验收；completed也可能记录待人工审批或远程未读回，请查看原文",
 		"files": files, "writeTargets": writeTargets, "writeTargetNote": "来自已记录 run_shell 参数中的显式 > 或 >> 重定向；只是命令目标线索，不证明写入或当前文件内容。", "executions": uses, "verification": reports, "findings": task.ResearchFindings, "suggestedCommands": task.Commands, "unknownCalls": unknown, "gaps": gaps,
-		"approvals": task.ApprovalReviews, "approvalNote": "审批记录仅证明当时的决策及匹配依据，不证明执行成功；最多保留最近50条，旧记录可能缺少来源字段",
+		"approvals": dedupeApprovalReviews(task.ApprovalReviews), "approvalNote": "审批记录仅证明当时的决策及匹配依据，不证明执行成功；最多保留最近50条，旧记录可能缺少来源字段；同一决定的重复记录已合并展示",
 		"release":              taskReleaseProjection(task.ReleaseReceipts),
 		"operatorChecks":       operatorChecks,
 		"recoveryContinuation": continuation,

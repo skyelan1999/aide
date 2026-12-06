@@ -1,0 +1,73 @@
+{
+  "id": "output-limit-continue",
+  "request": "即便是达到上限了也需要继续运行",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "Existing dirty Mac checkout; the pending missing-goal repair and other unrelated changes were retained.",
+  "acceptance": [
+    "Resume empty output-limit replies from persisted progress with tools and unchanged model, output-token settings and approvals.",
+    "Permit a bounded new recovery after fresh successful tool work; never replay recorded effects or accept an unnamed tool call.",
+    "Verify repeated stalls, correct model request settings and the original native Aide session without starting a different benchmark."
+  ],
+  "scope": [
+    "internal/server/workflow.go",
+    "internal/server/empty_length_recovery.go",
+    "internal/server/empty_length_recovery_test.go",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "docs/architecture/context-recovery.md",
+    "docs/tasks/output-limit-continue.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Native session 368 paused after 17 tool records with no new applied files.",
+      "evidence": [
+        "Native session metadata"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Use the existing replay guard and checkpoint; request non-thinking then low reasoning with tools for Qwen4 recovery.",
+      "evidence": [
+        "internal/server/workflow.go and docs/architecture/context-recovery.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Re-arm only after successful fresh tool progress; preserve stop controls, execution budgets, and ordinary approvals.",
+      "evidence": [
+        "internal/server/workflow.go and docs/architecture/context-recovery.md"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Local provider and adjacent Go regressions passed; live benchmark score is separate.",
+      "evidence": [
+        "Qwen fixture: length, invalid tool, prose-only recovery, fresh tool result, second length, actual follow-up tool result, ordinary completion.",
+        "Go tests: QwenEmptyLength, QwenOutputLimit, EmptyLength, FlashHigh, ContextRecovery, UnnamedToolCall, Compaction."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Describe recovery variants and when Aide stops without claiming completion.",
+      "evidence": [
+        "internal/server/workflow.go and docs/architecture/context-recovery.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Diff check passed; no other worktree changes removed.",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert only the output-limit-continue changes and rebuild with the same native installation; do not roll back session or benchmark files.",
+  "handoff": "This patch does not modify the benchmark, approval mode, context window, or provider selection. No upstream publication is requested."
+}

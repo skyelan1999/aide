@@ -338,7 +338,7 @@ func defaultSettings() Settings {
 // validateSettings 对从外部（备份）读入的关键数值/枚举做合法性校验，非法值回落当前版本默认。
 // 缺失字段补默认已由"默认底 + Unmarshal 覆盖"完成；这里只兜底"显式给出但越界/非法"的值。
 func validateSettings(s *Settings) {
-	if s.ToolMaxRounds <= 0 || s.ToolMaxRounds > 200 {
+	if s.ToolMaxRounds <= 0 || s.ToolMaxRounds > toolMaxRoundsLimit {
 		s.ToolMaxRounds = 60
 	}
 	if s.ShellTimeout <= 0 || s.ShellTimeout > 300 {
@@ -475,6 +475,7 @@ type Session struct {
 	AssistantResultNotices map[string]string      `json:"assistantResultNotices,omitempty"` // Persisted executor-event receipts, local only.
 	ModelSelectionRevision uint64                 `json:"modelSelectionRevision,omitempty"`
 	ModelSelection         *SessionModelSelection `json:"modelSelection,omitempty"`
+	GitBaseline            *SessionGitBaseline    `json:"gitBaseline,omitempty"`
 	ID                     string                 `json:"id"`
 	Title                  string                 `json:"title"`
 	TitleSource            string                 `json:"titleSource,omitempty"`
@@ -488,12 +489,14 @@ type Session struct {
 	CompactedMessages      int                    `json:"compactedMessages,omitempty"` // 已折叠消息数
 	CompactedAt            string                 `json:"compactedAt,omitempty"`
 	LastCompaction         *CompactionReceipt     `json:"lastCompaction,omitempty"`
-	Pinned                 bool                   `json:"pinned,omitempty"`              // 置顶：列表排序优先（活动排序不会把置顶顶下去）
-	Archived               bool                   `json:"archived,omitempty"`            // 归档：默认列表隐藏
-	Deleted                bool                   `json:"deleted,omitempty"`             // 删除墓碑：save/加载跳过，防写盘复活
-	Updated                string                 `json:"updated,omitempty"`             // 最近活动时间：完成/跟进按时间置顶
-	Checked                bool                   `json:"checked,omitempty"`             // 已完成高亮（蓝点+加粗）是否已被用户查看；新完成时复位
-	ParentID               string                 `json:"parentId,omitempty"`            // 子会话：指向主会话 ID
+	Pinned                 bool                   `json:"pinned,omitempty"`   // 置顶：列表排序优先（活动排序不会把置顶顶下去）
+	Archived               bool                   `json:"archived,omitempty"` // 归档：默认列表隐藏
+	Deleted                bool                   `json:"deleted,omitempty"`  // 删除墓碑：save/加载跳过，防写盘复活
+	Updated                string                 `json:"updated,omitempty"`  // 最近活动时间：完成/跟进按时间置顶
+	Checked                bool                   `json:"checked,omitempty"`  // 已完成高亮（蓝点+加粗）是否已被用户查看；新完成时复位
+	ParentID               string                 `json:"parentId,omitempty"` // 子会话：指向主会话 ID
+	ForkedFromSessionID    string                 `json:"forkedFromSessionId,omitempty"`
+	ForkPoint              string                 `json:"forkPoint,omitempty"`
 	AutoArchived           bool                   `json:"autoArchived,omitempty"`        // 子会话完成后自动归档
 	Number                 int                    `json:"number,omitempty"`              // 会话编号 #N：单调递增、删除不复用
 	Kind                   string                 `json:"kind,omitempty"`                // 空=普通会话；"assistant"=小秘系统会话（永久置顶、密码进入）
@@ -615,6 +618,7 @@ type App struct {
 	daemons                   *DaemonManager // 协议 v1.2：常驻守护插件管理器
 	wsConfigPath              string
 	wsSecretsPath             string
+	workspaceTrust            *workspaceTrustStore
 	wsConfig                  WorkspaceConfig
 	wsStartupConfig           *WorkspaceConfig
 	wsStartupWarning          string
@@ -663,6 +667,7 @@ type App struct {
 	eventMu                   sync.RWMutex
 	runtimeStopping           atomic.Bool
 	eventSubs                 map[string]map[chan streamEvent]struct{} // SSE 订阅：taskID → subscriber set
+	coreEvents                *coreEventJournal                        // schema-versioned durable event cursor per run
 	globalSubs                map[chan string]struct{}                 // #60 全局 SSE 订阅者（sessions-changed）
 	knowledgeUpdates          knowledgeUpdateState                     // bounded live star-map snapshots
 	liveBroker                *StreamBroker                            // #35：aide 主会话实时输出 → 小秘拉取
@@ -973,6 +978,14 @@ func New(work, reference, data string) (*App, error) {
 		return nil, err
 	}
 	a := &App{workspace: w, reference: r, workPath: work, dataPath: data, refPath: reference, sessions: map[string]*Session{}, cancels: map[string]context.CancelFunc{}, commands: make(chan struct{}, 4), compactingSessions: map[string]bool{}, contextCompactionProgress: map[string]contextCompactionProgress{}, wsRoots: map[string]*os.Root{defaultWorkspaceID: w}, eventSubs: map[string]map[chan streamEvent]struct{}{}, globalSubs: map[chan string]struct{}{}, liveBroker: NewStreamBroker(), liveTaskSess: map[string]string{}, approvalGrants: map[string]sessionApprovalGrant{}, approvalGrace: 30 * time.Second}
+	if a.coreEvents, err = newCoreEventJournal(data); err != nil {
+		a.Close()
+		return nil, err
+	}
+	if a.workspaceTrust, err = newWorkspaceTrustStore(data); err != nil {
+		a.Close()
+		return nil, err
+	}
 	a.loadLocalMCPState()
 	if err := a.loadReminders(); err != nil {
 		a.Close()
@@ -987,8 +1000,10 @@ func New(work, reference, data string) (*App, error) {
 	a.background(func() { a.networkUsage.run(a.bgCtx) })
 	a.assistantResultsWake = make(chan struct{}, 1)
 	// 完整性：首次生成程序基线（已存在则跳过），启动校验并自愈，结果供 healthz 上报；后台周期巡检。
-	_ = BuildBaseline(data)
-	a.setIntegrity(SelfHeal(data, verifyIntegrityCached(data, os.ReadFile, startupSessions)))
+	// 基线与启动校验共享本次新鲜摘要，避免每次 New 都重复读取完整二进制；后续巡检仍重新计算。
+	binarySum, binaryErr := currentBinarySHA256()
+	_ = buildBaseline(data, binarySum, binaryErr)
+	a.setIntegrity(SelfHeal(data, verifyIntegrityCachedWithBinary(data, os.ReadFile, startupSessions, binarySum, binaryErr)))
 	a.prepareImageIntegrityUpgrade()
 	stage("initial-integrity")
 	a.background(a.runIntegrityChecks)
@@ -1738,6 +1753,7 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /api/plugins/{id}/upgrade", a.upgradePlugin)
 	mux.HandleFunc("GET /api/file/history", a.markdownHistoryAPI)
 	mux.HandleFunc("GET /api/file/git-history", a.fileGitHistoryAPI)
+	mux.HandleFunc("GET /api/workspace/diff", a.workspaceDiffAPI)
 	mux.HandleFunc("GET /api/file/history/backup", a.markdownBackupAPI)
 	mux.HandleFunc("POST /api/file/history/manage", a.markdownManageAPI)
 	mux.HandleFunc("GET /api/file/history/restore", a.markdownRestorePreviewAPI)
@@ -1753,6 +1769,10 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("PUT /api/local-mounts", a.localMountSettings)
 	mux.HandleFunc("POST /api/local-mounts/action", a.localMountAction)
 	mux.HandleFunc("GET /api/workspace-config", a.getWorkspaceConfig)
+	mux.HandleFunc("GET /api/core/schema", a.coreSchemaAPI)
+	mux.HandleFunc("GET /api/core/events", a.coreEventsAPI)
+	mux.HandleFunc("GET /api/workspace/trust", a.workspaceTrustAPI)
+	mux.HandleFunc("PUT /api/workspace/trust", a.workspaceTrustAPI)
 	mux.HandleFunc("POST /api/workspace-config/test", a.testWorkspaceConnection)
 	mux.HandleFunc("GET /api/workspace/secrets", a.listWorkspaceSecrets)
 	mux.HandleFunc("DELETE /api/workspace/secrets/{id}", a.deleteWorkspaceSecret)
@@ -1839,6 +1859,9 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("POST /api/sessions", a.createSession)
 	mux.HandleFunc("POST /api/sessions/{id}/derive", a.deriveSession)
 	mux.HandleFunc("GET /api/sessions/{id}", a.getSession)
+	mux.HandleFunc("GET /api/sessions/{id}/history", a.coreHistory)
+	mux.HandleFunc("POST /api/sessions/{id}/fork", a.forkSessionAt)
+	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/undo", a.undoRun)
 	mux.HandleFunc("GET /api/sessions/{id}/compaction-progress", a.contextCompactionProgressHandler)
 	mux.HandleFunc("GET /api/export", a.exportSessions)
 	mux.HandleFunc("POST /api/config/export", a.exportConfigBackup)
@@ -1849,7 +1872,7 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("DELETE /api/sessions/archived/all", a.deleteAllArchived)
 	mux.HandleFunc("PATCH /api/sessions/{id}", a.patchSession)
 	mux.HandleFunc("PUT /api/sessions/{id}/model-selection", a.sessionModelSelectionHandler)
-	mux.HandleFunc("POST /api/sessions/{id}/runs", a.startTask)
+	mux.HandleFunc("POST /api/sessions/{id}/runs", a.runDriver().ServeHTTPStart)
 	mux.HandleFunc("POST /api/sessions/{id}/unlock-assistant", a.unlockAssistantSession) // #30 小秘会话密码门
 	mux.HandleFunc("GET /api/sessions/{id}/assistant-watch", a.assistantWatch)
 	mux.HandleFunc("POST /api/sessions/{id}/assistant-initiative", a.assistantInitiative)
@@ -1886,6 +1909,8 @@ func (a *App) buildHandler() {
 	mux.HandleFunc("DELETE /api/approval-policy/rules/{rule}", a.updateApprovalRule)
 	mux.HandleFunc("PUT /api/sessions/{id}/approval-mode", a.setSessionApprovalMode)
 	mux.HandleFunc("GET /api/approval-audit/verify", a.verifySessionApprovalAudit)
+	mux.HandleFunc("GET /api/permissions", a.declarativePermissionsAPI)
+	mux.HandleFunc("PUT /api/permissions", a.declarativePermissionsAPI)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/answer", a.answerTask)
 	mux.HandleFunc("PUT /api/sessions/{id}/runs/{run}/approval-mode", a.setApprovalMode)
 	mux.HandleFunc("/api/messages/", a.messageAPI)
@@ -3288,6 +3313,7 @@ func (a *App) createSession(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.TitleSource = "manual"
 	}
+	s.GitBaseline = a.captureSessionGitBaseline(r.Context())
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	choice := a.defaultModelSelectionLocked()
@@ -3516,7 +3542,8 @@ func tlsConfig() *tls.Config {
 }
 
 // ensureTLSCert 确保 dir 下存在 cert.pem/key.pem；缺失时自动生成仅本机回环可用的自签证书。
-// SAN 固定含 DNS:localhost 与 IP:127.0.0.1，有效期 3650 天，私钥 ECDSA P-256、权限 0600。
+// SAN 固定含 DNS:localhost 与 IP:127.0.0.1，有效期 397 天，私钥 ECDSA P-256、权限 0600。
+// 有效期须低于平台 TLS 上限，否则原生 WebKit 会在精确证书钉扎后仍拒绝加载。
 // 已存在则复用、不轮换（重启不打断浏览器已信任的例外）。
 func ensureTLSCert(dir string) (certFile, keyFile string, err error) {
 	certFile = filepath.Join(dir, "cert.pem")
@@ -3537,7 +3564,7 @@ func ensureTLSCert(dir string) (certFile, keyFile string, err error) {
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
 		Subject:               pkix.Name{CommonName: "aide-local"},
 		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(3650 * 24 * time.Hour),
+		NotAfter:              time.Now().Add(397 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames:              []string{"localhost"},

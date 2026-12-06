@@ -50,8 +50,8 @@ func TestAutoGenerateCert(t *testing.T) {
 	if !hasIP {
 		t.Fatalf("SAN IPAddresses=%v 缺少 127.0.0.1", cert.IPAddresses)
 	}
-	if validity := cert.NotAfter.Sub(cert.NotBefore); validity < 3600*24*364 {
-		t.Fatalf("证书有效期 %v，应约 3650 天", validity)
+	if validity := cert.NotAfter.Sub(cert.NotBefore); validity < 396*24*time.Hour || validity > 398*24*time.Hour {
+		t.Fatalf("证书有效期 %v，应为 397 天且低于平台 398 天上限", validity)
 	}
 
 	// 私钥必须 0600

@@ -359,7 +359,7 @@ func (a *App) command(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	cmd, cleanup, err := execsandbox.Command(ctx, mode, dir, in.Command)
+	cmd, cleanup, err := execsandbox.CommandWithNetwork(ctx, mode, dir, in.Command, taskNetworkDisabled(nil, mode))
 	if err != nil {
 		fail(w, 403, err)
 		return

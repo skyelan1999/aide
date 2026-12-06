@@ -13,9 +13,10 @@ import (
 const childFlag = "--aide-sandbox-child-v1"
 
 type policy struct {
-	Mode      string
-	Workspace string
-	Temporary string
+	Mode           string
+	Workspace      string
+	Temporary      string
+	DisableNetwork bool
 }
 
 // The same entrypoint works in the application and Go test executables. Only
@@ -39,9 +40,19 @@ func init() {
 	os.Exit(125)
 }
 
-// Command's temporary directory must live until cmd.Wait returns.
+// Command preserves the historical network-enabled behavior for internal
+// trusted tooling. User task shells use CommandWithNetwork explicitly.
 func Command(ctx context.Context, mode, workspace, command string) (*exec.Cmd, func(), error) {
+	return CommandWithNetwork(ctx, mode, workspace, command, false)
+}
+
+// CommandWithNetwork's temporary directory must live until cmd.Wait returns.
+// Restricted user shells default disableNetwork to true at the server policy layer.
+func CommandWithNetwork(ctx context.Context, mode, workspace, command string, disableNetworkAccess bool) (*exec.Cmd, func(), error) {
 	if mode == "danger-full-access" {
+		if disableNetworkAccess {
+			return nil, nil, fmt.Errorf("danger-full-access 不支持声明网络隔离；请使用受限沙箱模式")
+		}
 		return exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-c", command), func() {}, nil
 	}
 	if mode != "read-only" && mode != "workspace-write" {
@@ -49,6 +60,11 @@ func Command(ctx context.Context, mode, workspace, command string) (*exec.Cmd, f
 	}
 	if err := Available(); err != nil {
 		return nil, nil, err
+	}
+	if disableNetworkAccess {
+		if err := NetworkAvailable(); err != nil {
+			return nil, nil, err
+		}
 	}
 	root, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
@@ -77,7 +93,7 @@ func Command(ctx context.Context, mode, workspace, command string) (*exec.Cmd, f
 		cleanup()
 		return nil, nil, err
 	}
-	encoded, _ := json.Marshal(policy{Mode: mode, Workspace: root, Temporary: tmp})
+	encoded, _ := json.Marshal(policy{Mode: mode, Workspace: root, Temporary: tmp, DisableNetwork: disableNetworkAccess})
 	cmd := exec.CommandContext(ctx, executable, childFlag, string(encoded), command)
 	return cmd, cleanup, nil
 }

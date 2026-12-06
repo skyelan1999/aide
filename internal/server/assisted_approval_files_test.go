@@ -286,6 +286,66 @@ func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
 	}
 }
 
+func TestAssistedAutoReviewsFileApplyFollowupProposal(t *testing.T) {
+	a := testApp(t)
+	source := &Task{ID: "applied-source", FileApplyFollowupID: "original-followup", Status: "completed", Applied: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	original := &Task{ID: "original-followup", FileAppliedFrom: source.ID, Status: "resumed", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	task := &Task{ID: "followup-review", ResumedFrom: original.ID, FileAppliedFrom: source.ID, FileApplyFollowupID: "already-dispatched",
+		Prompt: "Create followup.txt after verifying the applied source", Status: "awaiting_approval", AutoReview: true,
+		WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, Files: []Change{{Path: "followup.txt", Content: "followup"}}}
+	s := &Session{ID: "followup-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{source, original, task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[s.ID] = s
+	var reviewed atomic.Bool
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Messages []Message }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		for _, message := range request.Messages {
+			if message.Role == "system" && strings.Contains(message.Content, "本次待审对象是 files 提案") {
+				reviewed.Store(true)
+			}
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"authorized follow-up file"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.Model, a.settings.BaseURL = "test", model.URL
+	a.reviewPendingFiles(context.Background(), task)
+	content, err := os.ReadFile(filepath.Join(a.workPath, "followup.txt"))
+	if !reviewed.Load() || !task.Applied || err != nil || string(content) != "followup" {
+		t.Fatalf("follow-up proposal stayed stuck: reviewed=%v applied=%v content=%q err=%v status=%s state=%s reviews=%+v", reviewed.Load(), task.Applied, content, err, task.Status, task.ApprovalState, task.ApprovalReviews)
+	}
+	if len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Status != "approved" {
+		t.Fatalf("missing assisted follow-up verdict: %+v", task.ApprovalReviews)
+	}
+}
+
+func TestFileApplyParentResumeRejectsBrokenHandoff(t *testing.T) {
+	source := &Task{ID: "source", FileApplyFollowupID: "original", Applied: true, WorkspaceID: "workspace", WorkspaceRev: 1}
+	original := &Task{ID: "original", FileAppliedFrom: source.ID, WorkspaceID: "workspace", WorkspaceRev: 1}
+	resumed := &Task{ID: "resumed", ResumedFrom: original.ID, FileAppliedFrom: source.ID, WorkspaceID: "workspace", WorkspaceRev: 1}
+	s := &Session{Runs: []*Task{source, original, resumed}}
+	if fileApplyParent(s, resumed) != source {
+		t.Fatal("valid resume chain lost its verified file handoff")
+	}
+	resumed.WorkspaceID = "other"
+	if fileApplyParent(s, resumed) != nil {
+		t.Fatal("cross-workspace resume inherited authorization")
+	}
+	resumed.WorkspaceID = "workspace"
+	original.FileAppliedFrom = "different-source"
+	if fileApplyParent(s, resumed) != nil {
+		t.Fatal("inconsistent resume chain inherited authorization")
+	}
+	original.FileAppliedFrom = source.ID
+	source.FileApplyFollowupID = "unrelated"
+	original.ResumedFrom = resumed.ID
+	if fileApplyParent(s, resumed) != nil {
+		t.Fatal("cyclic ancestry without a verified handoff was accepted")
+	}
+}
+
 func TestAssistedReviewRehydratesLargeWorkspacePreview(t *testing.T) {
 	a := testApp(t)
 	original := strings.Repeat("<n/>", 5900) + "old ending"

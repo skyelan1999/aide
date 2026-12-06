@@ -14,9 +14,10 @@ const (
 	outputLimitRetrying     = "retrying"
 	outputLimitPaused       = "paused"
 	outputLimitResuming     = "resuming"
-	outputLimitRetryNote    = "模型达到输出上限但未返回正文或工具调用，正在从已保存进度尝试续接一次…"
+	outputLimitRetryNote    = "模型达到输出上限但未返回正文或工具调用，正在从已保存进度自动续接…"
 	outputLimitPauseMessage = "模型达到输出上限但未返回正文或可执行的工具调用。任务尚未完成，已保存进度，可从检查点继续。"
 	outputLimitNudge        = "【运行时续接】上一轮达到输出上限，没有得到正文或新的工具调用。沿原任务和上方已经保存的工具结果继续，不要从头开始。优先只发出完成任务所需的下一项工具调用；仍有工作就继续调用工具，不要把计划或已有提案写成已交付。不要重复已执行的操作。若文件已变化才重新读取；没有获批的写入提案仍需按原规则审批。"
+	qwenOutputLimitNudge    = "【运行时续接】上一轮达到输出上限，没有得到正文或新的工具调用。本次恢复只输出一段简短正文，概括当前进度和下一步；不要调用工具，不要输出工具调用标记，不要把计划或已有提案写成已交付。后续普通轮次会恢复原推理配置和工具能力，再继续未完成的工作。"
 )
 
 type outputLimitReadEvidence struct {
@@ -43,14 +44,44 @@ func recoveryMaxTokens(cfg Settings, profile string, budget, window int, message
 	return max(budget, min(4*maxTokensDefault, available))
 }
 
+func qwenOutputLimitRecoveryNeedsNonThinking(cfg Settings) bool {
+	if !isBailianEndpoint(cfg.BaseURL) {
+		return false
+	}
+	model := strings.ToLower(strings.TrimSpace(cfg.Model))
+	if model != "qwen4-max" && model != "qwen4-max-preview" {
+		return false
+	}
+	// Auto defaults to high on Bailian and can consume the entire output budget
+	// with reasoning. An explicit off selection already has the desired behavior.
+	return cfg.ReasoningEffort != "off" && modelCapabilityStatus(cfg, "reasoning") != "unsupported"
+}
+
+// Keep the original tool surface. The first recovery spends no budget on
+// thinking; a second, bounded attempt uses low reasoning if the provider
+// again returns no usable advance. Neither changes the session selection.
+func qwenOutputLimitRequest(cfg Settings, attempt int) Settings {
+	cfg.ReasoningEffort = "off"
+	if attempt > 1 {
+		cfg.ReasoningEffort = "low"
+	}
+	return cfg
+}
+
 func outputLimitInstruction(input []Message) []Message {
+	nudge := outputLimitNudge
 	if len(input) > 0 {
 		last := input[len(input)-1]
-		if last.Role == "user" && last.Content == outputLimitNudge {
-			return input
+		if last.Role == "user" && (last.Content == outputLimitNudge || last.Content == qwenOutputLimitNudge) {
+			if last.Content == nudge {
+				return input
+			}
+			out := append([]Message(nil), input...)
+			out[len(out)-1].Content = nudge
+			return out
 		}
 	}
-	return append(input, Message{Role: "user", Content: outputLimitNudge})
+	return append(input, Message{Role: "user", Content: nudge})
 }
 
 // Capture only server-produced full-read hashes, not model-provided strings or

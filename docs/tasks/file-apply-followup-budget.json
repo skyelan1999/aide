@@ -1,0 +1,68 @@
+{
+  "id": "file-apply-followup-budget",
+  "request": "改，你把这个接口开放出来来，我觉得这个设置就不对",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/context-recovery.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/context_recovery_test.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/model_led_agent.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/provider_qwen_test.go\n M internal/server/server.go\n M internal/server/session_approval_test.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? docs/tasks/compaction-empty-length.json\n?? docs/tasks/full-auto-apply-receipt.json\n?? docs/tasks/provider-unexpected-eof-recovery.json\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "全局和工作区已鉴权 API 接收并校验两个续接字段，旧版 JSON 缺字段按 0 继承。",
+    "设置界面可独立编辑、保存并重载续接时间和轮次；拒绝非法数值。",
+    "自动续接不再硬截为 120 秒/8 轮；普通任务与审批不变；已暂停的续接可在显式恢复时采用当前两项配置。"
+  ],
+  "scope": [
+    "执行策略 API 与兼容校验、落盘后续接与其恢复、执行策略界面与中英文案、定向回归及文档"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "取消不可配置的落盘续接限制，显式开放两个预算字段。",
+      "evidence": [
+        "用户消息 Sentinel_cba753564cbc8191b2a6b0c2cbcc298b；范围和验收已记录。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "0 沿用原任务的对应执行段预算，正值显式替换；保存不影响运行中任务。",
+      "evidence": [
+        "执行策略既有全局和工作区合并、任务快照、续接显式恢复入口。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "API、设置和预算选取已实现；原有授权和去重门禁保持。",
+      "evidence": [
+        "execution_policy.go、file_apply_followup.go、workflow.go；app.ts 与 locales/en.ts 已生成 JS。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "最终源码的 Go 回归与设置界面/接口验证通过。",
+      "evidence": [
+        "Go: go test ./internal/server -run Test(FileApplyFollowup|ExecutionPolicyHandlers|TaskExecutionPolicy|ToolRoundLimit) -count=1 PASS; 包含旧 JSON、非法值、工作区优先级、审批、续接与恢复回归。",
+        "npm run typecheck PASS。",
+        "隔离 Aide 后端 + macOS Chromium：初值 0/0，29 秒不保存，1800 秒/200 轮通过实际 API 持久化，刷新后仍显示；测试后的工作流源预算兼容改动仅涉及 Go，由最终回归覆盖。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补齐接口字段、默认、回退与旧配置兼容。",
+      "evidence": [
+        "python3 scripts/check_docs.py: PASS 602 Markdown files / 2632 local links。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只增量修改目标文件，保留既有未提交内容。",
+      "evidence": [
+        "git diff --check 无输出。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未安装到现用原生 Aide，未提交、未推送、未发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅撤回此任务相关的源码/生成资源变更，生产未替换；如需回退候选实例保留旧构建。两个新字段存在时旧版本不识别，回退时从配置备份去掉两个字段后再启用旧版本。",
+  "handoff": "隔离实机候选完成接口/浏览器验收；现用服务及评测检查点未动。"
+}

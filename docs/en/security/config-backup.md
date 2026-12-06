@@ -82,7 +82,7 @@ flowchart TD
 
 | Field | Valid range | Fallback |
 | --- | --- | --- |
-| `toolMaxRounds` | `1..200` | `60` (when `<=0` or `>200`) |
+| `toolMaxRounds` | `1..10000` | `60` (when `<=0` or `>10000`) |
 | `shellTimeout` | `1..300` | `60` (when `<=0` or `>300`) |
 | `lockTimeoutSec` | `>=0` | `0` (when `<0`) |
 | `sandboxMode` | `read-only` / `workspace-write` / `danger-full-access` | `workspace-write` |

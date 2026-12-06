@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -19,6 +18,8 @@ import (
 const providerStreamTimeout = 2 * time.Hour
 const providerStreamIdleTimeout = 3 * time.Minute
 const maxChatDeltaBytes = 8 << 20
+
+var errProviderStreamByteLimit = errors.New("provider stream byte limit exceeded")
 
 // Per-token SSE envelopes can occupy much more space than their decoded delta.
 func chatStreamWireLimit(maxTokens int) int {
@@ -317,15 +318,26 @@ func modelCapabilityStatus(cfg Settings, capability string) string {
 }
 
 func complete(ctx context.Context, cfg Settings, messages []Message, params ProfileParams, tools []any, rec func(body []byte)) (string, []ToolCall, TokenUsage, error) {
+	return completeWithFinishReason(ctx, cfg, messages, params, tools, rec, nil)
+}
+
+// Strict structured consumers need terminal metadata even when text is present.
+func completeWithFinishReason(ctx context.Context, cfg Settings, messages []Message, params ProfileParams, tools []any, rec func(body []byte), finishReason *string) (string, []ToolCall, TokenUsage, error) {
 	if err := gateMessageImages(cfg, messages); err != nil {
 		return "", nil, TokenUsage{}, err
 	}
 	if isBailianEndpoint(cfg.BaseURL) && !isQwenRealtime(cfg.Model) && (strings.HasPrefix(cfg.Model, "qwen3.5-omni-") || strings.HasPrefix(cfg.Model, "qwen3-omni-")) {
-		out, calls, usage, _, err := completeStream(ctx, cfg, messages, params, tools, rec, nil, nil)
+		out, calls, usage, finish, err := completeStream(ctx, cfg, messages, params, tools, rec, nil, nil)
+		if finishReason != nil {
+			*finishReason = finish
+		}
 		return out, calls, usage, err
 	}
 	if isQwenRealtime(cfg.Model) {
-		out, calls, usage, _, err := completeQwenRealtime(ctx, cfg, messages, tools, rec, nil)
+		out, calls, usage, finish, err := completeQwenRealtime(ctx, cfg, messages, tools, rec, nil)
+		if finishReason != nil {
+			*finishReason = finish
+		}
 		return out, calls, usage, err
 	}
 	if generationModelOutput(cfg.Model) != "" {
@@ -393,7 +405,7 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 		}
 	}
 	if resp.StatusCode != 200 {
-		if err := mimoAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
+		if err := providerAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
 			return "", nil, TokenUsage{}, newProviderHTTPError(resp.StatusCode, err)
 		}
 		// Keep a short provider message in the error for the caller's redacted diagnostic
@@ -439,6 +451,9 @@ func complete(ctx context.Context, cfg Settings, messages []Message, params Prof
 	}
 	if len(out.Choices) == 0 {
 		return "", nil, TokenUsage{}, errors.New("模型没有返回内容")
+	}
+	if finishReason != nil {
+		*finishReason = out.Choices[0].FinishReason
 	}
 	msg := out.Choices[0].Message
 	usage := TokenUsage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens, Total: out.Usage.TotalTokens, Model: cfg.Model, Provider: cfg.BaseURL}
@@ -600,7 +615,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		}
 	}
 	if resp.StatusCode != 200 {
-		if err := mimoAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
+		if err := providerAuthenticationError(cfg.BaseURL, resp.StatusCode); err != nil {
 			return "", nil, TokenUsage{}, "", err
 		}
 		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -661,50 +676,49 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	toolArgumentsByIndex := map[int]*strings.Builder{}
 	var finishReason string
 	var streamErr error
-	streamEnded := false
 	var usage *providerUsage
 	idleWatch := startStreamIdleWatch(streamCtx, cancelStream, idleTimeout)
 	defer idleWatch.stop()
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20) // 单个 chunk 上限 1 MiB
+	stream := newOpenAIProviderEventStream(resp.Body)
 	wireLimit := chatStreamWireLimit(params.MaxTokens)
-	streamBytes, deltaBytes := 0, 0
-	for scanner.Scan() {
-		streamBytes += len(scanner.Bytes()) + 1
-		if streamBytes > wireLimit {
-			return content.String(), nil, TokenUsage{}, "", fmt.Errorf("provider stream exceeds %d byte wire limit", wireLimit)
+	deltaBytes := 0
+	for {
+		event, nextErr := stream.Next()
+		if stream.wireBytes > wireLimit {
+			return content.String(), nil, TokenUsage{}, "", fmt.Errorf("%w: wire limit: input exceeds %d bytes", errProviderStreamByteLimit, wireLimit)
+		}
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+		if nextErr != nil {
+			if idleWatch.expired() {
+				return content.String(), nil, TokenUsage{}, "", fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
+			}
+			if streamCtx.Err() != nil {
+				return content.String(), nil, TokenUsage{}, "", streamCtx.Err()
+			}
+			if errors.Is(nextErr, io.ErrUnexpectedEOF) {
+				// A short HTTP body takes the same completion checks as a clean EOF.
+				// Keep text and usage, but require a terminal event before returning
+				// buffered calls. A failed optional usage tail cannot undo a finish.
+				break
+			}
+			return content.String(), nil, TokenUsage{}, "", fmt.Errorf("读取模型流式响应失败: %w", nextErr)
 		}
 		select {
 		case <-streamCtx.Done():
-			// 用户主动停止：保留已流式输出的部分内容
 			if idleWatch.expired() {
 				return content.String(), nil, TokenUsage{}, "", fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
 			}
 			return content.String(), nil, TokenUsage{}, "", streamCtx.Err()
 		default:
 		}
-		line := scanner.Text()
-		if line == "" {
-			continue
-		}
-		if !strings.HasPrefix(line, "data:") {
-			continue // 心跳/注释行
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if payload == "[DONE]" {
-			streamEnded = true
-			break
-		}
-		var chunk streamChunk
-		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-			continue // 忽略无法解析的 keepalive 行
-		}
 		idleWatch.activity()
-		if chunk.Usage != nil {
-			usage = chunk.Usage
+		if event.Usage != nil {
+			usage = event.Usage
 		}
-		if chunk.Error != nil {
-			detail := strings.TrimSpace(chunk.Error.Message)
+		if event.Kind == ProviderEventError {
+			detail := event.Err.Error()
 			if cfg.APIKey != "" {
 				detail = strings.ReplaceAll(detail, cfg.APIKey, "<redacted>")
 			}
@@ -716,40 +730,38 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			}
 			break
 		}
-		if len(chunk.Choices) == 0 {
+		if event.Kind == ProviderEventIgnored {
 			continue
 		}
-		delta := chunk.Choices[0].Delta
-		deltaBytes += len(delta.Content) + len(delta.ReasoningContent)
-		for _, tc := range delta.ToolCalls {
-			deltaBytes += len(tc.ID) + len(tc.ProviderCallID) + len(tc.Type) + len(tc.Function.Name) + len(tc.Function.Arguments)
+		deltaBytes += len(event.Text) + len(event.Reasoning)
+		for _, tc := range event.ToolCalls {
+			deltaBytes += len(tc.ID) + len(tc.ProviderCallID) + len(tc.Type) + len(tc.Name) + len(tc.Arguments)
 		}
 		if deltaBytes > maxChatDeltaBytes {
-			return content.String(), nil, TokenUsage{}, "", errors.New("provider stream exceeds 8 MiB decoded output limit")
+			return content.String(), nil, TokenUsage{}, "", fmt.Errorf("%w: decoded output limit: output exceeds %d bytes", errProviderStreamByteLimit, maxChatDeltaBytes)
 		}
-		if fr := chunk.Choices[0].FinishReason; fr != "" {
-			finishReason = fr // 记录最后一个非空 finish_reason，空响应时据此给出可解释原因
+		if event.Finish != "" {
+			finishReason = event.Finish
 		}
-		if delta.ReasoningContent != "" {
+		if event.Reasoning != "" {
 			if keepDeepSeekReason {
-				deepSeekReason.WriteString(delta.ReasoningContent)
+				deepSeekReason.WriteString(event.Reasoning)
 			}
-			markOutput(delta.ReasoningContent)
-			rateMeter.add(delta.ReasoningContent)
-			// 思考链：只实时透传给前端折叠区，不并入最终正文 content
+			markOutput(event.Reasoning)
+			rateMeter.add(event.Reasoning)
 			if onReasoning != nil {
-				onReasoning(delta.ReasoningContent)
+				onReasoning(event.Reasoning)
 			}
 		}
-		if delta.Content != "" {
-			content.WriteString(delta.Content)
-			markOutput(delta.Content)
-			rateMeter.add(delta.Content)
+		if event.Text != "" {
+			content.WriteString(event.Text)
+			markOutput(event.Text)
+			rateMeter.add(event.Text)
 			if onDelta != nil {
-				onDelta(delta.Content)
+				onDelta(event.Text)
 			}
 		}
-		for _, tc := range delta.ToolCalls {
+		for _, tc := range event.ToolCalls {
 			slot, ok := toolCallsByIndex[tc.Index]
 			if !ok {
 				slot = &ToolCall{}
@@ -765,26 +777,17 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			if tc.Type != "" {
 				slot.Type = tc.Type
 			}
-			if tc.Function.Name != "" {
+			if tc.Name != "" {
 				if slot.Function.Name == "" {
-					markOutput(tc.Function.Name)
-					rateMeter.add(tc.Function.Name)
+					markOutput(tc.Name)
+					rateMeter.add(tc.Name)
 				}
-				slot.Function.Name = tc.Function.Name
+				slot.Function.Name = tc.Name
 			}
-			markOutput(tc.Function.Arguments)
-			rateMeter.add(tc.Function.Arguments)
-			toolArgumentsByIndex[tc.Index].WriteString(tc.Function.Arguments)
+			markOutput(tc.Arguments)
+			rateMeter.add(tc.Arguments)
+			toolArgumentsByIndex[tc.Index].WriteString(tc.Arguments)
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		if idleWatch.expired() {
-			return content.String(), nil, TokenUsage{}, "", fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
-		}
-		if streamCtx.Err() != nil {
-			return content.String(), nil, TokenUsage{}, "", streamCtx.Err()
-		}
-		return content.String(), nil, TokenUsage{}, "", fmt.Errorf("读取模型流式响应失败: %w", err)
 	}
 	// 按 index 顺序还原 tool_calls
 	callIndexes := make([]int, 0, len(toolCallsByIndex))
@@ -826,7 +829,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if streamCtx.Err() != nil {
 		return text, nil, tu, finishReason, streamCtx.Err()
 	}
-	if !streamEnded && finishReason == "" {
+	if !stream.ended && finishReason == "" {
 		return text, nil, tu, "", fmt.Errorf("%w: %w；请从检查点继续", errIncompleteProviderStream, io.ErrUnexpectedEOF)
 	}
 	if emptyOutput {
@@ -834,6 +837,14 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	}
 	cacheText, cacheCalls, cacheSuccess = text, calls, true
 	return text, calls, tu, finishReason, nil
+}
+
+// Provider subscriptions use credentials and endpoints isolated from metered usage.
+func providerAuthenticationError(baseURL string, status int) error {
+	if err := mimoAuthenticationError(baseURL, status); err != nil {
+		return err
+	}
+	return bailianTokenPlanAuthenticationError(baseURL, status)
 }
 
 // Xiaomi uses different credentials and endpoints for metered and subscription usage.
@@ -853,6 +864,17 @@ func mimoAuthenticationError(baseURL string, status int) error {
 	default:
 		return nil
 	}
+}
+
+func bailianTokenPlanAuthenticationError(baseURL string, status int) error {
+	if status != http.StatusUnauthorized && status != http.StatusForbidden {
+		return nil
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || u.User != nil || !strings.EqualFold(u.Hostname(), "token-plan.cn-beijing.maas.aliyuncs.com") {
+		return nil
+	}
+	return fmt.Errorf("通义千问 Token Plan 认证失败（HTTP %d）。请确认使用有效套餐的 sk-sp- 专属密钥，Base URL 为 https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1；Token Plan、Coding Plan 和按量付费的密钥与地址不可混用", status)
 }
 
 // listModels 代理 GET {baseURL}/models 拉取可用模型 id 列表（FR-68 / LIM-25）。
@@ -959,7 +981,7 @@ func (a *App) listModels(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		if err := mimoAuthenticationError(baseURL, resp.StatusCode); err != nil {
+		if err := providerAuthenticationError(baseURL, resp.StatusCode); err != nil {
 			fail(w, 400, err)
 			return
 		}

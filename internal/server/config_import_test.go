@@ -154,14 +154,14 @@ func TestImportInvalidContextWindow(t *testing.T) {
 	}
 }
 
-// toolMaxRounds 超过上限 200 → 回退默认 60。
+// toolMaxRounds 超过上限 10000 → 回退默认 60。
 func TestImportInvalidMaxToolRounds(t *testing.T) {
 	a := testApp(t)
-	raw := json.RawMessage(`{"baseURL":"https://api.x.com","model":"m1","activeModel":"m1","toolMaxRounds":999}`)
+	raw := json.RawMessage(`{"baseURL":"https://api.x.com","model":"m1","activeModel":"m1","toolMaxRounds":10001}`)
 	requireStatus(t, importBackupRaw(t, a, raw, configBackupVersion, configSettingsVersion, false), 200)
 
 	if s := curSettings(a); s.ToolMaxRounds != 60 {
-		t.Fatalf("toolMaxRounds=999 应回退 60, got %d", s.ToolMaxRounds)
+		t.Fatalf("toolMaxRounds=10001 应回退 60, got %d", s.ToolMaxRounds)
 	}
 }
 

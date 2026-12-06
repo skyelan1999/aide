@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +47,24 @@ func TestBinarySHA256FreshContent(t *testing.T) {
 	}
 	if sum, err := binarySHA256(filepath.Dir(file)); err == nil || sum != "" {
 		t.Fatal("unreadable content accepted")
+	}
+}
+
+func TestStartupIntegrityReusesOnlySuppliedDigest(t *testing.T) {
+	data := t.TempDir()
+	digest := strings.Repeat("a", 64)
+	if err := buildBaseline(data, digest, nil); err != nil {
+		t.Fatal(err)
+	}
+	startup := verifyIntegrityCachedWithBinary(data, os.ReadFile, nil, digest, nil)
+	if len(startup.Checks) == 0 || startup.Checks[0].Name != "binary" || !startup.Checks[0].OK {
+		t.Fatalf("startup did not use its fresh digest: %+v", startup.Checks)
+	}
+	// A later independent check must read the real executable again, not treat
+	// the startup digest as a process-wide cache.
+	later := verifyIntegrityCached(data, os.ReadFile, nil)
+	if len(later.Checks) == 0 || later.Checks[0].Name != "binary" || later.Checks[0].OK {
+		t.Fatalf("later check reused a stale digest: %+v", later.Checks)
 	}
 }
 

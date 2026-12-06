@@ -326,7 +326,7 @@ func (a *App) execAssistantToolWithContext(ctx context.Context, call ToolCall, d
 		return "本轮为只读审批查询，未执行任何派发、批准或任务控制。"
 	}
 	if a.toolDenied(call.Function.Name) {
-		return "工具 " + call.Function.Name + " 已被管理员禁用，请在设置中启用后使用"
+		return "工具 " + call.Function.Name + " 已被管理员禁用，请在「设置 → 权限管理 → 工具权限」中启用后使用"
 	}
 	var args map[string]any
 	_ = json.Unmarshal([]byte(call.Function.Arguments), &args)

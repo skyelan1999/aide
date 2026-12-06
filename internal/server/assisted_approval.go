@@ -193,6 +193,14 @@ func (a *App) reviewPendingCommand(task *Task) {
 		exportHandoff = false
 		reason = reasonBlocked
 	}
+	// 保护操作（删除/推送/联网/提权等）不接受任何自动复核放行，必须由人确认。
+	if q.Kind == "shell" {
+		if tier, _ := shellApprovalTier(q.Command); tier == ApprovalTierProtected {
+			approved = false
+			exportHandoff = false
+			reason = "该命令属于保护操作，模型复核不能替代你的确认"
+		}
+	}
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
 	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == parentSandbox && a.workspaceMode() == parentMode && (worker.env == nil || worker.current(a, task))

@@ -268,13 +268,30 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 		return
 	}
 	var question struct {
-		Kind string `json:"approvalKind"`
+		Kind    string `json:"approvalKind"`
+		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(task.PendingQuestion, &question)
-	if question.Kind != "shell" && !surfaceApprovalKind(question.Kind) {
+	// 文件提案走独立的应用路径（含原文件版本与路径校验），这里只处理执行类审批。
+	// 其余所有显式审批种类都必须由本模式接住；未知种类不静默跳过，留在人工状态。
+	kind := strings.TrimSpace(question.Kind)
+	if kind == "" || kind == "files" {
 		return
 	}
-	receipt := approvalReceiptForTask(task, task.PendingQuestion, "session_full_auto", "confirmed", "当前会话已启用全部通过审批；未经辅助审核自动确认，仍受沙箱、路径、目标与版本约束")
+	if !fullAutoConfirmableKind(kind) {
+		task.ApprovalState = "manual"
+		_ = a.save(session)
+		return
+	}
+	if kind == "shell" {
+		if tier, _ := shellApprovalTier(question.Command); tier == ApprovalTierProtected {
+			// 保护操作在任何模式都不自动执行：破坏性、联网或提权命令必须由人确认。
+			task.ApprovalState = "manual"
+			_ = a.save(session)
+			return
+		}
+	}
+	receipt := approvalReceiptForTask(task, task.PendingQuestion, "session_full_auto", "confirmed", "当前会话已启用全部通过审批；按会话模式自动确认种类 "+kind+"，仍受沙箱、路径、目标与版本约束")
 	if err := a.approvalAudit.append(approvalAuditEntry{Action: "session_full_auto_confirmed", SessionID: session.ID, RunID: task.ID, Mode: sessionApprovalFullAuto, Kind: receipt.Kind, Fingerprint: receipt.Fingerprint}); err != nil {
 		task.ApprovalState = "manual"
 		task.Error = "全部通过审批的审计日志写入失败，操作未执行: " + err.Error()

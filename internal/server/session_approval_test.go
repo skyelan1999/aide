@@ -194,3 +194,36 @@ func TestApprovalAuditRestartAndTamperDetection(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionFullAutoAlreadySavedProposalIsNotReapplied(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "run-files", Status: "awaiting_approval", WorkspaceID: a.wsID(), Files: []Change{{Path: "already-saved.md", Content: "approved"}}}
+	session := &Session{ID: "files", ApprovalMode: sessionApprovalFullAuto, Runs: []*Task{task}}
+	a.sessions[session.ID] = session
+	a.autoApplySessionFiles(task)
+	if !task.Applied {
+		t.Fatalf("automatic write failed: %s", task.Error)
+	}
+	reviewCount := len(task.ApprovalReviews)
+	path := filepath.Join(a.workPath, "already-saved.md")
+	if err := os.WriteFile(path, []byte("later edit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := "/api/sessions/files/runs/run-files/apply"
+	if w := request(a, "POST", endpoint, map[string]any{}); w.Code != 200 {
+		t.Fatalf("stale plain apply should return the existing receipt; got %d: %s", w.Code, w.Body.String())
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != "later edit" || len(task.ApprovalReviews) != reviewCount {
+		t.Fatalf("stale apply wrote files or changed receipts: %q, %v, reviews=%d", content, err, len(task.ApprovalReviews))
+	}
+	for _, body := range []map[string]any{{"remember": true}, {"auditSnapshot": "stale", "auditRevision": 1}} {
+		if w := request(a, "POST", endpoint, body); w.Code != 409 {
+			t.Fatalf("non-plain apply must remain rejected, body=%v: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	task.UndoneAt = "2026-12-05T08:00:00Z"
+	if w := request(a, "POST", endpoint, map[string]any{}); w.Code != 409 {
+		t.Fatalf("undone proposal must not be reported as applied: %d %s", w.Code, w.Body.String())
+	}
+}

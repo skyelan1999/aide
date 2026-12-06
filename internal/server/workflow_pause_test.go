@@ -148,6 +148,7 @@ func TestResumeEndpointContinuesSavedMessages(t *testing.T) {
 
 	s := &Session{ID: newID(), Runs: []*Task{{
 		ID: "paused-run", Mode: "chat", Prompt: "continue this work", Status: "paused", CanResume: true,
+		ExecutionPolicy: &ExecutionPolicy{ToolMaxRounds: 2}, Spec: &TaskSpec{ExecutionPolicy: &ExecutionPolicy{ToolMaxRounds: 1, ChatBudgetSec: 1}},
 		Steps: []Step{{Name: "chat", Status: "paused"}}, CheckpointStep: "chat",
 		CheckpointMessages: []Message{{Role: "user", Content: "continue this work"}, {Role: "assistant", Content: "already reasoned"}},
 	}}}
@@ -164,6 +165,14 @@ func TestResumeEndpointContinuesSavedMessages(t *testing.T) {
 	var resumed Task
 	if err := json.Unmarshal(w.Body.Bytes(), &resumed); err != nil {
 		t.Fatal(err)
+	}
+	if resumed.Spec == nil || resumed.Spec.ExecutionPolicy == nil || resumed.ExecutionPolicy == nil {
+		t.Fatalf("resume did not refresh frozen execution spec: %+v", resumed.Spec)
+	}
+	specPolicy, _ := json.Marshal(resumed.Spec.ExecutionPolicy)
+	currentPolicy, _ := json.Marshal(resumed.ExecutionPolicy)
+	if string(specPolicy) != string(currentPolicy) {
+		t.Fatalf("resumed policy and child-agent spec diverged: spec=%s current=%s", specPolicy, currentPolicy)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -415,4 +424,57 @@ func TestPauseSessionIsolationLiveRuns(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("B did not finish independently")
+}
+
+func TestRuntimeShutdownRetainsPendingApprovalCheckpoint(t *testing.T) {
+	root := t.TempDir()
+	work, ref, data := filepath.Join(root, "work"), filepath.Join(root, "ref"), filepath.Join(root, "data")
+	a, err := New(work, ref, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	provider := newToolProvider(t, []func() (string, []ToolCall){
+		func() (string, []ToolCall) {
+			return "", []ToolCall{readCall("run_shell", `{"command":"touch must-not-exist.txt"}`)}
+		},
+	})
+	defer provider.Close()
+	a.settings = Settings{BaseURL: provider.URL, Model: "test"}
+	s := createSession(t, a)
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs", map[string]any{
+		"mode": "chat", "prompt": "Inspect the execution approval.",
+	}), 202)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		a.mu.Lock()
+		run := a.sessions[s.ID].Runs[0]
+		waiting := run.Status == "awaiting_clarification" && len(run.PendingQuestion) > 0
+		status := run.Status
+		a.mu.Unlock()
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never reached pending approval; status=%s", status)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a.Close()
+
+	reloaded, err := New(work, ref, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reloaded.Close()
+	reloaded.mu.Lock()
+	run := reloaded.sessionLocked(s.ID).Runs[0]
+	status, resumable, messages, pending := run.Status, run.CanResume, len(run.CheckpointMessages), len(run.PendingQuestion)
+	reloaded.mu.Unlock()
+	if status != "paused" || !resumable || messages == 0 || pending != 0 {
+		t.Fatalf("shutdown lost approval checkpoint: status=%s resumable=%v messages=%d pending=%d", status, resumable, messages, pending)
+	}
+	if _, err := os.Stat(filepath.Join(work, "must-not-exist.txt")); !os.IsNotExist(err) {
+		t.Fatalf("unapproved shell command must not run across restart: %v", err)
+	}
 }

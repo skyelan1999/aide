@@ -1,0 +1,73 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const source = fs.readFileSync(path.join(root, 'internal/server/web/app.js'), 'utf8');
+const start = source.indexOf('function updateJumpBtn()');
+const end = source.indexOf("$('jump-bottom')?.addEventListener('click'", start);
+assert(start >= 0 && end > start, 'conversation follow production block must be present');
+
+class FakeElement {
+  constructor() {
+    this.scrollHeight = 1500;
+    this.scrollTop = 1000;
+    this.clientHeight = 500;
+    this.listeners = new Map();
+    this.classes = new Set();
+    this.classList = {
+      add: name => this.classes.add(name),
+      toggle: (name, force) => force ? this.classes.add(name) : this.classes.delete(name),
+    };
+  }
+  addEventListener(name, fn) { this.listeners.set(name, fn); }
+  dispatch(name, event = {}) { this.listeners.get(name)(event); }
+}
+const conversation = new FakeElement();
+const button = new FakeElement();
+const state = { autoScroll: true, jumpAnimating: false };
+const sandbox = {
+  state,
+  $: id => id === 'conversation' ? conversation : id === 'jump-bottom' ? button : null,
+  loadEarlierHistoryNearTop() {},
+};
+vm.createContext(sandbox);
+vm.runInContext(source.slice(start, end), sandbox);
+
+// The browser has not emitted scroll yet. A queued live render may update the
+// button, but it must not undo the synchronous wheel-up reading intent.
+conversation.dispatch('wheel', { deltaY: -120 });
+assert.equal(state.autoScroll, false, 'wheel-up cancels follow synchronously');
+assert.equal(state.jumpAnimating, false, 'wheel cancels animated jump');
+sandbox.updateJumpBtn();
+assert.equal(state.autoScroll, false, 'button refresh cannot re-enable follow at bottom');
+
+conversation.scrollTop = 850;
+conversation.dispatch('scroll');
+assert.equal(state.autoScroll, false, 'reading above bottom keeps follow disabled');
+conversation.scrollTop = 1000;
+conversation.dispatch('scroll');
+assert.equal(state.autoScroll, true, 'an actual scroll back to bottom restores follow');
+conversation.dispatch('wheel', { deltaY: 120 });
+assert.equal(state.autoScroll, true, 'wheel-down does not cancel follow');
+
+// A tap alone is not a reading gesture and must not disable streaming follow.
+conversation.dispatch('touchstart', { touches: [{ clientY: 100 }] });
+assert.equal(state.autoScroll, true, 'touchstart alone preserves follow');
+conversation.dispatch('touchmove', { touches: [{ clientY: 155 }] });
+assert.equal(state.autoScroll, false, 'downward touch gesture reading earlier messages cancels follow');
+conversation.dispatch('touchend');
+
+conversation.scrollTop = 0;
+state.autoScroll = true;
+state.jumpAnimating = true;
+conversation.dispatch('scroll');
+assert.equal(state.autoScroll, true, 'programmatic jump animation keeps its explicit follow state');
+conversation.scrollTop = 1000;
+conversation.dispatch('scroll');
+assert.equal(state.jumpAnimating, false, 'jump animation finishes at bottom');
+assert.equal(state.autoScroll, true, 'jump-to-bottom retains follow');
+
+console.log('conversation scroll regression: ok');

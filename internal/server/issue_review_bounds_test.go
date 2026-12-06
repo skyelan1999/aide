@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -242,8 +243,8 @@ func TestIssue95BoundsAggregateProviderStream(t *testing.T) {
 			}))
 			defer srv.Close()
 			text, calls, _, _, err := completeStream(context.Background(), Settings{BaseURL: srv.URL, Model: "synthetic"}, []Message{{Role: "user", Content: "test"}}, ProfileParams{}, nil, nil, nil, nil)
-			if err == nil || !strings.Contains(err.Error(), "byte limit") || len(text) > 8<<20 || len(calls) != 0 {
-				t.Fatalf("not bounded: bytes=%d calls=%d err=%v", len(text), len(calls), err)
+			if err == nil || !errors.Is(err, errProviderStreamByteLimit) || !strings.Contains(err.Error(), "byte limit") || len(text) > 8<<20 || len(calls) != 0 {
+				t.Fatalf("not bounded with typed limit: bytes=%d calls=%d err=%v", len(text), len(calls), err)
 			}
 		})
 	}

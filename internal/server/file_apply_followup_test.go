@@ -126,7 +126,7 @@ func TestFileApplyFollowupReadsSavedBytesAndKeepsNewProposalManual(t *testing.T)
 }
 
 func TestFileApplyFollowupDoesNotRunForDeniedStaleFailedOrManualApply(t *testing.T) {
-	for _, scenario := range []string{"denied", "stale", "failed", "manual", "manual in assisted mode", "readback changed", "stopped before follow-up", "newer run active", "switched to assisted reject", "switched to reject all"} {
+	for _, scenario := range []string{"denied", "stale", "failed", "readback changed", "stopped before follow-up", "newer run active", "switched to assisted reject", "switched to reject all"} {
 		t.Run(scenario, func(t *testing.T) {
 			a := testApp(t)
 			var requests atomic.Int32
@@ -141,11 +141,8 @@ func TestFileApplyFollowupDoesNotRunForDeniedStaleFailedOrManualApply(t *testing
 			defer provider.Close()
 			a.settings.BaseURL, a.settings.Model = provider.URL, "test"
 			mode := sessionApprovalFullAuto
-			if scenario == "denied" || scenario == "manual in assisted mode" {
+			if scenario == "denied" {
 				mode = sessionApprovalAssistedAuto
-			}
-			if scenario == "manual" {
-				mode = ""
 			}
 			s, task := newFileApplyFollowupFixture(a, mode)
 			apply := func(code int) {
@@ -162,8 +159,6 @@ func TestFileApplyFollowupDoesNotRunForDeniedStaleFailedOrManualApply(t *testing
 			case "failed":
 				a.settings.SandboxMode = "read-only"
 				apply(403)
-			case "manual", "manual in assisted mode":
-				apply(200)
 			case "newer run active":
 				if err := os.WriteFile(filepath.Join(a.workPath, "saved.txt"), []byte(task.Files[0].Content), 0644); err != nil {
 					t.Fatal(err)
@@ -385,5 +380,166 @@ func TestFileApplyFollowupCanDeliverANewVerifiedArtifact(t *testing.T) {
 	if child.FileAppliedFrom != parent.ID || child.Delivery == nil || child.Delivery.State != "delivered" ||
 		len(child.Delivery.Artifacts) != 1 || child.Delivery.Artifacts[0] != "part.step" {
 		t.Fatalf("new artifact not delivered: status=%s delivery=%+v", child.Status, child.Delivery)
+	}
+}
+
+func TestFileApplyFollowupBudgetFromExecutionPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		sec, rounds   int
+		wantSec, want int
+	}{
+		{"inherit source", 0, 0, 2700, 200},
+		{"operator override", 1800, 250, 1800, 250},
+		{"independent options", 0, 60, 2700, 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t)
+			provider := newToolProvider(t, []func() (string, []ToolCall){
+				func() (string, []ToolCall) { return "Verified.", nil },
+			})
+			defer provider.Close()
+			a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+			p := defaultExecutionPolicy(200)
+			p.ChatBudgetSec = 2700
+			p.FileApplyFollowupBudgetSec, p.FileApplyFollowupMaxRounds = tc.sec, tc.rounds
+			requireStatus(t, request(a, "PUT", "/api/execution-policy", p), http.StatusOK)
+			a.mu.Lock()
+			s, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+			snap, err := a.loadExecutionPolicy()
+			parent.ExecutionPolicy = &snap
+			a.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.reviewPendingFiles(context.Background(), parent)
+			child := waitFileApplyFollowup(t, a, s, "completed")
+			got := taskExecutionPolicy(child)
+			if got.ChatBudgetSec != tc.wantSec || got.ToolMaxRounds != tc.want ||
+				got.CompletionReviews != 0 || got.ResearchCorrections != 0 {
+				t.Fatalf("wrong linked segment limits: %+v", got)
+			}
+			if snap.ChatBudgetSec != 2700 || snap.ToolMaxRounds != 200 {
+				t.Fatalf("modified source task policy: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestFileApplyFollowupBudgetPolicyAPICompatibility(t *testing.T) {
+	a := testApp(t)
+	out := func() map[string]ExecutionPolicy {
+		t.Helper()
+		r := request(a, "GET", "/api/execution-policy", nil)
+		requireStatus(t, r, http.StatusOK)
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]ExecutionPolicy)
+		for _, key := range []string{"policy", "effectivePolicy", "defaults"} {
+			var p ExecutionPolicy
+			if err := json.Unmarshal(result[key], &p); err != nil {
+				t.Fatal(err)
+			}
+			got[key] = p
+		}
+		return got
+	}
+	p := defaultExecutionPolicy(200)
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old map[string]any
+	if err := json.Unmarshal(b, &old); err != nil {
+		t.Fatal(err)
+	}
+	delete(old, "fileApplyFollowupBudgetSec")
+	delete(old, "fileApplyFollowupMaxRounds")
+	requireStatus(t, request(a, "PUT", "/api/execution-policy", old), http.StatusOK)
+	if got := out()["policy"]; got.FileApplyFollowupBudgetSec != 0 || got.FileApplyFollowupMaxRounds != 0 || got.ToolMaxRounds != 200 {
+		t.Fatalf("legacy JSON did not inherit: %+v", got)
+	}
+	old["fileApplyFollowupBudgetSec"], old["fileApplyFollowupMaxRounds"] = 7200, 10000
+	requireStatus(t, request(a, "PUT", "/api/execution-policy", old), http.StatusOK)
+	requireStatus(t, request(a, "PUT", "/api/execution-policy/workspace", map[string]int{"fileApplyFollowupMaxRounds": 99}), http.StatusOK)
+	for _, invalid := range []any{nil, -1, 29, 7201, 10.5, "120"} {
+		old["fileApplyFollowupBudgetSec"] = invalid
+		requireStatus(t, request(a, "PUT", "/api/execution-policy", old), http.StatusBadRequest)
+	}
+	for _, invalid := range []any{nil, -1, 10001, 8.5, "8"} {
+		old["fileApplyFollowupBudgetSec"], old["fileApplyFollowupMaxRounds"] = 7200, invalid
+		requireStatus(t, request(a, "PUT", "/api/execution-policy", old), http.StatusBadRequest)
+	}
+	got := out()
+	if saved, effective := got["policy"], got["effectivePolicy"]; saved.FileApplyFollowupBudgetSec != 7200 || saved.FileApplyFollowupMaxRounds != 10000 || effective.FileApplyFollowupMaxRounds != 99 {
+		t.Fatalf("bad durable settings or layering: %+v", got)
+	}
+}
+
+func TestFileApplyFollowupBudgetRefreshOnResume(t *testing.T) {
+	a := testApp(t)
+	provider := newToolProvider(t, []func() (string, []ToolCall){
+		func() (string, []ToolCall) { return "Resumed.", nil },
+	})
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+	parent.Status, parent.Applied = "completed", true
+	p := defaultExecutionPolicy(200)
+	p.ChatBudgetSec = 2700
+	parent.ExecutionPolicy = &p
+	old := p
+	old.ChatBudgetSec, old.ToolMaxRounds = 120, 8
+	isolated := &Task{
+		ID: "paused-followup", Status: "paused", Mode: "chat", Model: "test",
+		Prompt: "continue", Profile: "default", FileAppliedFrom: parent.ID,
+		WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(),
+		ExecutionPolicy: &old, CheckpointStep: "chat", CanResume: true,
+		CheckpointMessages: []Message{{Role: "user", Content: "continue"}},
+	}
+	parent.FileApplyFollowupID = isolated.ID
+	s.Runs = append(s.Runs, isolated)
+	current := defaultExecutionPolicy(60)
+	current.FileApplyFollowupBudgetSec = 900
+	requireStatus(t, request(a, "PUT", "/api/execution-policy", current), http.StatusOK)
+	r := request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+isolated.ID+"/resume", nil)
+	requireStatus(t, r, http.StatusAccepted)
+	var resumed Task
+	if err := json.Unmarshal(r.Body.Bytes(), &resumed); err != nil {
+		t.Fatal(err)
+	}
+	got := taskExecutionPolicy(&resumed)
+	if got.ChatBudgetSec != 900 || got.ToolMaxRounds != 200 || got.CompletionReviews != 0 {
+		t.Fatalf("resumed run did not refresh only linked budgets: %+v", got)
+	}
+	if resumed.FileAppliedFrom != parent.ID || old.ChatBudgetSec != 120 || old.ToolMaxRounds != 8 {
+		t.Fatal("source link or paused run policy was modified")
+	}
+}
+
+func TestFileApplyFollowupInheritsWorkflowTimeNotChatTime(t *testing.T) {
+	p := defaultExecutionPolicy(200)
+	p.WorkflowBudgetSec = 1500
+	source := fileApplyFollowupSourcePolicy(&Task{Mode: "workflow", ExecutionPolicy: &p})
+	got := fileApplyFollowupPolicy(source, source, source)
+	if got.ChatBudgetSec != 1500 || got.ToolMaxRounds != 200 || p.ChatBudgetSec != 7200 {
+		t.Fatalf("follow-up didn't inherit the workflow's actual execution time: %+v", got)
+	}
+}
+
+func TestFileApplyFollowupStartsAfterManualApply(t *testing.T) {
+	a := testApp(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "已读回落盘文件，继续执行原任务。"}}}})
+	}))
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, task := newFileApplyFollowupFixture(a, "")
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/apply", nil), 200)
+	child := waitFileApplyFollowup(t, a, s, "completed")
+	if child.FileAppliedFrom != task.ID || len(s.Runs) != 2 {
+		t.Fatalf("manual apply did not start the model continuation: %+v", child)
 	}
 }

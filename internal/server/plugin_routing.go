@@ -317,20 +317,58 @@ func starlinkDiscoveryIntent(query string) bool {
 	return false
 }
 
+const pluginSchemaContextBudget = 24 << 10
+
+// Plugin tools are disclosed as whole capability packs. Core tools and the
+// route_plugins discovery tool are never charged to this budget. A pack that
+// does not fit is omitted whole rather than leaving a misleading partial API.
+func appendPluginSchemaPack(out []any, pack []any, seen map[string]bool, used *int, allow func(string) bool) []any {
+	candidates := make([]any, 0, len(pack))
+	local := map[string]bool{}
+	size := 0
+	for _, schema := range pack {
+		name := pluginSchemaName(schema)
+		if name == "" || seen[name] || local[name] || (allow != nil && !allow(name)) {
+			continue
+		}
+		raw, err := json.Marshal(schema)
+		if err != nil || len(raw) > pluginSchemaContextBudget {
+			return out
+		}
+		local[name] = true
+		candidates = append(candidates, schema)
+		size += len(raw)
+	}
+	if size == 0 || *used+size > pluginSchemaContextBudget {
+		return out
+	}
+	for _, schema := range candidates {
+		seen[pluginSchemaName(schema)] = true
+		out = append(out, schema)
+	}
+	*used += size
+	return out
+}
+
 // Caller holds a.mu. This changes disclosure, never execution authority.
 func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) []any {
 	if task == nil {
 		return tools
 	}
 	if a.executionEnvironment != nil {
-		names := map[string]bool{}
+		seen := map[string]bool{}
 		for _, schema := range tools {
-			names[pluginSchemaName(schema)] = true
+			seen[pluginSchemaName(schema)] = true
 		}
-		for _, schema := range a.pluginToolSchemas() {
-			if !names[pluginSchemaName(schema)] {
-				tools = append(tools, schema)
+		surface := a.pluginRoutingSchemasLocked()
+		used := 0
+		for _, plugin := range a.pluginRegistry.Plugins {
+			if !plugin.Enabled || surface.failed[plugin.ID] {
+				continue
 			}
+			tools = appendPluginSchemaPack(tools, surface.tools[plugin.ID], seen, &used, func(name string) bool {
+				return !toolDeniedIn(a.settings.DisabledTools, name)
+			})
 		}
 		return filterTaskTools(task, tools)
 	}
@@ -395,6 +433,7 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		out = append(out, pluginRoutingTool)
 	}
 	task.pluginRouteToolNames = map[string]bool{}
+	pluginSchemaBytes := 0
 	for _, id := range task.PluginRoutes {
 		enabled := false
 		for _, p := range a.pluginRegistry.Plugins {
@@ -405,16 +444,21 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		if !enabled {
 			continue
 		}
-		for _, schema := range surface.tools[id] {
-			name := pluginSchemaName(schema)
-			if !seen[name] && !toolDeniedIn(a.settings.DisabledTools, name) {
-				if id == "starlink" && name == "starlink_search" {
-					schema = starlinkDiscoveryGuidance(schema)
+		pack := surface.tools[id]
+		if id == "starlink" {
+			pack = append([]any(nil), pack...)
+			for i, schema := range pack {
+				if pluginSchemaName(schema) == "starlink_search" {
+					pack[i] = starlinkDiscoveryGuidance(schema)
 				}
-				out = append(out, schema)
-				task.pluginRouteToolNames[name] = true
-				seen[name] = true
 			}
+		}
+		before := len(out)
+		out = appendPluginSchemaPack(out, pack, seen, &pluginSchemaBytes, func(name string) bool {
+			return !toolDeniedIn(a.settings.DisabledTools, name)
+		})
+		for _, schema := range out[before:] {
+			task.pluginRouteToolNames[pluginSchemaName(schema)] = true
 		}
 	}
 	return filterTaskTools(task, filterDisabledToolSchemas(out, func() map[string]bool {

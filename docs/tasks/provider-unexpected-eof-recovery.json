@@ -1,0 +1,59 @@
+{
+  "id": "provider-unexpected-eof-recovery",
+  "request": "真实模型响应流意外断开时保留安全检查点",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/context-recovery.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/context_recovery_test.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/model_led_agent.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/provider_qwen_test.go\n M internal/server/server.go\n M internal/server/session_approval_test.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? docs/tasks/compaction-empty-length.json\n?? docs/tasks/full-auto-apply-receipt.json\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "终止事件前 unexpected EOF 按流未完成处理，保留检查点、不执行未确认调用。",
+    "恢复只使用已持久化工具回执，不重放已执行工具。",
+    "明确的 finish_reason 后只有可选 usage 尾部断开时保留结果。"
+  ],
+  "scope": [
+    "Chat Completions 流的短 HTTP 响应恢复路径、回归与说明。",
+    "保留现有终态判定、审批与工具执行规则，不迁移或修改历史错误状态。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现真实连接短传输导致已保存进度不可继续。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "短读进入既有 SSE 完整性与安全检查点流程。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "识别 io.ErrUnexpectedEOF 并复用终止事件校验、用量估算，不更改授权。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Mac HTTP 流回归旧版失败、新版通过。",
+      "evidence": [
+        "旧版短读直接 failed，终止 choice 后短读也报错。",
+        "修复后支持续跑，保留一条已执行工具回执、未执行截断调用；已终止输出不因缺少可选用量而丢失。",
+        "ContextRecovery、StreamFailureCheckpointResume、Qwen4MaxThinkingWire、CompactionEmptyLengthRecovery 与 ProviderEvent 定向通过（10.810 秒）。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明两类 EOF 和可选用量尾部边界。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "git diff --check 通过，保留已有工作树修改。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "原生本地源码构建进行中，未发布 GitHub。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": "在同一原生会话验证新构建。旧 failed 记录不会自动改成 paused。"
+}

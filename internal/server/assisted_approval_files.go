@@ -271,11 +271,11 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		a.broadcastSessionsChanged(session.ID)
 		return
 	}
-	if task.FileAudit != nil || task.FileAppliedFrom != "" {
+	sessionMode := a.taskSessionApprovalModeLocked(task)
+	if task.FileAudit != nil || task.FileAppliedFrom != "" && sessionMode != sessionApprovalAssistedAuto {
 		a.mu.Unlock()
 		return
 	}
-	sessionMode := a.taskSessionApprovalModeLocked(task)
 	a.mu.Unlock()
 	if sessionMode == sessionApprovalFullAuto {
 		a.autoApplySessionFiles(task)

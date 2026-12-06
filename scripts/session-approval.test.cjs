@@ -73,3 +73,18 @@ test('restrictive session menu explicitly consents to pending refusals', () => {
   assert.match(setter,/await change\(false\)/);
   assert.match(setter,/await change\(true\)/);
 });
+
+test('verification after apply explains the full-auto exception at both approval entry points', () => {
+  const context = {state: {session: {approvalMode: 'full_auto'}}};
+  vm.createContext(context);
+  for (const name of ['currentSessionApprovalMode', 'postApplyFullAutoException']) {
+    vm.runInContext(sourceFunction(app, name), context);
+  }
+  assert.equal(vm.runInContext('postApplyFullAutoException({fileAppliedFrom:"parent"})', context), true);
+  assert.equal(vm.runInContext('postApplyFullAutoException({id:"ordinary"})', context), false);
+  vm.runInContext('state.session.approvalMode="assisted_auto"', context);
+  assert.equal(vm.runInContext('postApplyFullAutoException({fileAppliedFrom:"parent"})', context), false);
+  assert.match(sourceFunction(app, 'confirmSessionApprovalRisk'), /系统核验不继承自动通过/);
+  assert.match(sourceFunction(app, 'renderClarification'), /q\.approvalKind && postApplyFullAutoException\(run\)/);
+  assert.match(ts, /run.status === 'awaiting_approval'\) \{\s*if \(postApplyFullAutoException\(run\)\)/);
+});

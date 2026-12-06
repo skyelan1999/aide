@@ -31,7 +31,7 @@ func orchestrationStage(kind, stage string) string {
 		}
 	}
 	switch stage {
-	case "chat", "agent", "plan", "propose", "review", "analysis", "environment", "active_context", "shell", "clarification", "run_shell", "read_file", "list_files", "write_file", "browser_read":
+	case "chat", "agent", "plan", "propose", "review", "analysis", "environment", "active_context", "active_context_local", "shell", "clarification", "run_shell", "read_file", "list_files", "write_file", "browser_read":
 		return stage
 	default:
 		return "other"

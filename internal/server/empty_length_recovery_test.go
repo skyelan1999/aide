@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,46 @@ func outputLimitSSECalls(w http.ResponseWriter, calls []ToolCall) {
 	}
 	data, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": items}, "finish_reason": "tool_calls"}}})
 	sseSeq(w, w.(http.Flusher), []string{string(data)})
+}
+
+func TestQwenOutputLimitRecoveryDisablesThinkingWithoutBudgetChange(t *testing.T) {
+	cfg := Settings{
+		BaseURL:         "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+		Model:           "qwen4-max",
+		ReasoningEffort: "high",
+	}
+	if !qwenOutputLimitRecoveryNeedsNonThinking(cfg) {
+		t.Fatal("Qwen high-thinking output-limit recovery should use one non-thinking request")
+	}
+	params := ProfileParams{MaxTokens: 8192}
+	tools := []any{map[string]any{"type": "function"}}
+	for _, attempt := range []int{1, 2} {
+		body := buildChatBody(qwenOutputLimitRequest(cfg, attempt), []Message{{Role: "user", Content: "continue"}}, params, tools, true)
+		if enabled, ok := body["enable_thinking"].(bool); !ok || enabled != (attempt == 2) {
+			t.Fatalf("attempt %d enable_thinking = %#v", attempt, body["enable_thinking"])
+		}
+		if attempt == 2 && body["reasoning_effort"] != "low" {
+			t.Fatalf("second attempt must use low reasoning: %#v", body["reasoning_effort"])
+		}
+		if body["max_tokens"] != 8192 || len(body["tools"].([]any)) != 1 {
+			t.Fatalf("attempt %d changed max_tokens or tools", attempt)
+		}
+	}
+	upgraded := outputLimitInstruction([]Message{{Role: "user", Content: qwenOutputLimitNudge}})
+	if len(upgraded) != 1 || upgraded[0].Content != outputLimitNudge {
+		t.Fatalf("legacy checkpoint nudge not restored to tool-capable mode: %+v", upgraded)
+	}
+	ordinary := buildChatBody(cfg, []Message{{Role: "user", Content: "continue"}}, params, []any{map[string]any{"type": "function"}}, true)
+	if enabled, ok := ordinary["enable_thinking"].(bool); !ok || !enabled || ordinary["reasoning_effort"] != "high" {
+		t.Fatalf("ordinary Qwen reasoning selection changed: %#v", ordinary)
+	}
+	if tools, ok := ordinary["tools"].([]any); !ok || len(tools) != 1 {
+		t.Fatalf("ordinary Qwen tools were not restored: %#v", ordinary["tools"])
+	}
+	cfg.Model = "deepseek-flash"
+	if qwenOutputLimitRecoveryNeedsNonThinking(cfg) {
+		t.Fatal("non-Qwen recovery must retain its existing reasoning behavior")
+	}
 }
 
 func TestEmptyLengthCheckpointResumeRealEndpoint(t *testing.T) {
@@ -355,5 +396,100 @@ func TestFlashHighEmptyLengthRetriesWithLargerBudget(t *testing.T) {
 	out, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: "list files"}}, ProfileParams{MaxTokens: 8192}, nil, task, map[string]Change{}, 0)
 	if err != nil || out != "done" || n.Load() < 3 {
 		t.Fatalf("out=%q requests=%d err=%v", out, n.Load(), err)
+	}
+}
+
+func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
+	var requests atomic.Int32
+	var run = []struct {
+		effort string
+		event  string
+	}{
+		{"high", "length"},
+		{"off", "unnamed"},
+		{"low", "prose"},
+		{"high", "read"},
+		{"high", "length"},
+		{"off", "list"},
+		{"high", "done"},
+		{"high", "done"}, // Ordinary completion review.
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model     string    `json:"model"`
+			Thinking  bool      `json:"enable_thinking"`
+			Effort    string    `json:"reasoning_effort"`
+			MaxTokens int       `json:"max_tokens"`
+			Tools     []any     `json:"tools"`
+			Messages  []Message `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		n := int(requests.Add(1))
+		if n > len(run) {
+			t.Errorf("unexpected request %d", n)
+			w.WriteHeader(500)
+			return
+		}
+		step := run[n-1]
+		effort := body.Effort
+		if !body.Thinking {
+			effort = "off"
+		}
+		if body.Model != "qwen4-max" || effort != step.effort || len(body.Tools) == 0 || body.MaxTokens != 8192 {
+			t.Errorf("request %d model=%s effort=%s tools=%d max=%d", n, body.Model, effort, len(body.Tools), body.MaxTokens)
+		}
+		if n == 5 || n == 6 {
+			found := false
+			for _, m := range body.Messages {
+				found = found || m.Role == "tool" && m.ToolCallID == "read-proof"
+			}
+			if !found {
+				t.Errorf("request %d lost the completed read receipt", n)
+			}
+		}
+		switch step.event {
+		case "length":
+			sseSeq(w, w.(http.Flusher), []string{`{"choices":[{"delta":{"reasoning_content":"fixture"}}]}`, `{"choices":[{"delta":{},"finish_reason":"length"}]}`})
+		case "unnamed":
+			call := readCall("", `{}`)
+			call.ID = "invalid"
+			outputLimitSSECalls(w, []ToolCall{call})
+		case "prose":
+			sseSeq(w, w.(http.Flusher), []string{`{"choices":[{"delta":{"content":"下一步读取资料。"},"finish_reason":"stop"}]}`})
+		case "read", "list":
+			call := readCall("read_file", `{"path":"fixture.md"}`)
+			call.ID = "read-proof"
+			if step.event == "list" {
+				call = readCall("list_files", `{"path":"."}`)
+				call.ID = "list-proof"
+			}
+			outputLimitSSECalls(w, []ToolCall{call})
+		case "done":
+			sseSeq(w, w.(http.Flusher), []string{`{"choices":[{"delta":{"content":"已核对资料。"},"finish_reason":"stop"}]}`})
+		}
+	}))
+	defer srv.Close()
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := http.DefaultTransport
+	http.DefaultTransport = responsesTestTransport{target, base}
+	t.Cleanup(func() { http.DefaultTransport = base })
+	a := testApp(t)
+	if err := os.WriteFile(filepath.Join(a.workPath, "fixture.md"), []byte("evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "核对资料", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	cfg := Settings{BaseURL: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Model: "qwen4-max", ReasoningEffort: "high"}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, _, err := a.toolLoop(ctx, cfg, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{MaxTokens: 8192}, builtinTools, task, nil, 0)
+	if err != nil || out != "已核对资料。" || requests.Load() != int32(len(run)) || len(task.ToolUses) != 2 {
+		t.Fatalf("requests=%d tool receipts=%d out=%q err=%v", requests.Load(), len(task.ToolUses), out, err)
 	}
 }

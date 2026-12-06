@@ -91,7 +91,7 @@ func (a *App) finishAssistedRejectQuestionLocked(s *Session, task *Task, round i
 	if recommended {
 		receipt.Recommendation = "approve"
 	}
-	receipt.Reason = strings.TrimSpace(reason + "；当前会话开启审批自动拒绝，审核意见仅留痕，未授权执行")
+	receipt.Reason = strings.TrimSpace(reason + "；当前会话开启审批自动拒绝，审核意见仅留痕，未授权执行；如需放行请在审批面板手动确认")
 	a.denySessionQuestionLocked(s, task, receipt, index)
 	return true
 }

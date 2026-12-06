@@ -63,6 +63,12 @@ type baselineManifest struct {
 // BuildBaseline 首次启动生成程序层基线：对运行二进制计算 SHA-256 写入 .integrity/baseline.json。
 // 已存在则不覆盖；镜像升级的候选验证与就绪确认见 integrity_upgrade.go。
 func BuildBaseline(data string) error {
+	return buildBaseline(data, "", nil)
+}
+
+// buildBaseline can reuse the fresh digest already read by the same startup
+// check. Standalone calls and later integrity checks still hash the executable.
+func buildBaseline(data, sum string, sumErr error) error {
 	if err := EnsureDirs(data); err != nil {
 		return err
 	}
@@ -70,9 +76,11 @@ func BuildBaseline(data string) error {
 	if _, err := os.Stat(p); err == nil {
 		return nil // 已有基线，不覆盖
 	}
-	sum, err := currentBinarySHA256()
-	if err != nil {
-		return err
+	if sum == "" && sumErr == nil {
+		sum, sumErr = currentBinarySHA256()
+	}
+	if sumErr != nil {
+		return sumErr
 	}
 	m := baselineManifest{
 		Version:      buildVersion,
@@ -122,13 +130,20 @@ func verifyIntegrity(data string, readFile func(string) ([]byte, error)) Integri
 }
 
 func verifyIntegrityCached(data string, readFile func(string) ([]byte, error), cache *startupSessionCache) IntegrityReport {
+	return verifyIntegrityCachedWithBinary(data, readFile, cache, "", nil)
+}
+
+func verifyIntegrityCachedWithBinary(data string, readFile func(string) ([]byte, error), cache *startupSessionCache, currentSum string, currentErr error) IntegrityReport {
 	rep := IntegrityReport{CheckedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 
 	// ① 程序层哈希比对
 	if b, err := os.ReadFile(baselinePath(data)); err == nil {
 		var bl baselineManifest
 		if json.Unmarshal(b, &bl) == nil && bl.BinarySHA256 != "" {
-			cur, err := currentBinarySHA256()
+			cur, err := currentSum, currentErr
+			if cur == "" && err == nil {
+				cur, err = currentBinarySHA256()
+			}
 			if err != nil {
 				rep.Checks = append(rep.Checks, IntegrityCheck{Name: "binary", OK: false, Detail: err.Error()})
 			} else if cur != bl.BinarySHA256 {

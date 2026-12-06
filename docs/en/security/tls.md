@@ -17,7 +17,7 @@ Before 0.1.11 the main port was **plain HTTP**. Tokens (access-token, Bearer cre
 | TLS 1.2 ciphers | ECDHE forward-secret + AES-128/256-GCM only | see `tlsConfig()` |
 | Cipher preference | server-preferred | `PreferServerCipherSuites=true` |
 | Key algorithm | ECDSA P-256 | fast, small |
-| Cert lifetime | 3650 days (10 years) | local self-host only |
+| Cert lifetime | 397 days | local self-host only; below platform TLS validity limits |
 
 Allowed TLS 1.2 suites (all AEAD + forward secrecy):
 

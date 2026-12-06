@@ -132,6 +132,139 @@ func TestToolLoopLengthTruncatedToolCallAutoPatches(t *testing.T) {
 	}
 }
 
+func TestToolLoopUnnamedToolCallIsRegeneratedNotExecuted(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fl, _ := w.(http.Flusher)
+		var body struct {
+			Stream bool `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !body.Stream {
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "主题"}}}})
+			return
+		}
+		if n.Add(1) == 1 {
+			// Valid JSON arguments do not make an unnamed function executable.
+			sseSeq(w, fl, []string{
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"bad_call","type":"function","function":{"name":"","arguments":"{}"}}]}}]}`,
+				`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+			})
+			return
+		}
+		sseSeq(w, fl, []string{
+			`{"choices":[{"delta":{"content":"done"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		})
+	}))
+	defer srv.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	registerHarnessFixtureTask(t, a, task)
+	out, chain, err := a.toolLoop(ctx, Settings{BaseURL: srv.URL, Model: "test"}, []Message{{Role: "user", Content: "continue"}}, ProfileParams{}, nil, task, map[string]Change{}, 0)
+	if err != nil {
+		t.Fatalf("toolLoop err = %v", err)
+	}
+	if out != "done" {
+		t.Fatalf("out = %q, want regenerated normal answer", out)
+	}
+	if len(task.ToolUses) != 0 {
+		t.Fatalf("unnamed tool call must not be dispatched: %+v", task.ToolUses)
+	}
+	corrected := false
+	for _, message := range chain {
+		for _, call := range message.ToolCalls {
+			if strings.TrimSpace(call.Function.Name) == "" {
+				t.Fatalf("malformed assistant call leaked into checkpoint chain: %+v", message)
+			}
+		}
+		if message.Role == "user" && strings.Contains(message.Content, "缺少工具名称") {
+			corrected = true
+		}
+	}
+	if !corrected {
+		t.Fatalf("missing malformed-call correction in regenerated input: %+v", chain)
+	}
+}
+
+func TestToolLoopResumeFiltersMalformedHistoryFromModelInput(t *testing.T) {
+	received := make(chan []Message, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fl, _ := w.(http.Flusher)
+		var body struct {
+			Stream   bool      `json:"stream"`
+			Messages []Message `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !body.Stream {
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "主题"}}}})
+			return
+		}
+		received <- body.Messages
+		sseSeq(w, fl, []string{
+			`{"choices":[{"delta":{"content":"done"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		})
+	}))
+	defer srv.Close()
+
+	input := []Message{
+		{Role: "user", Content: "continue"},
+		{Role: "assistant", ToolCalls: []ToolCall{readCall("read_file", `{"path":"ok"}`)}},
+		{Role: "tool", ToolCallID: "good", Content: "valid result"},
+		{Role: "assistant", Content: "malformed historical response", ToolCalls: []ToolCall{
+			readCall("write_file", `{}`),
+			readCall("", `{}`),
+		}},
+		{Role: "tool", ToolCallID: "mixed", Content: "proposal"},
+		{Role: "tool", Content: "工具  已被管理员禁用"},
+		{Role: "user", Content: "resume"},
+	}
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	registerHarnessFixtureTask(t, a, task)
+	out, chain, err := a.toolLoop(ctx, Settings{BaseURL: srv.URL, Model: "test"}, input, ProfileParams{}, nil, task, map[string]Change{}, 0)
+	if err != nil || out != "done" {
+		t.Fatalf("toolLoop out=%q err=%v", out, err)
+	}
+	select {
+	case messages := <-received:
+		for _, message := range messages {
+			for _, call := range message.ToolCalls {
+				if strings.TrimSpace(call.Function.Name) == "" {
+					t.Fatalf("malformed historical call reached provider: %+v", messages)
+				}
+			}
+			if message.Role == "tool" && message.ToolCallID == "" {
+				t.Fatalf("orphan empty-id tool result reached provider: %+v", messages)
+			}
+		}
+		foundValid := false
+		foundNotice := false
+		for _, message := range messages {
+			if message.Role == "tool" && message.ToolCallID == "good" {
+				foundValid = true
+			}
+			if message.Role == "user" && strings.Contains(message.Content, "原始工具审计记录未修改") {
+				foundNotice = true
+			}
+		}
+		if !foundValid || !foundNotice {
+			t.Fatalf("valid history or recovery notice missing: valid=%v notice=%v messages=%+v", foundValid, foundNotice, messages)
+		}
+	case <-ctx.Done():
+		t.Fatal("provider did not receive request")
+	}
+	if len(chain) >= len(input)+2 {
+		t.Fatalf("malformed exchange was not removed from recovery chain: %d >= %d", len(chain), len(input)+2)
+	}
+}
+
 // ── 端到端：纯正文 length → 保留已输出正文，续写补正文（不回退既有流式保留） ──
 func TestToolLoopLengthPureTextContinues(t *testing.T) {
 	var n atomic.Int32

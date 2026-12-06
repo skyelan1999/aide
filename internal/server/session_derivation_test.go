@@ -44,7 +44,7 @@ func TestDeriveSessionCopiesContextWithoutSharingRuns(t *testing.T) {
 	}
 }
 
-func TestDeriveSubagentRejectsNestedAgentsAndRunningSource(t *testing.T) {
+func TestDeriveSubagentDepthLimitAndRunningSource(t *testing.T) {
 	a := testApp(t)
 	a.sessions["parent"] = &Session{ID: "parent", Title: "主会话", Runs: []*Task{}}
 	status, child := deriveRequest(t, a, "parent", "subagent")
@@ -56,17 +56,18 @@ func TestDeriveSubagentRejectsNestedAgentsAndRunningSource(t *testing.T) {
 	requireStatus(t, status, 400)
 
 	child.Runs = []*Task{{ID: "child-run", Status: "completed"}}
-	if _, _, err := a.spawnSubagent(child.Runs[0], "nested task", ""); err == nil {
-		t.Fatal("sub-agent spawned a nested sub-agent through the tool path")
-	}
 	bindTaskToSessionLineage(&child, child.Runs[0])
 	if child.Runs[0].ParentSessionID != "parent" || child.Runs[0].ChildSessionID != child.ID || child.Runs[0].AgentDepth != 1 {
 		t.Fatalf("manual child run lineage missing: %+v", child.Runs[0])
 	}
 	child.Runs[0].AgentToolsSet = true
 	child.Runs[0].AgentTools = []string{"read_file", "spawn_subagent"}
-	if !taskToolDenied(child.Runs[0], "spawn_subagent") || taskToolDenied(child.Runs[0], "read_file") {
-		t.Fatal("nested spawn tool was not denied without restricting ordinary child tools")
+	if taskToolDenied(child.Runs[0], "spawn_subagent") || taskToolDenied(child.Runs[0], "collect_subagent") || taskToolDenied(child.Runs[0], "read_file") {
+		t.Fatal("nested spawn or collection was denied below the configured depth limit")
+	}
+	child.Runs[0].AgentDepth = taskHarnessConfig(child.Runs[0]).MaxAgentDepth
+	if _, _, err := a.spawnSubagent(child.Runs[0], "nested task", ""); err == nil {
+		t.Fatal("sub-agent spawned beyond the configured depth limit")
 	}
 
 	for _, activeStatus := range []string{"running", "awaiting_approval", "awaiting_clarification", "paused"} {

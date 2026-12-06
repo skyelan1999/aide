@@ -1,0 +1,54 @@
+{
+  "id": "followup-readonly-approval",
+  "request": "全面审查并修复全部通过时落盘核验的无谓命令确认与界面说明",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/context-recovery.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/context_recovery.go\n M internal/server/context_recovery_test.go\n M internal/server/empty_length_recovery.go\n M internal/server/empty_length_recovery_test.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/length_continue_test.go\n M internal/server/model_led_agent.go\n M internal/server/orchestration_observability.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/provider_qwen_test.go\n M internal/server/server.go\n M internal/server/session_approval_test.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? docs/tasks/compaction-empty-length.json\n?? docs/tasks/compaction-missing-goal.json\n?? docs/tasks/compaction-truncation-resume.json\n?? docs/tasks/file-apply-followup-budget.json\n?? docs/tasks/full-auto-apply-receipt.json\n?? docs/tasks/output-limit-continue.json\n?? docs/tasks/provider-unexpected-eof-recovery.json\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/conversation-scroll.test.cjs\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "复现写入后的全放行会话仍等待的原因，区分普通任务、独立审核、拒绝模式与文件应用后二次授权。",
+    "实际只读查找命令可直接执行；可写文件、命令执行、含求值和未知目标的形式仍不能借新规则绕过审批。",
+    "权限菜单和核验命令/文件审批解释例外，不影响现有 #368 待审批。"
+  ],
+  "scope": [
+    "静态只读判断的窄例外、审批显示文案、回归和文档；不更改会话授权、文件应用守卫、沙箱或现有等待中的审批。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对 native #368 的 full_auto、系统续接来源和实际只读命令。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留已有核验后自动授权限制；仅识别允许范围内的字面 stderr 丢弃。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "保守解析、系统核验卡片与授权警示同步，无审批路径放宽。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Shell 与会话/续跑回归通过，Node 5/5，TypeScript 与 Go 编译通过；隔离浏览器实查正常、核验例外、拒绝三场景。",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新执行策略、会话审批边界。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "关闭临时浏览器及验收 HTTP 服务，保留原工作区改动。",
+      "evidence": []
+    },
+    "release": {
+      "status": "blocked",
+      "summary": "原生 #368 正等待当前命令确认；为不打断该任务，未替换正在使用的 Aide。未发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅回退任务涉及的静态分类与文案增量；无持久数据迁移。",
+  "handoff": "本机源码、回归和候选后端编译完成；现有待审批未读取之外修改、未代批、未重启、未推送。"
+}

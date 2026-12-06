@@ -20,7 +20,7 @@ func shellSandboxPolicy(mode, command string, remote, interactive bool) error {
 	if reason, bad := shellTouchesAssistantZone(command); bad {
 		return fmt.Errorf("权限策略拦截：%s", reason)
 	}
-	if mode == "read-only" && !readOnlyAllowed(command) {
+	if mode == "read-only" && !shellIsProvenReadOnly(command) {
 		return errors.New("沙箱模式 read-only：该命令未被证明只读，命令未执行；审批不能扩大沙箱权限")
 	}
 	if mode != "danger-full-access" && remote {

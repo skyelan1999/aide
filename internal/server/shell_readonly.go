@@ -7,33 +7,82 @@ import (
 
 // This is deliberately a literal subset, not a general shell parser. Unknown
 // syntax goes through the normal approval path, never best-effort execution.
+// ShellCommandSegment is a deterministic approval/audit description of one
+// literal simple command. It never authorizes a command by itself.
+type ShellCommandSegment struct {
+	Index        int      `json:"index"`
+	JoinBefore   string   `json:"joinBefore,omitempty"`
+	Command      string   `json:"command"`
+	Words        []string `json:"words"`
+	ReadOnly     bool     `json:"readOnly"`
+	ManualReason string   `json:"manualReason,omitempty"`
+}
+
+type ShellCommandAnalysis struct {
+	ParseStatus      string                `json:"parseStatus"`
+	RequiresApproval bool                  `json:"requiresApproval"`
+	Segments         []ShellCommandSegment `json:"segments,omitempty"`
+}
+
 func readOnlyAllowed(command string) bool {
-	commands, joins, ok := literalShellCommands(command)
+	analysis := analyzeShellCommand(command)
+	return analysis.ParseStatus == "literal" && !analysis.RequiresApproval
+}
+
+func analyzeShellCommand(command string) ShellCommandAnalysis {
+	commands, joins, discardStderr, ok := parseLiteralShellCommands(command, true)
 	if !ok {
-		return false
+		return ShellCommandAnalysis{ParseStatus: "unknown", RequiresApproval: true}
 	}
+	analysis := ShellCommandAnalysis{ParseStatus: "literal", Segments: make([]ShellCommandSegment, 0, len(commands))}
 	for i, words := range commands {
+		segment := ShellCommandSegment{Index: i, Command: strings.Join(words, " "), Words: append([]string(nil), words...)}
+		if i > 0 && i-1 < len(joins) {
+			segment.JoinBefore = joins[i-1]
+		}
 		if words[0] == "cd" {
-			if len(words) != 2 || strings.HasPrefix(words[1], "-") || words[1] == "" || i >= len(joins) || joins[i] != "&&" {
-				return false
+			segment.ReadOnly = len(words) == 2 && !strings.HasPrefix(words[1], "-") && words[1] != "" && i < len(joins) && joins[i] == "&&"
+		} else {
+			segment.ReadOnly = literalReadOnlyCommand(words)
+		}
+		if !segment.ReadOnly {
+			analysis.RequiresApproval = true
+		}
+		if discardStderr[i] {
+			// Never use the exception to normalize a write-capable command.
+			switch words[0] {
+			case "ls", "find", "head", "tail", "cat", "stat", "wc", "grep":
+				if !segment.ReadOnly {
+					return ShellCommandAnalysis{ParseStatus: "unknown", RequiresApproval: true}
+				}
+			default:
+				return ShellCommandAnalysis{ParseStatus: "unknown", RequiresApproval: true}
 			}
-			continue
+			segment.Command += " 2>/dev/null"
 		}
-		if !literalReadOnlyCommand(words) {
-			return false
-		}
+		analysis.Segments = append(analysis.Segments, segment)
 	}
-	return true
+	return analysis
 }
 
 func literalShellCommands(command string) ([][]string, []string, bool) {
+	commands, joins, _, ok := parseLiteralShellCommands(command, false)
+	return commands, joins, ok
+}
+
+// Accept only a trailing literal stderr discard in the read-only analyser.
+// Other consumers use the original even stricter literal grammar.
+func parseLiteralShellCommands(command string, allowStderrDiscard bool) ([][]string, []string, []bool, bool) {
 	// Bound parser resource use by bytes, not by an arbitrary number of simple
 	// commands. A 16 KiB command remains finite while supporting long pipelines.
 	if len(command) > 16000 || strings.ContainsAny(command, "\x00\n\r") {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	var commands [][]string
 	var joins, words []string
+	var stderrDiscards []bool
+	stderrDiscarded := false
+	const stderrDiscard = "2>/dev/null"
 	var word strings.Builder
 	started := false
 	var quote byte
@@ -46,6 +95,9 @@ func literalShellCommands(command string) ([][]string, []string, bool) {
 	}
 	for i := 0; i < len(command); i++ {
 		c := command[i]
+		if stderrDiscarded && !strings.ContainsRune(" \t|&;", rune(c)) {
+			return nil, nil, nil, false
+		}
 		if quote == '\'' {
 			if c == '\'' {
 				quote = 0
@@ -55,15 +107,24 @@ func literalShellCommands(command string) ([][]string, []string, bool) {
 			continue
 		}
 		if c == '$' || c == '`' {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		if c == '\\' {
 			if i+1 >= len(command) {
-				return nil, nil, false
+				return nil, nil, nil, false
 			}
 			next := command[i+1]
+			// Inside a double-quoted word, a backslash before regex punctuation
+			// (grep BRE alternation such as "a\|b") is a literal character, not a
+			// shell escape. Keep rejecting expansion characters regardless.
+			if quote == '"' && next != '$' && next != '`' && strings.ContainsRune("|.*+?()[]{}^-/", rune(next)) {
+				word.WriteByte(next)
+				started = true
+				i++
+				continue
+			}
 			if next != ' ' && next != '\t' && next != '\'' && next != '"' && next != '\\' {
-				return nil, nil, false
+				return nil, nil, nil, false
 			}
 			word.WriteByte(next)
 			started = true
@@ -78,45 +139,57 @@ func literalShellCommands(command string) ([][]string, []string, bool) {
 			}
 			continue
 		}
+		if allowStderrDiscard && !stderrDiscarded && !started && len(words) > 0 &&
+			strings.HasPrefix(command[i:], stderrDiscard) {
+			next := i + len(stderrDiscard)
+			if next == len(command) || strings.ContainsRune(" \t|&;", rune(command[next])) {
+				stderrDiscarded = true
+				i = next - 1
+				continue
+			}
+		}
 		switch c {
 		case '\'', '"':
 			quote = c
 			started = true
 		case ' ', '\t':
 			flushWord()
-		case '|', '&':
+		case '|', '&', ';':
 			flushWord()
 			if len(words) == 0 {
-				return nil, nil, false
+				return nil, nil, nil, false
 			}
 			join := string(c)
 			if c == '&' {
 				if i+1 >= len(command) || command[i+1] != '&' {
-					return nil, nil, false
+					return nil, nil, nil, false
 				}
 				join = "&&"
 				i++
-			} else if i+1 < len(command) && command[i+1] == '|' {
-				return nil, nil, false
+			} else if c == '|' && i+1 < len(command) && command[i+1] == '|' {
+				join = "||"
+				i++
 			}
 			commands = append(commands, words)
+			stderrDiscards = append(stderrDiscards, stderrDiscarded)
+			stderrDiscarded = false
 			words = nil
 			joins = append(joins, join)
-		case ';', '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '~', '#':
-			return nil, nil, false
+		case '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '~', '#':
+			return nil, nil, nil, false
 		default:
 			word.WriteByte(c)
 			started = true
 		}
 	}
 	if quote != 0 {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	flushWord()
 	if len(words) == 0 {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	return append(commands, words), joins, true
+	return append(commands, words), joins, append(stderrDiscards, stderrDiscarded), true
 }
 
 var readOnlySedSelection = regexp.MustCompile(`^[0-9]+(,[0-9]+|,\$)?p$`)

@@ -749,6 +749,11 @@ function openStream(run?: any) {
     if (ph.status === 'awaiting_clarification') ph.status = 'running';
     renderSession(); refreshSessionSoon();
   });
+  es.addEventListener('approval-wait', () => {
+    if (state.stream !== es) return;
+    const ph = ensureRunPhase(run.id);
+    if (ph.status === 'awaiting_clarification') renderRunStatus(run.id);
+  });
   es.addEventListener('output-rate', (e?: any) => {
     if (state.stream !== es) return;
     let d: any; try { d = JSON.parse(e.data); } catch (err: any) { return; }
@@ -976,19 +981,45 @@ function updateJumpBtn() {
   const nearBottom = dist < 80;
   const btn = $('jump-bottom');
   if (state.jumpAnimating) {
-    // 平滑回底动画期间：按钮立即隐藏、保持自动跟随；动画到底后由 scroll 事件自然收尾
-    state.autoScroll = true;
+    // 平滑回底动画期间：按钮立即隐藏；只有真正的滚动事件可以恢复自动跟随。
     if (btn) btn.classList.add('hidden');
     if (nearBottom) state.jumpAnimating = false;
     return;
   }
-  state.autoScroll = nearBottom;
-  // 按钮仅在离开底部约一个自然页后才出现
+  // Do not derive autoScroll here. Live rendering calls this function after a
+  // wheel/touch intent arrives but before the browser emits its scroll event;
+  // deriving it here would immediately undo the user's upward-reading intent.
   if (btn) btn.classList.toggle('hidden', dist < c.clientHeight * 0.8);
 }
-$('conversation')?.addEventListener('scroll', () => { updateJumpBtn(); loadEarlierHistoryNearTop(); }, { passive: true });
-$('conversation')?.addEventListener('wheel', () => { state.jumpAnimating = false; }, { passive: true });
-$('conversation')?.addEventListener('touchstart', () => { state.jumpAnimating = false; }, { passive: true });
+function syncConversationFollow() {
+  const c = $('conversation');
+  if (!state.jumpAnimating) state.autoScroll = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+  updateJumpBtn();
+}
+$('conversation')?.addEventListener('scroll', () => { syncConversationFollow(); loadEarlierHistoryNearTop(); }, { passive: true });
+$('conversation')?.addEventListener('wheel', (event: WheelEvent) => {
+  state.jumpAnimating = false;
+  // Cancel follow synchronously; waiting for scroll lets a queued live frame
+  // snap the conversation back to the bottom before the user's wheel is applied.
+  if (event.deltaY < 0) state.autoScroll = false;
+  updateJumpBtn();
+}, { passive: true });
+let conversationTouchY: number | null = null;
+$('conversation')?.addEventListener('touchstart', (event: TouchEvent) => {
+  state.jumpAnimating = false;
+  conversationTouchY = event.touches[0]?.clientY ?? null;
+}, { passive: true });
+$('conversation')?.addEventListener('touchmove', (event: TouchEvent) => {
+  const y = event.touches[0]?.clientY;
+  if (y == null) return;
+  // A downward finger gesture reads earlier messages. As with wheel-up,
+  // cancel follow before the native scroll and the next live frame race.
+  if (conversationTouchY !== null && y > conversationTouchY + 1) state.autoScroll = false;
+  conversationTouchY = y;
+  updateJumpBtn();
+}, { passive: true });
+$('conversation')?.addEventListener('touchend', () => { conversationTouchY = null; }, { passive: true });
+$('conversation')?.addEventListener('touchcancel', () => { conversationTouchY = null; }, { passive: true });
 $('jump-bottom')?.addEventListener('click', () => {
   const c = $('conversation');
   state.autoScroll = true;
@@ -1049,6 +1080,14 @@ function formatElapsed(startedAt?: any) {
   const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
   const m = Math.floor(sec / 60);
   return m > 0 ? m + ':' + String(sec % 60).padStart(2, '0') : sec + 's';
+}
+// 审批/澄清等待时长：让人一眼看到已经卡了多久，而不是只显示"执行计时暂停"
+function formatWaiting(since?: any) {
+  const ms = Math.max(0, Date.now() - Number(since || 0));
+  if (!since || ms < 60000) return '';
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 60) return t('已等待 {0} 分钟', minutes);
+  return t('已等待 {0} 小时 {1} 分', Math.floor(minutes / 60), minutes % 60);
 }
 // 思考框是否已贴近底部（流式自动跟随 / 手动上翻不吸回的阈值判断）
 function thinkAtBottom(body?: any) {
@@ -1437,7 +1476,9 @@ function renderRunStatusInto(box?: any, runId?: any) {
   const pwRun = state.session?.runs?.find((r?: any) => r.id === runId && r.pw);
   const awaitingUser = runWaitingForUser(runId) || pwRun?.pw.nodes[pwRun.pw.current]?.status === 'waiting';
   if (awaitingUser) ph.stalled = false;
-  head.querySelector('.rsp-phase').textContent = awaitingUser ? t('等待你的回答或审批（执行计时暂停）') : pwRun ? 'PW 节点执行中' : phaseLabel(ph);
+  const waitingSince = awaitingUser ? state.session?.runs?.find((r?: any) => r.id === runId)?.pendingSince : 0;
+  const waitingText = formatWaiting(waitingSince);
+  head.querySelector('.rsp-phase').textContent = awaitingUser ? t('等待你的回答或审批（执行计时暂停）') + (waitingText ? ' · ' + waitingText : '') : pwRun ? 'PW 节点执行中' : phaseLabel(ph);
   head.querySelector('.rsp-elapsed').hidden = awaitingUser;
   head.querySelector('.rsp-elapsed').textContent = awaitingUser ? '' : formatElapsed(ph.startedAt);
   let noteEl = panel.querySelector('.run-note');
@@ -1664,6 +1705,7 @@ function syncSessionDerivationControls(root?: any) {
   const session = state.session;
   const assistant = session?.kind === 'assistant';
   const active = !!(session?.runs || []).some((run?: any) => ['running', 'awaiting_approval', 'awaiting_clarification', 'paused'].includes(run.status));
+  const forkActive = !!(session?.runs || []).some((run?: any) => ['running', 'awaiting_approval', 'awaiting_clarification'].includes(run.status));
   const unavailable = !session || assistant || active || !!sessionDerivationKind;
   scope.querySelectorAll('.msg-btn-branch-session').forEach((branch?: any) => {
     const label = active ? t('当前任务结束后才能创建新会话') : t('从当前会话创建新会话');
@@ -1678,6 +1720,14 @@ function syncSessionDerivationControls(root?: any) {
     child.disabled = unavailable;
     child.title = label;
     child.setAttribute('aria-label', label);
+  });
+  scope.querySelectorAll('.msg-btn-fork-turn').forEach((fork?: any) => {
+    const run = (session?.runs || []).find((item?: any) => item.id === fork.dataset.runId);
+    const checkpoint = run?.canResume && ['paused','interrupted'].includes(run.status) && run.checkpointMessages?.length;
+    const label = forkActive ? t('请先处理运行中或等待审批的任务') : t(checkpoint ? '从此检查点创建分叉会话' : '从此轮结束创建分叉会话');
+    fork.disabled = !session || assistant || forkActive || !!sessionDerivationKind;
+    fork.classList.toggle('hidden', !session || assistant);
+    fork.title = label; fork.setAttribute('aria-label', label);
   });
 }
 async function deriveCurrentSession(kind?: any) {
@@ -1705,6 +1755,30 @@ async function deriveCurrentSession(kind?: any) {
     sessionDerivationKind = '';
     syncSessionDerivationControls();
   }
+}
+async function forkRunById(runId: string) {
+  const source = state.session;
+  const run = source?.runs?.find((item?: any) => item.id === runId);
+  if (!source || !run || sessionDerivationKind) return;
+  const checkpoint = run.canResume && ['paused','interrupted'].includes(run.status) && run.checkpointMessages?.length;
+  const body = checkpoint ? {checkpointId: run.id + ':checkpoint'} : {turnId: run.id};
+  if (!window.confirm(t(checkpoint ? '将从此检查点创建独立会话，源会话保持不变。继续？' : '将保留到此轮结束的历史并创建独立会话，后续轮次不会复制，源会话保持不变。继续？'))) return;
+  sessionDerivationKind = 'fork:' + run.id; syncSessionDerivationControls();
+  try {
+    const derived = await api('/sessions/' + encodeURIComponent(source.id) + '/fork', {method:'POST', body:JSON.stringify(body)});
+    await loadSessions();
+    if (state.session?.id === source.id) { await selectSession(derived.id); $('prompt').focus(); }
+    toast(t(checkpoint ? '已从检查点创建分叉会话' : '已从本轮结束创建分叉会话'));
+  } finally {
+    sessionDerivationKind = ''; syncSessionDerivationControls();
+  }
+}
+async function undoRunById(runId: string) {
+  const source = state.session;
+  if (!source) return;
+  const result = await api('/sessions/' + encodeURIComponent(source.id) + '/runs/' + encodeURIComponent(runId) + '/undo', {method:'POST', body:'{}'});
+  if (state.session?.id === source.id) { await selectSession(source.id); await loadFiles(); }
+  toast(t(result.alreadyUndone ? '此轮文件提案已撤销' : '已撤销 {0} 个本地文件；Shell、SSH 和其他外部副作用未回滚', result.undone?.length || 0));
 }
 async function newSession() {
   persistChatDraft();$('prompt').value='';
@@ -1737,6 +1811,8 @@ function setMessageActionIcon(button?: any, kind?: any, label?: any) {
     good: '<path d="M7 10v11H3V10h4Zm0 0 5-8c2 0 3 2 2 4l-1 4h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7"/>',
     bad: '<path d="M7 14V3H3v11h4Zm0 0 5 8c2 0 3-2 2-4l-1-4h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-2H7"/>',
     branch: '<path d="M8 7V4h12v12h-4"/><rect x="4" y="7" width="13" height="13" rx="2"/><path d="M10.5 10.5v6m-3-3h6"/>',
+    fork: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M8 12h5a5 5 0 0 0 5-3"/>',
+    undo: '<path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/>',
     subagent: '<circle cx="8" cy="6" r="3"/><circle cx="17" cy="17" r="3"/><path d="M8 9v3a5 5 0 0 0 5 5h1"/>'
   };
   button.title = label;
@@ -1831,6 +1907,9 @@ function composerApprovalLabel() {
   if (mode === 'reject_all') return t('拒绝所有 · 本会话');
   return t(composerAutoReview() ? '辅助审批' : '手动审批');
 }
+function postApplyFullAutoException(run?: any) {
+  return !!run?.fileAppliedFrom && currentSessionApprovalMode() === 'full_auto';
+}
 function confirmSessionApprovalRisk(mode?: any) {
   return new Promise<any>((resolve: any) => {
     const dialog = el('dialog', 'master-auth');
@@ -1838,7 +1917,7 @@ function confirmSessionApprovalRisk(mode?: any) {
     box.append(el('div', 'master-auth-title', t('高风险审批模式警示')));
     const full = mode === 'full_auto';
     box.append(el('p', 'muted', full
-      ? t('当前会话的所有命令、文件、浏览器和电脑操作审批都会自动通过，不再经过辅助审核或人工确认。高风险命令和外部副作用可能立即发生；仅沙箱、路径、目标和版本校验仍然有效。')
+      ? t('普通任务中进入审批的命令、文件、浏览器和电脑操作将自动通过，不再经过辅助审核或人工确认。高风险操作可能立即产生副作用；沙箱、路径、目标和版本校验仍有效。文件落盘后的系统核验不继承自动通过，普通澄清也不会自动回答。')
       : t('当前会话的审批将由辅助审核自动处理：明确通过后立即执行，拒绝、超时或证据不足时自动拒绝，不再转人工确认。')));
     box.append(el('p', 'muted', t('此模式只对当前会话生效，不改变其他会话或全局审批策略。启用后仍需密码或指纹授权。')));
     const actions = el('div', 'editor-footer');
@@ -2017,6 +2096,9 @@ function renderClarification(run?: any, box?: any, inTaskHub = false) {
   }
   const card = el('div', shellCommand ? 'clarify-card shell-approval-card' : 'clarify-card');
   if (q.progressTotal) card.append(el('div', 'clarify-progress', t('澄清 {0}/{1}', q.progressCurrent || 1, q.progressTotal)));
+  if (q.approvalKind && postApplyFullAutoException(run)) {
+    card.append(el('p', 'approval-help', t('文件落盘后的系统核验不继承「全部通过」；这项操作仍需你确认。')));
+  }
   if (shellCommand) {
     card.append(el('div', 'clarify-question', t('执行命令前确认')));
     renderApprovalPurpose(card, q.approvalPurpose, true);
@@ -2655,7 +2737,13 @@ function renderSession() {
     } else if (run.status === 'running' && run.pauseRequested) {
       meta.append(el('span', 'run-status', t('正在暂停任务…')));
     }
+    if (run.mode !== 'chat' && !['running','awaiting_approval','awaiting_clarification'].includes(run.status)) {
+      const fork = el('button', 'quiet', t(run.canResume && run.checkpointMessages?.length ? '从检查点分叉' : '从此轮分叉'));
+      fork.type = 'button'; fork.classList.add('msg-btn-fork-turn'); fork.dataset.runId = run.id;
+      fork.onclick = action(() => forkRunById(run.id)); meta.append(fork);
+    }
     box.append(meta);
+    syncSessionDerivationControls(meta);
     const receiptSessionId = state.session.id;
     const receipt = window.AideTaskOutcome?.renderReceipt?.(run, {
       t, ignored: ignoredProposals.has(run.id), openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
@@ -2757,6 +2845,8 @@ function renderSession() {
           }
           if (!outputLimitPaused) actions.append(mk('retry', t("重试"), () => retryRunById(run.id)));
           if (!(run.canResume && ['paused','interrupted'].includes(run.status))) actions.append(mk('continue', t("继续"), () => { $('prompt').value = t("继续"); $('task-form').requestSubmit(); }));
+          const fork = mk('fork', t('从此轮结束创建分叉会话'), action(() => forkRunById(run.id)));
+          fork.classList.add('msg-btn-fork-turn'); fork.dataset.runId = run.id; actions.append(fork);
           const branch = mk('branch', t('从当前会话创建新会话'), action(() => deriveCurrentSession('session')));
           branch.classList.add('msg-btn-branch-session');
           actions.append(branch);
@@ -2804,6 +2894,9 @@ function renderSession() {
     if (run.files?.length) {
       const proposal = el('div', 'proposal'); proposal.append(el('h4', '', t("文件修改 · {0} 个文件", run.files.length)));
       if (run.status === 'awaiting_approval') {
+        if (postApplyFullAutoException(run)) {
+          proposal.append(el('p', 'approval-help', t('文件落盘后的系统核验不继承「全部通过」；这项操作仍需你确认。')));
+        }
         for (const file of run.files) {
           if (!file.applied) renderFileApprovalPurpose(proposal, proposalFileLabel(file), file.approvalPurpose, true);
         }
@@ -2878,7 +2971,19 @@ function renderSession() {
           proposal.append(el('p', 'muted', t("请展开检查文件内容。应用后写入各文件标明的目标目录；验证命令需要单独运行。")), apply, validity.node, always, ignore);
         }
       }
-      else if (run.applied) proposal.append(el('p', 'muted', t("✓ 已应用文件修改。命令验证结果以命令面板为准。")));
+      else if (run.applied) {
+        proposal.append(el('p', 'muted', t("✓ 已应用文件修改。命令验证结果以命令面板为准。")));
+        if (run.status === 'completed' && run.turnFileSnapshots?.length && !run.undoneAt) {
+          const undo = el('button', 'quiet', t('撤销本轮文件修改')); undo.type = 'button';
+          undo.title = t('仅回滚本轮通过文件提案写入的本地文件；Shell、SSH 和其他外部副作用不受影响');
+          undo.onclick = action(async () => {
+            if (!window.confirm(t('将按本轮快照恢复本地文件。若文件此后被修改或删除，整批预检会拒绝写入。Shell、SSH 和其他外部副作用不会回滚。继续？'))) return;
+            undo.disabled = true;
+            try { await undoRunById(run.id); } finally { undo.disabled = false; }
+          });
+          proposal.append(undo);
+        }
+      } else if (run.undoneAt) proposal.append(el('p', 'muted', t('✓ 本轮本地文件提案已撤销；Shell、SSH 和其他外部副作用未回滚。')));
       box.append(proposal);
     }
     if (run.commands?.length) {
@@ -3899,6 +4004,7 @@ $('open-new-tab').onclick = () => {
   window.open(location.pathname + '#file=' + encodeURIComponent(JSON.stringify(spec)), '_blank', 'noopener');
 };
 $('new-session').onclick = action(newSession); $('refresh-sessions').onclick = action(loadSessions); $('refresh-files').onclick = action(loadFiles);
+window.AideWorkspaceDiff?.mount({button:$('workspace-diff-toggle'), api, t, getSessionId:() => state.session?.id || ''});
 document.querySelectorAll<HTMLElement>('.mode-switch button').forEach((b?: any) => b.onclick = () => setMode(b.dataset.mode));
 document.querySelectorAll<HTMLElement>('.starter').forEach((b?: any) => b.onclick = () => {
     $('prompt').value = b.dataset.prompt;
@@ -4771,6 +4877,7 @@ const MODEL_PROVIDER_PRESETS = [
   { id: 'gemini', name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini' },
   { id: 'gemini-openai', name: 'Google Gemini (OpenAI compatible)', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/', starterModel: { id: 'gemini-flash-latest', name: 'Gemini Flash (latest)' } },
   { id: 'qwen', name: '通义千问 / DashScope', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  { id: 'qwen-token-plan', name: '通义千问 Token Plan（个人版 / 团队版）', baseURL: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' },
   { id: 'xiaomi-mimo', name: '小米 MiMo（按量计费）', baseURL: 'https://api.xiaomimimo.com/v1' },
   { id: 'xiaomi-mimo-token-plan', name: '小米 MiMo Token Plan（中国集群）', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' },
   { id: 'moonshot', name: 'Moonshot / Kimi', baseURL: 'https://api.moonshot.cn/v1' },
@@ -6084,21 +6191,27 @@ function renderExecutionPolicy() {
   const file = el('input'); file.type = 'file'; file.accept = '.json,application/json'; file.hidden = true;
   let defaults: any = null, inputs: any = {}, busy = false;
   const fields = [
-    ['chatBudgetSec', '聊天执行预算（秒）', 30, 7200],
-    ['workflowBudgetSec', '工作流执行预算（秒）', 30, 7200],
-    ['toolMaxRounds', '工具调用最大轮次', 1, 200],
-    ['completionReviews', '收尾检查次数（0 为关闭）', 0, 10],
-    ['researchCorrections', '资料调查纠正次数（0 为关闭）', 0, 10],
+    ['chatBudgetSec', '聊天执行预算', 30, 7200, '秒', '人工等待不计入'],
+    ['workflowBudgetSec', '工作流执行预算', 30, 7200, '秒', '人工等待不计入'],
+    ['toolMaxRounds', '工具调用最大轮次', 1, 10000, '轮', '一次模型处理及其后续工具调用计为 1 轮'],
+    ['fileApplyFollowupBudgetSec', '落盘后自动续接时间', 0, 7200, '秒', '0 沿用原任务；或设 30–7200 秒，人工等待不计入'],
+    ['fileApplyFollowupMaxRounds', '落盘后自动续接工具轮次', 0, 10000, '轮', '0 沿用原任务；或设 1–10000 轮'],
+    ['completionReviews', '收尾检查次数', 0, 10, '次', '0 表示关闭'],
+    ['researchCorrections', '资料调查纠正次数', 0, 10, '次', '0 表示关闭'],
     ['agentInstruction', '自主执行提示词'],
     ['researchInstruction', '资料调查提示词'],
     ['completionInstruction', '收尾检查提示词']
   ];
+  const followupKeys = ['fileApplyFollowupBudgetSec', 'fileApplyFollowupMaxRounds'];
+  const validNumber = (key: string, value: number, min: number, max: number) =>
+    Number.isInteger(value) && value >= min && value <= max &&
+    (key !== 'fileApplyFollowupBudgetSec' || value === 0 || value >= 30);
   const draft = () => {
     const p: any = {version: 1};
-    for (const [key, , min] of fields) {
+    for (const [key, , min, max] of fields) {
       const input = inputs[key];
       if (min != null) {
-        if (!input.checkValidity() || input.value.trim() === '') throw new Error(t('请检查数值范围'));
+        if (!input.checkValidity() || input.value.trim() === '' || !validNumber(key as string, Number(input.value), Number(min), Number(max))) throw new Error(t('请检查数值范围'));
         p[key] = Number(input.value);
       } else p[key] = input.value;
     }
@@ -6106,21 +6219,28 @@ function renderExecutionPolicy() {
   };
   const fill = (p?: any) => {
     form.replaceChildren(); inputs = {};
-    for (const [key, label, min, max] of fields) {
+    for (const [key, label, min, max, unit, description] of fields) {
       const row = el('label', 'execution-policy-field'); row.append(el('span', '', t(label)));
       const input = el(min == null ? 'textarea' : 'input');
       if (min != null) { input.type = 'number'; input.min = min; input.max = max; input.step = 1; input.required = true; }
       else { input.rows = 5; input.maxLength = 12000; }
       input.setAttribute('aria-label', t(label)); input.value = p[key] ?? '';
       input.oninput = () => { status.textContent = t('尚未保存'); };
-      inputs[key] = input; row.append(input); form.append(row);
+      inputs[key] = input; row.append(input);
+      if (min != null) {
+        const hint = el('small', 'execution-policy-hint', t('范围：{0}–{1} {2}；默认：{3} {2}', min, max, t(unit), defaults[key]) + '；' + t(description));
+        hint.id = 'execution-policy-' + key + '-hint';
+        input.setAttribute('aria-describedby', hint.id);
+        row.append(hint);
+      }
+      form.append(row);
     }
   };
   const disabled = (value?: any) => { busy = value; for (const b of [save, reset, download, upload]) b.disabled = value; };
   save.onclick = action(async () => {
     if (busy) return;
     const p = draft(); disabled(true);
-    try { const result = await api('/execution-policy', {method: 'PUT', body: JSON.stringify(p)}); fill(result.policy); status.textContent = t('已保存，新任务生效；运行任务保留原策略，续跑仅刷新本段预算。'); }
+    try { const result = await api('/execution-policy', {method: 'PUT', body: JSON.stringify(p)}); fill(result.policy); status.textContent = t('已保存。新任务生效；运行任务保留原策略，落盘续接恢复时按新配置。'); }
     finally { disabled(false); }
   });
   reset.onclick = () => { if (!defaults || busy) return; fill(defaults); status.textContent = t('默认策略已载入，点击保存后生效。'); };
@@ -6135,9 +6255,10 @@ function renderExecutionPolicy() {
       if (selected.size > 128 * 1024) throw new Error(t('策略文件不得超过 128 KiB'));
       const p = JSON.parse(await selected.text());
       const keys = ['version', ...fields.map((f?: any) => f[0])];
-      if (!p || p.version !== 1 || Object.keys(p).some((k?: any) => !keys.includes(k)) || keys.some((k?: any) => !(k in p))) throw new Error(t('策略格式无效'));
+      if (!p || p.version !== 1 || Object.keys(p).some((k?: any) => !keys.includes(k)) || keys.some((k?: any) => !(k in p) && !followupKeys.includes(k))) throw new Error(t('策略格式无效'));
+      for (const key of followupKeys) if (!(key in p)) p[key] = 0;
       for (const [key, , min, max] of fields) {
-        if (min != null ? (!Number.isInteger(p[key]) || p[key] < min || p[key] > max) : (typeof p[key] !== 'string' || [...p[key]].length > 12000)) throw new Error(t('策略格式无效'));
+        if (min != null ? (!validNumber(key as string, p[key], Number(min), Number(max))) : (typeof p[key] !== 'string' || [...p[key]].length > 12000)) throw new Error(t('策略格式无效'));
       }
       fill(p); status.textContent = t('策略已导入，点击保存后生效。');
     } finally { file.value = ''; }
@@ -6931,10 +7052,10 @@ function refreshStrategyUI() {
       strategyMenuOption('approval', 'manual', t('手动审批'), t('未记住的操作由你确认'), !sessionMode && !enabled, busy),
       strategyMenuOption('approval', 'assisted', t('辅助审批'), t('所有会话立即生效'), !sessionMode && enabled, busy),
       el('div', 'strategy-menu-sep', t('审批 · 仅当前会话')),
-      strategyMenuOption('sessionApproval', 'assisted_auto', t('辅助通过审批'), t('辅助审核后自动处理；未明确通过则自动拒绝'), sessionMode === 'assisted_auto', busy),
-      strategyMenuOption('sessionApproval', 'full_auto', t('全部通过审批'), t('所有审批自动通过，不经过辅助审核'), sessionMode === 'full_auto', busy),
-      strategyMenuOption('sessionApproval', 'assisted_reject', t('审批自动拒绝'), t('可审核时保留审核意见，但一律拒绝，不转人工'), sessionMode === 'assisted_reject', busy),
-      strategyMenuOption('sessionApproval', 'reject_all', t('拒绝所有'), t('立即拒绝所有待审批操作，不调用辅助审核'), sessionMode === 'reject_all', busy),
+      strategyMenuOption('sessionApproval', 'assisted_auto', t('辅助通过审批'), t('由辅助审批正常判断：通过即自动放行，未通过自动拒绝'), sessionMode === 'assisted_auto', busy),
+      strategyMenuOption('sessionApproval', 'full_auto', t('全部通过审批'), t('规则内审批全自动通过，不经辅助审核，不需你再次确认'), sessionMode === 'full_auto', busy),
+      strategyMenuOption('sessionApproval', 'assisted_reject', t('审批自动拒绝'), t('辅助审批照常判断并留痕，但一律拒绝、不执行'), sessionMode === 'assisted_reject', busy),
+      strategyMenuOption('sessionApproval', 'reject_all', t('拒绝所有'), t('规则内的审批全部拒绝，不执行'), sessionMode === 'reject_all', busy),
       el('small', 'strategy-approval-note', t('会话模式不影响其他会话。高风险模式须确认“我熟知并已确认风险”，再通过密码或指纹授权；切换与自动处理写入防篡改审计日志。'))
     );
     if (state.approvalPolicy?.rememberedRules) {
@@ -7415,8 +7536,15 @@ function renderModelList() {
       const endpointLabel = el('label', 'model-provider-field', t('API 地址'));
       const endpoint = el('input'); endpoint.type = 'url'; endpoint.required = true; endpoint.value = provider.baseURL || ''; endpoint.placeholder = 'https://api.example.com/v1';
       endpoint.setAttribute('aria-label', `${provider.name} ${t('API 地址')}`);
-      endpoint.addEventListener('input', () => { provider.baseURL = endpoint.value; });
+      endpoint.addEventListener('input', () => { provider.baseURL = endpoint.value; syncEndpointHint(); });
       endpointLabel.append(endpoint); body.append(endpointLabel);
+      const endpointNote = el('p', 'model-empty-note');
+      function syncEndpointHint() {
+        const isQwenTokenPlan = String(provider.baseURL || '').replace(/\/+$/, '') === 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+        endpointNote.textContent = isQwenTokenPlan ? t('使用 Token Plan 专属 sk-sp- 密钥；可用模型以账号套餐为准。Token Plan、Coding Plan 和按量付费的密钥与 Base URL 不可混用。') : '';
+        endpointNote.hidden = !isQwenTokenPlan;
+      }
+      syncEndpointHint(); body.append(endpointNote);
 
       const reasoningLabel = el('label', 'model-provider-field', t('推理参数格式'));
       const reasoningFormat = el('select');
@@ -8538,8 +8666,22 @@ $('plugin-upload-form').onsubmit = action(async (event?: any) => {
 });
 
 /* ── 工作空间配置（FR-76~80）：点侧栏工作空间卡片弹出；本地/SSH·SFTP、文档、缓存、最近路径 ── */
-const wsState: any = { config: null, browse: { field: '', root: 'workspace', dir: '.' } };
+const wsState: any = { config: null, trust: null, trustBusy: false, browse: { field: '', root: 'workspace', dir: '.' } };
 async function loadWorkspaceConfig() { wsState.config = await api('/workspace-config'); renderWorkspaceSummary(); }
+function renderWorkspaceTrust() {
+  const status = $('ws-trust-status'), button = $('ws-trust-toggle');
+  if (!status || !button) return;
+  const trusted = wsState.trust?.trusted === true;
+  status.textContent = wsState.trust ? (trusted ? t('已信任此工作区身份；项目 allow 可参与自动放行。') : t('尚未信任；项目 allow 不会自动放行。')) : t('正在读取信任状态…');
+  button.textContent = trusted ? t('撤销信任') : t('信任此工作区');
+  button.classList.toggle('primary', !trusted);
+  button.disabled = wsState.trustBusy || !wsState.trust;
+  button.setAttribute('aria-pressed', String(trusted));
+}
+async function loadWorkspaceTrust() {
+  wsState.trust = await api('/workspace/trust');
+  renderWorkspaceTrust();
+}
 function renderWorkspaceSummary() {
   const w = wsState.config?.workspace || {};
   const startupWarning = $('workspace-startup-warning');
@@ -8737,6 +8879,7 @@ async function saveWorkspaceConfig() {
   await persistChatDraft();
   wsState.config = await api('/workspace-config', { method: 'PUT', body: JSON.stringify(collectWsConfig()) });
   renderWorkspaceSummary();
+  await loadWorkspaceTrust();
   fillWorkspaceSheet();
   await refreshConfig();
   renderWorkspaceSummary();
@@ -8765,8 +8908,20 @@ function closeWorkspaceSheet() {
   $('workspace-sheet').classList.remove('open');
   $('settings-backdrop').classList.remove('open');
 }
-$('workspace-config-button').onclick = action(async () => { await loadWorkspaceConfig(); openWorkspaceSheet(); });
+$('workspace-config-button').onclick = action(async () => { await Promise.all([loadWorkspaceConfig(), loadWorkspaceTrust()]); openWorkspaceSheet(); });
 $('workspace-sheet-close').onclick = closeWorkspaceSheet;
+$('ws-trust-toggle').onclick = action(async () => {
+  if (wsState.trustBusy || !wsState.trust) return;
+  const trusted = !wsState.trust.trusted;
+  if (trusted && !window.confirm(t('信任后，此工作区项目权限文件中的 allow 可参与自动放行。deny 与 ask 仍按规则生效。继续？'))) return;
+  wsState.trustBusy = true; renderWorkspaceTrust();
+  try {
+    wsState.trust = await api('/workspace/trust', {method:'PUT', body:JSON.stringify({trusted})});
+    toast(trusted ? t('已信任当前工作区身份') : t('已撤销当前工作区信任'));
+  } finally {
+    wsState.trustBusy = false; renderWorkspaceTrust();
+  }
+});
 $('ws-save').onclick = action(async () => { await saveWorkspaceConfig(); closeWorkspaceSheet(); toast(t("工作空间配置已保存")); });
 $('ws-test').onclick = action(async () => {
   const status = $('ws-test-status');

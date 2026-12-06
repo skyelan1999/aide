@@ -15,9 +15,6 @@ func taskHarnessConfig(task *Task) HarnessConfig {
 	return defaultHarnessConfig()
 }
 func taskToolDenied(task *Task, name string) bool {
-	if name == "spawn_subagent" && task.ParentSessionID != "" {
-		return true
-	}
 	for _, tool := range taskHarnessConfig(task).DenyTools {
 		if tool == name {
 			return true
@@ -25,7 +22,7 @@ func taskToolDenied(task *Task, name string) bool {
 	}
 	if task.AgentToolsSet {
 		for _, tool := range task.AgentTools {
-			if tool == name {
+			if tool == name || (name == "collect_subagent" && tool == "spawn_subagent") {
 				return false
 			}
 		}
@@ -145,19 +142,42 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	if err := shellSandboxPolicy(mode, command, remote, false); err != nil {
 		return err.Error(), false
 	}
+	declarativeRule, declarativeErr := a.evaluateDeclarativePermission(task, "shell", "run_shell", map[string]any{"command": command})
+	if declarativeErr != nil {
+		return declarativeErr.Error(), false
+	}
+	if declarativeRule.Decision == "deny" {
+		return fmt.Sprintf("声明式权限规则 %s（%s）拒绝了 run_shell；命令没有运行。", declarativeRule.ID, declarativeRule.Source), false
+	}
 	pinned, _ := ctx.Value(pinnedPythonRuntimeKey{}).(bool)
 	if pinned && (!strings.HasPrefix(command, "python3 -I -B ") || remote || mode == "danger-full-access") {
 		return "pinned Python requires a direct python3 -I -B script invocation in a restricted local sandbox", false
 	}
+	tier, tierReason := shellApprovalTier(command)
+	provenReadOnly := tier == ApprovalTierReadOnly
+	if provenReadOnly {
+		// Git reads run through a hardened profile so repository configuration
+		// cannot turn a read into code execution.
+		if hardened, hardenedOK := gitReadOnlyCommand(command); hardenedOK {
+			command = hardened
+		}
+	}
 	remembered := false
-	if !pinned && !readOnlyAllowed(command) && task.FileAppliedFrom == "" {
+	if !pinned && !provenReadOnly && task.FileAppliedFrom == "" {
 		var err error
 		remembered, err = a.approveRememberedShell(task, command, approvalPurposeFromContext(ctx))
 		if err != nil {
 			return "审批记录保存失败，命令未运行: " + err.Error(), false
 		}
 	}
-	if pinned || !readOnlyAllowed(command) && !remembered {
+	if !pinned && !remembered && declarativeRule.Decision == "allow" {
+		var err error
+		remembered, err = a.approveDeclarativeShell(task, declarativeRule, command, approvalPurposeFromContext(ctx))
+		if err != nil {
+			return "声明式权限审批记录保存失败，命令未运行: " + err.Error(), false
+		}
+	}
+	if pinned || !provenReadOnly && !remembered {
 		a.mu.Lock()
 		script, checkedCommand := a.followupScriptLocked(task, command)
 		a.mu.Unlock()
@@ -176,12 +196,19 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		if script != nil {
 			reviewCtx = context.WithValue(ctx, reviewedPythonContextKey{}, script)
 		}
-		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)}
+		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "approvalTier": tier.String(), "approvalTierReason": tierReason, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)}
 		if script != nil {
 			question["reviewedEntrySHA256"] = script.SHA256
 			if script.Runtime != nil {
 				question["pinnedPythonRuntime"] = script.Runtime
 			}
+		}
+		if reviewCtx.Value(permissionRequestHookExecutionKey{}) != nil {
+			return "PermissionRequest Hook 自身不能发起新的权限请求；请使用只读 Hook 命令", false
+		}
+		hookArgs, _ := json.Marshal(map[string]any{"command": command, "approvalKind": "shell"})
+		if _, hookErr := a.runHarnessHooksWithInput(reviewCtx, task, "approval", nil, HookPermissionRequest, HarnessHookInput{Tool: "run_shell", ToolArgs: hookArgs, Status: "awaiting_approval"}); hookErr != nil {
+			return "权限请求被 Hook 阻止，命令没有运行: " + hookErr.Error(), false
 		}
 		q, _ := json.Marshal(question)
 		answer := a.awaitUserAnswer(reviewCtx, task, q)
@@ -222,34 +249,97 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	return res, true
 }
 func (a *App) runHarnessHooks(ctx context.Context, task *Task, step string, chain []Message, event, tool string) error {
-	if a.toolDenied(tool) || taskToolDenied(task, tool) {
-		return nil
+	_, err := a.runHarnessHooksWithInput(ctx, task, step, chain, event, HarnessHookInput{Tool: tool})
+	return err
+}
+
+func (a *App) runHarnessHooksWithInput(ctx context.Context, task *Task, step string, chain []Message, event string, input HarnessHookInput) (HarnessHookDirectives, error) {
+	var directives HarnessHookDirectives
+	normalizedEvent, validEvent := normalizeHarnessHookEvent(event)
+	if !validEvent {
+		return directives, fmt.Errorf("未知 Hook 事件 %s", event)
+	}
+	if input.Tool != "" && (a.toolDenied(input.Tool) || taskToolDenied(task, input.Tool)) {
+		return directives, nil
 	}
 	for _, hook := range taskHarnessConfig(task).Hooks {
-		if !hook.Enabled || hook.Event != event || (hook.Tool != "*" && hook.Tool != tool) {
+		hookEvent, ok := normalizeHarnessHookEvent(hook.Event)
+		if !hook.Enabled || !ok || hookEvent != normalizedEvent || (hook.Tool != "*" && hook.Tool != input.Tool) {
 			continue
 		}
 		if task.HookRecoveryRequired {
-			return fmt.Errorf("Hook 结果未知：请先检查外部状态，确认后重试任务；续跑不会重复执行 Hook")
+			return directives, fmt.Errorf("Hook 结果未知：请先检查外部状态，确认后重试任务；续跑不会重复执行 Hook")
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return directives, ctx.Err()
+		}
+		input.Version = 1
+		input.Event = normalizedEvent
+		input.TaskID = task.ID
+		input.Step = step
+		input.WorkspaceID = task.WorkspaceID
+		input.AgentDepth = task.AgentDepth
+		if normalizedEvent == HookUserPromptSubmit {
+			input.Prompt = task.Prompt
+		}
+		a.mu.Lock()
+		if input.SessionID == "" {
+			input.SessionID = task.ChildSessionID
+			if input.SessionID == "" {
+				if session := a.approvalSessionLocked(task); session != nil {
+					input.SessionID = session.ID
+				}
+			}
+		}
+		a.mu.Unlock()
+		payload, err := json.Marshal(input)
+		if err != nil {
+			return directives, fmt.Errorf("Hook 输入编码失败: %w", err)
 		}
 		args, _ := json.Marshal(map[string]string{"command": hook.Command})
 		call := ToolCall{ID: "hook-" + newID()}
 		call.Function.Name = "run_shell"
 		call.Function.Arguments = string(args)
 		if err := a.checkpointExecution(task, step, chain, "tool_dispatch", &call, ""); err != nil {
-			return err
+			return directives, err
 		}
 		a.publishStream(task.ID, streamEvent{Event: "note", Text: "执行 Hook: " + hook.Name})
-		result, ok := a.approvedShell(ctx, task, hook.Command, time.Duration(hook.TimeoutSec)*time.Second)
+		hookCtx := context.WithValue(ctx, shellCommandInputKey{}, string(payload))
+		if normalizedEvent == HookPermissionRequest {
+			hookCtx = context.WithValue(hookCtx, permissionRequestHookExecutionKey{}, true)
+		}
+		result, ok := a.approvedShell(hookCtx, task, hook.Command, time.Duration(hook.TimeoutSec)*time.Second)
 		if err := a.checkpointExecution(task, step, chain, "tool_result", &call, result); err != nil {
-			return err
+			return directives, err
 		}
 		if !ok {
-			return fmt.Errorf("Hook %s 未完成：%s", hook.Name, result)
+			return directives, fmt.Errorf("Hook %s 未完成：%s", hook.Name, result)
+		}
+		output := strings.TrimSpace(result)
+		if strings.HasPrefix(output, "exit code:") {
+			if newline := strings.IndexByte(output, '\n'); newline >= 0 {
+				output = strings.TrimSpace(output[newline+1:])
+			} else {
+				output = ""
+			}
+		}
+		if output == "" || !strings.HasPrefix(output, "{") {
+			continue // Legacy hooks may write ordinary human-readable output.
+		}
+		var decision HarnessHookOutput
+		if err := json.Unmarshal([]byte(output), &decision); err != nil {
+			return directives, fmt.Errorf("Hook %s 返回了无效 JSON: %w", hook.Name, err)
+		}
+		switch decision.Decision {
+		case "", "continue":
+		case "block":
+			return directives, &HarnessHookBlockError{Hook: hook.Name, Reason: strings.TrimSpace(decision.Reason)}
+		default:
+			return directives, fmt.Errorf("Hook %s 返回了不支持的 decision %q", hook.Name, decision.Decision)
+		}
+		if text := strings.TrimSpace(decision.Context); text != "" {
+			directives.Context = append(directives.Context, clip(text, 8000))
 		}
 	}
-	return nil
+	return directives, nil
 }

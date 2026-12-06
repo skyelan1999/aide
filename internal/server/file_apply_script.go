@@ -24,13 +24,34 @@ type reviewedPythonScript struct {
 
 // Use the original run from this exact verified handoff, including when it
 // belongs to a delegated session. A generated follow-up prompt is not consent.
+// Checkpoint resumes retain the same logical follow-up, so walk that persisted
+// ancestry without accepting a different workspace or application source.
 func fileApplyParent(s *Session, child *Task) *Task {
-	if s != nil && child.FileAppliedFrom != "" {
+	if s == nil || child.FileAppliedFrom == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	for current := child; current != nil && !seen[current.ID]; {
+		seen[current.ID] = true
 		for _, p := range s.Runs {
-			if p.ID == child.FileAppliedFrom && p.FileApplyFollowupID == child.ID && p.Applied && p.FileAppliedFrom == "" && p.WorkspaceID == child.WorkspaceID && p.WorkspaceRev == child.WorkspaceRev {
+			if p.ID == current.FileAppliedFrom && p.FileApplyFollowupID == current.ID && p.Applied && p.FileAppliedFrom == "" && p.WorkspaceID == child.WorkspaceID && p.WorkspaceRev == child.WorkspaceRev {
 				return p
 			}
 		}
+		if current.ResumedFrom == "" {
+			break
+		}
+		var previous *Task
+		for _, candidate := range s.Runs {
+			if candidate.ID == current.ResumedFrom {
+				previous = candidate
+				break
+			}
+		}
+		if previous == nil || previous.FileAppliedFrom != child.FileAppliedFrom || previous.WorkspaceID != child.WorkspaceID || previous.WorkspaceRev != child.WorkspaceRev {
+			break
+		}
+		current = previous
 	}
 	return nil
 }

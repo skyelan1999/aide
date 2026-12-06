@@ -202,7 +202,7 @@ func (a *App) agentCompletionReview(task *Task) string {
 		b.WriteString(instruction + "\n")
 	}
 	if pendingFiles {
-		b.WriteString("【文件审批交接自检】本次检查的对象是提案是否已准备好提交独立审批。已有完整候选且下一步依赖落盘时，现在结束本阶段，简述候选与待验证项。审批在响应结束后开始。仅在已发现具体缺项时继续修改；读取旧磁盘版本或轮询待审状态都不能开始审批。\n")
+		b.WriteString("【文件审批交接自检】本次检查的对象是提案是否已准备好提交独立审批。已有完整候选且下一步依赖落盘时，现在结束本阶段，简述候选与待验证项。文件应用审批在响应结束后开始；进入文件应用审批不表示用户总目标已完成。仅在已发现具体缺项时继续修改；读取旧磁盘版本或轮询待审状态都不能开始审批。\n")
 	}
 	b.WriteString("原用户目标（本轮插话仍按前文生效）：" + boundedEvidenceText(task.Prompt, 8000) + "\n")
 	if task.AgentPlan != nil {

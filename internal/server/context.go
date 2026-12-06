@@ -480,6 +480,31 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	if s != nil && s.Kind == assistantSessionKind || a.activePersonaID() == personaXiaomi {
 		markContextEvidenceOpaque(&history[0], task, "assistant_context_unsupported")
 	}
+	if s == nil || s.Kind != assistantSessionKind {
+		content := ""
+		loadErr := ""
+		if task != nil && (task.ProjectInstructionContext != "" || task.ProjectInstructionError != "") {
+			content, loadErr = task.ProjectInstructionContext, task.ProjectInstructionError
+		} else if a.workspaceMode() != "ssh" {
+			sections, err := a.projectInstructionSections([]string{"."})
+			if err != nil {
+				loadErr = err.Error()
+			} else {
+				content = renderProjectInstructions(sections)
+				if task != nil {
+					recordProjectInstructionSources(task, sections)
+				}
+			}
+		}
+		if loadErr != "" {
+			history[0].Content += "\n## 项目指令加载失败\n未采用不完整的项目指令：" + loadErr
+		} else if content != "" {
+			history[0].Content += "\n\n" + content
+		}
+	}
+	if task != nil && len(task.OutputSchema) > 0 {
+		history[0].Content += "\n## 结构化输出契约\n最终回答只输出符合以下 JSON Schema 子集的 JSON，不要添加 Markdown 代码围栏或解释。支持 type、properties、required、items、enum 与 additionalProperties；仍须如实报告工具失败，不得编造字段。\n" + string(task.OutputSchema)
+	}
 	if scheduler := executionSchedulerInstruction(task); scheduler != "" {
 		history[0].Content += "\n" + scheduler
 	}

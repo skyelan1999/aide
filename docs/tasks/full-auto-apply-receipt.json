@@ -1,0 +1,59 @@
+{
+  "id": "full-auto-apply-receipt",
+  "request": "修复全部通过审批自动保存后的重复应用误报",
+  "baseline": "d50af07d9acbc5af8a939ccc8d92d7cf64a95de8",
+  "initial_status": "M cmd/aide/main.go\n M docs/PRD.md\n M docs/architecture.md\n M docs/architecture/execution-policy.md\n M docs/en/security/config-backup.md\n M docs/en/security/tls.md\n M docs/security/config-backup.md\n M docs/security/tls.md\n M docs/user-guide.md\n M internal/execsandbox/sandbox.go\n M internal/execsandbox/sandbox_linux.go\n M internal/execsandbox/sandbox_linux_test.go\n M internal/execsandbox/sandbox_other.go\n M internal/server/approval_intent.go\n M internal/server/assistant_agent.go\n M internal/server/command.go\n M internal/server/config_import_test.go\n M internal/server/context.go\n M internal/server/execution_environments.go\n M internal/server/execution_environments_test.go\n M internal/server/execution_policy.go\n M internal/server/file_git_history.go\n M internal/server/harness_config.go\n M internal/server/harness_runtime.go\n M internal/server/integrity.go\n M internal/server/integrity_binary_test.go\n M internal/server/issue_review_bounds_test.go\n M internal/server/model_led_agent.go\n M internal/server/plugin_routing.go\n M internal/server/provider.go\n M internal/server/provider_error_test.go\n M internal/server/provider_qwen_realtime.go\n M internal/server/server.go\n M internal/server/session_derivation_test.go\n M internal/server/shell_readonly.go\n M internal/server/shell_readonly_test.go\n M internal/server/ssh_session.go\n M internal/server/tls_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/style.css\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n M internal/server/workflow_pause_test.go\n?? docs/agent-core.md\n?? docs/qwen-token-plan.md\n?? docs/system-integration-20261205.md\n?? internal/execsandbox/network_linux.go\n?? internal/server/agent_core_p0_test.go\n?? internal/server/core_events.go\n?? internal/server/core_events_test.go\n?? internal/server/declarative_permissions.go\n?? internal/server/declarative_permissions_test.go\n?? internal/server/headless.go\n?? internal/server/headless_test.go\n?? internal/server/history.go\n?? internal/server/history_test.go\n?? internal/server/hook_protocol.go\n?? internal/server/plugin_schema_budget_test.go\n?? internal/server/project_instructions.go\n?? internal/server/project_instructions_test.go\n?? internal/server/provider_events.go\n?? internal/server/provider_events_test.go\n?? internal/server/structured_output.go\n?? internal/server/subagent_runtime.go\n?? internal/server/task_spec.go\n?? internal/server/task_spec_test.go\n?? internal/server/tool_result.go\n?? internal/server/turn_undo.go\n?? internal/server/turn_undo_test.go\n?? internal/server/web/workspace-diff.css\n?? internal/server/web/workspace-diff.js\n?? internal/server/web/workspace-diff.ts\n?? internal/server/workspace_diff.go\n?? internal/server/workspace_diff_test.go\n?? internal/server/workspace_trust.go\n?? internal/server/workspace_trust_test.go\n?? scripts/workspace-diff.test.cjs",
+  "acceptance": [
+    "同一工作区内，全自动完整落盘后，用旧按钮普通应用可返回现有结果。",
+    "重复请求不得重写文件、覆盖后续编辑、追加批准记录或触发新任务。",
+    "已撤销、审计快照请求和记忆审批请求不得当作成功重放。"
+  ],
+  "scope": [
+    "现有会话的文件应用接口、对应回归测试和说明；保留所有既有工作树改动。",
+    "不调整审批策略、文件版本保护、分块审计或其他会话。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "区分自动落盘成功与旧按钮请求误报。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅普通同工作区请求可读取全自动已完成回执；沿用既有写入限制。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在文件应用加锁后确认完整落盘与审批来源，不触发写入和审核。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Mac 上的应用接口回归及后端构建通过。",
+      "evidence": [
+        "回归对照：禁用新增回执处理时，新测试复现 HTTP 409 任务当前不可应用；修复后同用例 HTTP 200 且保留后续编辑。",
+        "go test ./internal/server -run TestSession(FullAuto|AssistedAuto)|TestGroupedFileAudit|TestFileApplyFollowup -count=1 -v：通过。",
+        "go build ./cmd/aide：通过。未替换当前运行实例。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "用户指南补充已保存提案的回执行为。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "只改验收范围内源码、测试和文档，无关既有改动保留。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "只完成本机源码与后端候选验证，未提交、未推送、未部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅回退本任务新增的回执处理与对应测试、文档，不回退同文件内其他改动。",
+  "handoff": "后端 Go 编译与定向回归通过；当前原生 Aide 未重启，部署新版后再做实际界面验收。"
+}

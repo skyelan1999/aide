@@ -17,7 +17,7 @@
 | TLS 1.2 套件 | 仅 ECDHE 前向保密 + AES-128/256-GCM | 见 `tlsConfig()` |
 | 套件偏好 | 服务端优先 | `PreferServerCipherSuites=true` |
 | 私钥算法 | ECDSA P-256 | 生成快、体积小 |
-| 证书有效期 | 3650 天（10 年） | 仅本机自托管 |
+| 证书有效期 | 397 天 | 仅本机自托管，低于平台 TLS 有效期上限 |
 
 TLS 1.2 白名单套件（全部 AEAD + 前向保密）：
 
