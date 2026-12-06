@@ -1040,8 +1040,16 @@ function adoptSessionIfChanged(s?: any) {
   }
   const next = sessionRevision(s);
   if (next === state.sessionJSON) return false;
+  const priorRuns = state.session?.id === s.id ? state.session?.runs : null;
+  const priorStatuses = new Map((priorRuns || []).map((run: any) => [run.id, run.status]));
+  const statusChanged = (s.runs || []).some((run: any) =>
+    priorStatuses.has(run.id) && priorStatuses.get(run.id) !== run.status);
   state.sessionJSON = next;
   state.session = s;
+  // Detail may learn about completion before the SSE done handler or poll.
+  // Refresh the authoritative full-session summary even if no active run is
+  // left to poll; a detail window alone cannot clear other runs' badges.
+  if (statusChanged) scheduleSessionsRefresh();
   return true;
 }
 function renderLiveTool(runId?: any) {
@@ -1934,32 +1942,58 @@ function confirmSessionApprovalRisk(mode?: any) {
   });
 }
 async function setSessionApprovalMode(mode?: any) {
-  const sessionID = state.session?.id;
-  if (!sessionID || state.approvalModeBusy || currentSessionApprovalMode() === mode) return;
-  let grant = '';
-  if (mode === 'assisted_auto' || mode === 'full_auto') {
-    if (!await confirmSessionApprovalRisk(mode)) return;
-    const auth = await requestMasterAuth({
-      reason: t('授权在当前会话启用{0}', mode === 'full_auto' ? t('全部通过审批') : t('辅助通过审批')),
-      authBody: {approvalSessionId: sessionID, approvalMode: mode},
-    });
-    if (state.session?.id !== sessionID) { toast(t('会话已切换，未更改审批模式')); return; }
-    if (!auth?.approvalGrant) { toast(t('未获得有效审批授权')); return; }
-    grant = auth.approvalGrant;
-  }
-  state.approvalModeBusy = true; syncComposerApproval();
+  let sessionID = state.session?.id;
+  if (state.pendingSessionId || state.submitting || state.approvalModeBusy || currentSessionApprovalMode() === mode) return;
+  const elevated = mode === 'assisted_auto' || mode === 'full_auto';
+  const scope = recoveryScope(), token = state.token, epoch = chatRecoveryEpoch, sequence = sessionSeq.value;
+  const current = () => !lockScreen.locked && scope === recoveryScope() && token === state.token &&
+    epoch === chatRecoveryEpoch && sequence === sessionSeq.value && !state.pendingSessionId && state.session?.id === sessionID;
+  state.approvalModeBusy = true; syncComposerApproval(); updateSendEnabled();
   try {
+    if (elevated && !await confirmSessionApprovalRisk(mode)) return;
+    if (!current()) { toast(t('会话已切换，未更改审批模式')); return; }
+    if (!sessionID) {
+      // Bind one-time approval to a real, empty session, not a global setting
+      // or a client-supplied token for a session that does not exist yet.
+      const choice = sessionModelPreferences(null);
+      const created = await api('/sessions', {method:'POST', body:JSON.stringify({title:t('新会话')})});
+      if (!current()) { toast(t('会话已切换，未更改审批模式')); return; }
+      await window.AideSessionModelSelection?.applyDraft(created, choice);
+      if (!current()) { toast(t('会话已切换，未更改审批模式')); return; }
+      state.session = created;
+      sessionID = created.id;
+      state.sessionJSON = '';
+      // Preserve the live composer (including any edits made while opening
+      // the session); no chat message or run is created by this path.
+      scheduleChatRecovery();
+      refreshChatDraftChoices();
+      renderSession();
+      loadSessions().catch(() => {});
+    }
+    let grant = '';
+    if (elevated) {
+      const auth = await requestMasterAuth({
+        reason: t('授权在当前会话启用{0}', mode === 'full_auto' ? t('全部通过审批') : t('辅助通过审批')),
+        authBody: {approvalSessionId: sessionID, approvalMode: mode},
+      });
+      if (!current()) { toast(t('会话已切换，未更改审批模式')); return; }
+      if (!auth?.approvalGrant) { toast(t('未获得有效审批授权')); return; }
+      grant = auth.approvalGrant;
+    }
     const change = (confirmPending: boolean) => api('/sessions/' + encodeURIComponent(sessionID) + '/approval-mode', {method:'PUT', body:JSON.stringify({mode, grant, riskConfirmation: grant ? '我熟知并已确认风险' : '', confirmPending})});
-    try { await change(false); }
+    let saved;
+    try { saved = await change(false); }
     catch (e: any) {
       if (!sessionApprovalDenies(mode) || e.status !== 409 || e.data?.code !== 'approval_pending_confirmation') throw e;
-      if (state.session?.id !== sessionID || !confirm(t('此模式会自动拒绝当前会话里尚未获批的请求，也适用于之后的审批。已经获批的操作不会撤回，其他会话不变。确定启用吗？'))) return;
-      await change(true);
+      if (!current() || !confirm(t('此模式会自动拒绝当前会话里尚未获批的请求，也适用于之后的审批。已经获批的操作不会撤回，其他会话不变。确定启用吗？'))) return;
+      saved = await change(true);
     }
-    if (state.session?.id !== sessionID) return;
+    if (!current()) return;
+    if (saved?.ok !== true || saved.mode !== mode) throw new Error(t('未获得有效审批授权'));
+    state.session.approvalMode = saved.mode;
     await selectSession(sessionID); schedulePoll();
     toast(t(mode ? '审批模式仅对当前会话生效' : '当前会话已恢复全局审批策略'));
-  } finally { state.approvalModeBusy = false; syncComposerApproval(); }
+  } finally { state.approvalModeBusy = false; syncComposerApproval(); updateSendEnabled(); }
 }
 function syncComposerApproval() { refreshStrategyUI(); }
 async function refreshApprovalPolicy() {
@@ -7146,6 +7180,7 @@ function strategyMenuOption(kind?: any, value?: any, name?: any, desc?: any, sel
   b.setAttribute('aria-checked', String(selected));
   b.append(el('span', 'strategy-option-check', selected ? '✓' : ''), el('span', '', name), el('small', '', desc));
   b.onclick = action(async () => {
+    if (state.approvalModeBusy) return;
     if (kind === 'parallel') { window.AideParallelChat?.set(value); refreshStrategyUI(); return; }
     if (kind === 'approval') {
       await setComposerAutoReview(value === 'assisted');
