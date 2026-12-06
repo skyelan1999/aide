@@ -446,7 +446,11 @@ function sessionRunRenderSignature(run?: any, view: any = {}) {
 
     run.delivery, run.strategy, run.profile, run.autoReview, run.assistantManaged, run.approvalState, run.approvalReviews, run.fileAudit,
     run.pendingQuestion, run.canResume, run.outputLimitRecovery, run.pauseRequested, run.stopRequested, run.attachments, run.steers,
-    run.steps?.map((step?: any) => [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
+    // 运行中的 chat 回答由 live 流式文本承担，步骤正文/推理仍在变化时不应重签，
+    // 否则每秒轮询都会整块重建运行节点，spinner 与思考动画被迫从 0 重启。
+    run.steps?.map((step?: any) => run.mode === 'chat' && ['running','awaiting_clarification'].includes(run.status)
+      ? [step.name, step.status]
+      : [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
     run.files?.map((file?: any) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied, file.historyPending]),
     run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady,
   ];
@@ -972,10 +976,16 @@ function renderLiveAnswer(runId?: any) {
       '<span class="stream-cursor" aria-hidden="true">▍</span>';
   }
   const c = $('conversation');
-  if (state.autoScroll) c.scrollTo({ top: c.scrollHeight, behavior: 'instant' });
+  // 直接赋值 scrollTop 比 scrollTo 少一次参数对象与平滑滚动判断；贴底滚动本身
+  // 会触发布局，回底按钮的测量因此单独限流，避免每帧重复读取 scrollHeight。
+  if (state.autoScroll) c.scrollTop = c.scrollHeight;
   updateJumpBtn();
 }
+let jumpBtnMeasuredAt = 0;
 function updateJumpBtn() {
+  const now = performance.now();
+  if (now - jumpBtnMeasuredAt < 200) return;
+  jumpBtnMeasuredAt = now;
   const c = $('conversation');
   const dist = c.scrollHeight - c.scrollTop - c.clientHeight;
   const nearBottom = dist < 80;
