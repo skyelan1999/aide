@@ -40,6 +40,11 @@ func supportsExpandedOutputRecovery(cfg Settings) bool {
 	if cfg.Model == "deepseek-flash" && cfg.ReasoningEffort == "high" {
 		return true
 	}
+	// 百炼/Token Plan 的 qwen4-max 默认输出上限是 32768（思考与正文共享），
+	// Aide 的 8192 会让一次工具调用或总结就吃满预算；恢复时同样放大到默认上限。
+	if qwenExpandedOutputModel(cfg) {
+		return true
+	}
 	// Token Plan 暴露带日期的 Flash 别名，且不要求显式推理档位就会吃满输出上限。
 	if cfg.Model != "deepseek-v4.1-flash-1017" {
 		return false
@@ -47,6 +52,14 @@ func supportsExpandedOutputRecovery(cfg Settings) bool {
 	u, err := url.Parse(cfg.BaseURL)
 	return err == nil && u.Scheme == "https" && u.User == nil &&
 		strings.EqualFold(u.Hostname(), "token-plan.cn-beijing.maas.aliyuncs.com")
+}
+
+func qwenExpandedOutputModel(cfg Settings) bool {
+	model := strings.ToLower(strings.TrimSpace(cfg.Model))
+	if model != "qwen4-max" && model != "qwen4-max-preview" {
+		return false
+	}
+	return isBailianEndpoint(cfg.BaseURL)
 }
 
 func recoveryMaxTokens(cfg Settings, profile string, budget, window int, messages []Message, tools []any) int {

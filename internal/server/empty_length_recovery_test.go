@@ -438,7 +438,11 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 		if !body.Thinking {
 			effort = "off"
 		}
-		if body.Model != "qwen4-max" || effort != step.effort || len(body.Tools) == 0 || body.MaxTokens != 8192 {
+		wantMax := 8192
+		if step.effort != "high" {
+			wantMax = 32768
+		}
+		if body.Model != "qwen4-max" || effort != step.effort || len(body.Tools) == 0 || body.MaxTokens != wantMax {
 			t.Errorf("request %d model=%s effort=%s tools=%d max=%d", n, body.Model, effort, len(body.Tools), body.MaxTokens)
 		}
 		if n == 5 || n == 6 {
@@ -483,7 +487,7 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.workPath, "fixture.md"), []byte("evidence"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "核对资料", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	task := &Task{ID: newID(), Mode: "chat", Profile: "default", Status: "running", Prompt: "核对资料", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 	registerHarnessFixtureTask(t, a, task)
 	cfg := Settings{BaseURL: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Model: "qwen4-max", ReasoningEffort: "high"}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -508,6 +512,9 @@ func TestBailianFlashRecoveryOutputBudget(t *testing.T) {
 		{"explicit budget", endpoint, "deepseek-v4.1-flash-1017", "default", 16384, 40000, 16384},
 		{"different provider", "https://proxy.example/v1", "deepseek-v4.1-flash-1017", "default", 8192, 40000, 8192},
 		{"different model", endpoint, "mimo-v2.6-flash", "default", 8192, 40000, 8192},
+		{"qwen4 max", endpoint, "qwen4-max", "default", 8192, 40000, 32768},
+		{"qwen4 max context cap", endpoint, "qwen4-max", "default", 8192, 20000, 20000},
+		{"qwen4 max custom", endpoint, "qwen4-max", "custom", 8192, 40000, 8192},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := Settings{BaseURL: tc.base, Model: tc.model}
