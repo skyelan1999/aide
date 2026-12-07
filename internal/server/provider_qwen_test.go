@@ -163,7 +163,7 @@ func TestQwen4MaxThinkingWire(t *testing.T) {
 func TestQwen4MaxHighThinkingReservesAnswerBudget(t *testing.T) {
 	cfg := Settings{BaseURL: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Model: "qwen4-max", ReasoningEffort: "high"}
 	body := buildChatBody(cfg, nil, ProfileParams{MaxTokens: 32768}, nil, false)
-	if body["enable_thinking"] != true || body["thinking_budget"] != 16384 || body["reasoning_effort"] != nil {
-		t.Fatalf("thinking budget must leave half the output for the answer: %#v", body)
+	if body["enable_thinking"] != true || body["thinking_budget"] != 8192 || body["reasoning_effort"] != nil {
+		t.Fatalf("thinking budget must be capped for tool-loop latency and leave output for the answer: %#v", body)
 	}
 }

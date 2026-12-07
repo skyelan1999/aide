@@ -977,11 +977,19 @@ function renderLiveAnswer(runId?: any) {
       '<span class="stream-cursor" aria-hidden="true">▍</span>';
   }
   const c = $('conversation');
+  // 流式 DOM 更新会改变 scrollHeight；浏览器随之发出的 scroll 事件不是用户上翻，
+  // 在事件循环返回前屏蔽跟随状态推导，避免把“正在贴底”误判成“向上阅读”。
+  muteConversationFollow();
   // 直接赋值 scrollTop 比 scrollTo 少一次参数对象与平滑滚动判断；贴底滚动本身
   // 会触发布局，回底按钮的测量因此单独限流，避免每帧重复读取 scrollHeight。
   if (state.autoScroll) c.scrollTop = c.scrollHeight;
   updateJumpBtn();
 }
+// renderSession/renderLiveAnswer 重建或追加 DOM 时，浏览器可能先钳制 scrollTop、
+// 再异步补发 scroll 事件。这个短暂窗口内的位移只能视为布局副作用；真正的上翻意图
+// 仍由 wheel/touch 同步取消跟随，未被屏蔽的 scrollbar/键盘滚动仍按原逻辑处理。
+let conversationFollowMuteUntil = 0;
+function muteConversationFollow() { conversationFollowMuteUntil = Date.now() + 120; }
 function updateJumpBtn() {
   const c = $('conversation');
   const dist = c.scrollHeight - c.scrollTop - c.clientHeight;
@@ -1002,6 +1010,13 @@ function syncConversationFollow() {
   const c = $('conversation');
   const top = c.scrollTop;
   const dist = c.scrollHeight - top - c.clientHeight;
+  if (Date.now() < conversationFollowMuteUntil) {
+    // DOM 高度变化引起的程序性位移不参与用户意图判断；尤其不能在贴底重渲染时
+    // 把 autoScroll 清掉，否则用户明明滑到了底部，下一帧却会停在旧位置。
+    state.conversationLastScrollTop = top;
+    updateJumpBtn();
+    return;
+  }
   if (!state.jumpAnimating) {
     // 只有真正贴底（8px 内）才恢复自动跟随；用户向上滚动即使还在 80px 内也不抢回，
     // 否则每轮轮询都会把视口拉回底部，形成上下漂移。
@@ -2695,6 +2710,7 @@ function renderSession() {
   }
   const conversation = $('conversation');
   const host = $('timeline') as HTMLElement;
+  muteConversationFollow();
   const previousScroll = conversation.scrollTop;
   const previousHeight = conversation.scrollHeight;
   const preserveHistoryScroll = state.historyScroll;
@@ -3062,6 +3078,7 @@ function renderSession() {
   // Keep one stop action visible; a draft restores the send action without ending the run.
   setSendMode(state.busy);
   const c = $('conversation');
+  muteConversationFollow();
   const expandedHistoryDelta = Math.max(0, c.scrollHeight - previousHeight);
   if (isAssistantSess) {
     renderQueueBar();

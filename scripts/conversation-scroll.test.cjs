@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'internal/server/web/app.js'), 'utf8');
-const start = source.indexOf('function updateJumpBtn()');
+const start = source.indexOf('let conversationFollowMuteUntil = 0;');
 const end = source.indexOf("$('jump-bottom')?.addEventListener('click'", start);
 assert(start >= 0 && end > start, 'conversation follow production block must be present');
 
@@ -69,5 +69,26 @@ conversation.scrollTop = 1000;
 conversation.dispatch('scroll');
 assert.equal(state.jumpAnimating, false, 'jump animation finishes at bottom');
 assert.equal(state.autoScroll, true, 'jump-to-bottom retains follow');
+
+// A DOM render can clamp scrollTop upward before the browser asynchronously
+// emits scroll. That synthetic upward movement must not cancel bottom-follow.
+conversation.scrollTop = 1000;
+state.autoScroll = true;
+sandbox.muteConversationFollow();
+conversation.scrollTop = 700;
+conversation.dispatch('scroll');
+assert.equal(state.autoScroll, true, 'programmatic layout scroll cannot disable bottom-follow');
+conversation.dispatch('wheel', { deltaY: -120 });
+assert.equal(state.autoScroll, false, 'wheel intent still wins during the layout-scroll window');
+
+// Once the short render window ends, a genuine scrollbar/keyboard upward scroll
+// retains the original behavior.
+state.autoScroll = true;
+vm.runInContext('conversationFollowMuteUntil = 0', sandbox);
+conversation.scrollTop = 1000;
+conversation.dispatch('scroll');
+conversation.scrollTop = 700;
+conversation.dispatch('scroll');
+assert.equal(state.autoScroll, false, 'unmuted user scrolling still disables follow');
 
 console.log('conversation scroll regression: ok');

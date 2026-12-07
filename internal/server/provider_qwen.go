@@ -56,10 +56,11 @@ func adaptQwenChatBody(cfg Settings, body map[string]any) {
 		case "medium", "high":
 			body["enable_thinking"] = true
 			// qwen4-max 的 reasoning_effort 与 thinking_budget 互斥；effort=high 时默认
-			// 思考预算 131072，会被 max_tokens 截断在“只想不答”。预算足够大时改用
-			// 一半预算做思考，给正文和工具调用留出另一半。
+			// 思考预算 131072，会被 max_tokens 截断在“只想不答”。预算足够大时限制
+			// 思考占比并封顶 8192：工具循环不再需要每轮消耗 16K 思考，正文和工具调用
+			// 仍有至少一半输出预算，避免长任务被无效思考拖慢。
 			if budget, _ := body["max_tokens"].(int); budget >= 16384 {
-				body["thinking_budget"] = min(budget/2, 131072)
+				body["thinking_budget"] = min(budget/2, 8192)
 			} else {
 				body["reasoning_effort"] = "high"
 			}
