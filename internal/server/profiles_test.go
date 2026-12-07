@@ -40,7 +40,7 @@ func TestSystemProfilesImmutability(t *testing.T) {
 }
 
 func TestProfileValidation(t *testing.T) {
-	if maxTokensDefault != 8192 || maxTokensCeiling != 393216 {
+	if maxTokensDefault != 8192 || maxTokensCeiling != 10*1024*1024 {
 		t.Fatalf("unexpected token budgets: default=%d ceiling=%d", maxTokensDefault, maxTokensCeiling)
 	}
 	a := testApp(t)
