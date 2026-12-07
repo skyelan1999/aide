@@ -110,6 +110,12 @@ func (a *App) reflectRepeatedTool(ctx context.Context, cfg Settings, params Prof
 	params.MaxTokens = toolReflectionMaxTokens
 	params.ResponseFormat = "json_object"
 	params.Stop = nil
+	// Qwen4 Max high thinking can consume this deliberately small JSON budget
+	// before emitting any visible content. Reflection needs a bounded decision,
+	// not another long hidden-reasoning pass; keep the executor's settings intact.
+	if cfg.Model == "qwen4-max" || cfg.Model == "qwen4-max-preview" {
+		cfg.ReasoningEffort = "off"
+	}
 	started := time.Now()
 	out, _, usage, _, err := completeStream(ctx, cfg, messages, params, nil, nil, nil, nil)
 	outcome := "completed"

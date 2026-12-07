@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -27,9 +28,10 @@ func TestRepeatedToolTriggersStructuredReflectionAndDivergence(t *testing.T) {
 	normalCalls, reflectionCalls := 0, 0
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Messages  []Message         `json:"messages"`
-			Tools     []json.RawMessage `json:"tools"`
-			MaxTokens int               `json:"max_tokens"`
+			Messages       []Message         `json:"messages"`
+			Tools          []json.RawMessage `json:"tools"`
+			MaxTokens      int               `json:"max_tokens"`
+			EnableThinking *bool             `json:"enable_thinking"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
@@ -39,6 +41,9 @@ func TestRepeatedToolTriggersStructuredReflectionAndDivergence(t *testing.T) {
 			reflectionCalls++
 			if body.MaxTokens != toolReflectionMaxTokens {
 				t.Errorf("reflection max_tokens=%d", body.MaxTokens)
+			}
+			if body.EnableThinking == nil || *body.EnableThinking {
+				t.Errorf("qwen reflection thinking=%v, want explicit off", body.EnableThinking)
 			}
 			last := body.Messages[len(body.Messages)-1].Content
 			if !strings.Contains(last, "重复调用：update_plan") || !strings.Contains(last, "工具记录") {
@@ -65,8 +70,15 @@ func TestRepeatedToolTriggersStructuredReflectionAndDivergence(t *testing.T) {
 		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": msg}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
 	}))
 	defer provider.Close()
+	target, err := url.Parse(provider.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalTransport := http.DefaultTransport
+	http.DefaultTransport = responsesTestTransport{target: target, base: originalTransport}
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
 	task := reflectionTestTask(t, a)
-	out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, []any{updatePlanTool}, task, nil, 0)
+	out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Model: "qwen4-max", ReasoningEffort: "high"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, []any{updatePlanTool}, task, nil, 0)
 	if err != nil || out != "已按新策略完成。" || normalCalls != 5 || reflectionCalls != 1 {
 		t.Fatalf("out=%q normal=%d reflection=%d err=%v", out, normalCalls, reflectionCalls, err)
 	}
