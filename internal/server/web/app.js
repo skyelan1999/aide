@@ -685,6 +685,8 @@ async function selectSession(id) {
         state.liveReasoning = {};
         state.runPhase = {};
         state.streamRetryAt = 0;
+        state.autoScroll = true;
+        state.jumpAnimating = false;
     }
     try {
         // Start the server request before IndexedDB recovery. A slow first draft
@@ -1361,12 +1363,7 @@ function renderLiveAnswer(runId) {
         c.scrollTop = c.scrollHeight;
     updateJumpBtn();
 }
-let jumpBtnMeasuredAt = 0;
 function updateJumpBtn() {
-    const now = performance.now();
-    if (now - jumpBtnMeasuredAt < 200)
-        return;
-    jumpBtnMeasuredAt = now;
     const c = $('conversation');
     const dist = c.scrollHeight - c.scrollTop - c.clientHeight;
     const nearBottom = dist < 80;
@@ -1387,8 +1384,17 @@ function updateJumpBtn() {
 }
 function syncConversationFollow() {
     const c = $('conversation');
-    if (!state.jumpAnimating)
-        state.autoScroll = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+    const top = c.scrollTop;
+    const dist = c.scrollHeight - top - c.clientHeight;
+    if (!state.jumpAnimating) {
+        // 只有真正贴底（8px 内）才恢复自动跟随；用户向上滚动即使还在 80px 内也不抢回，
+        // 否则每轮轮询都会把视口拉回底部，形成上下漂移。
+        if (dist < 8)
+            state.autoScroll = true;
+        else if (top + 1 < (state.conversationLastScrollTop || 0))
+            state.autoScroll = false;
+    }
+    state.conversationLastScrollTop = top;
     updateJumpBtn();
 }
 $('conversation')?.addEventListener('scroll', () => { syncConversationFollow(); loadEarlierHistoryNearTop(); }, { passive: true });
@@ -3629,8 +3635,10 @@ function renderSession() {
     const preserveHistoryScroll = state.historyScroll;
     state.historyScroll = false;
     const nearBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < (isAssistantSess ? 24 : 100);
+    // autoScroll 记录用户的跟随意图：手动上翻后即使仍在阈值内也不贴底，避免每轮重渲染抢滚动位。
+    const stickBottom = nearBottom && state.autoScroll !== false;
     const sameAssistant = isAssistantSess && host.dataset.assistantSession === state.session.id;
-    const anchor = sameAssistant && (!nearBottom || preserveHistoryScroll) ? assistantScrollAnchor(host, conversation) : null;
+    const anchor = sameAssistant && (!stickBottom || preserveHistoryScroll) ? assistantScrollAnchor(host, conversation) : null;
     const nextAssistantRows = [];
     const target = isAssistantSess ? { append: (node) => { nextAssistantRows.push(node); } } : host;
     const previousRuns = new Map([...host.querySelectorAll('article.run[data-run]')]
@@ -4108,14 +4116,14 @@ function renderSession() {
         renderQueueBar();
         const anchorShift = anchor && anchor.node.parentElement === host
             ? anchor.node.getBoundingClientRect().top - c.getBoundingClientRect().top - anchor.offset : 0;
-        const top = !sameAssistant || (nearBottom && !preserveHistoryScroll) ? c.scrollHeight - c.clientHeight
+        const top = !sameAssistant || (stickBottom && !preserveHistoryScroll) ? c.scrollHeight - c.clientHeight
             : anchor?.node.parentElement === host ? c.scrollTop + anchorShift
                 : preserveHistoryScroll ? previousScroll + expandedHistoryDelta : previousScroll;
         if (Math.abs(Math.max(0, top) - c.scrollTop) > 1)
             c.scrollTo({ top, behavior: 'instant' });
     }
     else {
-        c.scrollTo({ top: preserveHistoryScroll ? previousScroll + expandedHistoryDelta : (nearBottom ? c.scrollHeight : previousScroll), behavior: 'instant' });
+        c.scrollTo({ top: preserveHistoryScroll ? previousScroll + expandedHistoryDelta : (stickBottom ? c.scrollHeight : previousScroll), behavior: 'instant' });
         renderQueueBar();
     }
     estimateContext();
