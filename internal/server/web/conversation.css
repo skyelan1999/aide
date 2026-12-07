@@ -1,5 +1,10 @@
 /* One reading surface for streaming and persisted conversation answers. */
 #timeline>.run,#timeline>.assistant-msg{content-visibility:auto;contain-intrinsic-size:auto 720px}
+/* The newest run is the scroll target and may grow to hundreds of tool/stage rows.
+   Keeping it on the 720px offscreen placeholder makes every bottom jump expand the
+   real run afterwards and strand the viewport near its first stages. Older runs
+   retain the rendering optimization; the active reading tail always has real height. */
+#timeline>.run:last-child{content-visibility:visible;contain-intrinsic-size:none}
 #timeline .run{width:100%;min-width:0}
 #timeline :is(.chat-answer,.stage-answer){
   display:flow-root;position:relative;box-sizing:border-box;width:100%;min-width:0;

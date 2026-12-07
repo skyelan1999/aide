@@ -91,4 +91,29 @@ conversation.scrollTop = 700;
 conversation.dispatch('scroll');
 assert.equal(state.autoScroll, false, 'unmuted user scrolling still disables follow');
 
+// Clicking "back to bottom" can start a smooth scroll while the next render
+// arrives. Follow intent must win even though that frame is still far above
+// the bottom; otherwise the render's anchor restoration cancels the jump.
+const renderStart = source.indexOf('function renderSession()');
+const decisionStart = source.indexOf('  const previousScroll = conversation.scrollTop;', renderStart);
+const decisionEnd = source.indexOf('  const sameAssistant =', decisionStart);
+assert(renderStart >= 0 && decisionStart > renderStart && decisionEnd > decisionStart, 'render scroll decision block must be present');
+function stickBottomDuringRender(autoScroll, scrollTop) {
+  const context = {
+    state: { autoScroll, historyScroll: false },
+    conversation: { scrollTop, scrollHeight: 1500, clientHeight: 500 },
+    isAssistantSess: true,
+    result: null,
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(decisionStart, decisionEnd) + '\nresult = stickBottom;', context);
+  return context.result;
+}
+assert.equal(stickBottomDuringRender(true, 0), true, 'render cannot cancel an in-flight return-to-bottom');
+assert.equal(stickBottomDuringRender(false, 0), false, 'explicit upward-reading intent still preserves the anchor');
+
+const conversationCSS = fs.readFileSync(path.join(__dirname, '../internal/server/web/conversation.css'), 'utf8');
+assert.match(conversationCSS, /#timeline>\.run:last-child\{content-visibility:visible;contain-intrinsic-size:none\}/,
+  'the newest run must have a real layout height instead of a 720px offscreen placeholder');
+
 console.log('conversation scroll regression: ok');

@@ -3650,11 +3650,10 @@ function renderSession() {
     const previousHeight = conversation.scrollHeight;
     const preserveHistoryScroll = state.historyScroll;
     state.historyScroll = false;
-    const nearBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < (isAssistantSess ? 24 : 100);
-    const atTrueBottom = conversation.scrollHeight - previousScroll - conversation.clientHeight < 8;
-    // autoScroll 记录用户的跟随意图：手动上翻后即使仍在阈值内也不贴底，避免每轮重渲染抢滚动位；
-    // 但真正滚到最底时必须恢复跟随，否则新输出只会把底边顶走，看起来像又被“跳”回旧位置。
-    const stickBottom = nearBottom && (state.autoScroll !== false || atTrueBottom);
+    // autoScroll 本身就是跟随意图，不能再要求当前帧已经接近底部：点击“回到底部”后的
+    // 平滑动画尚未结束、或流式内容刚撑高容器时，nearBottom 都会暂时为 false；若此时改用
+    // 锚点恢复，就会中断回底动画并把视口固定在旧位置。用户上翻已由 wheel/touch/scroll 清掉意图。
+    const stickBottom = state.autoScroll !== false;
     const sameAssistant = isAssistantSess && host.dataset.assistantSession === state.session.id;
     const anchor = sameAssistant && (!stickBottom || preserveHistoryScroll) ? assistantScrollAnchor(host, conversation) : null;
     const nextAssistantRows = [];
