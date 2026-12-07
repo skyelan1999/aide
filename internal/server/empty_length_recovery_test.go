@@ -416,10 +416,11 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Model     string    `json:"model"`
-			Thinking  bool      `json:"enable_thinking"`
-			Effort    string    `json:"reasoning_effort"`
-			MaxTokens int       `json:"max_tokens"`
+			Model          string `json:"model"`
+			Thinking       bool   `json:"enable_thinking"`
+			Effort         string `json:"reasoning_effort"`
+			ThinkingBudget int    `json:"thinking_budget"`
+			MaxTokens      int    `json:"max_tokens"`
 			Tools     []any     `json:"tools"`
 			Messages  []Message `json:"messages"`
 		}
@@ -437,12 +438,13 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 		effort := body.Effort
 		if !body.Thinking {
 			effort = "off"
+		} else if effort == "" {
+			effort = "high"
+			if body.ThinkingBudget > 0 && body.ThinkingBudget <= 4096 {
+				effort = "low"
+			}
 		}
-		wantMax := 8192
-		if step.effort != "high" {
-			wantMax = 32768
-		}
-		if body.Model != "qwen4-max" || effort != step.effort || len(body.Tools) == 0 || body.MaxTokens != wantMax {
+		if body.Model != "qwen4-max" || effort != step.effort || len(body.Tools) == 0 || body.MaxTokens != 32768 {
 			t.Errorf("request %d model=%s effort=%s tools=%d max=%d", n, body.Model, effort, len(body.Tools), body.MaxTokens)
 		}
 		if n == 5 || n == 6 {
@@ -484,6 +486,7 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 	http.DefaultTransport = responsesTestTransport{target, base}
 	t.Cleanup(func() { http.DefaultTransport = base })
 	a := testApp(t)
+	a.settings.Models = []ModelRef{{ID: "qwen4-max", ContextWindow: 1_000_000}}
 	if err := os.WriteFile(filepath.Join(a.workPath, "fixture.md"), []byte("evidence"), 0600); err != nil {
 		t.Fatal(err)
 	}

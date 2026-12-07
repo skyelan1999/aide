@@ -66,6 +66,10 @@ func recoveryMaxTokens(cfg Settings, profile string, budget, window int, message
 	if !supportsExpandedOutputRecovery(cfg) || profile != "default" || budget != maxTokensDefault {
 		return budget
 	}
+	return expandedOutputBudget(cfg, budget, window, messages, tools)
+}
+
+func expandedOutputBudget(cfg Settings, budget, window int, messages []Message, tools []any) int {
 	// Count the same provider-specific history that will go on the wire.
 	available := window - estimateProviderRequestPromptTokens(cfg, messages, tools)
 	return max(budget, min(4*maxTokensDefault, available))

@@ -3233,6 +3233,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		// Keep the configured budget on ordinary rounds. A retry may use the
 		// unused context space after the original request has already fit.
 		requestParams := params
+		// qwen4-max 在 Token Plan 上的默认输出上限是 32768；默认 profile 的 8192
+		// 会让高思考每轮都撞 length。按默认值放宽一次，后续轮次沿用该预算。
+		if qwenExpandedOutputModel(cfg) && task.Profile == "default" && requestParams.MaxTokens == maxTokensDefault {
+			requestParams.MaxTokens = expandedOutputBudget(cfg, requestParams.MaxTokens, requestWindow, input, tools)
+		}
 		a.mu.Lock()
 		tokenBudget, tokensUsed := task.TokenBudget, task.Usage.Total
 		a.mu.Unlock()
