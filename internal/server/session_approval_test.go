@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -146,6 +147,20 @@ func TestSessionFullAutoFilesUseNormalApplyPath(t *testing.T) {
 	}
 	if len(task.ApprovalReviews) == 0 || task.ApprovalReviews[len(task.ApprovalReviews)-1].Source != "session_full_auto" {
 		t.Fatalf("missing file approval receipt: %+v", task.ApprovalReviews)
+	}
+}
+
+func TestSessionFullAutoFilesApplyOnContinuationRun(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "run-continuation", Status: "awaiting_approval", WorkspaceID: a.wsID(), FileAppliedFrom: "previous-run", Files: []Change{{Path: "continuation.md", Content: "continued"}}}
+	session := &Session{ID: "continuation", ApprovalMode: sessionApprovalFullAuto, Runs: []*Task{task}}
+	a.sessions[session.ID] = session
+	a.reviewPendingFiles(context.Background(), task)
+	if !task.Applied || task.Status != "completed" {
+		t.Fatalf("continuation file proposal was not auto-applied: status=%q applied=%v error=%q", task.Status, task.Applied, task.Error)
+	}
+	if content, err := os.ReadFile(filepath.Join(a.workPath, "continuation.md")); err != nil || string(content) != "continued" {
+		t.Fatalf("unexpected continuation content %q: %v", content, err)
 	}
 }
 

@@ -322,7 +322,7 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 func (a *App) autoApplySessionFiles(task *Task) {
 	a.mu.Lock()
 	session := a.approvalSessionLocked(task)
-	if session == nil || task.FileAudit != nil || task.FileAppliedFrom != "" || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+	if session == nil || task.FileAudit != nil || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_approval" || len(task.Files) == 0 {
 		a.mu.Unlock()
 		return
 	}

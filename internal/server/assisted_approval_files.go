@@ -272,7 +272,9 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		return
 	}
 	sessionMode := a.taskSessionApprovalModeLocked(task)
-	if task.FileAudit != nil || task.FileAppliedFrom != "" && sessionMode != sessionApprovalAssistedAuto {
+	// 续接 run 同样按会话模式处理：全部通过/辅助通过都要自动应用新提案；
+	// FileAppliedFrom 只说明本 run 由上一轮落盘续接而来，不是跳过审批的理由。
+	if task.FileAudit != nil {
 		a.mu.Unlock()
 		return
 	}

@@ -48,7 +48,7 @@ func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string
 	return nil
 }
 
-func TestFileApplyFollowupReadsSavedBytesAndKeepsNewProposalManual(t *testing.T) {
+func TestFileApplyFollowupReadsSavedBytesAndAutoAppliesUnderFullAuto(t *testing.T) {
 	a := testApp(t)
 	provider := newToolProvider(t, []func() (string, []ToolCall){
 		func() (string, []ToolCall) {
@@ -66,15 +66,33 @@ func TestFileApplyFollowupReadsSavedBytesAndKeepsNewProposalManual(t *testing.T)
 	s, task := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
 	a.reviewPendingFiles(context.Background(), task)
 	child := waitFileApplyFollowup(t, a, s, "awaiting_approval")
-	if child.FileAppliedFrom != task.ID || child.AutoReview || child.Applied || len(child.Files) != 1 ||
-		child.Files[0].Path != "report.txt" || child.Files[0].Applied {
+	if child.FileAppliedFrom != task.ID || child.AutoReview || len(child.Files) != 1 ||
+		child.Files[0].Path != "report.txt" {
 		t.Fatalf("unsafe follow-up result: %+v", child)
 	}
 	if b, err := os.ReadFile(filepath.Join(a.workPath, "saved.txt")); err != nil || string(b) != "verified bytes" {
 		t.Fatalf("original patch not applied: %q %v", b, err)
 	}
-	if _, err := os.Stat(filepath.Join(a.workPath, "report.txt")); !os.IsNotExist(err) {
-		t.Fatalf("follow-up proposal auto-applied: %v", err)
+	// 全部通过模式下，续接 run 自己产生的新提案同样走自动应用，不再等人工点按。
+	applied := false
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		a.mu.Lock()
+		cur := a.sessionLocked(s.ID).Runs[1]
+		applied = cur.Applied && len(cur.Files) == 1 && cur.Files[0].Applied
+		a.mu.Unlock()
+		if applied {
+			break
+		}
+	}
+	if !applied {
+		a.mu.Lock()
+		cur := a.sessionLocked(s.ID).Runs[1]
+		state := cur.Status + " | " + cur.ApprovalState + " | " + cur.Error
+		a.mu.Unlock()
+		t.Fatalf("follow-up proposal was not auto-applied under full auto: %s", state)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.workPath, "report.txt")); err != nil || string(b) != "new reviewable proposal" {
+		t.Fatalf("unexpected report content: %q %v", b, err)
 	}
 	foundReceipt, foundRead := false, false
 	for _, messages := range provider.snapshotRequests() {
