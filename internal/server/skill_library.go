@@ -16,6 +16,41 @@ import (
 
 const skillCachePrefix = "/skill-cache"
 
+// SkillLibrarySettings is owned by Aide settings, not a plugin manifest.
+type SkillLibrarySettings struct {
+	Repositories      []string `json:"repositories,omitempty"`
+	CatalogTTLMinutes int      `json:"catalogTTLMinutes,omitempty"`
+}
+
+func normalizeSkillLibrarySettings(in SkillLibrarySettings) (SkillLibrarySettings, error) {
+	if len(in.Repositories) > 4 {
+		return SkillLibrarySettings{}, errors.New("最多配置四个公开 GitHub 技能仓库")
+	}
+	seen := map[string]bool{}
+	repositories := make([]string, 0, len(in.Repositories))
+	for _, repository := range in.Repositories {
+		repository = strings.TrimSpace(repository)
+		if !skillRepoPattern.MatchString(repository) || strings.Contains(repository, "..") {
+			return SkillLibrarySettings{}, errors.New("技能仓库设置需为 owner/repository")
+		}
+		if !seen[strings.ToLower(repository)] {
+			seen[strings.ToLower(repository)] = true
+			repositories = append(repositories, repository)
+		}
+	}
+	if len(repositories) == 0 {
+		repositories = []string{"openai/skills", "anthropics/skills"}
+	}
+	if in.CatalogTTLMinutes == 0 {
+		in.CatalogTTLMinutes = 60
+	}
+	if in.CatalogTTLMinutes < 5 || in.CatalogTTLMinutes > 1440 {
+		return SkillLibrarySettings{}, errors.New("技能目录缓存 TTL 必须为 5–1440 分钟")
+	}
+	in.Repositories = repositories
+	return in, nil
+}
+
 type skillCachedFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
@@ -338,16 +373,18 @@ func (a *App) skillCatalog(ctx context.Context, c *http.Client, repo string, ttl
 	}
 	return items, warnings, nil
 }
-func (a *App) skillPluginEnabledLocked() bool {
-	if toolDeniedIn(a.settings.DisabledTools, "skill_library") {
-		return false
-	}
-	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == "skill" {
-			return p.Enabled
-		}
-	}
-	return false
+func skillLibraryTool() any {
+	return map[string]any{"type": "function", "function": map[string]any{
+		"name": "skill_library", "description": "Aide 原生技能库：搜索已配置的公开 GitHub 技能仓库，查看已安装只读引用，或按精确 URL/仓库路径固定提交并准备引用提案。prepare 只创建待用户确认的提案，不执行第三方脚本。",
+		"parameters": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"installed", "search", "prepare"}}, "query": map[string]any{"type": "string"},
+			"url": map[string]any{"type": "string"}, "repository": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "ref": map[string]any{"type": "string"}, "reason": map[string]any{"type": "string"},
+		}, "required": []string{"action"}},
+	}}
+}
+
+func (a *App) skillLibraryEnabledLocked() bool {
+	return !toolDeniedIn(a.settings.DisabledTools, "skill_library")
 }
 func (a *App) skillProposalCurrentLocked(p ManagementProposal) error {
 	if p.Skill == nil {
@@ -356,8 +393,8 @@ func (a *App) skillProposalCurrentLocked(p ManagementProposal) error {
 	if p.Kind != "references" || p.Action != "upsert" || p.Source == nil || p.Source.Type != "skill" || p.Source.Config.Path != skillCachePrefix+"/"+p.Skill.Key {
 		return errors.New("Skill 引用提案不一致")
 	}
-	if !a.skillPluginEnabledLocked() || p.SkillPluginBase != a.managementBaseLocked("plugins", "skill") {
-		return errors.New("技能插件已变化、停用或工具被禁用，请重新准备")
+	if !a.skillLibraryEnabledLocked() {
+		return errors.New("原生技能库工具已被禁用，请重新启用后再确认")
 	}
 	if a.loadLockStateLocked().Locked {
 		return errors.New("工作台已锁定")
@@ -365,8 +402,8 @@ func (a *App) skillProposalCurrentLocked(p ManagementProposal) error {
 	return a.validateSkillCache(p.Skill)
 }
 func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *Task, forced string) string {
-	if a.pluginOwnerOf("skill_library") != "skill" || a.toolDenied("skill_library") || (task != nil && taskToolDenied(task, "skill_library")) {
-		return "技能库插件未启用或工具被禁用"
+	if a.toolDenied("skill_library") || (task != nil && taskToolDenied(task, "skill_library")) {
+		return "原生技能库工具被禁用"
 	}
 	var in struct {
 		Action     string `json:"action"`
@@ -398,26 +435,13 @@ func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *T
 	allowed := a.managementAllowedLocked(actor, "references")
 	ws, revision := a.wsID(), a.wsRevision
 	base := a.managementBaseLocked("references", "")
-	pluginBase := a.managementBaseLocked("plugins", "skill")
-	repos := []string{"openai/skills", "anthropics/skills"}
+	repos := append([]string(nil), a.settings.SkillLibrary.Repositories...)
+	if len(repos) == 0 {
+		repos = []string{"openai/skills", "anthropics/skills"}
+	}
 	ttl := time.Hour
-	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == "skill" {
-			if raw, ok := p.Settings["repositories"]; ok {
-				b, _ := json.Marshal(raw)
-				var configured []string
-				if json.Unmarshal(b, &configured) != nil {
-					a.mu.Unlock()
-					return "技能仓库设置需为字符串数组"
-				}
-				if len(configured) > 0 {
-					repos = configured
-				}
-			}
-			if raw, ok := p.Settings["catalogTTLMinutes"].(float64); ok && raw >= 5 && raw <= 1440 {
-				ttl = time.Duration(raw) * time.Minute
-			}
-		}
+	if configured := a.settings.SkillLibrary.CatalogTTLMinutes; configured >= 5 && configured <= 1440 {
+		ttl = time.Duration(configured) * time.Minute
 	}
 	if in.Action == "installed" {
 		items := []map[string]any{}
@@ -450,7 +474,7 @@ func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *T
 		return "Skill 请求等待已取消"
 	}
 	a.mu.Lock()
-	ready := ws == a.wsID() && revision == a.wsRevision && a.skillPluginEnabledLocked() && !a.loadLockStateLocked().Locked && (in.Action != "prepare" || (a.managementAllowedLocked(actor, "references") && sandboxMode(a.settings.SandboxMode) != "read-only"))
+	ready := ws == a.wsID() && revision == a.wsRevision && a.skillLibraryEnabledLocked() && !a.loadLockStateLocked().Locked && (in.Action != "prepare" || (a.managementAllowedLocked(actor, "references") && sandboxMode(a.settings.SandboxMode) != "read-only"))
 	a.mu.Unlock()
 	if !ready {
 		return "工作空间、权限或锁定状态已变化"
@@ -477,7 +501,7 @@ func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *T
 			warnings = append(warnings, w...)
 		}
 		a.mu.Lock()
-		current := ws == a.wsID() && revision == a.wsRevision && a.skillPluginEnabledLocked() && !a.loadLockStateLocked().Locked
+		current := ws == a.wsID() && revision == a.wsRevision && a.skillLibraryEnabledLocked() && !a.loadLockStateLocked().Locked
 		a.mu.Unlock()
 		if ctx.Err() != nil || !current {
 			return "Skill 搜索已取消，或工作空间/插件/锁定状态已变化"
@@ -508,7 +532,7 @@ func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *T
 	}
 	// Check generation/permissions before writing even the public private-cache copy.
 	a.mu.Lock()
-	current := ws == a.wsID() && revision == a.wsRevision && a.skillPluginEnabledLocked() && a.managementAllowedLocked(actor, "references") && sandboxMode(a.settings.SandboxMode) != "read-only" && !a.loadLockStateLocked().Locked && base == a.managementBaseLocked("references", "")
+	current := ws == a.wsID() && revision == a.wsRevision && a.skillLibraryEnabledLocked() && a.managementAllowedLocked(actor, "references") && sandboxMode(a.settings.SandboxMode) != "read-only" && !a.loadLockStateLocked().Locked && base == a.managementBaseLocked("references", "")
 	a.mu.Unlock()
 	if !current {
 		return "工作空间、权限或引用已变化，请重新准备"
@@ -529,7 +553,7 @@ func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *T
 		reason = reason[:2000]
 	}
 	reason = "Skill " + l.Repository + "/" + l.Path + " @ " + receipt.Commit + "。" + reason
-	p := ManagementProposal{ID: newID(), Workspace: ws, Revision: revision, Actor: actor, Kind: "references", Action: "upsert", Target: id, Reason: reason, Status: "pending", Created: time.Now().UTC().Format(time.RFC3339Nano), Base: base, SHA256: receipt.Key, Skill: &receipt, SkillPluginBase: pluginBase, Source: &Source{ID: id, Name: receipt.Name, Type: "skill", Enabled: true, Config: SourceConfig{Path: target}}, Files: map[string]string{"SKILL.md": string(files["SKILL.md"]), ".aide-skill.json": skillJSON(receipt)}}
+	p := ManagementProposal{ID: newID(), Workspace: ws, Revision: revision, Actor: actor, Kind: "references", Action: "upsert", Target: id, Reason: reason, Status: "pending", Created: time.Now().UTC().Format(time.RFC3339Nano), Base: base, SHA256: receipt.Key, Skill: &receipt, Source: &Source{ID: id, Name: receipt.Name, Type: "skill", Enabled: true, Config: SourceConfig{Path: target}}, Files: map[string]string{"SKILL.md": string(files["SKILL.md"]), ".aide-skill.json": skillJSON(receipt)}}
 	if _, e = a.appendManagementProposal(p); e != nil {
 		return "Skill 引用提案未生成: " + e.Error()
 	}

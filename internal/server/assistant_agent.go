@@ -116,7 +116,7 @@ func (a *App) assistantAgentTools(allowSilent bool) []any {
 	tools := assistantAgentToolSchemas(allowSilent)
 	tools = append(tools, a.messageAssistantTools()...)
 	tools = append(tools, a.pluginToolSchemasForOwner("plugin-authoring")...)
-	tools = append(tools, a.pluginToolSchemasForOwner("skill")...)
+	tools = append(tools, skillLibraryTool())
 	tools = append(tools, a.pluginToolSchemasForOwner("current-time")...)
 	tools = append(tools, a.pluginToolSchemasForOwner("lunar-calendar")...)
 	tools = append(tools, a.assistantWeatherTools()...)

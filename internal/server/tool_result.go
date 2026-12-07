@@ -17,7 +17,8 @@ func isRetryableToolFailure(message string) bool {
 
 func readOnlyTool(name string) bool {
 	switch name {
-	case "list_files", "read_file", "docx_structure", "semantic_search", "document_search", "list_sources", "search_sessions", "get_session":
+	case "list_files", "read_file", "docx_structure", "semantic_search", "document_search", "list_sources", "search_sessions", "get_session",
+		"goal-status", "todo-list", "plan-review", "feedback-summary", "subagent-report", "workflow-status":
 		return true
 	default:
 		return false
@@ -74,7 +75,8 @@ func toolResultSideEffect(name string) string {
 		return "read"
 	}
 	switch name {
-	case "write_file", "native_edit", "submit_file_proposals", "apply_file_proposals", "run_shell", "spawn_subagent":
+	case "write_file", "native_edit", "submit_file_proposals", "apply_file_proposals", "run_shell", "spawn_subagent",
+		"goal-create", "todo-update", "plan-make", "feedback-capture", "subagent-spawn", "workflow-start":
 		return "write"
 	default:
 		return "unknown"

@@ -175,40 +175,6 @@
       "public": true
     },
     {
-      "id": "environment-guide",
-      "marketVersion": "1.0.0",
-      "package": "packages/environment-guide/1.0.0-1ccef42c7a51.zip",
-      "bytes": 2931,
-      "sha256": "1ccef42c7a51802ff4cb17c33408ffbcbac57e705489094acb0c0f692384dc63",
-      "repository": "skyelan1999/aide-pkg-EnvGuide",
-      "packageSourceCommit": "4103e0e742b0b4da71a5a981ee1aa1250bc0e3d6",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "4103e0e742b0b4da71a5a981ee1aa1250bc0e3d6",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
-      "id": "feedback",
-      "marketVersion": "1.0.0",
-      "package": "packages/feedback/1.0.0-907e5964c7cf.zip",
-      "bytes": 1657,
-      "sha256": "907e5964c7cf42cf302a78735f4b6aad015db0f2c91f10591571e7bf55eb60cc",
-      "repository": "skyelan1999/aide-pkg-feedback",
-      "packageSourceCommit": "8302f3577ea572186e2f940ca10e40e5604cf13b",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "8302f3577ea572186e2f940ca10e40e5604cf13b",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
       "id": "file-preview",
       "marketVersion": "0.1.0",
       "package": "packages/file-preview/0.1.0-f57eb56e0b65.zip",
@@ -218,23 +184,6 @@
       "packageSourceCommit": "d945229598d455d069b1dc377a7fa0ed4c0e6fcf",
       "latestPublicTag": "v0.1.0",
       "latestPublicCommit": "d945229598d455d069b1dc377a7fa0ed4c0e6fcf",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
-      "id": "goal",
-      "marketVersion": "1.0.0",
-      "package": "packages/goal/1.0.0-81bba34cb0b8.zip",
-      "bytes": 1663,
-      "sha256": "81bba34cb0b8d16138749ef0bcaac1e68558148bca969330eab8222943c744c1",
-      "repository": "skyelan1999/aide-pkg-goal",
-      "packageSourceCommit": "72fbb16cd37f115a3843988bc6f31c2a35f05a25",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "9c34d516f14982168b7b8a88e90439f251530d26",
       "checks": {
         "package": "required",
         "hostInstallAndDisclosure": "required",
@@ -342,23 +291,6 @@
       "packageSourceCommit": "4ca8b575fc9534fc9415e9612f0423ce7aae89fe"
     },
     {
-      "id": "plan",
-      "marketVersion": "1.0.0",
-      "package": "packages/plan/1.0.0-c30939a8d166.zip",
-      "bytes": 1653,
-      "sha256": "c30939a8d1662fde2f2c08e811731bf66cf4f750ea076c94c8567315e98cda53",
-      "repository": "skyelan1999/aide-pkg-plan",
-      "packageSourceCommit": "c89648ba468ca0410d30c44b7e592bb37127234a",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "24fd837e659360631b693e1281fbbc3dfefc7681",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
       "id": "plugin-authoring",
       "marketVersion": "1.0.0",
       "package": "packages/plugin-authoring/1.0.0-7e323cb5235e.zip",
@@ -458,23 +390,6 @@
       "public": true
     },
     {
-      "id": "skill",
-      "marketVersion": "1.1.0",
-      "package": "packages/skill/1.1.0-d020157344ef.zip",
-      "bytes": 7294,
-      "sha256": "d020157344ef540cb614ab4cc8c4ce00c935719649eef35664e2c6381fe3bed2",
-      "repository": "skyelan1999/aide-pkg-skill",
-      "packageSourceCommit": "9fbe996c3ede074a3d02ff8de13f321d9f5a22a5",
-      "latestPublicTag": "v1.1.0",
-      "latestPublicCommit": "a39167ae2b67b1e6a47f15bcf1fad9580769adcd",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
       "id": "sqlite",
       "marketVersion": "1.0.3",
       "package": "packages/sqlite/1.0.3-d1c597a93381.zip",
@@ -541,23 +456,6 @@
       "public": true
     },
     {
-      "id": "subagent",
-      "marketVersion": "1.0.0",
-      "package": "packages/subagent/1.0.0-d346c2210467.zip",
-      "bytes": 1673,
-      "sha256": "d346c221046743bc7f508209c0c0d6eb28615b814b96c08b7c3f2fd5be37bcba",
-      "repository": "skyelan1999/aide-pkg-subagent",
-      "packageSourceCommit": "f9584cbfc128007e4ecdfed587cc93f231c776e0",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "f9584cbfc128007e4ecdfed587cc93f231c776e0",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
       "id": "terminal",
       "marketVersion": "1.8.10",
       "package": "packages/terminal/1.8.10-b11565166326.zip",
@@ -571,23 +469,6 @@
       },
       "public": true,
       "packageSourceURL": "https://github.com/skyelan1999/aide-pkg-terminal/tree/v1.8.10"
-    },
-    {
-      "id": "todo",
-      "marketVersion": "1.0.0",
-      "package": "packages/todo/1.0.0-8c85249e4a76.zip",
-      "bytes": 1650,
-      "sha256": "8c85249e4a760279d9e4dbf4e0a51d1d58beb7da12df4633ac749631fe3c2452",
-      "repository": "skyelan1999/aide-pkg-todo",
-      "packageSourceCommit": "cfe72f5d187737893ea3aca44e7f788f92e18d03",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "cfe72f5d187737893ea3aca44e7f788f92e18d03",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
     },
     {
       "id": "tts-tools",
@@ -616,23 +497,6 @@
       "packageSourceCommit": "3935bcde407a85be372909f9fabca697b2da151c",
       "latestPublicTag": "v0.1.1",
       "latestPublicCommit": "60fd2ab172cd251019de0c16236949f2a19f1c13",
-      "checks": {
-        "package": "required",
-        "hostInstallAndDisclosure": "required",
-        "function": "required"
-      },
-      "public": true
-    },
-    {
-      "id": "workflow",
-      "marketVersion": "1.0.0",
-      "package": "packages/workflow/1.0.0-db2fa93c32f2.zip",
-      "bytes": 1657,
-      "sha256": "db2fa93c32f2762cd26cb23774df8888fb87369a0cf6d136a9b6c26532b4f979",
-      "repository": "skyelan1999/aide-pkg-workflow",
-      "packageSourceCommit": "e7b732e79b5e8489d6418bb97456860216000e7b",
-      "latestPublicTag": "v1.0.0",
-      "latestPublicCommit": "e7b732e79b5e8489d6418bb97456860216000e7b",
       "checks": {
         "package": "required",
         "hostInstallAndDisclosure": "required",

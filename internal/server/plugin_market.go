@@ -570,7 +570,7 @@ func (a *App) marketCatalogAPI(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	entries := []map[string]any{}
 	for _, p := range snapshot.Catalog.entries() {
-		if p.ID == "computer-control" || p.ID == retiredOfficePluginID {
+		if p.ID == "computer-control" || p.ID == retiredOfficePluginID || retiredNativeCapabilityPlugin(p.ID) {
 			continue
 		}
 		compatible, reason := marketCompatibleForRuntime(p, version, a.buildRuntimeMode)
@@ -698,6 +698,10 @@ func (a *App) marketSelected(ctx context.Context, id, revision string, download 
 	return s, marketPlugin{}, errors.New("官方目录中没有此插件")
 }
 func (a *App) marketDownload(w http.ResponseWriter, r *http.Request) {
+	if err := retiredNativeCapabilityPluginError(r.PathValue("id")); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	if r.PathValue("id") == retiredOfficePluginID {
 		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return
@@ -734,6 +738,10 @@ func (a *App) marketDownload(w http.ResponseWriter, r *http.Request) {
 	w.Write(raw)
 }
 func (a *App) marketInstall(w http.ResponseWriter, r *http.Request) {
+	if err := retiredNativeCapabilityPluginError(r.PathValue("id")); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	if r.PathValue("id") == retiredOfficePluginID {
 		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return

@@ -119,6 +119,9 @@ func (a *App) loadPlugins() error {
 		return err
 	}
 	for i := range a.pluginRegistry.Plugins {
+		if retiredNativeCapabilityPlugin(a.pluginRegistry.Plugins[i].ID) {
+			continue
+		}
 		if a.pluginRegistry.Plugins[i].ID == retiredOfficePluginID {
 			a.pluginRegistry.Plugins[i].Enabled = false
 		}
@@ -248,7 +251,7 @@ func (a *App) listPlugins(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	items := make([]map[string]any, 0, len(a.pluginRegistry.Plugins))
 	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == "computer-control" || p.ID == retiredOfficePluginID {
+		if p.ID == "computer-control" || p.ID == retiredOfficePluginID || retiredNativeCapabilityPlugin(p.ID) {
 			continue
 		}
 		items = append(items, map[string]any{
@@ -313,6 +316,10 @@ func (a *App) updatePluginSettings(w http.ResponseWriter, r *http.Request) {
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
 	id := r.PathValue("id")
+	if err := retiredNativeCapabilityPluginError(id); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	if id == retiredOfficePluginID {
 		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return
@@ -424,6 +431,10 @@ func (a *App) uploadPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !pluginIDPattern.MatchString(in.ID) {
 		fail(w, 400, errors.New("插件 id 只能含字母、数字、-、_，长度 1–64"))
+		return
+	}
+	if err := retiredNativeCapabilityPluginError(in.ID); err != nil {
+		fail(w, http.StatusGone, err)
 		return
 	}
 	if in.ID == retiredOfficePluginID {
@@ -650,6 +661,10 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	if err := retiredNativeCapabilityPluginError(manifest.ID); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	if manifest.ID == retiredOfficePluginID {
 		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return
@@ -783,6 +798,10 @@ func (a *App) togglePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if err := retiredNativeCapabilityPluginError(id); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	if id == retiredOfficePluginID {
 		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return
@@ -861,6 +880,10 @@ func (a *App) updatePluginAutoStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if err := retiredNativeCapabilityPluginError(id); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := managementGuardLocked(a, r); err != nil {
@@ -894,6 +917,10 @@ func (a *App) deletePlugin(w http.ResponseWriter, r *http.Request) {
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
 	id := r.PathValue("id")
+	if err := retiredNativeCapabilityPluginError(id); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	// a.mu 内只做注册表快速删除与持久化；daemon 停止与 surface 聚合（慢进程）放锁外。
 	a.mu.Lock()
 	if err := managementGuardLocked(a, r); err != nil {
@@ -944,6 +971,9 @@ func (a *App) callPluginTool(pluginID, toolName string, args map[string]any) (an
 }
 
 func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName string, args map[string]any) (value any, callErr error) {
+	if retiredNativeCapabilityPlugin(pluginID) {
+		return nil, errNativeCapabilityPluginRetired
+	}
 	if pluginID == retiredOfficePluginID {
 		return nil, errRetiredOfficePlugin
 	}

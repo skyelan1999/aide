@@ -8878,6 +8878,42 @@ function renderManagedWorktrees() {
     return wrap;
 }
 // Layer editors save validated documents through authenticated APIs.
+function renderSkillLibrarySettings() {
+    const wrap = el('div', 'settings-control');
+    const current = state.config?.skillLibrary || { repositories: ['openai/skills', 'anthropics/skills'], catalogTTLMinutes: 60 };
+    const field = (label, input) => { const line = el('label', 'execution-policy-field'); if (label)
+        line.append(el('span', '', t(label))); line.append(input); return line; };
+    const repos = el('textarea');
+    repos.value = (current.repositories || []).join('\n');
+    repos.rows = 4;
+    repos.placeholder = 'openai/skills\nanthropics/skills';
+    repos.setAttribute('aria-label', t('技能仓库，每行一个 owner/repo'));
+    const ttl = el('input');
+    ttl.type = 'number';
+    ttl.min = '5';
+    ttl.max = '1440';
+    ttl.step = '1';
+    ttl.required = true;
+    ttl.value = String(current.catalogTTLMinutes || 60);
+    ttl.setAttribute('aria-label', t('目录缓存分钟数'));
+    const save = el('button', 'primary', t('保存技能库设置'));
+    save.type = 'button';
+    save.onclick = action(async () => {
+        if (!ttl.checkValidity())
+            throw new Error(t('目录缓存须为 5–1440 分钟的整数'));
+        save.disabled = true;
+        try {
+            await api('/settings', { method: 'PUT', body: JSON.stringify({ skillLibrary: { repositories: repos.value.split(/[\n,]/).map((v) => v.trim()).filter(Boolean), catalogTTLMinutes: Number(ttl.value) }, activeModel: state.config?.activeModel || '' }) });
+            await refreshConfig();
+            toast(t('技能库设置已保存'));
+        }
+        finally {
+            save.disabled = false;
+        }
+    });
+    wrap.append(field('技能仓库', repos), field('目录缓存（分钟）', ttl), field('', save));
+    return wrap;
+}
 function renderHarnessConfig() {
     const wrap = el('div', 'settings-control');
     wrap.append(el('p', 'section-desc', t('配置 Skills、子代理和 Hooks。全局与工作区数组按整组覆盖；保存仅影响新任务。Hooks 使用现有命令审批和沙箱。')));
@@ -8980,6 +9016,7 @@ function renderModelConnectionsControl(control) {
 const controlRenderers = { keybindings: () => { const onCleanup = (unsub) => settingsPanel.refreshers.push({ apply: () => { }, unsub }), wrap = window.AideKeybindings.render({ t, onCleanup }); wrap.append(window.AideDesktopCapture.render({ t, onCleanup })); return wrap; }, 'computer-control': renderComputerControlSettings, 'model-connections': renderModelConnectionsControl, 'recovery-storage': () => window.AideRecoveryManager.render({ t, error: (e) => toast(e.message || String(e)), isActive: () => $('settings-sheet').classList.contains('open') }),
     "knowledge-index-policy": renderKnowledgeIndexPolicy,
     "knowledge-embedding-policy": renderKnowledgeEmbeddingPolicy,
+    "skill-library": renderSkillLibrarySettings,
     "capabilities": () => window.aideCapabilities.render({ api, t, blocked: () => lockScreen.locked || !state.token, active: () => settingsPanel.active === 'accessibility' && settingsPanel.activeChild === 'interface-tests' && $('settings-sheet').classList.contains('open') }),
     "markdown-history": renderMarkdownHistoryControl,
     'workbench-background': () => window.AideBackground.renderSettings({ t }), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'active-usage': () => window.AideUsageAnalytics.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };

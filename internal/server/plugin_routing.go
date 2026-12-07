@@ -218,7 +218,7 @@ func (a *App) routeMatchesWithSchemasLocked(query string, surface pluginRoutingS
 	a.ensurePluginRoutingCatalogLocked()
 	catalog := a.pluginRoutingCatalog.Catalog.entries()
 	for _, p := range catalog {
-		if p.ID == retiredOfficePluginID {
+		if p.ID == retiredOfficePluginID || retiredNativeCapabilityPlugin(p.ID) {
 			continue
 		}
 		if validatePluginRouting(p.Routing) != nil {
@@ -239,7 +239,7 @@ func (a *App) routeMatchesWithSchemasLocked(query string, surface pluginRoutingS
 		items[p.ID] = pluginRouteMatch{ID: p.ID, Name: p.Name, Summary: summary, Score: score, Reasons: reasons, AutoInstallable: ok && p.Distribution != "private" && p.Commerce == nil}
 	}
 	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == retiredOfficePluginID {
+		if p.ID == retiredOfficePluginID || retiredNativeCapabilityPlugin(p.ID) {
 			continue
 		}
 		m := items[p.ID]

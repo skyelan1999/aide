@@ -233,6 +233,13 @@
           "advanced": true
         },
         {
+          "id": "skill-library",
+          "type": "skill-library",
+          "label": "技能库",
+          "note": "原生技能发现、固定提交校验与引用确认。仓库使用 owner/repo 格式，最多 4 个；缓存时间 5–1440 分钟。",
+          "advanced": true
+        },
+        {
           "id": "harness-config",
           "type": "harness-config",
           "label": "扩展机制配置",

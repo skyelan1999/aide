@@ -44,7 +44,7 @@ type ManagementProposal struct {
 	SHA256          string             `json:"sha256,omitempty"`
 	FileBases       map[string]string  `json:"fileBases,omitempty"`
 	Skill           *SkillCacheReceipt `json:"skill,omitempty"`
-	SkillPluginBase string             `json:"skillPluginBase,omitempty"`
+	SkillPluginBase string             `json:"skillPluginBase,omitempty"` // Legacy decode only; native Skill proposals no longer depend on plugin state.
 }
 type managementGuardKey struct{}
 type managementBundleKey struct{}

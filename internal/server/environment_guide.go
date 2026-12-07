@@ -9,18 +9,8 @@ import (
 )
 
 // Called with a.mu held, alongside the canonical context preview/task builder.
-// No network calls or file bodies: only bounded top-level directory metadata.
+// Native, always available, bounded directory metadata; never a plugin gate.
 func (a *App) environmentGuide() string {
-	enabled := false
-	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == "environment-guide" && p.Enabled {
-			enabled = true
-			break
-		}
-	}
-	if !enabled {
-		return ""
-	}
 	type item struct {
 		ID        string   `json:"id"`
 		Name      string   `json:"name"`

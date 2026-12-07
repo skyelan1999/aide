@@ -508,85 +508,6 @@
         }
       },
       {
-        "id": "environment-guide",
-        "kind": "plugin",
-        "name": "环境说明 / Environment guide",
-        "description": "自动向AI提供当前工作目录、顶层文件、辅助资料来源和使用方式；不读取文件正文或自动连接远程来源。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "workspace",
-        "icon": "workspace",
-        "package": "packages/environment-guide/1.0.0-1ccef42c7a51.zip",
-        "sha256": "1ccef42c7a51802ff4cb17c33408ffbcbac57e705489094acb0c0f692384dc63",
-        "bytes": 2931,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [
-          "需要包含 environment-guide 原生上下文构造器的 Aide；独立 ZIP 不包含宿主 Go 实现"
-        ],
-        "permissions": "只读抽样当前工作区与资料目录顶层名称、已启用来源元数据；不读取正文，不自动连接远程来源，不注入来源凭据。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-EnvGuide/tree/4103e0e742b0b4da71a5a981ee1aa1250bc0e3d6",
-        "license": "MIT",
-        "readme": "# EnvGuide · Aide 环境说明\n\n独立仓库名为 `aide-pkg-EnvGuide`，插件 ID 保持 **`environment-guide`**，版本 **1.0.0**，MIT 许可。原始源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/environment-guide)。\n\n## 安装与分发\n\n需要包含环境说明原生上下文构造器的 Aide，以及宿主 Node.js 插件环境；市场基线为 `0.1.17.0 RC2`。本包没有 npm 依赖，也不包含宿主 Go 实现。仅上传 ZIP 不能给缺少该原生能力的旧宿主补上功能。\n\n从 [Release](https://github.com/skyelan1999/aide-pkg-EnvGuide/releases/tag/v1.0.0) 说明中的固定提交链接下载 `aide-pkg-EnvGuide-v1.0.0.zip` 和 `SHA256SUMS`，运行 `sha256sum -c SHA256SUMS` 后在 Aide 插件管理中导入；也可在[官方市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `environment-guide` 或“环境说明”。已有同 ID、同版本无需重复安装。\n\n安装包与市场已有 1.0.0 ZIP 逐字节一致，包含原始 manifest、index.js、README 和 LICENSE。本仓库补充分发说明，不修改旧包。安装 ZIP 和摘要托管在 `packages/v1.0.0/`，Release 提供固定提交链接，不额外上传附件。SHA-256 是完整性校验，不是发布者签名。\n\n此插件不注册 AI 工具；`index.js` 提供服务名和槽位，环境摘要由宿主 Go 构造器按插件启用状态生成。槽位声明不代表通用独立面板已经渲染。下面保留原插件的功能及限制说明。\n\n# 环境说明 / Environment guide\n\n启用后，Go 在每次创建任务的统一上下文构造器中自动加入环境资料；对话和 AI 工作流共用此机制，不需要模型先调用工具。可在插件面板停用。内置能力由 `environment-guide` 插件 ID 启用，`index.js` 声明能力，目录快照由 Go 实现，避免 Node 插件固定 `/workspace` 与当前工作区不一致。\n\n包含：当前工作目录与模式、工作区及参考目录顶层文件名、已启用资料来源名称/类型/权限标记、使用方式。每目录最多检查 64 项、展示 20 项，不递归，不读取正文，隐藏文件及符号链接省略；多来源清单接近 12 KB 时停止补充并标注。快照计入上下文预算并参与请求指纹。\n\nAI 应根据任务简要解释相关环境，不在每个回复重复清单。项目具体用法必须先读取 README 等证据；资料名称、文件名只是非可信数据。普通工作区可使用文件工具进一步查看；其他来源可通过 list_sources、带 source 参数的 list_files/read_file 由 AI 主动读取，也可在辅助资料面板附加文件。远程来源不自动连接；MCP 如实标记为仅登记。读写标记不能覆盖真实挂载权限。不会注入 URL、凭据、用户名或 MCP 启动命令。\n\nEnglish: This built-in plugin automatically adds a bounded environment inventory to the canonical task context. It contains workspace/reference roles, sampled top-level names and enabled source metadata. It does not read file bodies or connect to remote sources. Project-specific instructions require evidence from relevant files. Disable the plugin to stop injection for new tasks; existing request snapshots and running tasks retain their original context.\n",
-        "screenshots": [],
-        "changelog": "1.0.0 以 EnvGuide 独立仓库分发；保留 environment-guide ID、原生注入机制和安装包摘要，原生环境说明回归通过。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "environment-guide",
-            "环境说明 / environment guide",
-            "环境指南",
-            "环境配置",
-            "环境激活"
-          ],
-          "extensions": [],
-          "summary": "自动向AI提供当前工作目录、顶层文件、辅助资料来源和使用方式；不读取文件正文或自动连接远程来源。"
-        }
-      },
-      {
-        "id": "feedback",
-        "kind": "plugin",
-        "name": "反馈",
-        "description": "DSH feedback 能力预设：注册反馈工具与面板声明；当前未实现反馈采集或汇总 handler。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "planning",
-        "icon": "planning",
-        "package": "packages/feedback/1.0.0-907e5964c7cf.zip",
-        "sha256": "907e5964c7cf42cf302a78735f4b6aad015db0f2c91f10591571e7bf55eb60cc",
-        "bytes": 1657,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [],
-        "permissions": "注册任务协调工具；真实任务执行和管理操作沿用 Aide 权限。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-feedback/tree/8302f3577ea572186e2f940ca10e40e5604cf13b",
-        "license": "MIT",
-        "readme": "# Feedback · Aide 反馈能力预设\n\nAide `feedback` 插件的独立分发仓库，版本 **1.0.0**，MIT 许可。原始源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/feedback)。\n\n## 能力与边界\n\n| 工具 | 声明用途 | 当前状态 |\n| --- | --- | --- |\n| `feedback-capture` | 采集反馈条目 | 仅声明，未提供 handler |\n| `feedback-summary` | 汇总反馈要点 | 仅声明，未提供 handler |\n\n插件还注册 `feedback` 服务名和 `feedback-panel` 面板槽位。当前没有独立的反馈存储、采集或汇总实现；Aide v1 宿主收集槽位声明，但不渲染通用 UI 槽位。安装此预设不会新增可执行的反馈工具或独立面板。\n\n## 安装\n\n需要支持插件导入的 Aide，市场兼容基线为 `0.1.17.0 RC2`，以及宿主 Node.js 插件运行环境。没有 npm 依赖。\n\n从 [Release](https://github.com/skyelan1999/aide-pkg-feedback/releases/tag/v1.0.0) 说明中的固定提交链接下载 `aide-pkg-feedback-v1.0.0.zip` 和 `SHA256SUMS`，核对摘要后通过 Aide 插件管理导入；也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `feedback`。\n\n```sh\nsha256sum -c SHA256SUMS\n```\n\n安装 ZIP 与既有市场 1.0.0 包逐字节一致，根目录包含 `index.js`、`manifest.json`、`LICENSE`。保留原版本和运行行为；已有同 ID、同版本的插件无需重复安装。\n\n## 分发与验证\n\n安装 ZIP 与摘要由本仓库的 `packages/v1.0.0/` 目录托管，Release 说明提供固定提交的下载链接；它们不是额外上传的 Release 附件。市场分发相同字节的安装包。\n\n发布前检查 Node 语法、ZIP 完整性与 SHA-256，并使用 Aide 宿主校验入口和加载 surface，确认两个工具均不可执行。成功加载不等于反馈管理功能验收通过。\n\n此预设自身不读取文件、不执行命令、不连接网络。Node 插件机制不是权限沙箱；SHA-256 用于完整性校验，不是发布者签名。\n",
-        "screenshots": [],
-        "changelog": "1.0.0 独立仓库分发；保留原预设、安装包字节及摘要，补充能力边界说明。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "feedback",
-            "反馈"
-          ],
-          "extensions": [],
-          "summary": "DSH feedback 能力预设：注册反馈工具与面板声明；当前未实现反馈采集或汇总 handler。"
-        }
-      },
-      {
         "id": "file-preview",
         "kind": "plugin",
         "name": "File Preview · 文件预览",
@@ -658,43 +579,6 @@
             ".txt"
           ],
           "summary": "Read-only background document page/crop images for visual review; separate Docker renderer and plugin-tool-images-v1 host required. Office uses conversion print layout."
-        }
-      },
-      {
-        "id": "goal",
-        "kind": "plugin",
-        "name": "目标",
-        "description": "DSH goal 能力预设：注册目标工具与面板声明；当前未实现目标管理 handler。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "planning",
-        "icon": "planning",
-        "package": "packages/goal/1.0.0-81bba34cb0b8.zip",
-        "sha256": "81bba34cb0b8d16138749ef0bcaac1e68558148bca969330eab8222943c744c1",
-        "bytes": 1663,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [],
-        "permissions": "注册任务协调工具；真实任务执行和管理操作沿用 Aide 权限。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-goal/tree/72fbb16cd37f115a3843988bc6f31c2a35f05a25",
-        "license": "MIT",
-        "readme": "# Goal · Aide 目标能力预设\n\nAide 的 `goal` 插件独立分发仓库，版本 **1.0.0**。MIT 许可证。\n\n本版本保持原有预设内容不变，来自\n[`skyelan1999/aide` 的 `f795a240`](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/goal)。\n\n## 当前能力与边界\n\n插件向 Aide 注册 `goal` 服务名、`goal-panel` 面板槽位，以及以下工具声明：\n\n| 工具 | 声明用途 | 当前状态 |\n| --- | --- | --- |\n| `goal-create` | 创建并跟踪长程目标 | 仅声明，未提供 handler |\n| `goal-status` | 查询目标阶段状态 | 仅声明，未提供 handler |\n\n本插件没有独立的目标存储、创建或状态查询实现。Aide v1 插件宿主收集这些声明，但不渲染通用 UI 槽位；安装此包不会新增可执行的目标管理工具或独立面板。\n\n## 安装\n\n需要支持插件导入的 Aide，市场兼容基线为 `0.1.17.0 RC2`，以及宿主 Node.js 插件运行环境。没有 npm 依赖。\n\n从 [Release](https://github.com/skyelan1999/aide-pkg-goal/releases/tag/v1.0.0) 下载 `aide-pkg-goal-v1.0.0.zip` 和 `SHA256SUMS`，核对摘要后，在 Aide 插件管理中上传 ZIP。也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `goal`。\n\n```sh\nsha256sum -c SHA256SUMS\n```\n\n已有同 ID、同版本插件时无需重复导入。独立发布没有改变原包版本或运行行为，也不会给已安装的 1.0.0 强制提供升级。\n\n## 包内容与验证\n\n安装 ZIP 根目录包含 `manifest.json`、`index.js`、`LICENSE`，与市场已有 1.0.0 安装包逐字节一致。发布附带的 SHA-256 用于完整性校验，不是发布者签名。\n\n开发时可以运行 `node --check index.js`；发布时还应使用 Aide 的 `internal/server/plugin_host.js` 执行独立入口校验和 surface 加载，确认两个工具仍标记为不可执行。不得把成功加载写成目标管理功能验收通过。\n\n## 权限\n\n此预设自身不读取项目文件、不执行命令、不连接网络。Node 插件运行于可信宿主环境，不能把宿主插件机制视为权限沙箱。不要将密钥或用户设置打包进仓库或安装 ZIP。\n\n## 安装包分发\n\n本次发行的安装 ZIP 与 `SHA256SUMS` 保存在仓库的 `packages/v1.0.0/` 目录。Release 说明提供固定提交的下载链接，市场分发相同字节的包。它们是仓库托管文件，不是 GitHub Release 附件；现有集成不支持附件上传域名的认证。\n",
-        "screenshots": [],
-        "changelog": "1.0.0 独立仓库分发；保留原预设代码与安装包摘要，补充能力边界说明。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "goal",
-            "目标"
-          ],
-          "extensions": [],
-          "summary": "DSH goal 能力预设：注册目标工具与面板声明；当前未实现目标管理 handler。"
         }
       },
       {
@@ -987,43 +871,6 @@
             "provider-support-usd-v1",
             "provider-browser-balance-v1"
           ]
-        }
-      },
-      {
-        "id": "plan",
-        "kind": "plugin",
-        "name": "计划",
-        "description": "DSH plan 能力预设：注册计划工具与面板声明；当前未实现计划生成或审查 handler。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "planning",
-        "icon": "planning",
-        "package": "packages/plan/1.0.0-c30939a8d166.zip",
-        "sha256": "c30939a8d1662fde2f2c08e811731bf66cf4f750ea076c94c8567315e98cda53",
-        "bytes": 1653,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [],
-        "permissions": "注册任务协调工具；真实任务执行和管理操作沿用 Aide 权限。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-plan/tree/c89648ba468ca0410d30c44b7e592bb37127234a",
-        "license": "MIT",
-        "readme": "# Plan · Aide 计划能力预设\n\nAide `plan` 插件的独立分发仓库，版本 **1.0.0**，MIT 许可。原始源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/plan)。\n\n## 能力与边界\n\n| 工具 | 声明用途 | 当前状态 |\n| --- | --- | --- |\n| `plan-make` | 生成分步实施计划 | 仅声明，未提供 handler |\n| `plan-review` | 审查计划完整性 | 仅声明，未提供 handler |\n\n插件还注册 `plan` 服务名和 `plan-panel` 面板槽位。当前没有独立计划生成、审查或持久化实现；Aide v1 宿主收集槽位声明，但不渲染通用 UI 槽位。安装此预设不会新增可执行的计划工具或独立面板。\n\n## 安装\n\n需要支持插件导入的 Aide，市场兼容基线为 `0.1.17.0 RC2`，以及宿主 Node.js 插件运行环境。没有 npm 依赖。\n\n在 [Release](https://github.com/skyelan1999/aide-pkg-plan/releases/tag/v1.0.0) 下载 `aide-pkg-plan-v1.0.0.zip` 和 `SHA256SUMS`，核对摘要后在 Aide 插件管理中上传 ZIP；也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `plan`。\n\n```sh\nsha256sum -c SHA256SUMS\n```\n\n安装 ZIP 与现有市场 1.0.0 包逐字节一致，根目录包含 `index.js`、`manifest.json`、`LICENSE`。保留原版本和运行行为，不强制升级已安装的同版本插件。\n\n## 验证与权限\n\n发布前验证 Node 语法、ZIP 完整性与 SHA-256，并使用 Aide 的 `internal/server/plugin_host.js` 校验入口和加载 surface，确认两个工具均标记为不可执行。成功加载不等于计划管理功能验收通过。\n\n此预设自身不读取文件、不执行命令、不连接网络。Node 插件机制运行在可信宿主环境，不是权限沙箱。SHA-256 用于完整性校验，不是发布者签名。\n\n## 安装包分发\n\n本次发行的安装 ZIP 与 `SHA256SUMS` 保存在仓库的 `packages/v1.0.0/` 目录。Release 说明提供固定提交的下载链接，市场分发相同字节的包。它们是仓库托管文件，不是 GitHub Release 附件；现有集成不支持附件上传域名的认证。\n",
-        "screenshots": [],
-        "changelog": "1.0.0 独立仓库分发；保留原预设、安装包字节及摘要，补充能力边界说明。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "plan",
-            "计划"
-          ],
-          "extensions": [],
-          "summary": "DSH plan 能力预设：注册计划工具与面板声明；当前未实现计划生成或审查 handler。"
         }
       },
       {
@@ -1352,48 +1199,6 @@
         }
       },
       {
-        "id": "skill",
-        "kind": "plugin",
-        "name": "技能库 / Skill Library",
-        "description": "按任务寻找公开 GitHub Skill，校验缓存并准备为只读引用；保留原有引用权限和管理确认。",
-        "version": "1.1.0",
-        "author": "Aide",
-        "category": "creation",
-        "icon": "creation",
-        "package": "packages/skill/1.1.0-d020157344ef.zip",
-        "sha256": "d020157344ef540cb614ab4cc8c4ce00c935719649eef35664e2c6381fe3bed2",
-        "bytes": 7294,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [
-          "需要包含 skill_library 原生执行器的 Aide 源码构建（192b80f3 及后续）；旧版仅上传 ZIP 不足以启用"
-        ],
-        "permissions": "可向 Aide 提交文件、命令或引用管理提案；相关操作沿用现有授权。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [
-          "skill-library-v1"
-        ],
-        "source": "https://github.com/skyelan1999/aide-pkg-skill/tree/9fbe996c3ede074a3d02ff8de13f321d9f5a22a5",
-        "license": "MIT",
-        "readme": "# 技能库 / Skill Library 1.1.0\n\n本仓库独立分发 Aide 已有的 `skill` 1.1.0 插件，MIT 许可。源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/skill)，保留原 `index.js` 与 `manifest.json`。\n\n安装包通过 [GitHub Release](https://github.com/skyelan1999/aide-pkg-skill/releases/tag/v1.1.0) 分发 `aide-pkg-skill-v1.1.0.zip` 和 `SHA256SUMS`；也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `skill`。通过发行说明中的链接下载两份文件后运行 `sha256sum -c SHA256SUMS`，再在 Aide 插件管理中安装或升级。已有相同 ID、相同版本的插件无需重复安装。\n\nRelease 沿用市场已有的不可变 1.1.0 ZIP，字节内容和摘要不变，包含历史 README 与打包辅助文件；本仓库补充的分发说明不修改该安装包。下文的源码打包命令在 **Aide 主仓库**中执行。本仓库不包含 Aide 的 Go 原生执行器，不能单独运行，也不能通过仅上传 ZIP 为旧 Aide 增加原生接口。\n\n为 Aide 的当前任务寻找公开 GitHub Agent Skills，将完整技能目录校验并缓存在 Aide 自身数据目录，确认后登记为只读 Skill 引用。升级原来的 `skill` 占位插件，保留原 surface 名称；真正可调用的工具是 `skill_library`。\n\n## 安装和使用\n\n1. **先使用包含 Skill Library 原生执行器的 Aide 构建**，再在插件面板上传本插件 ZIP，或升级已有的官方 `skill` 插件。已有同 ID 插件应走既有升级流程（也可用插件工坊 prepare 升级该包），不要重复导入覆盖；升级会保留原设置和启停状态。仅上传此 ZIP 不能给旧版本 Aide 增加原生接口；旧宿主会明确报错，不能用 shell 修改 sources.json 绕过。\n2. 主设置 → AI 管理权限，开启需要使用者的「Aide 对引用的管理」或「助理对引用的管理」。搜索公开目录不需要此管理权限，准备/登记引用需要。安装或升级插件本身另受插件管理规则约束。\n3. 对 Aide 说「寻找适合生成 PDF 报告的 skill，准备放入引用」。插件工具说明引导模型按任务先搜索，再选择候选准备；不是在后台持续扫描全网，也不是保证每个模型都会自动调用。\n4. 在输入框上方审阅管理提案的 SKILL.md、来源、提交、文件清单和摘要并确认。确认前只有公开内容缓存，**引用尚未登记**；新引用默认只读。确认后可用 `read_file(source=引用ID, path=\"SKILL.md\")` 读取，其他资源按相对路径读取。\n\n```json\n{\"action\":\"search\",\"query\":\"制作 PDF 文档 report\"}\n```\n\n```json\n{\"action\":\"prepare\",\"repository\":\"openai/skills\",\"path\":\"skills/.curated/pdf\",\"ref\":\"main\",\"reason\":\"为当前报告任务准备 PDF 工作流程\"}\n```\n\n也可用 `{\"action\":\"prepare\",\"url\":\"https://github.com/owner/repo/tree/commit/skill-directory\"}` 或指向 SKILL.md 的 blob/raw 链接；repository/path/ref 与 url 二选一。带斜杠的分支名请用分开的 `ref` 参数，不用有歧义的 tree URL。`installed` 仅列出当前工作空间可见且启用的 Skill 引用。\n\n## 来源、缓存与限制\n\n- 默认检索 `openai/skills` 和 `anthropics/skills`。插件设置支持最多四个 `owner/repository`，以及 5–1440 分钟的目录缓存（默认 60 分钟）。仓库和模型参数不能包含 API Key；只支持无凭据的公开 GitHub。\n- 名称、路径、说明按关键词排序，含常用中英关键词映射；中文专业描述可同时提供英文关键词。不是向量语义搜索，也不会伪造不存在的结果。每仓库最多索引128个有效技能，完整性和网络问题会返回警告；其他技能可直接提供链接。\n- 下载先固定一次提交，再校验每个 Git blob SHA-1 和缓存文件 SHA-256。只下载所选技能目录及根许可证/NOTICE，保留目录内的 scripts、references 和二进制 assets。SKILL.md 至少需要 name、description frontmatter；读取常见普通、引号与块标量，不是完整 YAML 验证器。为兼容现有目录，说明超过标准1024字符但在4096以内时保留原文，检索摘要截断并提示。\n- 缓存位于 `AIDE_DATA/cache/skills/installed/<内容摘要>`（Docker 常为 `/data/cache/skills/...`）；引用显示虚拟路径 `/skill-cache/<内容摘要>`。**不依赖宿主用户名、网卡、工作空间目录或 Codex 配置**。Docker 对应持久目录通常是 `.aide-data/storage/data/cache/skills/`，清理 Docker 构建缓存不会删除它。\n- 缓存不可变版本复用，重复确认同一已登记版本返回 `already_installed`；更新创建新版本，不覆盖旧版。外部编辑/新增文件会导致完整性检查失败，不能用重新安装悄悄覆盖。被隐藏或停用的同名技能引用不会被本工具重新打开；已有读写/可见锁在更新时保留。\n- 单技能最多128个文件、单文件4MiB、总计8MiB；SKILL.md 256KiB，至多64个缓存版本。缓存满后明确报错，不自动删仍可能被引用的文件。取消、拒绝提案后的缓存可留作复用，清理前应先检查是否仍被引用。\n- 拒绝符号链接、子模块、目录穿越、保留名和不完整的大型目录。网络只访问 GitHub API 和原始文件 HTTPS 主机，复用 Aide 的连接/DNS检查，不发送本机认证信息。目录缓存可在网络失败时返回旧结果并标注，准备安装仍需重新核对上游。\n- 下载不代表安全审计。第三方内容属于不可信资料，不能替代用户指令、扩大工具权限或自动解锁引用。**不执行脚本、不安装依赖、不启动 daemon**；使用技能中的代码仍走既有工具与审批。\n- Aide 和小秘共用这个原生工具，各按自己的引用管理权限判断。管理提案必须由人确认，助理自动审批不代替它。工作空间切换、权限撤销、插件升级/停用、工具禁用、锁屏或缓存变化后，旧提案不可继续应用。\n\n## 打包\n\n在仓库根运行 `python3 plugins/skill/package.py`。输出到忽略的 `.agent-state/packages/aide-pkg-skill-v1.1.0.zip`，包含 manifest.json、index.js、README.md 和 Aide 的 LICENSE；不携带用户设置、令牌、缓存或注册表。脚本先执行 Node 语法检查和 Aide 宿主形态验证。\n\n格式依据：[Agent Skills specification](https://agentskills.io/specification)、[OpenAI catalog](https://github.com/openai/skills)、[Anthropic catalog](https://github.com/anthropics/skills)。公开仓库中的不同技能可能采用不同许可；以下载保存的上游许可为准。\n\n## 安装包分发\n\n本次发行的安装 ZIP 与 `SHA256SUMS` 保存在仓库的 `packages/v1.1.0/` 目录。Release 说明提供固定提交的下载链接，市场分发相同字节的包。它们是仓库托管文件，不是 GitHub Release 附件；现有集成不支持附件上传域名的认证。\n",
-        "screenshots": [],
-        "changelog": "1.1.0 独立仓库分发；保留原工具、安装包字节和摘要，仍需 Aide 原生 Skill Library 执行器。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "skill",
-            "技能库 / skill library",
-            "技能"
-          ],
-          "extensions": [],
-          "summary": "按任务寻找公开 GitHub Skill，校验缓存并准备为只读引用；保留原有引用权限和管理确认。"
-        }
-      },
-      {
         "id": "sqlite",
         "kind": "plugin",
         "name": "SQLite 数据库",
@@ -1532,43 +1337,6 @@
         }
       },
       {
-        "id": "subagent",
-        "kind": "plugin",
-        "name": "子代理",
-        "description": "DSH subagent 能力预设：注册子代理工具与面板声明；当前未实现子代理调度或结果回收 handler。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "planning",
-        "icon": "planning",
-        "package": "packages/subagent/1.0.0-d346c2210467.zip",
-        "sha256": "d346c221046743bc7f508209c0c0d6eb28615b814b96c08b7c3f2fd5be37bcba",
-        "bytes": 1673,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [],
-        "permissions": "注册任务协调工具；真实任务执行和管理操作沿用 Aide 权限。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-subagent/tree/f9584cbfc128007e4ecdfed587cc93f231c776e0",
-        "license": "MIT",
-        "readme": "# Subagent · Aide 子代理能力预设\n\nAide `subagent` 插件的独立分发仓库，版本 **1.0.0**，MIT 许可。原始源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/subagent)。\n\n## 能力与边界\n\n| 工具 | 声明用途 | 当前状态 |\n| --- | --- | --- |\n| `subagent-spawn` | 派生子代理执行独立任务 | 仅声明，未提供 handler |\n| `subagent-report` | 回收子代理结果 | 仅声明，未提供 handler |\n\n插件还注册 `subagent` 服务名和 `subagent-panel` 面板槽位。当前没有独立的子代理调度、执行或结果回收实现；Aide v1 宿主收集槽位声明，但不渲染通用 UI 槽位。安装此预设不会新增可执行的子代理工具或独立面板。\n\n## 安装\n\n需要支持插件导入的 Aide，市场兼容基线为 `0.1.17.0 RC2`，以及宿主 Node.js 插件运行环境。没有 npm 依赖。\n\n从 [Release](https://github.com/skyelan1999/aide-pkg-subagent/releases/tag/v1.0.0) 说明中的固定提交链接下载 `aide-pkg-subagent-v1.0.0.zip` 和 `SHA256SUMS`，核对摘要后通过 Aide 插件管理导入；也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `subagent`。\n\n```sh\nsha256sum -c SHA256SUMS\n```\n\n安装 ZIP 与既有市场 1.0.0 包逐字节一致，根目录包含 `index.js`、`manifest.json`、`LICENSE`。保留原版本和运行行为；已有同 ID、同版本的插件无需重复安装。\n\n## 分发与验证\n\n安装 ZIP 与摘要由本仓库的 `packages/v1.0.0/` 目录托管，Release 说明提供固定提交的下载链接；它们不是额外上传的 Release 附件。市场分发相同字节的安装包。\n\n发布前检查 Node 语法、ZIP 完整性与 SHA-256，并使用 Aide 宿主校验入口和加载 surface，确认两个工具均不可执行。成功加载不等于子代理调度功能验收通过。\n\n此预设自身不读取文件、不执行命令、不连接网络。Node 插件机制不是权限沙箱；SHA-256 用于完整性校验，不是发布者签名。\n",
-        "screenshots": [],
-        "changelog": "1.0.0 独立仓库分发；保留原预设、安装包字节及摘要，补充能力边界说明。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "subagent",
-            "子代理"
-          ],
-          "extensions": [],
-          "summary": "DSH subagent 能力预设：注册子代理工具与面板声明；当前未实现子代理调度或结果回收 handler。"
-        }
-      },
-      {
         "id": "terminal",
         "kind": "plugin",
         "name": "设备终端工作台",
@@ -1646,44 +1414,6 @@
           ],
           "extensions": [],
           "summary": "设备终端、TLS 中继、SSH 图形窗口、X11 截图和录像。Aide 可按时间顺序读取关键帧。"
-        }
-      },
-      {
-        "id": "todo",
-        "kind": "plugin",
-        "name": "任务清单",
-        "description": "DSH todo 能力预设：注册任务清单工具与面板声明；当前未实现任务查询或状态更新 handler。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "planning",
-        "icon": "planning",
-        "package": "packages/todo/1.0.0-8c85249e4a76.zip",
-        "sha256": "8c85249e4a760279d9e4dbf4e0a51d1d58beb7da12df4633ac749631fe3c2452",
-        "bytes": 1650,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [],
-        "permissions": "注册任务协调工具；真实任务执行和管理操作沿用 Aide 权限。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-todo/tree/cfe72f5d187737893ea3aca44e7f788f92e18d03",
-        "license": "MIT",
-        "readme": "# Todo · Aide 任务清单能力预设\n\nAide `todo` 插件的独立分发仓库，版本 **1.0.0**，MIT 许可。原始源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/todo)。\n\n## 能力与边界\n\n| 工具 | 声明用途 | 当前状态 |\n| --- | --- | --- |\n| `todo-list` | 列出当前任务清单 | 仅声明，未提供 handler |\n| `todo-update` | 更新任务状态 | 仅声明，未提供 handler |\n\n插件还注册 `todo` 服务名和 `todo-panel` 面板槽位。当前没有独立的任务存储、列表查询或状态更新实现；Aide v1 宿主收集槽位声明，但不渲染通用 UI 槽位。安装此预设不会新增可执行的任务清单工具或独立面板。\n\n## 安装\n\n需要支持插件导入的 Aide，市场兼容基线为 `0.1.17.0 RC2`，以及宿主 Node.js 插件运行环境。没有 npm 依赖。\n\n从 [Release](https://github.com/skyelan1999/aide-pkg-todo/releases/tag/v1.0.0) 说明中的固定提交链接下载 `aide-pkg-todo-v1.0.0.zip` 和 `SHA256SUMS`，核对摘要后通过 Aide 插件管理导入；也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `todo`。\n\n```sh\nsha256sum -c SHA256SUMS\n```\n\n安装 ZIP 与既有市场 1.0.0 包逐字节一致，根目录包含 `index.js`、`manifest.json`、`LICENSE`。保留原版本和运行行为；已有同 ID、同版本的插件无需重复安装。\n\n## 分发与验证\n\n安装 ZIP 与摘要由本仓库的 `packages/v1.0.0/` 目录托管，Release 说明提供固定提交的下载链接；它们不是额外上传的 Release 附件。市场分发相同字节的安装包。\n\n发布前检查 Node 语法、ZIP 完整性与 SHA-256，并使用 Aide 宿主校验入口和加载 surface，确认两个工具均不可执行。成功加载不等于任务清单管理功能验收通过。\n\n此预设自身不读取文件、不执行命令、不连接网络。Node 插件机制不是权限沙箱；SHA-256 用于完整性校验，不是发布者签名。\n",
-        "screenshots": [],
-        "changelog": "1.0.0 独立仓库分发；保留原预设、安装包字节及摘要，补充能力边界说明。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "todo",
-            "任务清单",
-            "待办"
-          ],
-          "extensions": [],
-          "summary": "DSH todo 能力预设：注册任务清单工具与面板声明；当前未实现任务查询或状态更新 handler。"
         }
       },
       {
@@ -1797,43 +1527,6 @@
             ".xml"
           ],
           "summary": "只读剪辑工程索引、素材播放、字幕、截帧和可选本地兼容转码；不合成原生特效。"
-        }
-      },
-      {
-        "id": "workflow",
-        "kind": "plugin",
-        "name": "工作流",
-        "description": "DSH workflow 能力预设：注册工作流工具与面板声明；当前未实现工作流执行或进度查询 handler。",
-        "version": "1.0.0",
-        "author": "Aide",
-        "category": "planning",
-        "icon": "planning",
-        "package": "packages/workflow/1.0.0-db2fa93c32f2.zip",
-        "sha256": "db2fa93c32f2762cd26cb23774df8888fb87369a0cf6d136a9b6c26532b4f979",
-        "bytes": 1657,
-        "minAideVersion": "0.1.17.0 RC2",
-        "platforms": [
-          "windows",
-          "macos",
-          "linux"
-        ],
-        "dependencies": [],
-        "permissions": "注册任务协调工具；真实任务执行和管理操作沿用 Aide 权限。",
-        "trustNotice": "Node 插件在宿主中执行；目录审核和摘要校验不等于权限沙箱。安装会注册并启用插件。",
-        "features": [],
-        "source": "https://github.com/skyelan1999/aide-pkg-workflow/tree/e7b732e79b5e8489d6418bb97456860216000e7b",
-        "license": "MIT",
-        "readme": "# Workflow · Aide 工作流能力预设\n\nAide `workflow` 插件的独立分发仓库，版本 **1.0.0**，MIT 许可。原始源码来自 [Aide f795a240](https://github.com/skyelan1999/aide/tree/f795a240cdb37e9b92a37d91664bd1bb3053b809/plugins/workflow)。\n\n## 能力与边界\n\n| 工具 | 声明用途 | 当前状态 |\n| --- | --- | --- |\n| `workflow-start` | 启动多阶段工作流 | 仅声明，未提供 handler |\n| `workflow-status` | 查询工作流进度 | 仅声明，未提供 handler |\n\n插件还注册 `workflow` 服务名和 `workflow-panel` 面板槽位。当前没有独立的工作流编排、执行或进度存储实现；Aide v1 宿主收集槽位声明，但不渲染通用 UI 槽位。安装此预设不会新增可执行的工作流工具或独立面板。\n\n## 安装\n\n需要支持插件导入的 Aide，市场兼容基线为 `0.1.17.0 RC2`，以及宿主 Node.js 插件运行环境。没有 npm 依赖。\n\n从 [Release](https://github.com/skyelan1999/aide-pkg-workflow/releases/tag/v1.0.0) 说明中的固定提交链接下载 `aide-pkg-workflow-v1.0.0.zip` 和 `SHA256SUMS`，核对摘要后通过 Aide 插件管理导入；也可在[官方插件市场](https://skyelan1999.github.io/aide-pkg-shop/)搜索 `workflow`。\n\n```sh\nsha256sum -c SHA256SUMS\n```\n\n安装 ZIP 与既有市场 1.0.0 包逐字节一致，根目录包含 `index.js`、`manifest.json`、`LICENSE`。保留原版本和运行行为；已有同 ID、同版本的插件无需重复安装。\n\n## 分发与验证\n\n安装 ZIP 与摘要由本仓库的 `packages/v1.0.0/` 目录托管，Release 说明提供固定提交的下载链接；它们不是额外上传的 Release 附件。市场分发相同字节的安装包。\n\n发布前检查 Node 语法、ZIP 完整性与 SHA-256，并使用 Aide 宿主校验入口和加载 surface，确认两个工具均不可执行。成功加载不等于工作流执行功能验收通过。\n\n此预设自身不读取文件、不执行命令、不连接网络。Node 插件机制不是权限沙箱；SHA-256 用于完整性校验，不是发布者签名。\n",
-        "screenshots": [],
-        "changelog": "1.0.0 独立仓库分发；保留原预设、安装包字节及摘要，补充能力边界说明。",
-        "distribution": "public",
-        "routing": {
-          "keywords": [
-            "workflow",
-            "工作流"
-          ],
-          "extensions": [],
-          "summary": "DSH workflow 能力预设：注册工作流工具与面板声明；当前未实现工作流执行或进度查询 handler。"
         }
       },
       {

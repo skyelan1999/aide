@@ -22,7 +22,7 @@ import (
 
 const officialPluginPrefix = "https://github.com/skyelan1999/aide/tree/main/plugins/"
 
-var officialPluginIDs = strings.Fields("archive-tools browser-control comm-serial comm-ssh comm-tcp comm-udp current-time environment-guide feedback goal lunar-calendar markdown-history office plan plugin-authoring skill sqlite subagent terminal todo workflow")
+var officialPluginIDs = strings.Fields("archive-tools browser-control comm-serial comm-ssh comm-tcp comm-udp current-time lunar-calendar markdown-history office plugin-authoring sqlite terminal")
 
 func pluginUpdateSource(p PluginManifest) string {
 	if p.UpdateURL != "" && p.UpdateURL != officialPluginPrefix+p.ID {
@@ -532,6 +532,10 @@ func (a *App) syncPluginUpdateSource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
+	if err := retiredNativeCapabilityPluginError(r.PathValue("id")); err != nil {
+		fail(w, http.StatusGone, err)
+		return
+	}
 	if r.PathValue("id") == retiredOfficePluginID {
 		fail(w, http.StatusGone, errRetiredOfficePlugin)
 		return

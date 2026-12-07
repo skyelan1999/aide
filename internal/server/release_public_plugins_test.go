@@ -299,26 +299,6 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal("click without confirmation was accepted")
 		}
 		return []string{"migrated Aide native control uses authenticated loopback bridge", "screenshot returns image protocol payload", "click without Aide confirmation is rejected"}
-	case "goal", "plan", "todo", "feedback", "subagent", "workflow":
-		// These published packages are explicitly capability presets, not executable
-		// task-management implementations. Verify the real installed disclosure.
-		surface := string(a.pluginSurface)
-		expected := map[string][]string{"goal": {"goal-create", "goal-status"}, "plan": {"plan-make", "plan-review"}, "todo": {"todo-list", "todo-update"}, "feedback": {"feedback-capture", "feedback-summary"}, "subagent": {"subagent-spawn", "subagent-report"}, "workflow": {"workflow-start", "workflow-status"}}[id]
-		for _, name := range expected {
-			if !strings.Contains(surface, name) {
-				t.Fatal("preset capability missing", name)
-			}
-		}
-		return []string{"published capability preset loads and exposes both declared tools; no executable handler capability claimed"}
-	case "environment-guide":
-		if err := a.workspace.WriteFile("release-note.txt", []byte("PRIVATE BODY"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		guide := a.environmentGuide()
-		if !strings.Contains(guide, "release-note.txt") || strings.Contains(guide, "PRIVATE BODY") {
-			t.Fatal("installed guide inventory or privacy failed")
-		}
-		return []string{"actual installed guide adds current workspace inventory without file bodies"}
 	case "current-time":
 		got := releasePublicCall(t, a, id, "get_week_number", map[string]any{"date": "2024-01-01"})
 		week := releasePublicObject(t, got)
@@ -385,12 +365,6 @@ func releasePublicFunction(t *testing.T, a *App, id string) []string {
 			t.Fatal("installed router catalog unavailable", got)
 		}
 		return []string{"actual installed router tool returns its offline model catalog"}
-	case "skill":
-		got := releasePublicNative(t, a, "skill_library", map[string]any{"action": "installed"})
-		if !json.Valid([]byte(got)) {
-			t.Fatal("installed skill listing is not structured", got)
-		}
-		return []string{"real installed native skill inventory callable without fetching or executing remote code"}
 	case "plugin-authoring":
 		got := releasePublicNative(t, a, "manage_plugins", map[string]any{"action": "guide"})
 		if !strings.Contains(got, "apply") {

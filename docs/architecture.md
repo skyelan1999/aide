@@ -53,6 +53,7 @@ OpenAI 官方端点（`api.openai.com`）在手动和自动模型选择下均自
 | `knowledge_code.go` / `code_analysis/` | Go／JavaScript／TypeScript（含 TSX/JSX）／Python 静态分析与调用候选；Go 可选类型服务与 TypeScript 静态解析分别说明 |
 | `knowledge_documents.go` / `document_analysis/` | 文档原文提取、本地TF-IDF RAG与原文指纹回填 |
 | `goal_acceptance.go` / `project_knowledge.go` / `web/project-records.ts` | 交付物、逐项用户验收与有来源的项目知识；执行完成不等于用户验收 |
+| `native_capabilities.go` / `native_capability_migration.go` / `skill_library.go` | 目标、任务、执行计划、反馈、子代理与工作流的原生工具适配；本地反馈、真实独立 run、原生技能库设置及旧插件一次性迁移。原 `goal`、`todo`、`plan`、`feedback`、`subagent`、`workflow`、`environment-guide`、`skill` 不再加载或分发为插件，旧工具名只由原生执行器处理 |
 | `change_impact.go` / `business_flow*.go` / `web/project-workflows.ts` | 变更影响证据、阶段流程、前置成果与依赖失效 |
 | `web/starmap*.ts`（生成 `.js`） | 独立知识星图、自然尺度、代码探索和自动增量绘制；直接进入，无入场过场 |
 | `command.go` | 本地/SSH 命令、NDJSON 输出、超时与取消；SSH 交互 PTY 输入透传原始按键字节 |

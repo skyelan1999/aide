@@ -508,7 +508,8 @@ func (a *App) planContextLocked(s *Session, focusID string, approvalLimit int) s
 		}
 		lines = append(lines, entry)
 	}
-	if len(lines) == 0 {
+	feedback := feedbackContextLocked(s)
+	if len(lines) == 0 && feedback == "" {
 		return ""
 	}
 	var approvals []string
@@ -518,11 +519,15 @@ func (a *App) planContextLocked(s *Session, focusID string, approvalLimit int) s
 			approvals = append(approvals, fmt.Sprintf("- %s：%s（%s）", rec.Kind, rec.Status, truncateRunes(rec.Reason, 80)))
 		}
 	}
-	out := "会话级任务与规划（未完成项）：\n" + strings.Join(lines, "\n")
+	out := ""
+	if len(lines) > 0 {
+		out = "会话级任务与规划（未完成项）：\n" + strings.Join(lines, "\n")
+	}
 	if len(approvals) > 0 {
 		out += "\n最近审批记录：\n" + strings.Join(approvals, "\n")
 	}
 	out += impactPlanContext(s, a.wsID())
+	out += feedback
 	out += "\n以上为上下文参考；执行进度以实际工具结果为准，关闭的任务不要自行恢复。"
 	return out
 }

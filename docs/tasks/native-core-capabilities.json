@@ -1,0 +1,62 @@
+{
+  "id": "native-core-capabilities",
+  "request": "把目标，任务清单，计划，反馈，自代理，工作流，环境说明，技能库几个插件从插件合成aide的原生能力，并补完确实的功能和逻辑，后续不再使用这几个插件",
+  "baseline": "306f2df1d0791ca446bf55e40a9886f8816e3339",
+  "initial_status": "六个插件仅有工具声明而无 handler；环境说明与技能库已有 Go 实现但仍绑定插件启停、归属、设置和提案基线。通用反馈缺少可汇总结构。",
+  "acceptance": [
+    "八项能力不依赖对应插件的启用状态、工具 owner、面板槽位或运行时 surface。",
+    "目标与任务共用会话级 PlanItem 持久化；模型不能代替执行证据或用户验收。",
+    "执行计划复用 update_plan；子代理复用真实派生/回收；工作流启动真实独立 run 并可查询。",
+    "反馈可本地持久化、汇总并进入后续会话上下文；既有点赞/点踩接入同一结构。",
+    "环境说明常驻且有界，不读取文件正文；技能库保留人工确认、固定提交、只读引用和缓存完整性。",
+    "旧 Skill 设置迁移到原生设置，旧技能缓存和待确认引用不因插件退役而丢失。",
+    "八个插件从源码分发、市场、官方升级、运行加载和管理 API 退役；已有用户会话与普通插件不受影响。",
+    "定向回归、构建、健康检查和原生界面/真实模型验收通过；既有无关失败单独披露。"
+  ],
+  "scope": [
+    "internal/server 原生能力、持久化、工具分发和插件退役边界",
+    "原生设置与现有任务/目标/工作流界面衔接",
+    "八个旧插件目录及对应市场/发布断言",
+    "迁移与兼容性测试、任务记录和验证文档"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "completed",
+      "summary": "已确认用户明确授权修改 Aide 本体；不删除既有会话、引用和技能缓存，不包含推送或正式 Release。",
+      "evidence": ["plugins/{goal,todo,plan,feedback,subagent,workflow}/index.js", "internal/server/release_public_plugins_test.go"]
+    },
+    "design": {
+      "status": "completed",
+      "summary": "复用 PlanItem/GoalContract、AgentPlan、Subagent、Workflow、EnvironmentGuide 和 SkillLibrary；新增原生旧名适配、结构化反馈、真实工作流 run 与一次性设置迁移。",
+      "evidence": ["internal/server/plan.go", "internal/server/goal_acceptance.go", "internal/server/model_led_agent.go", "internal/server/subagent_runtime.go", "internal/server/environment_guide.go", "internal/server/skill_library.go"]
+    },
+    "implementation": {
+      "status": "completed",
+      "summary": "八项能力已接入原生状态、执行器、设置与持久化；旧名工具由原生分发处理，八插件在注册、运行、管理、市场和发布入口退役。保留旧本地恢复资料、会话、引用和技能缓存。",
+      "evidence": ["internal/server/native_capabilities.go", "internal/server/native_capability_migration.go", "internal/server/skill_library.go", "internal/server/environment_guide.go", "internal/server/plugins.go", "internal/server/web/app.ts"]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "定向测试、竞态检测、公开插件边界、前端构建与配置读回已通过；完整 server 测试在既有 TestVoiceCloneCreateNoBaseURL 的二进制哈希读取路径于 10 分钟超时，不记为全量通过。原生应用构建部署和界面/真实模型验收进行中。",
+      "evidence": ["/tmp/aide-native-targeted.log", "/tmp/aide-native-race.log", "/tmp/aide-native-release.log", "/tmp/aide-native-full-server.log", "npm run build:web", "node --check internal/server/web/app.js"]
+    },
+    "documentation": {
+      "status": "completed",
+      "summary": "架构索引与任务证据已补充原生能力和退役边界。",
+      "evidence": ["docs/architecture.md", "docs/tasks/native-core-capabilities.json"]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅本地构建部署；未授权推送或正式 Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "本地提交、构建和部署已授权；推送与正式发布未授权。",
+  "rollback": "按本次提交回退原生适配和退役变更；迁移前 registry/settings 由测试覆盖，运行数据不主动删除。",
+  "handoff": ""
+}

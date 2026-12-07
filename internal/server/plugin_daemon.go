@@ -236,6 +236,9 @@ func (m *DaemonManager) StartWithPath(id, pluginMain string) error {
 
 // StartWithSettings starts a daemon with its workspace-local non-secret settings snapshot.
 func (m *DaemonManager) StartWithSettings(id, pluginMain string, settings map[string]any) error {
+	if retiredNativeCapabilityPlugin(id) {
+		return errNativeCapabilityPluginRetired
+	}
 	if id == retiredOfficePluginID {
 		return errRetiredOfficePlugin
 	}

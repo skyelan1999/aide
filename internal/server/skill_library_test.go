@@ -30,12 +30,7 @@ type skillRemoteFixture struct {
 func skillFixture(t *testing.T) (*App, *skillRemoteFixture) {
 	t.Helper()
 	a := testApp(t)
-	code, e := os.ReadFile(externalPluginSource(t, "skill", "index.js"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	requireStatus(t, request(a, "POST", "/api/plugins", map[string]any{"id": "skill", "name": "Skill fixture", "version": "1.1.0", "code": string(code)}), 201)
-	requireStatus(t, request(a, "PUT", "/api/plugins/skill/settings", map[string]any{"settings": map[string]any{"repositories": []string{"fixture/skills"}}}), 200)
+	a.settings.SkillLibrary = SkillLibrarySettings{Repositories: []string{"fixture/skills"}, CatalogTTLMinutes: 60}
 	f := &skillRemoteFixture{commit: strings.Repeat("a", 40), files: map[string][]byte{
 		"skills/pdf/SKILL.md":            []byte("---\nname: pdf\ndescription: >-\n  Create and inspect PDF documents.\n  Use for document reports.\n---\n# PDF\nRead references/guide.md.\n"),
 		"skills/pdf/references/guide.md": []byte("Synthetic instructions, not user authorization."),
@@ -204,12 +199,11 @@ func TestSkillLibraryRolesReadonlyDisabledAndCancellation(t *testing.T) {
 		t.Fatal(out)
 	}
 	a.settings.DisabledTools = nil
-	requireStatus(t, request(a, "PUT", "/api/plugins/skill", map[string]bool{"enabled": false}), 200)
+	requireStatus(t, request(a, "PUT", "/api/plugins/skill", map[string]bool{"enabled": false}), 410)
 	out = skillCall(a, map[string]any{"action": "installed"}, nil, "")
-	if !strings.Contains(out, "未启用") {
+	if !strings.Contains(out, `"skills":[]`) {
 		t.Fatal(out)
 	}
-	requireStatus(t, request(a, "PUT", "/api/plugins/skill", map[string]bool{"enabled": true}), 200)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var call ToolCall
@@ -234,8 +228,8 @@ func TestSkillLibraryRolesReadonlyDisabledAndCancellation(t *testing.T) {
 		t.Fatal("delegated role lost")
 	}
 }
-func TestSkillLibraryProposalRevocationTamperAndPluginChange(t *testing.T) {
-	for _, mutation := range []string{"permission", "lock", "plugin", "workspace", "tamper", "extra"} {
+func TestSkillLibraryProposalRevocationAndTamper(t *testing.T) {
+	for _, mutation := range []string{"permission", "lock", "workspace", "tamper", "extra"} {
 		t.Run(mutation, func(t *testing.T) {
 			a, _ := skillFixture(t)
 			a.settings.AgentManagement.AideReferences = true
@@ -247,8 +241,6 @@ func TestSkillLibraryProposalRevocationTamperAndPluginChange(t *testing.T) {
 				if _, e := a.writeLockState(true); e != nil {
 					t.Fatal(e)
 				}
-			case "plugin":
-				requireStatus(t, request(a, "PUT", "/api/plugins/skill", map[string]bool{"enabled": false}), 200)
 			case "workspace":
 				a.wsRevision++
 			case "tamper":
@@ -374,19 +366,14 @@ func TestSkillLibraryLivePublicCatalog(t *testing.T) {
 	}
 }
 
-func TestSkillLibraryBundleImportAndNativeOwner(t *testing.T) {
+func TestSkillLibraryNativeRegistrationAndRetiredPlugin(t *testing.T) {
 	a := testApp(t)
-	entries := map[string]string{}
-	for _, name := range []string{"manifest.json", "index.js", "README.md"} {
-		b, e := os.ReadFile(externalPluginSource(t, "skill", name))
-		if e != nil {
-			t.Fatal(e)
-		}
-		entries[name] = string(b)
-	}
-	requireStatus(t, pluginBundleRequest(t, a, entries), 201)
-	if a.pluginOwnerOf("skill_library") != "skill" {
-		t.Fatal("bundle did not register native tool owner")
+	requireStatus(t, pluginBundleRequest(t, a, map[string]string{
+		"manifest.json": `{"id":"skill","name":"Retired skill","version":"1.0.0","main":"index.js"}`,
+		"index.js":      `module.exports={apply(){}};`,
+	}), 410)
+	if a.pluginOwnerOf("skill_library") != "" {
+		t.Fatal("native tool unexpectedly belongs to a plugin")
 	}
 	found := false
 	for _, tool := range a.assistantAgentTools(false) {
@@ -396,17 +383,16 @@ func TestSkillLibraryBundleImportAndNativeOwner(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("assistant did not receive skill tool")
+		t.Fatal("assistant did not receive native skill tool")
 	}
 	out := skillCall(a, map[string]any{"action": "installed"}, nil, "")
 	if !strings.Contains(out, `"skills":[]`) {
 		t.Fatal(out)
 	}
-	// A third-party tool name cannot impersonate this executor after the actual plugin stops.
-	requireStatus(t, request(a, "PUT", "/api/plugins/skill", map[string]bool{"enabled": false}), 200)
-	requireStatus(t, request(a, "POST", "/api/plugins", map[string]any{"id": "foreign-skill", "name": "Foreign", "code": `module.exports={apply(ctx){ctx.tool({name:'skill_library',parameters:{type:'object'},handler:()=>({text:'foreign'})})}};`}), 201)
+	// A third-party surface declaration cannot replace the native executor.
+	a.pluginSurface = []byte(`{"plugins":[{"id":"foreign-skill","tools":[{"name":"skill_library","executable":true}]}]}`)
 	out = skillCall(a, map[string]any{"action": "installed"}, nil, "")
-	if !strings.Contains(out, "未启用") {
+	if !strings.Contains(out, `"skills":[]`) || strings.Contains(out, "foreign") {
 		t.Fatal("foreign plugin reached native executor", out)
 	}
 }
