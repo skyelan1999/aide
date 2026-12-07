@@ -221,6 +221,34 @@ func (a *App) agentCompletionReview(task *Task) string {
 		}
 		fmt.Fprintf(&b, "工具记录%d %s 参数：%s；返回：%s\n", i+1, use.Tool, boundedEvidenceText(use.Args, 1000), string(result))
 	}
+	b.WriteString("\n文件实际状态（计划状态不等于落盘状态）：\n")
+	if len(task.Files) == 0 {
+		b.WriteString("无文件提案或落盘记录。\n")
+	}
+	for i, file := range task.Files {
+		if i >= 20 {
+			b.WriteString("……更多文件记录省略。\n")
+			break
+		}
+		state := "待审批/未应用"
+		if file.Applied {
+			state = "已应用"
+		}
+		if file.HistoryPending {
+			state += "；历史待处理"
+		}
+		path := file.Path
+		if file.TargetPath != "" && file.TargetPath != path {
+			path += " -> " + file.TargetPath
+		}
+		fmt.Fprintf(&b, "- %s：%s\n", path, state)
+	}
+	b.WriteString("\n反思记录（只用于核对策略是否真正改变，不作为完成证据）：\n")
+	for _, reflection := range task.Reflections {
+		encoded, _ := json.Marshal(reflection)
+		b.WriteString(boundedEvidenceText(string(encoded), 2400) + "\n")
+	}
+	b.WriteString("\n验证证据核对：只有真实工具回执能够证明命令执行和测试结果；read_file、update_plan、submit_file_proposals 或模型自述均不等于验证通过。按“原用户目标 → 实际修改 → 验证证据 → 未验证缺口”逐项核对，缺少对应成功回执时必须准确报告缺口。\n")
 	if pendingFiles {
 		b.WriteString("待验证事项留给落盘后的阶段。仅报告当前候选和实际验证范围，不得把待审文件称为已交付。")
 		return b.String()

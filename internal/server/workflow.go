@@ -255,6 +255,7 @@ type Task struct {
 	AgentReviewDone      bool                 `json:"agentReviewDone,omitempty"`
 	AgentReviewCount     int                  `json:"agentReviewCount,omitempty"`
 	AgentReviewToolCount int                  `json:"agentReviewToolCount,omitempty"`
+	Reflections          []ToolReflection     `json:"reflections,omitempty"`
 	GoalContract         *GoalContract        `json:"goalContract,omitempty"`
 	PlanTaskID           string               `json:"planTaskId,omitempty"`       // 本次 run 承接的规划项
 	PlanContext          string               `json:"-"`                          // 启动时快照的规划/审批摘要，仅注入模型上下文
@@ -314,22 +315,22 @@ type Task struct {
 	ResumedFrom    string `json:"resumedFrom,omitempty"`
 	// #45 子 agent 归属：spawn_subagent 派生的子任务在创建时打上父子会话身份，
 	// 供 toolLoop 记录 ToolUse.Who 及子会话编号/标题。主任务这些字段为空。
-	WorktreeID       string             `json:"worktreeId,omitempty"`
-	ParentTaskID     string             `json:"parentTaskId,omitempty"`
-	ParentSessionID  string             `json:"parentSessionId,omitempty"` // 父会话 ID（子任务才有）
-	ChildSessionID   string             `json:"childSessionId,omitempty"`  // 本子任务所属子会话 ID
-	ChildNumber      int                `json:"childNumber,omitempty"`     // 子会话编号 #N
-	ChildTitle       string             `json:"childTitle,omitempty"`      // 子会话标题
-	Steer            chan string        `json:"-"`                         // 运行中插话通道（立即影响当前轮）
-	Queue            []string           `json:"queue,omitempty"`           // 排队消息（当前回答完后再处理）
-	Steers           []SteerMsg         `json:"steers,omitempty"`          // 运行中插话/排队消息（UI 展示用）
-	PendingQuestion  json.RawMessage    `json:"pendingQuestion,omitempty"` // 等待用户澄清的结构化问题
-	roundCancel      context.CancelFunc `json:"-"`                         // 当前模型轮次的取消句柄：插话到达时立即中止本轮流式请求
-	roundStartedAt   string             `json:"-"`                         // 本轮开始生成的时间：插话打断时给保留正文打时间戳
-	AnswerCh         chan string        `json:"-"`                         // 当前澄清轮次的应答通道（每轮 ask_user 新建，见 answerRound）
-	answerRound      int64              `json:"-"`                         // 澄清轮次单调 nonce：每进入一次 ask_user 自增，与本轮 AnswerCh 配对
-	discardedAnswers int64              `json:"-"`                         // 因轮次过期/任务不再 awaiting 而被丢弃的应答计数（诊断）
-	invalidToolCallStreak int           `json:"-"`                         // 连续无效工具调用轮数；达到阈值即停止并保留检查点
+	WorktreeID            string             `json:"worktreeId,omitempty"`
+	ParentTaskID          string             `json:"parentTaskId,omitempty"`
+	ParentSessionID       string             `json:"parentSessionId,omitempty"` // 父会话 ID（子任务才有）
+	ChildSessionID        string             `json:"childSessionId,omitempty"`  // 本子任务所属子会话 ID
+	ChildNumber           int                `json:"childNumber,omitempty"`     // 子会话编号 #N
+	ChildTitle            string             `json:"childTitle,omitempty"`      // 子会话标题
+	Steer                 chan string        `json:"-"`                         // 运行中插话通道（立即影响当前轮）
+	Queue                 []string           `json:"queue,omitempty"`           // 排队消息（当前回答完后再处理）
+	Steers                []SteerMsg         `json:"steers,omitempty"`          // 运行中插话/排队消息（UI 展示用）
+	PendingQuestion       json.RawMessage    `json:"pendingQuestion,omitempty"` // 等待用户澄清的结构化问题
+	roundCancel           context.CancelFunc `json:"-"`                         // 当前模型轮次的取消句柄：插话到达时立即中止本轮流式请求
+	roundStartedAt        string             `json:"-"`                         // 本轮开始生成的时间：插话打断时给保留正文打时间戳
+	AnswerCh              chan string        `json:"-"`                         // 当前澄清轮次的应答通道（每轮 ask_user 新建，见 answerRound）
+	answerRound           int64              `json:"-"`                         // 澄清轮次单调 nonce：每进入一次 ask_user 自增，与本轮 AnswerCh 配对
+	discardedAnswers      int64              `json:"-"`                         // 因轮次过期/任务不再 awaiting 而被丢弃的应答计数（诊断）
+	invalidToolCallStreak int                `json:"-"`                         // 连续无效工具调用轮数；达到阈值即停止并保留检查点
 }
 
 type readCoverage struct {
@@ -3095,6 +3096,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		environmentPool.toolBudget = maxToolCalls
 	}
 	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
+	reflectionAvoidKey, reflectionDiverged := a.toolReflectionRecovery(task)
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
 	a.mu.Lock()
@@ -3834,7 +3836,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return msg, input, nil
 		}
 		imageSink := &pluginImageSink{}
-		parallelReadBatch := len(checkpointEffects) == 0 && parallelReadOnlyToolBatchEligible(task, calls)
+		parallelReadBatch := len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
 		var readBatchResults []ToolResult
 		beforeToolBlocks := make(map[string]*HarnessHookBlockError)
 		heartbeatStops := make([]chan struct{}, len(calls))
@@ -3930,7 +3932,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			var hbStop chan struct{}
 			beforeToolBlock := beforeToolBlocks[call.ID]
-			if !parallelReadBatch {
+			reflectionBlocked := !reflectionDiverged && reflectionAvoidKey != "" && toolReflectionCallKey(call.Function.Name, call.Function.Arguments) == reflectionAvoidKey
+			if !reflectionDiverged && reflectionAvoidKey != "" && !reflectionBlocked {
+				reflectionDiverged = true
+				reflectionAvoidKey = ""
+				a.markToolReflectionDiverged(task)
+			}
+			if !parallelReadBatch && !reflectionBlocked {
 				if call.Function.Name != "run_plugin_plan" {
 					var args map[string]any
 					if json.Unmarshal([]byte(call.Function.Arguments), &args) == nil {
@@ -3954,7 +3962,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				hbStop = startHeartbeat(call)
 			}
 			execution := ToolResult{}
-			if beforeToolBlock != nil {
+			if reflectionBlocked {
+				execution = ToolResult{OK: false, Content: "【反思约束】此调用与刚才重复 3 次的工具及参数完全相同，本次未执行。请按照刚生成的结构化反思选择不同的信息来源、执行动作或交付路径；不要仅改变措辞后重试。若没有新的可证伪假设，交付已有结果或报告具体阻塞。"}
+			} else if beforeToolBlock != nil {
 				execution = hookBlockedToolResult(call, beforeToolBlock)
 				if hbStop != nil {
 					close(hbStop)
@@ -4021,7 +4031,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if err := a.checkpointExecution(task, stepName, input, "tool_result", &call, result); err != nil {
 				return "", input, err
 			}
-			if beforeToolBlock == nil {
+			if beforeToolBlock == nil && !reflectionBlocked {
 				afterDirectives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookAfterTool, HarnessHookInput{CallID: call.ID, Tool: call.Function.Name, ToolArgs: json.RawMessage(call.Function.Arguments), Result: result, OK: &execution.OK})
 				if err != nil {
 					return "", input, err
@@ -4047,6 +4057,20 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return result, input, err
 				}
 				return result, input, nil
+			}
+			if a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
+				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, repeats)
+				a.mu.Lock()
+				task.Usage = addUsage(task.Usage, reflectionUsage)
+				a.mu.Unlock()
+				reflectionAvoidKey = toolReflectionCallKey(call.Function.Name, call.Function.Arguments)
+				reflectionDiverged = false
+				input = append(input, Message{Role: "user", Content: reflection.instruction()})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "已生成结构化反思并锁定原样重试；下一假设：" + reflection.RevisedHypothesis + "；下一步：" + reflection.NextAction, Round: round})
+				saveCheckpoint()
+				if ctx.Err() != nil {
+					return "", input, ctx.Err()
+				}
 			}
 			if repeats >= 8 && !parallelReadBatch {
 				msg := "同一工具调用的参数与结果已重复 8 次，本步骤已暂停重复探测；请点击「继续」换一种方法，或核查远端路径与命令。"
