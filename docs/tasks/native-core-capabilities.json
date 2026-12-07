@@ -36,9 +36,9 @@
       "evidence": ["internal/server/native_capabilities.go", "internal/server/native_capability_migration.go", "internal/server/skill_library.go", "internal/server/environment_guide.go", "internal/server/plugins.go", "internal/server/web/app.ts"]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "定向测试、竞态检测、公开插件边界、前端构建与配置读回已通过；完整 server 测试在既有 TestVoiceCloneCreateNoBaseURL 的二进制哈希读取路径于 10 分钟超时，不记为全量通过。原生应用构建部署和界面/真实模型验收进行中。",
-      "evidence": ["/tmp/aide-native-targeted.log", "/tmp/aide-native-race.log", "/tmp/aide-native-release.log", "/tmp/aide-native-full-server.log", "npm run build:web", "node --check internal/server/web/app.js"]
+      "status": "completed",
+      "summary": "定向测试、竞态检测、公开插件边界、前端构建、实际设置页面交互与真实 Qwen goal-create 调用通过；运行实例为 a2312fc6，八插件注册和市场条目均为零，退役启用返回 410。完整 server 测试在既有 TestVoiceCloneCreateNoBaseURL 的二进制哈希读取路径于 10 分钟超时，不记为全量通过。macOS 原生壳因电脑控制通道解锁失败未单独验收，设置页使用真实无头 Chromium 验收。",
+      "evidence": ["/tmp/aide-native-targeted.log", "/tmp/aide-native-race.log", "/tmp/aide-native-release.log", "/tmp/aide-native-full-server.log", "/tmp/aide-native-build.log", "/tmp/aide-native-model-check.json", "npm run build:web", "GET /healthz=200", "GET /api/config buildCommit=a2312fc6", "GET /api/plugins retired_registered=[]", "GET /api/plugin-market retired_in_market=[]", "PUT /api/plugins/goal=410"]
     },
     "documentation": {
       "status": "completed",
@@ -46,17 +46,17 @@
       "evidence": ["docs/architecture.md", "docs/tasks/native-core-capabilities.json"]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "completed",
+      "summary": "八个旧插件目录作为未跟踪恢复资料保留，但注册、运行、市场与发布入口均已退役；真实模型测试会话和临时验收文件已清理，技能库设置恢复为原值。",
+      "evidence": ["GET /api/plugins", "GET /api/plugin-market", "/tmp/aide-native-config-restored.json"]
     },
     "release": {
-      "status": "pending",
-      "summary": "仅本地构建部署；未授权推送或正式 Release。",
-      "evidence": []
+      "status": "completed",
+      "summary": "本地提交 a2312fc6，已构建并部署到 /Users/skyelan/Applications/Aide.app 和 https://localhost:9999/；未推送、未创建正式 Release。",
+      "evidence": ["a2312fc6a8a7c3de20c05f7ca5f0bc2e72142a26", "/tmp/aide-native-build.log", "/tmp/aide-native-config.json"]
     }
   },
   "release_authorization": "本地提交、构建和部署已授权；推送与正式发布未授权。",
   "rollback": "按本次提交回退原生适配和退役变更；迁移前 registry/settings 由测试覆盖，运行数据不主动删除。",
-  "handoff": ""
+  "handoff": "迁移与本机部署已完成。完整 server 测试仍有既有语音用例 10 分钟超时；macOS 原生壳未因电脑控制通道解锁失败而宣称单独验收。后续无需再安装或启用八个旧插件。"
 }
