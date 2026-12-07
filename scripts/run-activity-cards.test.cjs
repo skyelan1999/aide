@@ -16,7 +16,7 @@ class Element{
 const run={id:'r',mode:'chat',status:'running',steps:[{name:'chat',reasoning:'saved thinking'}],toolUses:[{tool:'read_file',result:'one'},{tool:'read_file',result:'two'}]};
 const phase={startedAt:0,lastActivity:0,phase:'reasoning',tools:[{callId:'one',tool:'read_file',status:'done'},{callId:'two',tool:'read_file',status:'done'}]};
 const ctx={state:{session:{runs:[run]},runPhase:{r:phase},liveReasoning:{r:'saved thinking'},thinkingOpen:new Set()},el:(tag,cls,text)=>new Element(tag,cls,text),t:s=>s,phaseLabel:()=>'',formatElapsed:()=>'',runWaitingForUser:()=>false,thinkAtBottom:()=>true,document:{createTextNode:text=>new Element('text','',text)},Date};
-vm.createContext(ctx);vm.runInContext([fn('renderToolRow'),fn('runReasoningText'),step,fn('renderRunStatusInto'),fn('updateThinkingSummary'),fn('bindThinkingDisclosure')].join('\n'),ctx);
+vm.createContext(ctx);vm.runInContext([fn('renderToolRow'),fn('runReasoningText'),step,fn('formatWaiting'),fn('renderRunStatusInto'),fn('updateThinkingSummary'),fn('bindThinkingDisclosure')].join('\n'),ctx);
 const box=new Element('article');ctx.renderRunStatusInto(box,'r');ctx.renderStepThinking(box,run,run.steps[0],0);
 assert.equal(box.querySelectorAll('.rsp-thinking').length,1,'live and persisted reasoning must share one card');
 assert.equal(box.querySelectorAll('.rsp-tool').length,0,'finished calls belong to persistent tool history, not duplicate live rows');

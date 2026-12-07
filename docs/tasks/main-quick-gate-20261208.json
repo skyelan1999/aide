@@ -1,0 +1,81 @@
+{
+  "id": "main-quick-gate-20261208",
+  "request": "修复 main CI quick 的国际化覆盖、运行活动卡片、任务操作和插话气泡四项失败，提交推送并监督 CI",
+  "baseline": "0456f0133c9536f20172671fcfd389268e9e1333",
+  "initial_status": "main 与 origin/main 一致且工作区干净；CI run 47923445367 的 go 通过、quick 失败，gate 因 quick 失败。",
+  "acceptance": [
+    "四项失败检查在本地通过，完整 quick profile 通过。",
+    "不放宽检查、不删除断言、不改变生产交互或审批行为。",
+    "提交并推送 main，跟踪新 CI 到最终状态。"
+  ],
+  "scope": [
+    "英文目录及生成文件、三个 VM 测试依赖提取列表和本任务记录。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "失败集合限定为 test_i18n_coverage、run-activity-cards、task-action-hub、steer-user-bubbles；四项均在未修改基线复现。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/actions/runs/47923445367",
+        "node scripts/test_i18n_coverage.cjs",
+        "node scripts/run-activity-cards.test.cjs",
+        "node scripts/task-action-hub.test.cjs",
+        "node scripts/steer-user-bubbles.test.cjs"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "补齐 37 个既有界面键的英文翻译；向三个 VM 测试加载真实生产依赖 formatWaiting、postApplyFullAutoException、muteConversationFollow，不修改生产函数或放宽断言。",
+      "evidence": [
+        "internal/server/web/locales/en.ts",
+        "scripts/run-activity-cards.test.cjs",
+        "scripts/task-action-hub.test.cjs",
+        "scripts/steer-user-bubbles.test.cjs"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "完成英文目录和三个测试依赖列表修复，并从 TypeScript 重新生成 en.js。",
+      "evidence": [
+        "npm run build:web"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "四项定向检查、Web TypeScript 生成和完整 quick profile 均通过；未做真实界面验收，因为本次没有生产交互变化。",
+      "evidence": [
+        "PASS: 4635 explicit UI translation sites, settings schema and all placeholder sets",
+        "Run activity cards PASS",
+        "Task action hub PASS",
+        "interjections: actual renderer uses chronological user bubbles; all listed cases passed",
+        "npm run build:web",
+        "python3 scripts/agent-route.py verify quick：status=pass，fingerprint=e3d6a624adce8ba070a07d9df7fc81185fa30fce5b410b0cf409395bdd8699b4，日志 .agent-state/verify-20261207T213748404572Z.log"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "在本任务记录中保留失败来源、修复范围和验证边界。",
+      "evidence": [
+        "docs/tasks/main-quick-gate-20261208.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "git diff --check、生成 JS 语法和任务 JSON 解析通过；仅有五个修复文件及本任务记录。",
+      "evidence": [
+        "git diff --check",
+        "node --check internal/server/web/locales/en.js"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "完整 quick 已通过，准备提交并推送 main，随后监督新 CI。",
+      "evidence": [
+        "python3 scripts/agent-route.py verify quick"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权修复并在验证后提交推送 main、监督 CI；不创建 GitHub Release、不打 tag。",
+  "rollback": "Revert 本次 CI 修复提交即可恢复五项代码/生成文件及本记录，不影响其他功能提交。",
+  "handoff": "完整 quick 和远端 Aide CI 的最终结果以实际命令与 GitHub Actions 为准。"
+}
