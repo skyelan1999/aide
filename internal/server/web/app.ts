@@ -4507,11 +4507,55 @@ $('prompt').addEventListener('paste', (event?: any) => {
   });
   void queueComposerFiles(attachments);
 });
+function canAutoAttachComposerPrompt() {
+  if (state.session?.kind === 'assistant' || state.mode === 'pw') return false;
+  const text = composerPromptValue().trim();
+  return !!text && (composerByteLength(text) > PROMPT_MAX_BYTES || !!state.previewOverLimit);
+}
+async function autoAttachOversizedComposerPrompt() {
+  if (!canAutoAttachComposerPrompt()) return true;
+  const prompt = $('prompt');
+  const originalText = prompt.value;
+  const originalQuotes = JSON.stringify(state.promptQuotes || []);
+  const completeDraft = composerPromptValue().trim();
+  const target = composerUploadTarget();
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const name = '任务文本-' + stamp + '.md';
+  state.submitting = true;
+  updateSendEnabled();
+  try {
+    const result = await queueComposerFiles([new File([completeDraft], name, {type: 'text/markdown'})], {target});
+    if (!result?.added || !target.current()) return false;
+    // Uploading must never overwrite edits made while the request was in flight.
+    if (prompt.value !== originalText || JSON.stringify(state.promptQuotes || []) !== originalQuotes) {
+      toast(t('草稿在转附件期间已变化；附件已保留，请确认后再发送'));
+      return false;
+    }
+    prompt.value = t('请完整阅读并处理附件：{0}', name);
+    state.promptQuotes = [];
+    prompt.dispatchEvent(new Event('input', {bubbles: true}));
+    renderAttachments();
+    toast(t('长草稿已转为附件：{0}（{1} 字符）', name, Array.from(completeDraft).length));
+    await refreshContextPreview();
+    if (state.previewOverLimit) {
+      toast(t('已转为附件，但上下文仍超限；请压缩历史、减少其他附件或调整模型'));
+      return false;
+    }
+    return composerByteLength(composerPromptValue().trim()) <= PROMPT_MAX_BYTES;
+  } finally {
+    state.submitting = false;
+    updateSendEnabled();
+  }
+}
 $('task-form').onsubmit = action(async (event?: any) => {
   event.preventDefault();
   if (state.submitting || state.approvalModeBusy) return; // Enter 连击与点击不可重复创建 run
-  const prompt = composerPromptValue().trim(); if (!prompt && !state.attachments.length) return; // 允许仅附件发送
+  let prompt = composerPromptValue().trim(); if (!prompt && !state.attachments.length) return; // 允许仅附件发送
   if (state.mode!=='pw' && !state.config?.configured) { openSettings(); return; }
+  if (composerByteLength(prompt) > PROMPT_MAX_BYTES || state.previewOverLimit) {
+    if (!await autoAttachOversizedComposerPrompt()) return;
+    prompt = composerPromptValue().trim();
+  }
   if (composerByteLength(prompt) > PROMPT_MAX_BYTES) { toast(t('任务文字超过 20,000 字节，请缩短文字或改用附件。')); return; }
   if (state.previewOverLimit) { toast(state.contextMeter?.draftNotice || t("上下文预算超限：请缩短任务或减少附件后再发送")); return; }
   const mcpDraftReviewed = !!state.session?.mcpDraftWorkspace;
@@ -4659,13 +4703,15 @@ function cancelContextPreview() {
   state.previewController = null;
 }
 function updateSendEnabled() {
-  $('send').disabled = !!state.previewOverLimit || !!state.submitting || !!state.approvalModeBusy;
+  $('send').disabled = (!!state.previewOverLimit && !canAutoAttachComposerPrompt()) || !!state.submitting || !!state.approvalModeBusy;
   syncComposerApproval();
   setSendMode(state.busy);
   $('send').classList.toggle('submitting', !!state.submitting);
   $('send').setAttribute('aria-busy', String(!!state.submitting));
   if (state.submitting) {
     $('composer-hint').textContent = t('正在提交…');
+  } else if (state.previewOverLimit && canAutoAttachComposerPrompt()) {
+    $('composer-hint').textContent = t('⚠ 上下文超限，发送时将自动转为附件');
   } else if (state.previewOverLimit) {
     $('composer-hint').textContent = state.contextMeter?.draftNotice || t("⚠ 上下文预算超限：请缩短任务或减少附件");
   } else {
@@ -4902,7 +4948,7 @@ function setSendMode(running?: any) {
   const label = stopMode ? (reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : t('停止本轮')) : run ? t(run.status === 'awaiting_clarification' ? '发送回答' : state.queueMode ? '排队发送' : '发送插话') : t('发送任务');
   btn.title = label; btn.setAttribute('aria-label', label);
   // Context budget and submission only restrict sending; stopping remains available.
-  btn.disabled = stopMode ? stopping || reconciling : !!state.previewOverLimit || !!state.submitting || !!state.approvalModeBusy || finishing;
+  btn.disabled = stopMode ? stopping || reconciling : (!!state.previewOverLimit && !canAutoAttachComposerPrompt()) || !!state.submitting || !!state.approvalModeBusy || finishing;
   if (typeof syncTaskActionHub === 'function') syncTaskActionHub(run);
   const controls = $('run-controls');
   if (controls) {

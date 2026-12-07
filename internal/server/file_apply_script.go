@@ -33,10 +33,22 @@ func fileApplyParent(s *Session, child *Task) *Task {
 	seen := map[string]bool{}
 	for current := child; current != nil && !seen[current.ID]; {
 		seen[current.ID] = true
+		var appliedParent *Task
 		for _, p := range s.Runs {
-			if p.ID == current.FileAppliedFrom && p.FileApplyFollowupID == current.ID && p.Applied && p.FileAppliedFrom == "" && p.WorkspaceID == child.WorkspaceID && p.WorkspaceRev == child.WorkspaceRev {
-				return p
+			if p.ID == current.FileAppliedFrom && p.FileApplyFollowupID == current.ID && p.Applied && p.WorkspaceID == child.WorkspaceID && p.WorkspaceRev == child.WorkspaceRev {
+				appliedParent = p
+				break
 			}
+		}
+		if appliedParent != nil {
+			if appliedParent.FileAppliedFrom == "" {
+				return appliedParent
+			}
+			// A later proposal may continue the same logical task. Walk the
+			// verified apply links back to the original human-authorized run;
+			// never treat a generated follow-up prompt as new authorization.
+			current = appliedParent
+			continue
 		}
 		if current.ResumedFrom == "" {
 			break
@@ -48,7 +60,7 @@ func fileApplyParent(s *Session, child *Task) *Task {
 				break
 			}
 		}
-		if previous == nil || previous.FileAppliedFrom != child.FileAppliedFrom || previous.WorkspaceID != child.WorkspaceID || previous.WorkspaceRev != child.WorkspaceRev {
+		if previous == nil || previous.FileAppliedFrom != current.FileAppliedFrom || previous.WorkspaceID != child.WorkspaceID || previous.WorkspaceRev != child.WorkspaceRev {
 			break
 		}
 		current = previous
@@ -69,7 +81,21 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 		return nil, command
 	}
 	target := path.Join(m[1], m[3])
-	parent := fileApplyParent(session, task)
+	var parent *Task
+	if task.FileAppliedFrom != "" {
+		// Script evidence belongs to the immediate application, while the
+		// original authorization may live several runs earlier in the chain.
+		for _, run := range session.Runs {
+			if run.ID != task.FileAppliedFrom || !run.Applied || run.WorkspaceID != task.WorkspaceID || run.AgentRoot != task.AgentRoot || run.WorktreeID != task.WorktreeID {
+				continue
+			}
+			if run.WorkspaceRev != task.WorkspaceRev && (task.AgentRoot.ID == "" || task.AgentRoot.ContainerAbs == "") {
+				continue
+			}
+			parent = run
+			break
+		}
+	}
 	if task.FileAppliedFrom == "" {
 		// An explicit retry can use the most recent application in this session
 		// as evidence, with fresh user authorization and a new review.

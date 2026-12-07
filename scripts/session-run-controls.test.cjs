@@ -4,14 +4,15 @@ const source=require('./fixtures/app-source.cjs').readAppSource();
 function fn(name){const start=source.search(new RegExp('^function '+name+'\\(','m'));assert(start>=0,name);const eol=source.indexOf('\n',start);return source.slice(start,source[eol-1]==='}'?eol:source.indexOf('\n}',start)+2);}
 const nodes=new Map();function $(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,dataset:{},attrs:{},classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)}
 const run={id:'r',status:'running',canResume:true};const state={session:{id:'s',runs:[run]},attachments:[],busy:true,queueMode:source.match(/queueMode: (true|false)/)[1]==='true'};
-const ctx={state,$,stopRequests:new Set(),recoveryScope:()=> 'workspace',t:s=>s};vm.createContext(ctx);
-vm.runInContext(['currentPauseRun','syncPauseControl','composerControlRun','composerHasDraft','setSendMode'].map(fn).join('\n'),ctx);
+const ctx={state,$,stopRequests:new Set(),recoveryScope:()=> 'workspace',t:s=>s,TextEncoder,PROMPT_MAX_BYTES:20000,composerPromptValue:()=>$('prompt').value};vm.createContext(ctx);
+vm.runInContext(['currentPauseRun','syncPauseControl','composerControlRun','composerHasDraft','composerByteLength','canAutoAttachComposerPrompt','setSendMode'].map(fn).join('\n'),ctx);
 function sync(){ctx.setSendMode(state.busy)}
 sync();assert.equal(state.queueMode,true,'fresh page defaults to queued addition');assert.equal($('queue-toggle').attrs['aria-pressed'],'true');assert.equal($('send').dataset.action,'stop');assert($('send').hidden,'empty draft uses the named stop in the task strip');assert(!$('stop-active-run').hidden,'task controls always expose a named stop action');assert(!$('run-controls').hidden);
 $('prompt').value='Change direction';sync();assert.equal($('send').dataset.action,'send');assert(!$('send').hidden,'draft reveals Send while named stop remains available');assert.equal($('send').attrs['aria-label'],'排队发送');state.queueMode=false;sync();assert.equal($('send').attrs['aria-label'],'发送插话');assert(!$('stop-active-run').hidden,'a draft must not remove stop capability');
 state.queueMode=true;sync();assert.equal($('send').attrs['aria-label'],'排队发送');assert.equal($('queue-toggle').textContent,'排队');
-state.previewOverLimit=true;sync();assert($('send').disabled);assert(!$('stop-active-run').disabled,'over-budget input cannot disable stopping');
+state.previewOverLimit=true;sync();assert(!$('send').disabled,'over-budget text remains sendable for automatic attachment');assert(!$('stop-active-run').disabled,'over-budget input cannot disable stopping');
 $('prompt').value='';sync();assert(!$('send').disabled,'over-budget input cannot disable the primary stop');
+state.session={id:'empty',runs:[]};state.attachments=[{path:'large.md'}];sync();assert($('send').disabled,'attachment-only overflow has no text to convert');state.attachments=[];state.session={id:'s',runs:[run]};
 state.previewOverLimit=false;run.status='awaiting_clarification';sync();assert.equal($('send').dataset.action,'stop');assert($('pause-current-run').hidden);assert.equal($('run-control-status').textContent,'等待你的回答或审批');
 run.status='running';run.pauseRequested=true;sync();assert(!$('send').disabled,'stop may supersede a pending pause');assert($('run-control-more').hidden);
 run.pauseRequested=false;ctx.stopRequests.add(JSON.stringify(['workspace','s','r']));sync();assert($('send').disabled);assert.match($('run-control-status').textContent,/停止/);ctx.stopRequests.clear();

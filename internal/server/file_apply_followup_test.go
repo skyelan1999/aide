@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,7 +31,7 @@ func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
 		a.mu.Lock()
-		if len(session.Runs) == 2 && session.Runs[1].Status == wanted {
+		if len(session.Runs) >= 2 && session.Runs[1].Status == wanted {
 			out := *session.Runs[1]
 			a.mu.Unlock()
 			return &out
@@ -60,6 +61,7 @@ func TestFileApplyFollowupReadsSavedBytesAndAutoAppliesUnderFullAuto(t *testing.
 			return "", []ToolCall{call}
 		},
 		func() (string, []ToolCall) { return "Saved file verified; proposed a report.", nil },
+		func() (string, []ToolCall) { return "Report applied; original task complete.", nil },
 	})
 	defer provider.Close()
 	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
@@ -109,9 +111,17 @@ func TestFileApplyFollowupReadsSavedBytesAndAutoAppliesUnderFullAuto(t *testing.
 	if !foundReceipt || !foundRead {
 		t.Fatalf("model did not receive separate apply receipt and tool read: receipt=%v read=%v", foundReceipt, foundRead)
 	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		a.mu.Lock()
+		done := len(s.Runs) == 3 && s.Runs[2].Status == "completed"
+		a.mu.Unlock()
+		if done {
+			break
+		}
+	}
 	a.startFileApplyFollowup(s.ID, task.ID) // duplicated signal must never dispatch again
 	a.mu.Lock()
-	if len(s.Runs) != 2 || task.FileApplyFollowupID != child.ID || task.Status != "completed" {
+	if len(s.Runs) != 3 || s.Runs[2].Status != "completed" || task.FileApplyFollowupID != child.ID || task.Status != "completed" {
 		count := len(s.Runs)
 		a.mu.Unlock()
 		t.Fatalf("follow-up was duplicated or changed source status: %d", count)
@@ -138,8 +148,98 @@ func TestFileApplyFollowupReadsSavedBytesAndAutoAppliesUnderFullAuto(t *testing.
 	restored := restarted.sessionLocked(s.ID)
 	count, linked := len(restored.Runs), restored.Runs[0].FileApplyFollowupID
 	restarted.mu.Unlock()
-	if count != 2 || linked != child.ID || len(provider.snapshotRequests()) != modelRequests {
+	if count != 3 || linked != child.ID || len(provider.snapshotRequests()) != modelRequests {
 		t.Fatal("persisted reservation did not survive restart")
+	}
+}
+
+func TestFileApplyFollowupChainsWithoutLosingGoalOrProfile(t *testing.T) {
+	a := testApp(t)
+	requireStatus(t, request(a, "PUT", "/api/profiles", map[string]any{
+		"strategy": "manual", "activeProfile": "long",
+		"profiles": []any{map[string]any{"id": "long", "name": "Long", "params": map[string]any{"max_tokens": 16384}}},
+	}), http.StatusOK)
+	var requests atomic.Int32
+	var wrongBudget atomic.Bool
+	var sawChainedContext atomic.Bool
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Messages  []Message `json:"messages"`
+			Tools     []any     `json:"tools"`
+			MaxTokens int       `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(in.Tools) == 0 {
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "主题"}}}})
+			return
+		}
+		if in.MaxTokens != 16384 {
+			wrongBudget.Store(true)
+		}
+		for _, message := range in.Messages {
+			if message.Role == "user" && strings.Contains(message.Content, "approved_files_applied_and_verified") &&
+				strings.Contains(message.Content, "SECOND_PROPOSAL_DONE") &&
+				strings.Contains(message.Content, "Create saved.txt and verify it; draft a report if needed.") {
+				sawChainedContext.Store(true)
+			}
+		}
+		out := Message{Role: "assistant"}
+		switch requests.Add(1) {
+		case 1:
+			out.ToolCalls = []ToolCall{readCall("write_file", `{"path":"second.txt","content":"second"}`)}
+		case 2:
+			out.Content = "SECOND_PROPOSAL_DONE"
+		case 3:
+			out.ToolCalls = []ToolCall{readCall("write_file", `{"path":"third.txt","content":"third"}`)}
+		case 4:
+			out.Content = "THIRD_PROPOSAL_DONE"
+		default:
+			out.Content = "ALL_DONE"
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": out}}})
+	}))
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+	parent.Strategy, parent.Profile, parent.TokenBudget = "manual", "long", 50000
+	a.reviewPendingFiles(context.Background(), parent)
+	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		a.mu.Lock()
+		done := len(s.Runs) == 4 && s.Runs[3].Status == "completed"
+		a.mu.Unlock()
+		if done {
+			break
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(s.Runs) != 4 || s.Runs[1].Status != "completed" || s.Runs[2].Status != "completed" || s.Runs[3].Status != "completed" || requests.Load() != 5 {
+		states := []string{}
+		for _, run := range s.Runs {
+			states = append(states, run.ID+" status="+run.Status+" applied="+fmt.Sprint(run.Applied)+" from="+run.FileAppliedFrom+" followup="+run.FileApplyFollowupID+" files="+fmt.Sprint(len(run.Files))+" tools="+fmt.Sprint(len(run.ToolUses))+" error="+run.Error)
+		}
+		t.Fatalf("apply chain did not finish: states=%v requests=%d", states, requests.Load())
+	}
+	second, third := s.Runs[1], s.Runs[2]
+	if second.FileAppliedFrom != parent.ID || third.FileAppliedFrom != second.ID ||
+		parent.FileApplyFollowupID != second.ID || second.FileApplyFollowupID != third.ID ||
+		third.Profile != "long" || third.TokenBudget != parent.TokenBudget || wrongBudget.Load() {
+		t.Fatalf("broken chain or profile inheritance: second=%+v third=%+v wrongBudget=%v", second, third, wrongBudget.Load())
+	}
+	if !sawChainedContext.Load() || fileApplyParent(s, third) != parent {
+		t.Fatalf("chained follow-up lost its original goal or verified root: context=%v", sawChainedContext.Load())
+	}
+	for path, want := range map[string]string{"saved.txt": "verified bytes", "second.txt": "second", "third.txt": "third"} {
+		if content, err := os.ReadFile(filepath.Join(a.workPath, path)); err != nil || string(content) != want {
+			t.Fatalf("applied file %s = %q, %v", path, content, err)
+		}
+	}
+	second.FileAppliedFrom = "tampered-parent"
+	if fileApplyParent(s, third) != nil {
+		t.Fatal("broken intermediate handoff inherited the root authorization")
 	}
 }
 
@@ -297,6 +397,9 @@ func TestFileApplyFollowupAssistedApprovalDoesNotCarryOverToTestCommand(t *testi
 func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
 	a := testApp(t)
 	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	root := &Task{ID: "root", Applied: true, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev}
+	parent.FileAppliedFrom = root.ID
+	s.Runs = append([]*Task{root}, s.Runs...)
 	script := "import os, sys\nif sys.argv[1] == 'isolated':\n assert os.getcwd() not in sys.path and os.path.abspath('runtime') not in sys.path\nprint(__name__, sys.argv[1])\n"
 	f := Change{Path: "job.py", Content: script, Applied: true}
 	parent.Applied, parent.Files, parent.FileApplyFollowupID = true, []Change{f}, "child"
@@ -309,6 +412,27 @@ func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
 	e, cmd := a.followupScriptLocked(child, "python3 job.py ok")
 	if e == nil || e.Source != script || e.SHA256 != hash([]byte(script)) {
 		t.Fatal("missing approval evidence")
+	}
+	originalCommand := "python3 job.py ok"
+	if err := shellSandboxPolicy("workspace-write", originalCommand, false, false); err != nil {
+		t.Fatalf("approved original command rejected: %v", err)
+	}
+	if err := shellSandboxPolicy("workspace-write", cmd, false, false); err == nil {
+		t.Fatal("test requires the raw internal loader to trip the shell exec guard")
+	}
+	policyCtx := withShellPolicyTranslation(context.Background(), originalCommand, cmd)
+	if got := shellPolicyCommand(policyCtx, cmd); got != originalCommand {
+		t.Fatalf("approved translation lost original policy command: %q", got)
+	}
+	if err := shellSandboxPolicy("workspace-write", shellPolicyCommand(policyCtx, cmd), false, false); err != nil {
+		t.Fatalf("translated approved command rejected: %v", err)
+	}
+	mismatched := cmd + " && pwd"
+	if got := shellPolicyCommand(policyCtx, mismatched); got != mismatched {
+		t.Fatal("policy translation was reused for a different command")
+	}
+	if err := shellSandboxPolicy("workspace-write", shellPolicyCommand(policyCtx, mismatched), false, false); err == nil {
+		t.Fatal("mismatched command bypassed the shell exec guard")
 	}
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("requires python3")

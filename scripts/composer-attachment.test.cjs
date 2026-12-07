@@ -23,8 +23,8 @@ function setup(respond = () => ({ok: true, json: async () => ({})})) {
       this.value = this.value.slice(0, start) + text + this.value.slice(end);
     },
   });
-  const state = {config: {workspaceId: 'workspace-a'}, session: {id: 'chat-a'}, token: 'fixture'};
   const requests = [], attachments = [], notices = [];
+  const state = {config: {workspaceId: 'workspace-a'}, session: {id: 'chat-a'}, token: 'fixture', attachments, promptQuotes: [], previewOverLimit: false, submitting: false};
   const context = vm.createContext({
     $: id => id === 'task-form' ? taskForm : prompt,
     t: (key, ...args) => key.replace(/\{(\d+)\}/g, (_, index) => args[Number(index)]),
@@ -34,6 +34,10 @@ function setup(respond = () => ({ok: true, json: async () => ({})})) {
     lockScreen: {locked: false},
     recoveryScope: () => state.config.workspaceId,
     URLSearchParams, TextEncoder, File, Event, crypto: {randomUUID},
+    composerPromptValue: () => prompt.value,
+    renderAttachments() {},
+    refreshContextPreview: async () => { state.previewOverLimit = false; },
+    updateSendEnabled() {},
     attachFileEntry: ({path}, {root}) => attachments.push({path, root}),
     fetch: (url, options) => {
       const query = new URL(url, 'http://test.invalid').searchParams;
@@ -102,6 +106,49 @@ test('long pasted text retains its original content when upload fails', async ()
   await ui.drain();
   assert.match(ui.requests[0].query.get('path'), /粘贴文本-.+\.md$/);
   assert.equal(ui.prompt.value, text);
+});
+
+test('an over-budget manual draft converts to a complete Markdown attachment and short reference', async () => {
+  const ui = setup();
+  const text = '手动旧草稿，包含完整修复要求。\n'.repeat(20);
+  ui.prompt.value = text;
+  ui.state.previewOverLimit = true;
+  const converted = await vm.runInContext('autoAttachOversizedComposerPrompt()', ui.context);
+  assert.equal(converted, true);
+  assert.equal(ui.requests.length, 1);
+  assert.match(ui.requests[0].query.get('path'), /任务文本-.+\.md$/);
+  assert.equal(await ui.requests[0].body.text(), text.trim());
+  assert.match(ui.prompt.value, /^请完整阅读并处理附件：任务文本-/);
+  assert.equal(ui.attachments.length, 1);
+  assert.equal(ui.state.submitting, false);
+  assert.equal(ui.state.previewOverLimit, false);
+});
+
+test('automatic attachment failure preserves a manually entered oversized draft', async () => {
+  const ui = setup(async () => ({ok: false, json: async () => ({error: 'upload failed'})}));
+  const text = '完整原文'.repeat(6000);
+  ui.prompt.value = text;
+  const converted = await vm.runInContext('autoAttachOversizedComposerPrompt()', ui.context);
+  assert.equal(converted, false);
+  assert.equal(ui.prompt.value, text);
+  assert.equal(ui.attachments.length, 0);
+  assert.equal(ui.state.submitting, false);
+});
+
+test('automatic attachment never overwrites edits made during upload', async () => {
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  const ui = setup(() => response);
+  ui.prompt.value = '原始草稿';
+  ui.state.previewOverLimit = true;
+  const converting = vm.runInContext('autoAttachOversizedComposerPrompt()', ui.context);
+  await new Promise(setImmediate);
+  ui.prompt.value = '上传期间的新编辑';
+  finish({ok: true, json: async () => ({})});
+  assert.equal(await converting, false);
+  assert.equal(ui.prompt.value, '上传期间的新编辑');
+  assert.equal(ui.attachments.length, 1, 'the successfully uploaded attachment remains available');
+  assert.match(ui.notices.at(-1), /附件已保留/);
 });
 
 test('clipboard image formats retain their real extension instead of defaulting to PNG', async () => {

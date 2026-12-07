@@ -1,0 +1,71 @@
+{
+  "id": "file-apply-continuation-chain",
+  "request": "修 Aide 本体，让 Aide 自己持续运行第二题；修复文件落盘后只允许一次续接、续接丢失原始目标，以及输出上限空响应导致的停滞，保持审批边界",
+  "baseline": "9d648a0fa30df640914af85790e0c2aa94adc8ec",
+  "initial_status": "M internal/server/context.go\n M internal/server/context_breakdown_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/workflow.go\n M scripts/composer-attachment.test.cjs\n M scripts/session-run-controls.test.cjs\n?? docs/tasks/composer-overflow-attachment.json",
+  "acceptance": [
+    "连续获批的文件提案可以通过有界续接 run 持续推进，不再只续接一次。",
+    "链式续接保留最初用户目标、最近的有界进度、原模型 Profile 与 Token 预算。",
+    "落盘脚本授权沿已验证的应用血缘回到原始用户 run，中间血缘损坏时拒绝继承授权。",
+    "内部 Python 校验加载器不被自身 shell exec 防护误拦截；多层续接从直接应用 run 提供入口正文，原始命令被篡改或拼接时不复用策略转换。",
+    "续接、审批、恢复和空输出定向回归通过；完整回归、部署与第二题原生续跑分别记录证据。"
+  ],
+  "scope": [
+    "internal/server/file_apply_followup.go",
+    "internal/server/file_apply_script.go",
+    "internal/server/file_apply_followup_test.go",
+    "internal/server/sandbox_policy.go",
+    "internal/server/harness_runtime.go",
+    "internal/server/workflow.go",
+    "docs/architecture.md",
+    "docs/tasks/file-apply-continuation-chain.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "done",
+      "summary": "用户明确澄清是修 Aide 本体并让 Aide 自己跑第二题，不由主 Agent 直接修改题目源码。",
+      "evidence": ["用户原话：我的意思是修aide，让aide跑"]
+    },
+    "design": {
+      "status": "done",
+      "summary": "旧实现禁止 FileAppliedFrom 非空的 run 再续接，并把续接输出硬编码为 2048。修复采用最多 32 段的已验证应用链、原始目标与有界历史进度传递、Profile/TokenBudget 继承；新文件与新命令仍逐次审批。原生续跑另发现内部 Python 摘要校验加载器被 shell exec 关键词检查误拦截，执行策略改为绑定原始已审批命令与内部转换命令，仍按原命令执行沙箱检查。",
+      "evidence": ["原生 run 44f536a0d99c6630f3b7711dcd4fd8a6 与 07ad3d53cf00ebc77bafa7406c4ed988", "旧代码 file_apply_followup.go 的 FileAppliedFrom guard 与 MaxTokens: 2048"]
+    },
+    "implementation": {
+      "status": "done",
+      "summary": "已允许有界链式落盘续接，传递原始目标和最近工具结果，继承原 Profile/预算，并扩展授权血缘校验到中间续接及检查点恢复。内部 Python 加载器通过绑定的原始命令策略上下文避免自触发 exec 防护，转换后命令不匹配时不继承该上下文；入口脚本正文和哈希固定取直接文件应用 run，不再误用最初授权 run 的文件列表。",
+      "evidence": ["internal/server/file_apply_followup.go", "internal/server/file_apply_script.go", "internal/server/file_apply_followup_test.go"]
+    },
+    "verification": {
+      "status": "running",
+      "summary": "连续续接回归在修复前复现停滞，修复后验证两次落盘、最终续接、原始目标和 max_tokens=16384。Python 多层用例在修复前复现 missing approval evidence，修复后与 Shell/Sandbox/权限定向组合通过。完整服务端宽回归在 600 秒超时，未宣称全绿。三次构建部署成功；原生 run 1f47907b54fa6c3db3bc59392bd64a45 实际执行内部 Python 加载器并取得 FAILURES=3 的真实基线，不再被 shell exec 防护拦截；run 7de88baef2e296d9eb7b2a225d0a3905 进一步验证多层正文绑定，trace_events.py 获批并实际执行。后续 run 3925ff0c008dff665a8ed3297cb8a5e6 已取得诊断输出并进入第二题源码修复阶段，但最终源码修复和通过结果尚未形成。",
+      "evidence": [
+        "go test ./internal/server -run '^TestFileApplyFollowupChainsWithoutLosingGoalOrProfile$' -count=1：修复前 FAIL，修复后 PASS",
+        "go test ./internal/server -run TestFollowupPythonExecutesOnlyReviewedBytes -count=1：多层证据修复前 FAIL（missing approval evidence），修复后 PASS",
+        "go test ./internal/server -run 'Test(FollowupPython|FileApplyFollowup|FileApplyParent|Shell|Sandbox|ToolPermission|ApprovalTier)' -count=1：PASS",
+        "完整服务端回归日志：/tmp/aide-file-apply-chain-server.log（600 秒超时）",
+        "构建日志：/tmp/aide-file-apply-chain-build.log、/tmp/aide-reviewed-python-policy-build.log、/tmp/aide-multilevel-python-evidence-build.log",
+        "原生 run 1f47907b54fa6c3db3bc59392bd64a45：python3 sglang-qwen-burst/_burst_stub/__main__.py 返回 3 FAIL / 1 ok，内部加载器已实际执行",
+        "原生 run 7de88baef2e296d9eb7b2a225d0a3905：多层直接应用正文成功传给辅助审批，trace_events.py 实际执行；后续 run 3925ff0c008dff665a8ed3297cb8a5e6 重跑 exit 0 并取得诊断输出"
+      ]
+    },
+    "documentation": {
+      "status": "done",
+      "summary": "任务范围、根因、实现、定向回归、宽回归超时、三次部署和原生 Python 基线/多层审批证据已记录；第二题最终源码修复与测试结果待补。",
+      "evidence": ["docs/tasks/file-apply-continuation-chain.json"]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "待构建与原生验收完成后核对日志和工作树；不清理第二题现有 Aide 产物。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "不创建 GitHub Release；用户已授权把当前未提交修改作为一个提交推送到 main，具体提交与推送状态以 Git 历史为准。",
+      "evidence": ["用户原话：先把本地未提交的部分提一个 commit，然后把总的 main 合并 push"]
+    }
+  },
+  "release_authorization": "用户已授权本地提交、合并 main 并推送；未授权创建 GitHub Release",
+  "rollback": "按文件回退本轮 file_apply_followup.go、file_apply_script.go、file_apply_followup_test.go、sandbox_policy.go、harness_runtime.go、workflow.go 和架构/任务文档；保留此前自动附件改动和第二题 Aide 产物。",
+  "handoff": "Aide 连续续接、Python 内部加载器沙箱策略及多层正文证据均已构建部署并获原生执行证据；当前 run 3925ff0c008dff665a8ed3297cb8a5e6 正在第二题源码修复阶段。完整服务端宽回归曾 600 秒超时，第二题尚无最终源码修复或通过结果。"
+}

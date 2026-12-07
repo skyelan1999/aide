@@ -218,7 +218,12 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 				if reason, bad := shellPathGuard(command, cwd); bad {
 					return reason, false
 				}
+				originalCommand := command
 				command = checkedCommand
+				// The approved user command remains the security boundary. The
+				// internal digest-checked Python loader is not a new shell command
+				// and must not trip the shell's own exec-keyword guard.
+				ctx = withShellPolicyTranslation(ctx, originalCommand, checkedCommand)
 			}
 		case exportScriptDenied:
 			return exportScriptDenied, false

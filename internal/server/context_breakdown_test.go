@@ -129,6 +129,54 @@ func TestContextParallelTransientAnchorDoesNotInflateBaseline(t *testing.T) {
 	}
 }
 
+func TestContextPreviewFitsOversizedOutputReserve(t *testing.T) {
+	a := testApp(t)
+	a.settings = Settings{Model: "test-model", Models: []ModelRef{{ID: "test-model", ContextWindow: 65536}}}
+	a.profileState.Profiles = []Profile{{ID: "large-output", Name: "Large output", Params: ProfileParams{MaxTokens: 393216}}}
+	session := createSession(t, a)
+	w := request(a, "POST", "/api/context-preview", map[string]any{
+		"sessionId": session.ID, "mode": "chat", "prompt": "continue", "strategy": "manual", "profile": "large-output",
+	})
+	requireStatus(t, w, 200)
+	var preview ContextPreview
+	if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.OverLimit || preview.TotalEstimate > preview.ContextWindow {
+		t.Fatalf("bounded preview still exceeds window: input=%d reserve=%d total=%d window=%d", preview.InputEstimate, preview.OutputReserve, preview.TotalEstimate, preview.ContextWindow)
+	}
+	if preview.OutputReserve >= 393216 || preview.OutputReserve < minimumContextOutputReserve {
+		t.Fatalf("output reserve was not bounded for this request: %d", preview.OutputReserve)
+	}
+	if !strings.Contains(preview.EstimationNote, "策略配置未修改") {
+		t.Fatalf("automatic reserve adjustment is not disclosed: %q", preview.EstimationNote)
+	}
+
+	a.mu.Lock()
+	a.sessions[session.ID].Messages = []Message{{Role: "user", Content: strings.Repeat("prior ", 20000)}}
+	a.mu.Unlock()
+	w = request(a, "POST", "/api/context-preview", map[string]any{
+		"sessionId": session.ID, "mode": "chat", "prompt": "continue", "strategy": "manual", "profile": "large-output",
+	})
+	requireStatus(t, w, 200)
+	var withHistory ContextPreview
+	if err := json.Unmarshal(w.Body.Bytes(), &withHistory); err != nil {
+		t.Fatal(err)
+	}
+	if withHistory.OutputReserve <= minimumContextOutputReserve {
+		t.Fatalf("recoverable history consumed the output reserve before compaction: %d", withHistory.OutputReserve)
+	}
+	if withHistory.OverLimit && !withHistory.CanCompactHistory {
+		t.Fatalf("current input fits but preview rejects recoverable history: %#v", withHistory)
+	}
+
+	params := ProfileParams{MaxTokens: 393216}
+	impossible := &ContextPreview{InputEstimate: 65500, OutputReserve: 393216, TotalEstimate: 458716, ContextWindow: 65536, OverLimit: true}
+	if !fitContextOutputReserve(impossible, &params) || params.MaxTokens != minimumContextOutputReserve || !impossible.OverLimit {
+		t.Fatalf("genuinely oversized input must remain blocked: params=%d preview=%#v", params.MaxTokens, impossible)
+	}
+}
+
 func TestDraftBudgetIdentifiesRecoverableHistory(t *testing.T) {
 	a := testApp(t)
 	a.settings = Settings{Model: "local", Models: []ModelRef{{ID: "local", ContextWindow: 65536}}}

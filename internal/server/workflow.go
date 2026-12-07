@@ -775,6 +775,10 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		currentSession := &Session{ID: s.ID, Kind: s.Kind}
 		current := a.buildContextPreviewWithTask(currentSession, in.Prompt, in.Mode, contextText, images, cfg, params, false, policy, harness, task, in.AvatarFeedback)
 		a.applyWorkflowContextWithPolicy(current, in.Mode, in.WorkflowPhase, policy)
+		if fitContextOutputReserve(current, &params) {
+			setContextOutputReserve(preview, params.MaxTokens)
+			preview.EstimationNote += " 输出预留已按当前模型窗口和本次输入自动收敛；已保存的策略配置未修改。"
+		}
 		if current.OverLimit {
 			fail(w, 400, fmt.Errorf("当前输入已超出上下文预算：输入估算 %d tokens + 输出预留 %d tokens = %d，模型窗口 %d；压缩历史无法缩小当前输入，请选择更大窗口的模型、减少附件/提示或使用文件工具分段读取", current.InputEstimate, current.OutputReserve, current.TotalEstimate, current.ContextWindow))
 			return
@@ -5766,7 +5770,7 @@ func (a *App) execShellCommand(parent context.Context, task *Task, command strin
 	if timeoutSec > 300 {
 		timeoutSec = 300
 	}
-	if err := shellSandboxPolicy(mode, command, remoteMode, false); err != nil {
+	if err := shellSandboxPolicy(mode, shellPolicyCommand(parent, command), remoteMode, false); err != nil {
 		return "", -1, err
 	}
 	stdin, hasStdin := shellInputFromContext(parent)

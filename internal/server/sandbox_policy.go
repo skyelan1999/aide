@@ -2,9 +2,29 @@ package server
 
 import (
 	"aide/internal/execsandbox"
+	"context"
 	"errors"
 	"fmt"
 )
+
+type shellPolicyTranslationKey struct{}
+
+type shellPolicyTranslation struct {
+	original string
+	executed string
+}
+
+func withShellPolicyTranslation(ctx context.Context, original, executed string) context.Context {
+	return context.WithValue(ctx, shellPolicyTranslationKey{}, shellPolicyTranslation{original: original, executed: executed})
+}
+
+func shellPolicyCommand(ctx context.Context, executed string) string {
+	translation, ok := ctx.Value(shellPolicyTranslationKey{}).(shellPolicyTranslation)
+	if ok && translation.executed == executed && translation.original != "" {
+		return translation.original
+	}
+	return executed
+}
 
 func sandboxMode(mode string) string {
 	if mode == "" {

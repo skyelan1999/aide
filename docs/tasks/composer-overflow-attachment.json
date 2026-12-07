@@ -1,0 +1,70 @@
+{
+  "id": "composer-overflow-attachment",
+  "request": "直接修改 Aide：输入超限时自动把长文本转为文件附件，用简短引用提示发送，不再只禁用发送按钮；同时处理旧会话输出预留异常，完成测试和原生验收。",
+  "baseline": "9d648a0fa30df640914af85790e0c2aa94adc8ec",
+  "initial_status": "",
+  "acceptance": [
+    "超过 20000 字节或上下文预览超限的文字草稿，在一次发送操作中原样上传为工作区 Markdown 附件，输入框替换为简短阅读引用并重新预检。",
+    "上传失败、会话切换或转存期间继续编辑时不丢失、不覆盖草稿；转换后仍超限则保留附件和引用并停止发送。",
+    "输出预留超过当前模型窗口可用空间时，预览与真实运行按同一规则动态收敛，最低保留 1024 tokens，不改写持久化策略。",
+    "聚焦前端/Go 回归、Web 构建和实际页面交互通过；未执行项目明确标记 NOT_RUN。"
+  ],
+  "scope": [
+    "internal/server/web/app.ts",
+    "internal/server/web/locales/en.ts",
+    "internal/server/context.go",
+    "internal/server/workflow.go",
+    "internal/server/context_breakdown_test.go",
+    "scripts/composer-attachment.test.cjs",
+    "scripts/session-run-controls.test.cjs",
+    "docs/architecture.md",
+    "docs/tasks/composer-overflow-attachment.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "done",
+      "summary": "用户明确授权直接修改 Aide 本体；解决长草稿及上下文超限只禁用发送的问题，并处理旧会话异常输出预留。",
+      "evidence": ["用户原话：超限了，超限的这个得自动转文件附件了吧；改一下直接aide"]
+    },
+    "design": {
+      "status": "done",
+      "summary": "复用现有 queueComposerFiles 上传及会话归属保护，在发送前转换完整组合草稿；预览和运行共用动态输出预留收敛，转换后重新预检。",
+      "evidence": ["internal/server/web/app.ts 现有粘贴转附件链路", "internal/server/context.go 与 workflow.go 共用预览构建器"]
+    },
+    "implementation": {
+      "status": "done",
+      "summary": "已接入发送前自动转附件、短引用、编辑冲突保护及前后端一致的输出预留收敛；最终源码已重新构建部署。",
+      "evidence": ["internal/server/web/app.ts", "internal/server/context.go", "internal/server/workflow.go", "/tmp/aide-composer-overflow-build-final.log"]
+    },
+    "verification": {
+      "status": "done",
+      "summary": "定向前后端回归、类型检查和真实浏览器页面验收通过。25143 字节草稿在一次发送中转为 Markdown 附件，实际运行仅提交短引用和 1 个附件；附件全文及末尾标记完整。",
+      "evidence": [
+        "scripts/composer-attachment.test.cjs：12/12 通过；session-run-controls、context-meter、test_ui_click_latency 通过；npm run typecheck 通过",
+        "Go 定向测试 TestContextPreviewFitsOversizedOutputReserve、TestContextRecoveryPreflightCompactsMultipleHistoryBatches、TestDraftBudgetIdentifiesRecoverableHistory 通过",
+        "真实会话 #378（50bc2277ff82931d4116afab0cc48d41），run edd2318c43780b59bcea1345a12880ea 已完成，prompt 为短引用，attachments=1",
+        "附件 .cache/aide/attachments/chat-887e9dc5-ac12-40db-92f3-d06a2f2e12f2-任务文本-2026-12-07T15-37-01-913Z.md：25143 字节，SHA-256 4df5533198ecba7671b36b23affc08f827472b91f43f9ba9e6ec81688be99b13",
+        "较宽 Go 回归并非全绿；TestContextOverflowCompactsHistoryBeforeRetry 已在未修改基线 /tmp/aide-composer-baseline 复现，属既有失败，其余宽回归未逐项基线对照",
+        "提交前 agent-route.py verify quick：test_i18n_coverage、run-activity-cards、task-action-hub、steer-user-bubbles 四项失败，均在 9d648a0f 未修改基线复现；其余快速检查通过"
+      ]
+    },
+    "documentation": {
+      "status": "done",
+      "summary": "任务范围、实现、验收证据和未执行项已记录。",
+      "evidence": ["docs/tasks/composer-overflow-attachment.json"]
+    },
+    "cleanup": {
+      "status": "done",
+      "summary": "登录用剪贴板已清空；保留基线 worktree 供既有失败复核，未清理用户历史会话或测试附件。",
+      "evidence": ["/tmp/aide-composer-baseline"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "不创建 GitHub Release；用户已授权把当前未提交修改作为一个提交推送到 main，具体提交与推送状态以 Git 历史为准。",
+      "evidence": ["用户原话：先把本地未提交的部分提一个 commit，然后把总的 main 合并 push"]
+    }
+  },
+  "release_authorization": "用户已授权本地提交、合并 main 并推送；未授权创建 GitHub Release",
+  "rollback": "回退本轮 9 个已跟踪源码/测试文件并删除本任务记录；不要删除真实验收附件或历史会话。",
+  "handoff": "功能实现、部署与真实页面验收完成；提交与推送状态见 Git 历史，宽回归既有失败及未逐项对照项见 verification。"
+}

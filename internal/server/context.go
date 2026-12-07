@@ -877,6 +877,46 @@ func validWorkflowPhase(phase string) bool {
 	return false
 }
 
+const (
+	minimumContextOutputReserve = 1024
+	contextReserveHeadroom      = 64
+)
+
+func setContextOutputReserve(preview *ContextPreview, reserve int) {
+	if preview == nil || preview.OutputReserve == reserve {
+		return
+	}
+	preview.OutputReserve = reserve
+	preview.TotalEstimate = preview.InputEstimate + reserve
+	preview.OverLimit = preview.ContextWindow > 0 && preview.TotalEstimate > preview.ContextWindow
+	h := sha256.New()
+	h.Write([]byte(preview.Fingerprint))
+	fmt.Fprintf(h, ":output-reserve:%d", reserve)
+	preview.Fingerprint = hex.EncodeToString(h.Sum(nil))
+}
+
+// fitContextOutputReserve bounds only this request's output reserve. A persisted
+// profile may target a model with a larger window; reusing it on a smaller model
+// must not make every draft unsendable. Input that cannot fit beside the minimum
+// reserve remains over limit for attachment conversion or a larger model.
+func fitContextOutputReserve(preview *ContextPreview, params *ProfileParams) bool {
+	if preview == nil || params == nil || !preview.OverLimit || preview.OutputReserve <= minimumContextOutputReserve {
+		return false
+	}
+	reduction := preview.TotalEstimate - preview.ContextWindow + contextReserveHeadroom
+	if reduction <= 0 {
+		return false
+	}
+	next := max(minimumContextOutputReserve, preview.OutputReserve-reduction)
+	if next >= params.MaxTokens {
+		return false
+	}
+	params.MaxTokens = next
+	setContextOutputReserve(preview, next)
+	preview.EstimationNote += " 输出预留已按当前模型窗口和本次输入自动收敛；已保存的策略配置未修改。"
+	return true
+}
+
 // contextPreviewHandler POST /api/context-preview：按草稿构造预览（不产生副作用）。
 func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -988,13 +1028,24 @@ func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 	policy := a.currentExecutionPolicy()
 	preview := a.buildContextPreviewWithTask(s, in.Prompt, in.Mode, contextText, images, cfg, params, !in.Baseline, policy, harness, previewTask, in.AvatarFeedback)
 	a.applyWorkflowContextWithPolicy(preview, in.Mode, in.WorkflowPhase, policy)
-	if preview.OverLimit && s != nil && preview.Breakdown.HistoryMessages > 0 {
-		// Match the send preflight: folding old history can only help if the
-		// current user input, attachments, tool schemas and output reserve fit.
-		empty := &Session{ID: s.ID, Kind: s.Kind}
-		current := a.buildContextPreviewWithTask(empty, in.Prompt, in.Mode, contextText, images, cfg, params, false, policy, harness, previewTask, in.AvatarFeedback)
-		a.applyWorkflowContextWithPolicy(current, in.Mode, in.WorkflowPhase, policy)
-		preview.CanCompactHistory = !current.OverLimit
+	if preview.OverLimit {
+		// Bound the reserve against current input, not against history that may be
+		// compacted. Otherwise a long-but-recoverable history would consume the
+		// entire reserve before compaction even starts.
+		current := preview
+		if s != nil && preview.Breakdown.HistoryMessages > 0 {
+			empty := &Session{ID: s.ID, Kind: s.Kind}
+			current = a.buildContextPreviewWithTask(empty, in.Prompt, in.Mode, contextText, images, cfg, params, false, policy, harness, previewTask, in.AvatarFeedback)
+			a.applyWorkflowContextWithPolicy(current, in.Mode, in.WorkflowPhase, policy)
+		}
+		adjusted := fitContextOutputReserve(current, &params)
+		setContextOutputReserve(preview, params.MaxTokens)
+		if adjusted && current != preview {
+			preview.EstimationNote += " 输出预留已按当前模型窗口和本次输入自动收敛；已保存的策略配置未修改。"
+		}
+		if preview.OverLimit && s != nil && preview.Breakdown.HistoryMessages > 0 {
+			preview.CanCompactHistory = !current.OverLimit
+		}
 	}
 	jsonOut(w, 200, preview)
 }
