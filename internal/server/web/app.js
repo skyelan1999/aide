@@ -3895,6 +3895,7 @@ function assistantScrollAnchor(host, scroller) {
 }
 function renderSession() {
     window.AideSessionSummaryRail?.clear();
+    window.AideSessionPlanRail?.clear();
     window.AideBackground?.syncStarlink?.();
     const isAssistantSess = state.session?.kind === 'assistant';
     document.body.classList.toggle('assistant-mode', !!isAssistantSess);
@@ -4418,6 +4419,17 @@ function renderSession() {
                 article.classList.add('summary-target');
                 setTimeout(() => article.classList.remove('summary-target'), 1700);
                 updateJumpBtn();
+            },
+        });
+    if (!isAssistantSess)
+        window.AideSessionPlanRail?.render({
+            conversation: c, session: state.session, t,
+            open: (item) => {
+                openSessionPlan();
+                setTimeout(() => {
+                    const row = Array.from(document.querySelectorAll('#trajectory-sheet [data-plan-id]')).find(node => node.dataset.planId === item.id);
+                    row?.scrollIntoView({ block: 'center', behavior: 'instant' });
+                }, 80);
             },
         });
     muteConversationFollow();
@@ -16859,6 +16871,18 @@ function openTrajectory() {
     requestAnimationFrame(() => {
         syncTrajectorySelection(document.querySelector('.traj-main-seg'));
     });
+}
+function openSessionPlan() {
+    if (!state.session)
+        return;
+    trajView = 'outcome';
+    trajOutcomeRun = null;
+    document.querySelectorAll('.traj-main-seg .traj-seg-btn').forEach((button) => {
+        const selected = button.dataset.view === 'outcome';
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    openTrajectory();
 }
 function openRunOutcome(runId, sessionId) {
     if (state.session?.id !== sessionId || !state.session.runs?.some((run) => run.id === runId))

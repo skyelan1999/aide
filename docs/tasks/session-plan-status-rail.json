@@ -1,0 +1,85 @@
+{
+  "id": "session-plan-status-rail",
+  "request": "撤回右侧计划面板，把plan功能做成类似左侧会话摘要的右侧竖排圆点：每个任务一个圈，执行完毕打勾，执行失败打X；较早历史折叠为上方省略号，点击展开",
+  "baseline": "e4a1c9f01bac2a660bb2c179a806fa978120b6e2",
+  "initial_status": "已先将上一任务15个修改文件及session-plan-status-preview任务账本完整撤回，工作区恢复干净后开始本任务。",
+  "acceptance": [
+    "撤回上一版计划图标、徽标和右侧计划面板，不保留该交互",
+    "在普通会话时间线右侧提供类似左侧会话摘要的竖排圆点轨道，每个source=user的明确任务对应一个圆点",
+    "待执行显示空心圆，进行中显示活动圆点，完成显示✓，失败显示✕，受阻或待验收显示!",
+    "首个未结束任务之前的历史默认折叠为顶部三个等距竖向圆点，数量居中置于三点下方，点击展开全部历史，再点收起",
+    "悬停或键盘聚焦显示任务标题、详情、时间和状态，点击圆点打开原任务与规划完整面板并定位任务",
+    "不改变任务创建、状态流转、审批或执行逻辑；中英文、窄屏、定向回归、完整quick、真实Chrome和原生Aide验收通过"
+  ],
+  "scope": [
+    "internal/server/web/session-plan-rail.ts及生成JS、session-plan-rail.css",
+    "internal/server/web/app.ts及生成JS、index.html",
+    "internal/server/web/locales/en.ts及生成JS、i18n.ts及生成JS",
+    "scripts/session-plan.test.cjs、docs/architecture.md和本任务账本"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户明确否定上一版计划面板，要求改成右侧逐任务圆点，并补充历史任务通过顶部省略号展开。",
+      "evidence": [
+        "用户原话：完成打勾、失败打X、历史部分为上方省略号且点击展开",
+        "旧计划面板源码已撤回，acceptance与scope已冻结"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "新增独立轻量轨道模块，复用当前会话已有用户计划数据；首个未结束任务为当前位置，之前历史默认折叠，之后任务逐圈显示。",
+      "evidence": [
+        "session-plan-rail.ts的buildEntries、currentIndex和buildView",
+        "不新增API，不保留右侧计划面板，不改变session-plan.ts的完整管理功能"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "右侧圆点轨道、状态符号、三个等距竖向历史圆点及居中数量、历史折叠展开、悬停详情、完整计划定位、英文文案、窄屏和缓存版本已完成，生成JS与TS同步。",
+      "evidence": [
+        "internal/server/web/session-plan-rail.ts/.js/.css",
+        "app.ts在renderSession清理并渲染轨道，openSessionPlan复用原轨迹页",
+        "session-plan-rail.css?v=2、session-plan-rail.js?v=3、app.js?v=370、i18n.js?v=104、en.js?v=251",
+        "npm run build:web：PASS",
+        "node scripts/session-plan.test.cjs、session-summary-rail.test.cjs及git diff --check：PASS",
+        "国际化、英文懒加载、会话渲染缓存及steer-user-bubbles定向测试：PASS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "竖三点最终源码完整quick通过；真实Chrome六项验收通过且无page error，三点尺寸、纵向顺序和轴线对齐均经DOM断言；原生Aide真实API数据下默认、展开及收起均通过。",
+      "evidence": [
+        ".agent-state/verify-session-plan-rail-vertical-dots.log：quick pass，fingerprint=7f4f38da75a72ec0a59251b5032d27fd54208a997fc22f4b721f6521df353ba870",
+        ".agent-state/session-plan-rail-browser-report.json：status=pass，三个3px竖向等距圆点、居中数量、历史展开收起、状态、悬停、完整计划、500px隐藏和全完成场景通过",
+        ".agent-state/session-plan-rail-vertical-native-session.json：真实closed/closed/pending/pending，默认3项、展开5项、收起恢复，测试会话已删除",
+        "浏览器报告仅声明无page error；其他路径仍有CSP及登录初始化401 consoleDiagnostics"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录右侧计划圆点轨道、状态符号、历史折叠、数据口径和管理边界。",
+      "evidence": ["docs/architecture.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已清理此前12个测试会话及本次竖三点原生验收会话；浏览器当次验收会话自动删除，未删除用户正式会话。",
+      "evidence": [
+        ".agent-state/session-plan-rail-cleanup.json：deleted=12",
+        ".agent-state/session-plan-rail-vertical-native-session.json：deleted=true"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "竖三点版本已重新构建并部署到本地现有实例，原生Aide重新打开验收；用户已明确授权本次提交并推送main，不包含tag或GitHub Release。",
+      "evidence": [
+        ".agent-state/build-session-plan-rail-vertical-dots.log：构建及容器启动成功",
+        "aide:source-0653b625c3392f1386bd",
+        "sha256:17c35e29afbb9d3b441ba5402bf9fd06da263ed00a0e430737310b0315c7e5f0"
+      ]
+    }
+  },
+  "release_authorization": "用户原话“可以，合并推送吧”，授权当前任务源码提交并推送main；未授权tag或GitHub Release。",
+  "rollback": "按基线提交e4a1c9f01bac2a660bb2c179a806fa978120b6e2恢复并重新构建；保持会话数据和挂载不变。",
+  "handoff": "右侧计划圆点轨道已改为三个等距竖向历史圆点及居中数量，最终quick与真实Chrome/原生Aide验收通过，已部署本地实例并清理测试会话；提交和推送状态以main的Git记录为准。"
+}

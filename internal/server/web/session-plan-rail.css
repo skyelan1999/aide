@@ -1,0 +1,31 @@
+/* Session-level user tasks: a compact status rail, not another side panel. */
+.session-plan-rail{position:fixed;z-index:8;width:28px;pointer-events:auto;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.session-plan-rail::-webkit-scrollbar{display:none}
+.session-plan-rail[hidden],.session-plan-popover[hidden]{display:none!important}
+.session-plan-track{position:relative;box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:8px 0}
+.session-plan-track::before{content:"";position:absolute;z-index:0;top:15px;bottom:15px;left:50%;width:1px;background:var(--line-composer);opacity:.72;transform:translateX(-50%)}
+.session-plan-marker,.session-plan-history{position:relative;z-index:1;flex:0 0 20px;box-sizing:border-box;width:20px;height:20px;margin:0;padding:0;display:grid;place-items:center;border-radius:50%;background:var(--panel);font-size:12px;line-height:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--panel) 88%,transparent)}
+.session-plan-marker{border:1.5px solid var(--text-faint);color:var(--text-faint);transition:transform var(--motion-fast,120ms) ease,border-color var(--motion-fast,120ms) ease,color var(--motion-fast,120ms) ease,box-shadow var(--motion-fast,120ms) ease}
+.session-plan-marker:hover,.session-plan-marker:focus-visible{transform:scale(1.12);color:var(--brand-text);border-color:var(--brand-text);box-shadow:0 0 0 3px var(--panel),0 0 0 5px color-mix(in srgb,var(--brand-text) 22%,transparent)}
+.session-plan-marker.current{border-color:var(--accent);box-shadow:0 0 0 3px var(--panel),0 0 0 4px color-mix(in srgb,var(--accent) 24%,transparent)}
+.session-plan-marker.status-completed{border-color:var(--success);color:var(--success);font-weight:700}
+.session-plan-marker.status-failed{border-color:var(--danger);color:var(--danger);font-size:13px;font-weight:650}
+.session-plan-marker.status-blocked,.session-plan-marker.status-awaiting_acceptance{border-color:var(--warn);color:var(--warn);font-size:11px;font-weight:700}
+.session-plan-marker.status-in_progress{border-color:var(--accent);color:var(--accent);font-size:9px}
+.session-plan-marker.status-in_progress::after{content:"";position:absolute;inset:-4px;border:1px solid color-mix(in srgb,var(--accent) 38%,transparent);border-radius:50%;animation:session-plan-live 1.8s ease-in-out infinite}
+.session-plan-marker.status-closed,.session-plan-marker.status-cancelled{color:var(--muted);border-color:var(--line-composer)}
+.session-plan-history{flex:0 0 38px;width:24px;height:38px;padding:4px 0 3px;border:0;border-radius:12px;background:transparent;color:var(--text-faint);box-shadow:none;display:flex;flex-direction:column;gap:3px;transition:color var(--motion-fast,120ms) ease,background-color var(--motion-fast,120ms) ease,box-shadow var(--motion-fast,120ms) ease}
+.session-plan-history-dots{box-sizing:border-box;flex:0 0 19px;width:100%;height:19px;padding:2px 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
+.session-plan-history-dots i{display:block;flex:0 0 3px;width:3px;height:3px;border-radius:50%;background:currentColor}
+.session-plan-history-count{min-height:10px;color:var(--muted);font-size:8px;font-weight:600;line-height:10px;letter-spacing:0;font-variant-numeric:tabular-nums;text-align:center}
+.session-plan-history:hover,.session-plan-history:focus-visible{background:color-mix(in srgb,var(--text-faint) 7%,transparent);color:var(--brand-text);box-shadow:0 0 0 2px color-mix(in srgb,var(--brand-text) 12%,transparent)}
+.session-plan-popover{position:fixed;z-index:45;box-sizing:border-box;width:min(330px,calc(100vw - 24px));max-height:min(360px,calc(100dvh - 24px));overflow:auto;padding:15px 16px 12px;border:1px solid var(--line-composer);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:0 14px 42px var(--shadow-2);pointer-events:none}
+.session-plan-popover h3{margin:0 0 9px;font-size:13px;font-weight:650;line-height:1.55;overflow-wrap:anywhere}
+.session-plan-popover p{margin:0;font-size:12px;line-height:1.8;color:var(--text-dialog);white-space:pre-wrap;overflow-wrap:anywhere}
+.session-plan-popover p:empty{display:none}
+.session-plan-popover footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:11px;padding-top:9px;border-top:1px solid var(--line-faint);font-size:10px;color:var(--muted)}
+.session-plan-popover footer time:empty{display:none}
+@keyframes session-plan-live{0%,100%{opacity:.25;transform:scale(.94)}50%{opacity:.85;transform:scale(1.08)}}
+@media(max-width:720px){.session-plan-rail{display:none!important}.session-plan-popover{display:none!important}}
+@media(prefers-reduced-motion:reduce){.session-plan-marker,.session-plan-history{transition:none}.session-plan-marker.status-in_progress::after{animation:none}}
+@media(forced-colors:active){.session-plan-marker,.session-plan-history,.session-plan-popover{border-color:ButtonText}.session-plan-track::before{background:ButtonText}}
