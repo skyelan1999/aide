@@ -484,6 +484,10 @@
       ],
       [
         "node",
+        "scripts/assisted-approval-display.test.cjs"
+      ],
+      [
+        "node",
         "scripts/recovery-transfer.test.cjs"
       ],
       [

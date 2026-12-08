@@ -17,9 +17,11 @@ const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]
  const worker = {...run, autoReview:true, approvalState:'reviewing', pendingQuestion:{...run.pendingQuestion, approvalKind:'environment-shell', executionIntent:{workingDirectory:'/tmp/worker/work'}}};
  const reviewing = new Node();
  ctx.renderClarification(worker, reviewing, true);
- assert(all(reviewing,'p').some(n=>n.textContent==='辅助审批中，无需操作'));
+ assert(all(reviewing,'strong').some(n=>n.textContent==='我来看看这一步'));
+ assert(all(reviewing,'p').some(n=>n.textContent==='确认安全后会自动继续，你不用等着操作。'));
  assert.equal(all(reviewing,'button').length,0);
  assert.equal(all(reviewing,'pre')[0].textContent,worker.pendingQuestion.command);
+ assert(!all(reviewing,'details')[0].open,'technical operation stays collapsed during assisted review');
  const manual = new Node();
  ctx.renderClarification({...worker, autoReview:false, approvalState:'manual'}, manual, true);
  assert(all(manual,'button').some(n=>n.textContent==='确认，继续'));

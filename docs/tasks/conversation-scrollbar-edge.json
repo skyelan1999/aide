@@ -1,0 +1,77 @@
+{
+  "id": "conversation-scrollbar-edge",
+  "request": "把 aide 左侧选择会话列表的滚动条往右移，贴到侧栏边界线上",
+  "baseline": "3bf714451ae52ab10e0295c23f67db5ac9e640cf",
+  "initial_status": "main 与工作区基线一致；用户随后明确目标是左侧选择会话列表，不是会话正文。",
+  "acceptance": [
+    "会话列表滚动条贴到侧栏右侧分隔线，列表项位置保持不变",
+    "会话正文、文件面板及窄屏布局不受影响，无横向溢出",
+    "完整 quick、源码构建部署、真实 Chrome 和原生 Aide 滚动验收通过"
+  ],
+  "scope": [
+    "internal/server/web/workbench.css",
+    "internal/server/web/index.html",
+    "docs/tasks/conversation-scrollbar-edge.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户澄清，仅调整左侧 #sessions 会话列表的滚动条，不修改 #conversation 会话正文。",
+      "evidence": [
+        "用户原话：我的意思是选择哪个会话的区域的滚动条"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "通过等量负右边距和右内边距，把会话列表 scrollport 延伸到侧栏右 padding 区域；列表项可用宽度保持不变。",
+      "evidence": [
+        ".sessions{margin-right:-14px;padding-right:14px}"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "最终生产差异仅为 .sessions 的两行样式和 workbench.css 缓存版本 context-26；正文区域的临时尝试已完全撤回。",
+      "evidence": [
+        "internal/server/web/workbench.css",
+        "internal/server/web/index.html",
+        "git diff --check：PASS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完整 quick、真实 Chrome 和原生 Aide 均通过。桌面 sessionsRight 与 sidebarInnerRight 均为 237，500px 窄屏均为 259；40 个会话可滚动，列表项右缘符合原几何位置，正文 padding 保持桌面 40px、窄屏 12px，无横向溢出或 pageerror。",
+      "evidence": [
+        "python3 scripts/agent-route.py verify quick：PASS，fingerprint 1bab6656e1ad538b1893f2ee95b5fd2047830257cf5ec46679c489ae67ed2081",
+        ".agent-state/session-list-scrollbar-edge.json：PASS；滚动 300px 后恢复原位，context-26 已加载",
+        ".agent-state/session-list-scrollbar-edge.png：真实 Chrome 截图",
+        "原生 Aide 刷新后滚动会话列表，滚动条显示在侧栏右边界；恢复列表原位，未发送任务"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "任务账本已记录澄清后的目标、最终实现和真实验收证据；未修改其他现行文档。",
+      "evidence": [
+        "docs/tasks/conversation-scrollbar-edge.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "临时验收脚本、日志、JSON 和截图仅位于已忽略的 .agent-state；工作区仅有预期 CSS、HTML 和任务账本修改。",
+      "evidence": [
+        "git diff --check：PASS",
+        "git diff --stat：workbench.css 新增 2 行，index.html 更新缓存版本"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "本地源码构建部署完成且容器健康；用户随后授权本地提交，本次仅 commit，不推送、不打 tag，不创建 GitHub Release。",
+      "evidence": [
+        "bash build.command：PASS；.agent-state/build-session-list-scrollbar-edge.log",
+        "aide-aide-1 running/healthy；镜像 sha256:1b0e01224374eeab6e1a13c5f193ea71fd43cea457fafb9ba457a649243206e4"
+      ]
+    }
+  },
+  "release_authorization": "用户原话：提交。授权当前工作区辅助审批与会话列表滚动条两项改动的本地 commit；未授权 push、tag 或 GitHub Release。",
+  "rollback": "保留数据、工作区、设置和本地目录挂载。如需回滚，移除 .sessions 的负右边距和补偿内边距后按标准流程重新构建；不假定旧镜像仍存在。",
+  "handoff": "左侧会话列表滚动条已贴到侧栏右侧分隔线并部署生效，列表项和会话正文布局不变。完整 quick、桌面与窄屏 Chrome、原生 Aide 滚动验收通过；修改随本次本地提交保存，未推送。"
+}

@@ -2271,21 +2271,44 @@ function fileApprovalExecutionIntent(files?: any) {
     impact: '批准后将把提案内容写入下列未应用目标；能否撤销取决于目标状态与备份，摘要不保证可逆。',
   };
 }
+function approvalReviewHeadline(review?: any) {
+  if (review.source === 'session_assisted_reject' || review.source === 'session_reject_all' || review.status === 'declined') return '这次不执行';
+  if (review.status === 'approved') return review.source === 'remembered' ? '按你之前的授权执行' : '我看过了，可以执行';
+  const labels: any = {reviewing:'我来看看这一步', manual:'这一步需要你确认', aborted:'我没有自动放行', confirmed:'你已确认执行'};
+  return labels[review.status] || '这一步需要你确认';
+}
 function renderApprovalReviews(run?: any, box?: any) {
-  if (!run.approvalReviews?.length) return;
+  const reviews = run.approvalReviews || [];
+  if (!reviews.length) return;
   const details = el('details', 'approval-reviews');
-  details.append(el('summary', '', t('审批记录 · {0}', run.approvalReviews.length)));
-  details.append(el('p','muted',t('每条记录仅对应当时的具体操作；自动通过不等于操作成功。')));
-  const labels: any = {reviewing:'审核中', approved:'已自动放行', manual:'需手动确认', aborted:'未自动放行', confirmed:'人工已确认', declined:'人工未批准'};
-  run.approvalReviews.forEach((r?: any) => {
+  details.append(el('summary', '', t('我帮你把关 · {0} 项记录', reviews.length)));
+  details.append(el('p', 'approval-review-intro', t('常规操作我会直接处理；需要你决定时，我会告诉你。')));
+  const appendReview = (container: any, review: any) => {
     const item = el('div', 'approval-review');
-    const autoDeclined = r.source === 'session_assisted_reject' || r.source === 'session_reject_all';
-    item.append(el('strong', '', t(autoDeclined ? '已自动拒绝' : labels[r.status] || '需手动确认')), el('p', '', r.reason), el('small','muted',r.at?new Date(r.at).toLocaleString():''), el('pre', '', r.command));
-    const sources: any={assistant:'助理代审',model:'模型独立审核',human:'人工确认',remembered:'授权规则匹配',session_assisted_reject:'审批自动拒绝',session_reject_all:'拒绝所有'};item.append(el('small','muted',t(sources[r.source]||'历史来源未记录')));if(r.workspace)item.append(el('p','muted',r.workspace+' · '+(r.root?.displayHost||r.root?.containerAbs||'—')));if(r.ruleId)item.append(el('code','outcome-digest',r.ruleId),el('p','muted',r.expiresAt?new Date(r.expiresAt).toLocaleString():t('永久')));
-    renderApprovalPurpose(item, r.approvalPurpose);
-    for (const file of r.filePurposes || []) renderFileApprovalPurpose(item, file.path, file.purpose);
-    details.append(item);
-  });
+    item.append(el('strong', 'approval-review-headline', t(approvalReviewHeadline(review))));
+    if (review.reason) item.append(el('p', 'approval-review-reason', review.reason));
+    const audit = el('details', 'approval-review-detail');
+    audit.append(el('summary', '', t('查看操作与审计详情')));
+    if (review.command) audit.append(el('pre', '', review.command));
+    if (review.at) audit.append(el('small', 'muted', new Date(review.at).toLocaleString()));
+    const sources: any = {assistant:'助理代审', model:'模型独立审核', human:'人工确认', remembered:'授权规则匹配', session_assisted_reject:'审批自动拒绝', session_reject_all:'拒绝所有'};
+    audit.append(el('small', 'muted', t(sources[review.source] || '历史来源未记录')));
+    if (review.workspace) audit.append(el('p', 'muted', review.workspace + ' · ' + (review.root?.displayHost || review.root?.containerAbs || '—')));
+    if (review.ruleId) audit.append(el('code', 'outcome-digest', review.ruleId), el('p', 'muted', review.expiresAt ? new Date(review.expiresAt).toLocaleString() : t('永久')));
+    renderApprovalPurpose(audit, review.approvalPurpose);
+    for (const file of review.filePurposes || []) renderFileApprovalPurpose(audit, file.path, file.purpose);
+    item.append(audit);
+    container.append(item);
+  };
+  const recent = reviews.slice(-3).reverse();
+  for (const review of recent) appendReview(details, review);
+  if (reviews.length > recent.length) {
+    const older = el('details', 'approval-review-older');
+    older.append(el('summary', '', t('查看更早 {0} 条记录', reviews.length - recent.length)));
+    for (const review of reviews.slice(0, -3).reverse()) appendReview(older, review);
+    details.append(older);
+  }
+  details.append(el('small', 'muted approval-review-note', t('审批结果不代表操作已成功，执行情况以任务回执为准。')));
   box.append(details);
 }
 // 澄清卡片：在会话流中渲染单个交互问题（选项/输入/确认条），点击即作为应答
@@ -2320,12 +2343,21 @@ function renderClarification(run?: any, box?: any, inTaskHub = false) {
   const shellCommand = q.approvalKind === 'shell' || q.approvalKind === 'environment-shell';
   const assistedAction = shellCommand || ['browser-site', 'browser-action', 'computer-app', 'computer-action'].includes(q.approvalKind);
   if (assistedAction && run.autoReview && ['reviewing', 'approved'].includes(run.approvalState)) {
-    const status = el('div', 'approval-review');
+    const approved = run.approvalState === 'approved';
+    const status = el('div', 'approval-review assisted-approval-live');
     status.setAttribute('role', 'status');
-    status.append(el('p', '', t(run.approvalState === 'approved' ? '已自动放行' : '辅助审批中，无需操作')));
-    renderApprovalPurpose(status, q.approvalPurpose, true);
-    if (shellCommand) renderApprovalIntent(status, shellApprovalExecutionIntentForUI(run, q));
-    status.append(el('pre', 'approval-command', shellCommand ? q.command : q.question));
+    status.append(
+      el('strong', '', t(approved ? '我看过了，可以执行' : '我来看看这一步')),
+      el('p', '', t(approved ? '已放行，任务会继续。' : '确认安全后会自动继续，你不用等着操作。')),
+    );
+    const goal = typeof q.approvalPurpose?.goal === 'string' ? q.approvalPurpose.goal.trim() : '';
+    if (goal) status.append(el('p', 'approval-assistant-goal', t('为了：{0}', goal)));
+    const operation = el('details', 'approval-live-details');
+    operation.append(el('summary', '', t('查看操作详情')));
+    if (shellCommand) renderApprovalIntent(operation, shellApprovalExecutionIntentForUI(run, q));
+    renderApprovalPurpose(operation, q.approvalPurpose);
+    operation.append(el('pre', 'approval-command', shellCommand ? q.command : q.question));
+    status.append(operation);
     box.append(status); return;
   }
   const card = el('div', shellCommand ? 'clarify-card shell-approval-card' : 'clarify-card');
@@ -3178,7 +3210,7 @@ function renderSession() {
           status.setAttribute('role', 'status'); proposal.append(status);
         } else if (recommended) {
           const banner = el('div', 'approval-recommend');
-          banner.append(el('h4', '', t("推荐方案：应用这些文件修改")));
+          banner.append(el('h4', '', t('我建议应用这些文件修改')));
           const meta = el('p', 'approval-recommend-meta');
           meta.append(el('span', 'approval-risk', t("风险：{0}", review.risk || t("低"))));
           const countdown = el('span', 'approval-countdown');
@@ -3193,19 +3225,25 @@ function renderSession() {
             if (left > 0) setTimeout(tick, 1000);
           };
           tick();
-          const run_now = el('button', 'primary', t("立即按推荐执行"));
+          const run_now = el('button', 'primary', t('按建议继续'));
           run_now.onclick = () => applyFiles(false, '', run_now);
-          const decline = el('button', 'quiet', t("不使用推荐方案"));
+          const decline = el('button', 'quiet', t('先不应用'));
           decline.onclick = async () => {
             decline.disabled = true;
             try { await api(`/sessions/${state.session.id}/runs/${run.id}/decline`, { method: 'POST', body: '{}' }); toast(t("已转为手动确认")); await selectSession(state.session.id); }
             catch (e: any) { toast(e.message || t("操作失败")); decline.disabled = false; }
           };
           banner.append(run_now, decline);
-          proposal.append(banner, el('p', 'muted', t("等待窗口内没有操作，将自动按推荐方案执行；你随时可以接管或取消。")));
+          proposal.append(banner, el('p', 'muted', t('不做选择时会按建议继续；你也可以随时接管。')));
         } else if (run.autoReview && ['reviewing', 'approved'].includes(run.approvalState)) {
-          const status = el('p', 'muted', t(run.approvalState === 'approved' ? '已自动放行' : '辅助审批中，无需操作'));
-          status.setAttribute('role', 'status'); proposal.append(status);
+          const approved = run.approvalState === 'approved';
+          const status = el('div', 'approval-review assisted-approval-live');
+          status.setAttribute('role', 'status');
+          status.append(
+            el('strong', '', t(approved ? '这些修改可以继续' : '我在检查这些修改')),
+            el('p', '', t(approved ? '已放行，任务会继续。' : '确认后会自动应用，你不用重复确认。')),
+          );
+          proposal.append(status);
         } else if (ignoredProposals.has(run.id)) {
           proposal.append(el('p', 'muted', t("已忽略此提案，未写入磁盘。")));
         } else {

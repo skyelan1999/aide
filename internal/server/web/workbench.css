@@ -7,6 +7,8 @@ button,select,input,textarea{touch-action:manipulation}
 :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}
 .sidebar{padding-inline:14px;gap:2px}
 .sidebar :is(.new-session,.workspace-label,.assistant-entry){border-radius:var(--wb-radius)}
+/* Extend the session-list scrollport into the sidebar padding so its scrollbar sits on the divider. */
+.sessions{margin-right:-14px;padding-right:14px}
 .session-item{min-height:38px;border-radius:8px;padding:9px 10px;line-height:1.5}
 /* Search owns its field width; intrinsic input sizing must not spill into actions. */
 .topbar{padding-inline:24px;gap:12px;justify-content:flex-start}
@@ -748,6 +750,23 @@ dialog{border-radius:18px;padding:24px}
 dialog h2{font-size:22px;font-weight:700;letter-spacing:-.02em}
 dialog p{font-size:12.5px;color:var(--text-dialog)}
 .toast{border:1px solid color-mix(in srgb,var(--on-toast) 12%,transparent);border-radius:10px;box-shadow:var(--wb-shadow-float)}
+
+/* Assisted approval speaks like a helper; commands and audit metadata stay available on demand. */
+.approval-reviews{padding:10px 12px;border:1px solid var(--line-faint);border-radius:12px;background:var(--surface-alt)}
+.approval-reviews>summary{color:var(--text);font-weight:650}
+.approval-review-intro{margin:8px 0 10px;color:var(--muted);line-height:1.6}
+.approval-reviews .approval-review{padding:10px 12px;border:0;border-radius:10px;background:var(--panel)}
+.approval-review-headline{font-size:12.5px;color:var(--text)}
+.approval-review-reason{margin:5px 0 0!important;line-height:1.6;color:var(--text-secondary)}
+.approval-review-detail,.approval-live-details{margin-top:8px}
+.approval-review-detail>summary,.approval-live-details>summary,.approval-review-older>summary{cursor:pointer;color:var(--muted);font-size:11px;line-height:1.6}
+.approval-review-detail>:not(summary){margin-top:7px}
+.approval-review-older{margin-top:10px;padding-top:8px;border-top:1px solid var(--line-faint)}
+.approval-review-note{display:block;margin-top:10px;line-height:1.6}
+.assisted-approval-live{padding:12px 14px!important;border-left:2px solid var(--brand)!important;border-radius:0 10px 10px 0!important;background:var(--surface-alt)}
+.assisted-approval-live>strong{font-size:13px;color:var(--text)}
+.assisted-approval-live>p{margin:5px 0 0;line-height:1.6}
+.assisted-approval-live .approval-assistant-goal{color:var(--muted)}
 
 @media(max-width:700px){
   .topbar{height:92px}

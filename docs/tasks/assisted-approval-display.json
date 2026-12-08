@@ -1,0 +1,85 @@
+{
+  "id": "assisted-approval-display",
+  "request": "把辅助审批的显示精简一下，拟人化互动，减少非核心信息的显示",
+  "baseline": "3bf714451ae52ab10e0295c23f67db5ac9e640cf",
+  "initial_status": "M internal/server/web/index.html\n M internal/server/web/workbench.css\n?? docs/tasks/conversation-scrollbar-edge.json",
+  "acceptance": [
+    "辅助审批默认突出友好状态、处理结论和需要用户采取的动作，不默认展示命令、路径、来源、规则编号和时间等技术细节",
+    "最近审批结论简明可见，完整命令、用途与审计信息仍可按需展开，较早记录不丢失",
+    "手动审批、风险提示、审批按钮和既有审批行为保持不变，中英文界面完整",
+    "定向测试、完整 quick、真实 Chrome 和原生 Aide 验收通过，既有会话列表滚动条修改不被覆盖"
+  ],
+  "scope": [
+    "internal/server/web/app.ts 及生成 app.js",
+    "internal/server/web/locales/en.ts 及生成 en.js",
+    "internal/server/web/workbench.css、index.html",
+    "scripts/task-action-hub.test.cjs、assisted-approval-display.test.cjs、agent-route.py 或 router.json",
+    "docs/architecture.md、docs/tasks/assisted-approval-display.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "仅精简辅助审批呈现并改为自然语言互动，保留审批决策、执行、风险提示、人工确认与完整审计能力。",
+      "evidence": [
+        "用户原话：把辅助审批的显示精简一下，拟人化互动，减少非核心信息的显示"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "审批历史默认折叠，展开后直接显示最近三条结论；较早记录与命令、路径、来源、时间、用途和规则等审计信息按需展开。自动审核与文件修改推荐同步采用自然状态文案，不新增或移除人工审批动作。",
+      "evidence": [
+        "docs/architecture.md",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "完成友好审批结论、最近三条与更早记录折叠、单条审计详情、自动审核和文件推荐文案，以及英文翻译、响应式样式和缓存版本更新；未修改后端审批逻辑。既有会话列表滚动条贴边规则保留。",
+      "evidence": [
+        "internal/server/web/app.ts 及生成 app.js",
+        "internal/server/web/locales/en.ts 及生成 en.js",
+        "internal/server/web/workbench.css",
+        "internal/server/web/index.html：app.js?v=369、workbench.css?v=context-27",
+        "scripts/assisted-approval-display.test.cjs、scripts/task-action-hub.test.cjs"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、完整 quick、真实 Chrome 和原生 Aide 均通过。Chrome 验收六组记录均默认折叠、每组直接显示最近三条，命令与审计信息可按需展开，审核中组件无人工按钮，500px 横向溢出为 0 且无页面脚本错误。原生 #374 实测展开最近三条、文件审计与完整命令审计，随后收起两项详情及外层摘要。首次 quick 的 Touch ID 环境失败已在设备恢复后单独复测并通过，最终完整 quick 全量通过。",
+      "evidence": [
+        "python3 scripts/agent-route.py verify quick：PASS，fingerprint 1447b629c1e73fcab81e46b26b668062e968fb3681dc15b317357ca6f2a5b944；.agent-state/verify-assisted-approval-display-final.log",
+        ".agent-state/assisted-approval-display.json：PASS；15、13、11、5、6、50 项六组记录，recentCount=3，auditCommandVisible=true，hasOlder=true，mobileOverflow=0，errors=[]",
+        ".agent-state/assisted-approval-display.png：真实 Chrome 精简审批截图",
+        ".agent-state/assisted-approval-display-native.json：原生 #374 最近三条、文件与命令审计展开及恢复折叠 PASS；未发送任务或改变审批决策"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录自然语言展示、最近三条和可展开审计详边界；任务账本回填最终实现与验证证据。",
+      "evidence": [
+        "docs/architecture.md",
+        "docs/tasks/assisted-approval-display.json",
+        "python3 scripts/check_docs.py：PASS"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "临时验收脚本、日志、JSON 和截图仅位于已忽略的 .agent-state；工作区只保留本任务与上一会话列表滚动条任务的预期修改，未改动用户数据或审批记录。",
+      "evidence": [
+        "git diff --check：PASS",
+        "git status --short：仅预期前端、测试、路由、架构文档及两份任务账本"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "本地标准源码构建部署完成，容器运行且健康；用户随后授权本地提交，本次仅 commit，不推送、不打 tag，不创建 GitHub Release。",
+      "evidence": [
+        "bash build.command：PASS；.agent-state/build-assisted-approval-display.log",
+        "aide-aide-1 running/healthy；镜像 sha256:44b7b85e1a82bc00c5fabcd4a8fb1f41645ae45f5e6b96b49837d9fd2052b2cc"
+      ]
+    }
+  },
+  "release_authorization": "用户原话：提交。授权当前工作区辅助审批与会话列表滚动条两项改动的本地 commit；未授权 push、tag 或 GitHub Release。",
+  "rollback": "保留数据、工作区、设置和本地目录挂载。如需回滚，仅撤销辅助审批前端呈现、对应测试与文档修改后按标准流程重新构建；不得覆盖同工作区的会话列表滚动条修改，不假定旧镜像仍存在。",
+  "handoff": "辅助审批已改为自然语言结论，默认收起技术细节，最近三条、较早记录及完整命令与审计信息均可按需查看。完整 quick、真实 Chrome、原生 Aide 交互和本地部署验收通过；修改随本次本地提交保存，未推送。"
+}
