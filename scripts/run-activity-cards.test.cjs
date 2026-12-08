@@ -44,4 +44,9 @@ det.isConnected=true;det.open=true;summary.listeners.click({preventDefault(){}})
 assert.equal(det.open,false);assert.ok(!ctx.state.thinkingOpen.has('r'));assert.equal(det.querySelector('.rsp-think-body').children.length,0);
 run.steps.push({reasoning:'later step'});ctx.state.thinkingOpen.add('r');const history=new Element('article');
 ctx.renderStepThinking(history,run,run.steps[0],0);assert.ok(!history.querySelector('details').open,'latest-step state does not expand older steps');
-console.log('Run activity cards PASS: one thinking owner, pending tools only, poll recovery, repeat render, terminal and no-stream evidence');
+const chatStart=source.indexOf("if (run.mode === 'chat') {"),chatEnd=source.indexOf('const stages',chatStart),chatBlock=source.slice(chatStart,chatEnd);
+assert.ok(chatBlock.indexOf('box.append(ans)')<chatBlock.indexOf('renderStepThinking(box, run, step, index)'),'persisted thinking follows its answer instead of sitting above it');
+const activePlacement=source.indexOf("const activePanel = box.querySelector");
+assert.ok(activePlacement>source.indexOf("else if (run.error && run.status !== 'cancelled')"),'active thinking and run status are appended after the latest answer and tool evidence');
+assert.match(source,/cached\.lastElementChild !== panel\)\s*cached\.append\(panel\)/,'cached active runs also keep their status panel at the bottom');
+console.log('Run activity cards PASS: one thinking owner, pending tools only, poll recovery, repeat render, terminal and no-stream evidence; thinking follows answers and active status stays bottom');

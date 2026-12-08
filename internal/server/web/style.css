@@ -624,6 +624,10 @@ html[data-motion="reduced"] .traj-seg-btn:hover,html[data-motion="reduced"] .tra
 .rsp-think-title { color: var(--muted, #8a8f98); }
 .rsp-thinking:not(.rsp-thinking-done) .rsp-think-title { color: var(--brand, #4c8dff); }
 .rsp-think-body { font-size: 10.5px; line-height: 1.75; color: var(--muted, #8a8f98); white-space: pre-wrap; overflow-wrap: anywhere; margin: 7px 0 2px; max-height: 260px; overflow: auto; }
+.rsp-thinking[open] .rsp-think-body { animation: rsp-thinking-open 160ms cubic-bezier(.2,.8,.2,1); transform-origin: top; }
+.rsp-thinking:not([open]) .rsp-think-preview { animation: rsp-thinking-preview 120ms ease-out; }
+@keyframes rsp-thinking-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes rsp-thinking-preview { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 .rsp-think-scroll { position: relative; }
 .rsp-think-body { scroll-behavior: auto; scrollbar-width: thin; scrollbar-color: var(--line-mid, rgba(128,128,128,.35)) transparent; }
 .rsp-think-body::-webkit-scrollbar { width: 5px; }

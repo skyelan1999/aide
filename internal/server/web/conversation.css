@@ -105,9 +105,11 @@
 .composer-run-controls{flex-wrap:wrap}
 .task-control-heading{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 #run-control-task{padding:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-weight:600;color:var(--text)}
-#run-action-content{flex:0 0 100%;min-width:0;max-height:34dvh;overflow:auto;overscroll-behavior:contain}
+.composer-wrap{position:relative}
+#run-action-content{position:absolute;z-index:36;left:0;right:0;bottom:calc(100% + 8px);width:100%;box-sizing:border-box;min-width:0;max-height:min(52dvh,520px);overflow:auto;overscroll-behavior:contain;pointer-events:auto;animation:task-action-enter 160ms cubic-bezier(.2,.8,.2,1);transform-origin:bottom center}
 #run-action-content[hidden]{display:none!important}
-#run-action-content .clarify-card{margin:0;padding:10px 12px;max-width:100%;box-sizing:border-box}
+#run-action-content .clarify-card{margin:0;padding:12px 14px;max-width:100%;box-sizing:border-box;box-shadow:0 14px 42px #00000026,0 2px 8px #00000014}
+@keyframes task-action-enter{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
 #run-action-content .clarify-question{font-size:13px;margin-bottom:8px}
 .task-command-detail{margin:4px 0 10px;min-width:0}
 .task-command-detail summary{cursor:pointer;color:var(--muted);font-size:12px}
@@ -115,7 +117,7 @@
 #run-action-content .clarify-actions{position:sticky;bottom:0;background:var(--surface);padding:5px 0;display:flex;flex-wrap:wrap;gap:8px}
 #run-action-content .approval-help{font-size:11px;margin:6px 0 0}
 .task-action-link{margin:8px 0}
-@media(max-height:650px){#run-action-content{max-height:28dvh}#run-action-content .clarify-card{padding:6px 8px}}
+@media(max-height:650px){#run-action-content{max-height:44dvh}#run-action-content .clarify-card{padding:8px 10px}}
 
 #run-control-activity{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 

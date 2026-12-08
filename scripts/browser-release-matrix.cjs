@@ -29,12 +29,18 @@ fs.mkdirSync(out,{recursive:true});
     // Select a real persisted pending shell approval, inspect original command,
     // and reject through the product endpoint (not a route stub).
     if(width===390)await page.locator('#sidebar-toggle').click();
-    await page.locator('[data-session-id="release-'+id+'"]').click();
+    const targetSession=page.locator('[data-session-id="release-'+id+'"]');
+    if(!await targetSession.count())await page.locator('#sessions').evaluate(node=>{node.scrollTop=node.scrollHeight;node.dispatchEvent(new Event('scroll'));});
+    await targetSession.waitFor();await targetSession.click();
     if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
     // The current run owns its actionable approval in the composer. An
     // earlier timeline render can briefly still show a fallback card.
     const card=page.locator('#run-action-content .shell-approval-card');await card.waitFor();
-    await card.locator('details.task-command-detail summary').click();
+    const overlay=await page.evaluate(()=>{const slot=document.querySelector('#run-action-content'),composer=document.querySelector('.composer-wrap'),rect=slot.getBoundingClientRect(),parent=composer.getBoundingClientRect(),style=getComputedStyle(slot);return{directChild:slot.parentElement===composer,position:style.position,parentPosition:getComputedStyle(composer).position,offsetParent:String(slot.offsetParent?.className||slot.offsetParent?.tagName),top:rect.top,bottom:rect.bottom,composerTop:parent.top,viewportWidth:innerWidth,viewportHeight:innerHeight,left:rect.left,right:rect.right};});
+    assert.ok(overlay.directChild,'approval slot is outside the compact run strip');assert.equal(overlay.position,'absolute');assert.ok(overlay.top>=0&&overlay.bottom<=overlay.viewportHeight,'approval overlay remains vertically within the viewport: '+JSON.stringify(overlay));assert.ok(overlay.bottom<=overlay.composerTop+1,'approval floats above the composer instead of consuming its layout');assert.ok(overlay.left>=0&&overlay.right<=overlay.viewportWidth+1,'approval stays within the viewport');
+    row.checks.push('approval is a viewport-bounded overlay above the composer and does not consume a document-flow row');
+    const commandSummary=card.locator('details.task-command-detail summary'),summaryBox=await commandSummary.boundingBox();assert.ok(summaryBox&&summaryBox.y>=0&&summaryBox.y+summaryBox.height<=overlay.viewportHeight,'command disclosure is visible');
+    const summaryPoint={x:summaryBox.x+summaryBox.width/2,y:summaryBox.y+summaryBox.height/2};assert.ok(await page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.closest('details.task-command-detail summary')!==null,summaryPoint),'command disclosure is the actual pointer hit target');await page.mouse.click(summaryPoint.x,summaryPoint.y);
     assert.match(await card.locator('.approval-command').innerText(),/printf release-confirmation/);
     assert.equal(await card.locator('.approval-intent').count(),1);
     const answer=page.waitForResponse(r=>r.url().includes('/approval-'+id+'/answer')&&r.request().method()==='POST');
@@ -59,7 +65,9 @@ fs.mkdirSync(out,{recursive:true});
     const run=await response.json();const sessionID=run.sessionId||new URL(response.url()).pathname.split('/')[3];
     oldDocumentGeneration=documentGeneration;oldDocumentRequests=documentRequests;phase='reload';await page.reload({waitUntil:'networkidle'});phase='active';
     if(width===390)await page.locator('#sidebar-toggle').click();
-    await page.locator('[data-session-id="'+sessionID+'"]').click();
+    const restoredSession=page.locator('[data-session-id="'+sessionID+'"]');
+    if(!await restoredSession.count())await page.locator('#sessions').evaluate(node=>{node.scrollTop=node.scrollHeight;node.dispatchEvent(new Event('scroll'));});
+    await restoredSession.waitFor();await restoredSession.click();
     if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
     await page.locator('#timeline').getByText('RELEASE_BROWSER_REPLY:',{exact:false}).first().waitFor();
     row.checks.push('chat sends all three attachments, renders streamed Markdown and survives page reload');

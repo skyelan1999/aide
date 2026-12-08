@@ -3004,7 +3004,12 @@ function renderSession() {
       ignoredProposal: ignoredProposals.has(run.id),
       markdownReady: typeof window.marked?.parse === 'function',
     });
-    if (appendCachedSessionRun(run, renderSignature, previousRuns, target)) continue;
+    if (appendCachedSessionRun(run, renderSignature, previousRuns, target)) {
+      const cached = previousRuns.get(run.id)?.node;
+      const panel = cached?.querySelector?.('.run-status-panel');
+      if (panel && cached.lastElementChild !== panel) cached.append(panel);
+      continue;
+    }
     const box = el('article', 'run'); box.dataset.run = run.id;box.append(renderTaskPrompt(run));
     // 非对话模式没有分段时间戳：插话紧随初始 prompt，仍排在回答之前。
     if (run.mode !== 'chat') renderSteerMessages(run, box);
@@ -3054,7 +3059,6 @@ function renderSession() {
     steps.forEach((step?: any, index?: any) => {
       if (receipt && step.name === 'file_application_receipt') return;
       if (run.mode === 'chat') {
-        renderStepThinking(box, run, step, index);
         // 按真实时间排列：初始 prompt → 插话 → 分段回答。插话因此落在它
         // 实际发生的时刻，而不是整轮回答之后。
         const timeline = window.AideSessionTimeline?.entries(run) || [];
@@ -3099,6 +3103,8 @@ function renderSession() {
           ans.textContent = run.toolUses?.length ? t("未返回回答（已完成 {0} 次工具调用）", run.toolUses.length) : t("未返回回答（模型未生成正文）");
         }
         box.append(ans);
+        // 思考证据跟随对应回答，而不是悬在回答顶部；流式状态面板在本轮末尾统一置底。
+        renderStepThinking(box, run, step, index);
         // 消息操作按钮：结束后（无论有无正文/是否失败）都给「重试 / 继续」，
         // 让用户在“做了一堆工具却没结论”时能直接续接；复制/好/坏仅在有正文时可用
         if (!running) {
@@ -3284,6 +3290,10 @@ function renderSession() {
     }
     if (outputLimitPaused) box.append(el('p', 'task-error', t('模型达到输出上限，但没有返回正文或新的工具调用。任务尚未完成，已保存进度；可从检查点继续，不会重放已记录的操作。')));
     else if (run.error && run.status !== 'cancelled') box.append(el('p', 'task-error', run.error));
+    // 活跃状态与思考是本轮最新进展，始终跟随正文和工具记录位于底部。
+    // renderRunStatusInto 后续只更新这个稳定节点，流式回答不会把它推回顶部。
+    const activePanel = box.querySelector?.('.run-status-panel');
+    if (activePanel) box.append(activePanel);
     target.append(box);
   }
   if (isAssistantSess) { assistantTimelinePatch(host,nextAssistantRows); host.dataset.assistantSession=state.session.id; }
@@ -5166,8 +5176,30 @@ function syncTaskActionHub(run?: any) {
   const signature = JSON.stringify([typeof recoveryScope === 'function' ? recoveryScope() : '', typeof window !== 'undefined' ? window.aideI18n?.language() : '', state.session?.id, currentSessionApprovalMode(), run?.id, run?.status, run?.pendingQuestion, run?.approvalState, run?.autoReview]);
   if (slot.dataset.signature === signature) return;
   slot.dataset.signature = signature;
+  if (run?.status !== 'awaiting_clarification') {
+    const previous = slot.firstElementChild as HTMLElement | null;
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement?.dataset.motion === 'reduced' || document.documentElement?.dataset.motionProfile === 'minimal';
+    if (previous?.isConnected && !reduced && typeof previous.animate === 'function') {
+      // Keep the outgoing card in the overlay layer while it fades. Removing it
+      // synchronously would briefly return the composer row to the document flow.
+      previous.inert = true;
+      previous.setAttribute('aria-hidden', 'true');
+      const finish = () => {
+        if (slot.firstElementChild !== previous) return;
+        slot.replaceChildren(); slot.hidden = true;
+      };
+      const animation = previous.animate([
+        { opacity: Number(globalThis.getComputedStyle?.(previous).opacity ?? 1), transform: 'translateY(0)' },
+        { opacity: 0, transform: 'translateY(6px)' },
+      ], { duration: 120, easing: 'ease-in', fill: 'forwards' });
+      animation.finished.then(finish, () => {});
+      setTimeout(finish, 180);
+    } else { slot.replaceChildren(); slot.hidden = true; }
+    return;
+  }
+  slot.hidden = false;
   slot.replaceChildren();
-  if (run?.status === 'awaiting_clarification') renderClarification(run, slot, true);
+  renderClarification(run, slot, true);
   slot.hidden = !slot.childElementCount;
 }
 function setSendMode(running?: any) {

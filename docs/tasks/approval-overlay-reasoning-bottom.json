@@ -1,0 +1,82 @@
+{
+  "id": "approval-overlay-reasoning-bottom",
+  "request": "审批浮于上层不挤占会话区域，模型思考滚动在最下面而不是最上面，并自动补全对应功能变更和过渡动画；不得影响模型能力。",
+  "baseline": "88fcffbabbec0d310023082efed2a828d3c72112",
+  "initial_status": "main 与 origin/main 一致，工作区干净；上一项低流量传输任务已经推送。",
+  "acceptance": [
+    "审批与澄清卡悬浮于输入区上方，不通过 composer 文档流压缩会话滚动区",
+    "保留紧凑运行状态条、原审批接口、按钮行为、焦点定位和键盘可达性",
+    "活跃思考与运行状态位于本轮最新回答和工具记录之后，缓存复用时保持置底",
+    "持久化思考跟在对应回答之后，保留流式更新、折叠预览、内部滚动到底和手动上翻不吸回",
+    "补齐审批出现/消失与思考展开/收起过渡，兼容减少动态效果设置",
+    "不改变模型推理强度、提示词、上下文、Provider 请求或后端审批语义",
+    "定向回归、完整 quick、文档检查及真实浏览器/原生界面验收通过"
+  ],
+  "scope": [
+    "internal/server/web 审批 DOM、思考渲染顺序、CSS、缓存版本及生成 JS",
+    "scripts 审批浏览器矩阵与思考位置回归",
+    "docs/architecture.md 和本任务账本"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "仅调整界面层布局、滚动位置和过渡，不修改模型或审批执行链路。",
+      "evidence": ["用户原话：这一切都要基于不影响模型能力的前提下哈", "用户原话：审批应该是浮于上层的而不是挤占会话区域……模型思考……滚动在最下面"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "审批槽位移出紧凑状态条并作为 composer-wrap 的绝对定位子层；状态条保持原位。活跃面板在本轮末尾统一追加，缓存路径只移动既有节点；持久化思考放到对应回答后。",
+      "evidence": [
+        "保留 #run-controls 的停止、继续和暂停操作",
+        "保留 renderClarification、renderRunStatusInto、bindThinkingDisclosure 及原有状态签名",
+        "动画只使用 opacity/transform；退出期间禁用旧卡交互并防止过期回调清除新审批"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "审批悬浮、思考置底、缓存位置修复、短过渡和资源版本更新已完成，app.js 由 TypeScript 构建生成。",
+      "evidence": [
+        "internal/server/web/index.html、conversation.css、style.css",
+        "internal/server/web/app.ts 与 app.js",
+        "npm run build:web：PASS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "正式 build.command 重建并部署当前前端资源后，完整 quick 复测 365/365、进程退出码 0；Chromium 16 组业务场景全部通过。新版原生 Aide 已实测审批悬浮、完整命令展开、拒绝退出，以及活跃运行状态和持久化思考置底、思考展开/收起。早期基于旧 v371 运行时的原生验收证据不再作为当前实现证明。Chromium 调试包装仍固定要求 48 个总场景，因此 16 个逐项 PASS 后以 16 !== 48 结束，不记为业务场景失败或三引擎通过。Firefox 因本机 profile 创建失败未启动，独立 WebKit 矩阵未执行。",
+      "evidence": [
+        "node --check internal/server/web/app.js：PASS",
+        "node scripts/task-action-hub.test.cjs：PASS",
+        "node scripts/run-activity-cards.test.cjs：PASS",
+        "node scripts/assisted-approval-display.test.cjs：PASS",
+        "node scripts/session-run-controls.test.cjs：PASS",
+        "node scripts/steer-user-bubbles.test.cjs：PASS",
+        ".agent-state/verify-approval-overlay-quick-retest-clean.log：365/365 PASS，进程退出码 0，fingerprint=470f029690bc67343cd9fcc44c304a90f3f6fc952d1fcae58d89891608fa0dcd",
+        ".agent-state/approval-overlay-browser-retest/：Chromium 中英文/配色/明暗/1440与390共16组逐项 PASS；含悬浮几何、实际指针命中、审批拒绝、思考展开/收起、上传、流式回复和刷新",
+        ".agent-state/approval-overlay-browser-retest.log：16 个业务场景 PASS 后调试包装报 16 !== 48；Firefox 启动失败和独立 WebKit 未执行的限制不变",
+        "新版原生会话 #401：rm 测试命令进入人工待审批，浮层位于输入区上方，完整命令展开正常，拒绝后浮层退出并显示已拒绝执行当前命令",
+        "新版原生会话 #402：活跃正在思考位于本轮末尾；完成后顺序为回答正文、思考过程、消息操作；历史思考展开和收起均通过",
+        ".agent-state/approval-overlay-native-retest-pending.png：当前 v372/v131/v28 原生运行时待审批浮层实测截图",
+        "python3 scripts/check_docs.py：602 Markdown 文件、2632 个本地链接通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录审批浮层、思考置底、缓存复用和减少动态效果边界。",
+      "evidence": ["docs/architecture.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "浏览器 fixture 已退出；临时 Go 工具链和验收证据仅位于被忽略的 .agent-state。原生测试会话 #401、#402 保留用于复核，复测 rm 命令已拒绝且未执行。工作区只包含本任务预期源码、测试与文档差异。",
+      "evidence": ["git status --short：仅 8 个预期修改文件及本任务账本"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "已通过仓库正式 ./build.command 重建包含 go:embed 前端资源的运行镜像，并安装到 /Users/skyelan/Applications/Aide.app；原生服务加载 app.js?v=372、style.css?v=131、conversation.css?v=28，保留既有数据卷、会话和设置。当前任务改动按用户“推送”指令提交并推送 main，未创建 tag 或 GitHub Release。",
+      "evidence": [".agent-state/build-approval-overlay-retest.log：正式完整构建入口退出码 0，启动镜像 aide:source-0653b625c3392f1386bd", ".agent-state/native-served-index-retest.html：当前原生服务资源版本 v372/v131/v28", "新版原生会话 #401、#402 界面复测完成", "用户原话：推送"]
+    }
+  },
+  "release_authorization": "用户本轮明确指令“推送”，授权提交并推送当前任务改动到 main；未授权 tag 或 GitHub Release。",
+  "rollback": "按基线提交 88fcffbabbec0d310023082efed2a828d3c72112 恢复前端文件并重新构建；不迁移或删除任何会话与设置。",
+  "handoff": "实现、完整 quick 复测、Chromium 16 组业务场景、正式运行镜像构建及新版原生审批与思考验收均已完成；当前任务改动按用户授权提交并推送 main。旧 v371 原生证据已排除，当前原生资源为 v372/v131/v28。限制：Chromium 调试包装固定 48 总场景断言导致命令最终失败，尽管 16 个业务场景逐项 PASS；Firefox 本机 profile 启动失败，独立 WebKit 矩阵未执行，不声称三引擎通过。后续如需完整跨引擎证明，需先修复本机浏览器运行环境并执行完整矩阵。未创建 tag 或 GitHub Release。"
+}
