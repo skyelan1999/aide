@@ -59,7 +59,7 @@
             if (!api)
                 return;
             try {
-                const next = await api(`/sessions/${current.id}?limit=30&_=${Date.now()}`);
+                const next = await api(`/sessions/${current.id}?limit=30&snapshotMode=metadata&_=${Date.now()}`);
                 if (!valid() || !next || next.id !== current.id)
                     return;
                 current = next;
@@ -471,7 +471,7 @@
                 }
                 polling = true;
                 try {
-                    const next = await api(`/sessions/${current.id}?limit=30&_=${Date.now()}`);
+                    const next = await api(`/sessions/${current.id}?limit=30&snapshotMode=metadata&_=${Date.now()}`);
                     if (!valid() || !next || next.id !== session.id)
                         return;
                     const nextRevision = signature(next);

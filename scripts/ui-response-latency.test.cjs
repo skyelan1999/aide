@@ -15,7 +15,7 @@ function findNode(root,predicate){
 function node(tag='div',cls='',text=''){
  const classes=new Set(cls.split(' '));return {tag,children:[],dataset:{},attributes:{},style:{},textContent:text,classList:{contains:c=>classes.has(c),toggle(c,value){if(value===undefined)value=!classes.has(c);if(value)classes.add(c);else classes.delete(c);return value;}},
  contains(target){return !!target && !!findNode(this,child=>child===target);},
- append(...items){this.children.push(...items.flatMap(n=>n.tag==='fragment'?n.children:[n]));},replaceChildren(...items){this.paints=(this.paints||0)+1;this.children=items.flatMap(n=>n.tag==='fragment'?n.children:[n]);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){this.focused=true;}};
+ append(...items){this.children.push(...items.flatMap(n=>n.tag==='fragment'?n.children:[n]));},addEventListener(){},replaceChildren(...items){this.paints=(this.paints||0)+1;this.children=items.flatMap(n=>n.tag==='fragment'?n.children:[n]);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){this.focused=true;}};
 }
 async function settings(){
  const nodes=Object.fromEntries(['settings-sheet','settings-backdrop','settings-sheet-close','settings-content','settings-nav'].map(k=>[k,node()]));let request=deferred(),requests=0,renders=0,frames=[];
@@ -102,7 +102,7 @@ async function sessionEvents(){
  class FakeEventSource{constructor(url){this.url=url;}addEventListener(name,fn){listeners[name]=fn;}close(){}}
  const c={state:{token:'test',session:{id:'current'}},lockScreen:{locked:false},
   window:{AideManagement:{refresh:async()=>{managementRefreshes++;}},AideTaskOutcome:{refreshSession(){}},addEventListener(){}},
-  EventSource:FakeEventSource,action:fn=>fn,
+  EventSource:FakeEventSource,action:fn=>fn,clearSessionWindowCache(){},
   loadSessions:()=>{const d=deferred();requests.push(d);return d.promise;},
   setTimeout:(fn,delay)=>{assert.equal(delay,300);timer=fn;return 1;},clearTimeout:()=>{timer=null;},
   refreshApprovalPolicy:async()=>{},recoveryScope:()=>'workspace',sessionSeq:{value:0},

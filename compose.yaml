@@ -40,7 +40,7 @@ services:
       AIDE_LAZY_SESSIONS: ${AIDE_LAZY_SESSIONS:-1}
       # Keep the Go heap below the cgroup cap so GC runs before the kernel OOM
       # killer takes the whole service down.
-      GOMEMLIMIT: 2600MiB
+      GOMEMLIMIT: 5200MiB
       AIDE_INSTALLATION_KIND: ${AIDE_INSTALLATION_KIND:-source}
       AIDE_LAN_ADDR: ":45842"
       AIDE_MESSAGE_LAN_BRIDGE: /data/messages/lan-bridge
@@ -94,7 +94,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 256
-    # 2g 在长会话/大附件场景会把进程打进 cgroup OOM，容器被 restart
-    # policy 拉起时前端只看到断连。4g 仍在 Docker Desktop 预算内。
-    mem_limit: 4g
+    # 超过 6g 后允许使用宿主 Docker VM 的 swap；-1 不另设容器 swap 上限。
+    # 实际可换出容量仍由 Docker Desktop VM 的物理内存与 swap 决定。
+    mem_limit: 6g
+    memswap_limit: -1
     cpus: 2

@@ -1,0 +1,91 @@
+{
+  "id": "session-summary-rail",
+  "request": "如同页面左侧的这些小横条，会话摘要功能做一下",
+  "baseline": "7bc2c587e7feaf700e5a973ad2af9f494d241003",
+  "initial_status": "M compose.yaml\n M docker/OFFLINE.md\n M docker/compose.offline.yaml\n M docs/agent/router.json\n M docs/architecture.md\n M docs/architecture/software-updates.md\n M internal/server/context_breakdown_test.go\n M internal/server/server.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/session-model-selection.js\n M internal/server/web/session-model-selection.ts\n M internal/server/web/session-plan.js\n M internal/server/web/session-plan.ts\n M scripts/outcome-overview-lifecycle.test.cjs\n M scripts/resource-guard.sh\n M scripts/stable-markdown-cache.test.cjs\n M scripts/test_ui_click_latency.cjs\n M scripts/ui-response-latency.test.cjs\n?? docs/tasks/session-hover-prefetch.json\n?? docs/tasks/webkit-session-memory.json\n?? scripts/test_session_hover_prefetch.cjs",
+  "acceptance": [
+    "普通会话时间线左侧显示与已加载 run 对应的小横条，位置反映各轮在会话中的位置",
+    "悬停或键盘聚焦横条显示提问标题、最新回答摘要、时间与状态，点击定位并高亮对应 run",
+    "摘要在本地从现有会话窗口生成，不新增模型请求、后端接口或持久化副本，正文不注入HTML",
+    "最多80个标记，标题和正文限长；页面隐藏清理，窄屏隐藏，摘要导航不会触发自动回底",
+    "定向回归、完整quick、真实浏览器交互和本地源码构建部署通过"
+  ],
+  "scope": [
+    "internal/server/web/session-summary-rail.ts及生成JS",
+    "internal/server/web/session-summary-rail.css",
+    "internal/server/web/app.ts及生成JS",
+    "internal/server/web/index.html和英文语言包",
+    "scripts/session-summary-rail.test.cjs、quick清单、架构文档和本任务账本"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按附件的小横条交互实现普通会话的逐轮摘要导航，包含悬停卡片、点击定位和轻量回收，不扩展为小秘或AI生成摘要。",
+      "evidence": [
+        "用户附件中的左侧横条和摘要卡片",
+        "acceptance与scope已冻结"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "独立前端模块读取现有run.prompt和最新outputSegments/step.content，按时间线比例定位；最多80个限长纯文本摘要，使用ResizeObserver更新布局。",
+      "evidence": [
+        "internal/server/web/session-summary-rail.ts",
+        "internal/server/web/session-summary-rail.css",
+        "app.ts在摘要跳转时关闭autoScroll并保留现有滚动/历史加载逻辑"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "独立摘要导航、样式、英文文案、app时间线接入、静态资源和定向回归已完成，生成JS与TS一致。",
+      "evidence": [
+        "internal/server/web/session-summary-rail.ts/.js/.css",
+        "internal/server/web/app.ts/.js与index.html",
+        "npm run build:web：PASS",
+        "node scripts/session-summary-rail.test.cjs：PASS",
+        "生成JS语法检查及git diff --check：PASS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、完整quick、真实浏览器摘要卡片/键盘/点击/窄屏检查及原生Aide最终点击定位均通过；长会话导航已改为直接定位，避免高亮先于滚动结束消失。",
+      "evidence": [
+        "node scripts/session-summary-rail.test.cjs：PASS；node --check internal/server/web/session-summary-rail.js：PASS；git diff --check：PASS。",
+        "python3 scripts/agent-route.py verify quick：PASS，fingerprint 08f90166e3f2974289a74d7ff668f0e8325778479bd93975d09cbb73b2148cc9；.agent-state/verify-20261208T001309623008Z.log。",
+        "真实浏览器#374：8个横条；悬停卡片显示提问标题、工具调用回退摘要、本地时间和已完成状态；键盘聚焦显示、Escape关闭；700px视口下横条和卡片均为display:none。",
+        "真实浏览器点击最终到达首轮且活动横条同步；最终原生Aide #374点击首条立即定位到首轮，随后已恢复到底部附近。",
+        "最终源码构建部署后aide-aide-1 running/healthy，未发送任务或修改会话正文。",
+        "居中渐变追加验收：npm build、定向回归、完整quick PASS，fingerprint 815506cb2877e5c3db42ac0d5c53f8447f9202a29054f7884fa566b14c9d。",
+        "原生Aide分别选择末轮与首轮：横条保持轨道内居中，选中项最深，其余按索引距离渐变变浅，切换选中项后渐变方向随之更新；验收后恢复底部。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录摘要来源、纯文本安全边界、数量与长度上限、时间线布局、滚动行为、窄屏和隐藏页释放；quick中的文档检查通过。",
+      "evidence": [
+        "docs/architecture.md",
+        "python3 scripts/check_docs.py：PASS，602 Markdown files、2632 local links、JPEG signatures、FR-01..100。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留前两项及本项正式源码、测试、文档和任务账本；未加入运行时调试开关或临时测试容器，浏览器验收未写入会话数据。",
+      "evidence": [
+        "git status --short仅列出三项任务的预期未提交文件。",
+        "原生Aide验收后已恢复#374底部附近，未发送新任务。"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "最终本地源码镜像已构建并部署，容器健康；未提交、未推送、未打tag、未创建GitHub Release。",
+      "evidence": [
+        "标准build.command完成TypeScript生成和go vet；构建日志AIDE_RUN_TESTS=0，未据此宣称完整Go测试通过。",
+        "最终构建标签aide:source-0fad31a2669ab92a49f7；运行容器镜像sha256:f1c3057fa1b798d1617c2dc4d76882fb93f3f3715bd6984ed81f96f1c7670b6a，aide-aide-1 running/healthy。",
+        "居中渐变版构建标签aide:source-9f9d12ac6dbced5fc914；运行容器镜像sha256:894ac14f346d0b8c86dd7f22d67ab316edd0e63521b949d0092a7daee4ff1aea，aide-aide-1 running/healthy。"
+      ]
+    }
+  },
+  "release_authorization": "本地构建与运行容器部署已授权；本轮未授权commit、push、tag或GitHub Release。",
+  "rollback": "旧运行镜像可能由构建器自动回收，不能依赖旧tag或镜像ID；如需回滚，按基线提交重新构建。数据、工作区、设置和本地目录挂载保持不变。",
+  "handoff": "普通会话逐轮摘要横条已在本机生效：横条在轨道内居中，当前选中项最深、其余按距离渐变变浅，悬停/聚焦显示标题、回答摘要、时间和状态，点击直接定位并高亮；最多80个限长条目，窄屏隐藏，页面隐藏释放。摘要只来自当前已加载run，不调用模型、不新增API或持久化副本，小秘不启用。完整quick和真实UI验收通过；代码仍未提交或推送。"
+}

@@ -1,0 +1,87 @@
+{
+  "id": "session-hover-prefetch",
+  "request": "内存的动态回收和缓存预加载技术也做一下根据鼠标的停留实现页面与内容缓存的预加载",
+  "baseline": "7bc2c587e7feaf700e5a973ad2af9f494d241003",
+  "initial_status": "M compose.yaml\n M docker/OFFLINE.md\n M docker/compose.offline.yaml\n M docs/architecture.md\n M docs/architecture/software-updates.md\n M internal/server/context_breakdown_test.go\n M internal/server/server.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/session-model-selection.js\n M internal/server/web/session-model-selection.ts\n M internal/server/web/session-plan.js\n M internal/server/web/session-plan.ts\n M scripts/resource-guard.sh\n M scripts/test_ui_click_latency.cjs\n?? docs/tasks/webkit-session-memory.json",
+  "acceptance": [
+    "普通会话列表项悬停200ms后预取元数据会话窗口，提前移开不发送请求。",
+    "预加载结果采用一次性消费、12秒TTL、最多3项和48MiB估算字节上限，超限按LRU回收。",
+    "点击命中预加载后立即可用于首屏，并后台重新对账；普通轮询不读取完成响应缓存。",
+    "会话变更使缓存和跨失效点的预取结果失效，页面隐藏/pagehide清理预加载与稳定Markdown缓存。",
+    "小秘密码门入口不执行悬停内容预取；不提交、不推送、不发布，保留此前未提交修改。"
+  ],
+  "scope": [
+    "internal/server/web/app.ts与构建生成的app.js",
+    "scripts/test_session_hover_prefetch.cjs及quick清单",
+    "docs/architecture.md与当前任务账本",
+    "当前Docker运行实例与原生Aide验收",
+    "不修改持久化会话、后端API结构或Docker Desktop全局VM配置",
+    "不commit、push、tag或发布Release"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "将需求限定为普通会话的鼠标意图预取、一次性内容缓存和有界动态回收，不改变持久化与后端响应结构。",
+      "evidence": [
+        "用户原始请求与当前acceptance",
+        "保留webkit-session-memory全部未提交修改"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "悬停200ms、移开取消；12秒TTL、3项LRU、48MiB估算上限；点击一次性消费并后台对账；事件失效、隐藏页清理，小秘入口排除。",
+      "evidence": [
+        "internal/server/web/app.ts中SessionWindowOptions、缓存与hover intent实现",
+        "docs/architecture.md会话窗口与预加载段落"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已接入会话列表悬停、元数据窗口预取、缓存容量/TTL/失效/隐藏页回收及2MiB稳定Markdown缓存联动清理；生成JS由tsc产生。",
+      "evidence": [
+        "npm run build:web：PASS",
+        "node scripts/test_session_hover_prefetch.cjs：PASS",
+        "node scripts/test_ui_click_latency.cjs：PASS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、完整quick、真实浏览器悬停/点击/TTL/pagehide及原生WebKit短时采样均通过；未把页面渲染或短时采样扩大为长期稳定性证明。",
+      "evidence": [
+        "node scripts/test_session_hover_prefetch.cjs：PASS；node scripts/test_ui_click_latency.cjs：PASS。",
+        "python3 scripts/agent-route.py verify quick：PASS，fingerprint 39bd94a224711ac3c4bbf79759d5f3f8c888ce169668977d69dd32763d377285；.agent-state/verify-20261207T234612452942Z.log。",
+        "真实浏览器#375：90ms移开后GET=0；有效悬停后GET=1；重复悬停仍=1；点击90ms后仍=1；后台对账后=2；随后恢复#374。",
+        "真实浏览器TTL/pagehide：首次预取计数1，有效期内重复悬停仍1，12.3秒后重新预取为2，pagehide清理后再次预取为3。",
+        "原生Aide已载入#374；当前WebContent PID 79198连续60秒13次RSS采样28.7–55.4MiB，首次30.5MiB、最后29.5MiB，进程存活。",
+        "aide-aide-1 running/healthy；Memory=6442450944、MemorySwap=-1；git diff --check：PASS。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录悬停意图、一次性元数据窗口缓存、TTL/LRU/字节预算、失效和隐藏页回收边界。",
+      "evidence": [
+        "docs/architecture.md",
+        "python3 scripts/check_docs.py：PASS，602 Markdown files、2632 local links、JPEG signatures、FR-01..100。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留前一项及本项正式源码、测试、文档和任务账本；未加入运行时调试开关或临时测试容器，未修改持久化会话。",
+      "evidence": [
+        "git status --short仅列出两项任务的预期未提交文件。",
+        "真实浏览器验收后已恢复#374，未发送任务或修改会话正文。"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "最终本地源码镜像已构建并部署，容器健康；未提交、未推送、未打tag、未创建GitHub Release。",
+      "evidence": [
+        "当前镜像sha256:9d80ba53995a7917517c654552cedb4a3e98c1a220457fb1eea9ef9148119518；aide-aide-1 running/healthy。",
+        "标准build.command完成TypeScript生成和go vet；构建日志AIDE_RUN_TESTS=0，未据此宣称完整Go测试通过。"
+      ]
+    }
+  },
+  "release_authorization": "本地构建与运行容器部署已授权；本轮未授权commit、push、tag或GitHub Release。",
+  "rollback": "旧运行镜像已由构建器自动回收，不能依赖旧tag或镜像ID；如需回滚，按基线提交重新构建。数据、工作区、设置和本地目录挂载保持不变。",
+  "handoff": "悬停元数据窗口预取和有界动态回收已在本机生效，真实浏览器验证取消、复用、点击后台对账、TTL和pagehide；原生#374短时RSS为28.7–55.4MiB。该功能不是隐藏iframe或后台DOM预渲染，60秒采样不是长期无内存增长证明。代码仍未提交或推送。"
+}

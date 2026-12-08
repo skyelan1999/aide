@@ -59,7 +59,7 @@ interface Window {
     async function reload(): Promise<void> {
       if (!api) return;
       try {
-        const next = await api(`/sessions/${current.id}?limit=30&_=${Date.now()}`);
+        const next = await api(`/sessions/${current.id}?limit=30&snapshotMode=metadata&_=${Date.now()}`);
         if (!valid() || !next || next.id !== current.id) return;
         current = next;
         draw();
@@ -414,7 +414,7 @@ interface Window {
         if (polling) { pendingRefresh = true; return; }
         polling = true;
         try {
-          const next = await api(`/sessions/${current.id}?limit=30&_=${Date.now()}`);
+          const next = await api(`/sessions/${current.id}?limit=30&snapshotMode=metadata&_=${Date.now()}`);
           if (!valid() || !next || next.id !== session.id) return;
           const nextRevision = signature(next);
           const structural = planOf(next).map((i: any) => i.id + ':' + i.title + ':' + (i.runId || '') + ':' + (i.parentId || '')).join('|');

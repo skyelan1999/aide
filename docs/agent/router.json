@@ -315,6 +315,18 @@
       ],
       [
         "node",
+        "scripts/test_session_hover_prefetch.cjs"
+      ],
+      [
+        "node",
+        "scripts/session-summary-rail.test.cjs"
+      ],
+      [
+        "node",
+        "scripts/session-incremental-sync.test.cjs"
+      ],
+      [
+        "node",
         "scripts/ui-response-latency.test.cjs"
       ],
       [

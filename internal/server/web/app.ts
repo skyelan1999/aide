@@ -118,6 +118,10 @@ function renderSessionList(snapshot?: any) {
     item.onclick = (event: MouseEvent) => {
       if (!(event.target as Element).closest('button')) label.click();
     };
+    // Mouse intent only: touch/click navigation remains immediate, while a brief
+    // hover warms ordinary session content without crossing the assistant gate.
+    item.addEventListener('mouseenter', () => scheduleSessionHoverPrefetch(s.id));
+    item.addEventListener('mouseleave', () => cancelSessionHoverPrefetch(s.id));
     const details = el('div', 'session-details');
     summary.append(label, details);
     item.append(summary);
@@ -301,7 +305,7 @@ async function refreshAssistantResults(){
   try{
     const loaded=await getSessionWindow(id);
     if(state.session?.id!==id||sessionSeq.value!==seq)return;
-    const revision=sessionRevision(loaded);
+    const revision=loaded.syncRevision||sessionRevision(loaded);
     if(revision!==state.sessionJSON){state.session=loaded;state.sessionJSON=revision;renderSession();}
   }catch(_: any){}finally{assistantResultRefreshBusy=false;}
 }
@@ -310,6 +314,7 @@ function setupGlobalEvents() {
   try {
     sessionsEv = new EventSource('/api/events?access_token=' + encodeURIComponent(state.token));
     sessionsEv.addEventListener('sessions-changed', (event?: any) => {
+      clearSessionWindowCache();
       scheduleSessionsRefresh();
       try {
         const changed=JSON.parse(event.data);
@@ -368,6 +373,97 @@ function openAssistantGate(id?: any, title?: any) {
 // 锁屏时清空小秘会话内存解锁态
 function clearAssistantGate() { Object.keys(localStorage).filter((k?: any) => k.indexOf('assistantUnlocked_') === 0).forEach((k?: any) => localStorage.removeItem(k)); }
 const sessionSeq: any = { value: 0 }; // R07：递增请求序号，旧响应不得覆盖新选择
+const sessionWindowRequests = new Map<string, Promise<any>>();
+// Hover prefetch is a small, disposable buffer—not a second session store.
+// Polling still reads the server; only navigation may consume a fresh entry once.
+const SESSION_PREFETCH_DELAY_MS = 200;
+const SESSION_PREFETCH_TTL_MS = 12000;
+const SESSION_PREFETCH_MAX_ENTRIES = 3;
+const SESSION_PREFETCH_MAX_BYTES = 48 * 1024 * 1024;
+type SessionWindowOptions = { allowCache?: boolean; prefetch?: boolean; onCacheHit?: () => void; syncView?: boolean; runIds?: string[] };
+type SessionWindowCacheEntry = { value: any; bytes: number; expiresAt: number };
+const sessionWindowCache = new Map<string, SessionWindowCacheEntry>();
+let sessionWindowCacheBytes = 0, sessionWindowCacheRevision = 0, sessionWindowCacheTimer: any = 0;
+let sessionHoverTimer: any = 0, sessionHoverId = '';
+function deleteSessionWindowCache(key: string) {
+  const entry = sessionWindowCache.get(key);
+  if (!entry) return;
+  sessionWindowCache.delete(key);
+  sessionWindowCacheBytes -= entry.bytes;
+}
+function clearSessionWindowCache() {
+  sessionWindowCacheRevision++;
+  clearTimeout(sessionWindowCacheTimer); sessionWindowCacheTimer = 0;
+  sessionWindowCache.clear(); sessionWindowCacheBytes = 0;
+}
+function pruneSessionWindowCache() {
+  clearTimeout(sessionWindowCacheTimer); sessionWindowCacheTimer = 0;
+  const now = Date.now();
+  for (const [key, entry] of sessionWindowCache) if (entry.expiresAt <= now) deleteSessionWindowCache(key);
+  if (sessionWindowCache.size && !document.hidden) {
+    sessionWindowCacheTimer = setTimeout(pruneSessionWindowCache, SESSION_PREFETCH_TTL_MS + 50);
+  }
+}
+function lookupSessionWindowCache(key: string, consume = false) {
+  const entry = sessionWindowCache.get(key);
+  if (!entry) return null;
+  if (document.hidden || entry.expiresAt <= Date.now()) {
+    if (document.hidden) clearSessionWindowCache(); else deleteSessionWindowCache(key);
+    return null;
+  }
+  const value = entry.value;
+  if (consume) deleteSessionWindowCache(key);
+  else { sessionWindowCache.delete(key); sessionWindowCache.set(key, entry); }
+  return value;
+}
+// Estimate retained JSON without JSON.stringify, which would temporarily allocate
+// another full copy of a large conversation. Stop as soon as it exceeds the cap.
+function sessionWindowValueBytes(value: any) {
+  let bytes = 0;
+  const stack = [value], seen = new WeakSet<object>();
+  while (stack.length) {
+    const item = stack.pop();
+    if (item === null || item === undefined) { bytes += 4; continue; }
+    if (typeof item === 'string') bytes += item.length * 2 + 16;
+    else if (typeof item !== 'object') bytes += 8;
+    else {
+      if (seen.has(item)) continue;
+      seen.add(item); bytes += 32;
+      if (Array.isArray(item)) { bytes += item.length * 8; for (const entry of item) stack.push(entry); }
+      else for (const key of Object.keys(item)) { bytes += key.length * 2 + 16; stack.push(item[key]); }
+    }
+    if (bytes > SESSION_PREFETCH_MAX_BYTES) return bytes;
+  }
+  return bytes;
+}
+function storeSessionWindowCache(key: string, value: any, revision: number) {
+  if (document.hidden || revision !== sessionWindowCacheRevision) return;
+  const bytes = sessionWindowValueBytes(value);
+  if (bytes > SESSION_PREFETCH_MAX_BYTES) return;
+  deleteSessionWindowCache(key); pruneSessionWindowCache();
+  while (sessionWindowCache.size && (sessionWindowCache.size >= SESSION_PREFETCH_MAX_ENTRIES || sessionWindowCacheBytes + bytes > SESSION_PREFETCH_MAX_BYTES)) {
+    deleteSessionWindowCache(sessionWindowCache.keys().next().value!);
+  }
+  sessionWindowCache.set(key, {value, bytes, expiresAt: Date.now() + SESSION_PREFETCH_TTL_MS});
+  sessionWindowCacheBytes += bytes;
+  pruneSessionWindowCache();
+}
+function cancelSessionHoverPrefetch(id?: string) {
+  if (id && sessionHoverId !== id) return;
+  clearTimeout(sessionHoverTimer); sessionHoverTimer = 0; sessionHoverId = '';
+}
+function scheduleSessionHoverPrefetch(id: string) {
+  if (!id || document.hidden || state.session?.id === id || state.pendingSessionId === id) return;
+  cancelSessionHoverPrefetch(); sessionHoverId = id;
+  sessionHoverTimer = setTimeout(() => {
+    sessionHoverTimer = 0; sessionHoverId = '';
+    if (document.hidden || state.session?.id === id || state.pendingSessionId === id) return;
+    getSessionWindow(id, {prefetch: true}).catch(() => {});
+  }, SESSION_PREFETCH_DELAY_MS);
+}
+function releaseSessionPrefetchMemory() {
+  cancelSessionHoverPrefetch(); clearSessionWindowCache();
+}
 const SESSION_HISTORY_PAGE = 12;
 let sessionHistoryLoading = false;
 async function loadEarlierSessionHistory() {
@@ -433,7 +529,57 @@ function sessionPluginPlanView(run?: any) {
     ]),
   ]);
 }
-function getSessionWindow(id?: any) { return api('/sessions/' + id + '?limit=' + state.historyLimit); }
+function getSessionWindow(id?: any, options: SessionWindowOptions = {}) {
+  const incremental = !!options.syncView || !!options.runIds?.length;
+  const key = JSON.stringify([id, state.historyLimit, state.token || '', options.syncView ? 'sync' : '', options.runIds || []]);
+  if (!incremental && options.allowCache) {
+    const cached = lookupSessionWindowCache(key, true);
+    if (cached) { options.onCacheHit?.(); return Promise.resolve(cached); }
+  } else if (!incremental && options.prefetch) {
+    const cached = lookupSessionWindowCache(key);
+    if (cached) return Promise.resolve(cached);
+  }
+  const pending = incremental ? null : sessionWindowRequests.get(key);
+  if (pending) return pending;
+  const revision = sessionWindowCacheRevision;
+  let query = 'limit=' + state.historyLimit + '&snapshotMode=metadata';
+  if (options.syncView) query += '&view=sync';
+  if (options.runIds?.length) query += '&runIds=' + options.runIds.map((runID: string) => encodeURIComponent(runID)).join(',');
+  const request = api('/sessions/' + id + '?' + query);
+  const tracked = request.then((value: any) => {
+    if (!incremental && options.prefetch) storeSessionWindowCache(key, value, revision);
+    return value;
+  }).finally(() => {
+    if (!incremental && sessionWindowRequests.get(key) === tracked) sessionWindowRequests.delete(key);
+  });
+  if (!incremental) sessionWindowRequests.set(key, tracked);
+  return tracked;
+}
+function sessionRevisionList(session?: any) {
+  return Array.isArray(session?.runRevisions) ? session.runRevisions : [];
+}
+async function getSessionWindowForPolling(id?: any) {
+  const previous = state.session?.id === id ? state.session : null;
+  if (!previous?.syncRevision || !Array.isArray(previous?.runRevisions)) return getSessionWindow(id);
+  const manifest = await getSessionWindow(id,{syncView:true});
+  if (manifest.syncRevision === previous.syncRevision) return previous;
+  const priorRevisions = sessionRevisionList(previous), nextRevisions = sessionRevisionList(manifest);
+  const sameRunOrder = priorRevisions.length === nextRevisions.length && nextRevisions.every((entry: any,index: number) => entry.id === priorRevisions[index]?.id);
+  const sameMessages = JSON.stringify(previous.messageRevisions || []) === JSON.stringify(manifest.messageRevisions || []);
+  // A new/reordered page or assistant-message edit is uncommon and has more
+  // identity edge cases than a run-body update; use the established full path.
+  if (!sameRunOrder || !sameMessages || !manifest.syncRevision) return getSessionWindow(id);
+  const oldByID = new Map((previous.runs || []).map((run: any) => [run.id,run]));
+  const oldRevisionByID = new Map(priorRevisions.map((entry: any) => [entry.id,entry.revision]));
+  const changedIDs = nextRevisions.filter((entry: any) => oldRevisionByID.get(entry.id) !== entry.revision).map((entry: any) => entry.id);
+  if (!changedIDs.length) return {...manifest,runs:previous.runs || [],messages:previous.messages || [],syncView:false,partialRuns:false};
+  const delta = await getSessionWindow(id,{runIds:changedIDs});
+  if (delta.syncRevision !== manifest.syncRevision) return getSessionWindow(id);
+  const deltaByID = new Map((delta.runs || []).map((run: any) => [run.id,run]));
+  const runs = nextRevisions.map((entry: any) => deltaByID.get(entry.id) || oldByID.get(entry.id));
+  if (runs.some((run: any) => !run)) return getSessionWindow(id);
+  return {...delta,runs,messages:previous.messages || [],partialRuns:false,syncView:false};
+}
 // Polling can update one active run while the conversation contains many
 // completed Markdown answers. Fingerprint only fields rendered by a run card,
 // then keep an unchanged card (and its parsed Markdown/details state) intact.
@@ -493,6 +639,22 @@ function sessionValueFingerprint(value?: any) {
   visit(value);
   return `${length}:${a >>> 0}:${b >>> 0}`;
 }
+function sessionRunRenderRevision(run: any, index: number, view: any) {
+  const revision = sessionRevisionList(state.session)[index];
+  const liveChat = run.mode === 'chat' && ['running','awaiting_clarification'].includes(run.status);
+  if (revision?.id === run.id && !liveChat) {
+    return sessionValueFingerprint([revision.revision,view.language,view.ignoredProposal,view.markdownReady]);
+  }
+  // Only the active chat needs the legacy body-aware projection: its visible
+  // text is owned by SSE live rendering, so persisted streaming chunks alone
+  // must not restart the whole card. Completed runs use the server revision.
+  return sessionRunRenderSignature(run,view);
+}
+function appendSessionTimelineNode(host: HTMLElement, node: HTMLElement, cursor: ChildNode | null) {
+  if (node === cursor) return cursor.nextSibling;
+  host.insertBefore(node,cursor);
+  return cursor;
+}
 function appendCachedSessionRun(run?: any, signature?: any, previous?: any, timeline?: any) {
   const cached = previous.get(run.id);
   if (!cached || cached.signature !== signature) return false;
@@ -516,6 +678,8 @@ function paintSessionSelection(id?: any, loading?: any) {
 // Drafts are recovered per workspace; selecting a target never sends them.
 const sessionDrafts = new Map<any, any>();
 async function selectSession(id?: any) {
+  cancelSessionHoverPrefetch(id);
+  let usedSessionPrefetch = false;
   if(id!==state.session?.id)window.aideAssistantCall?.end();
   window.AideTaskOutcome?.close();
   const seq = ++sessionSeq.value;
@@ -542,13 +706,16 @@ async function selectSession(id?: any) {
   try {
     // Start the server request before IndexedDB recovery. A slow first draft
     // read must not postpone the network request for the selected session.
-    const loadedPromise = getSessionWindow(id);
+    const loadedPromise = sameSession ? getSessionWindowForPolling(id) : getSessionWindow(id, {
+      allowCache: true,
+      onCacheHit: () => { usedSessionPrefetch = true; },
+    });
     const savedDraftPromise = window.AideContinuity!
       ? AideContinuity.readTab(recoveryScope(),'chat',id).catch(()=>null)
       : Promise.resolve(null);
     const [loaded,savedDraft] = await Promise.all([loadedPromise,savedDraftPromise]);
     if (seq !== sessionSeq.value) return; // 已有更新的选择，丢弃本次过期响应
-    const json = sessionRevision(loaded);
+    const json = loaded.syncRevision || sessionRevision(loaded);
     const changed = json !== state.sessionJSON;
     let draft: any;
     if (!sameSession) {
@@ -572,6 +739,9 @@ async function selectSession(id?: any) {
     if (!sameSession) window.aideExperience?.revealContent($('timeline'));
     if(loaded.kind==='assistant')window.aideAssistantLiveSync?.();
     refreshCompactInfo();
+    // A prefetched snapshot is only a first paint. Reconcile once in the
+    // background so even a paused session cannot remain on a stale cache hit.
+    if (usedSessionPrefetch) refreshSessionSoon();
     schedulePoll();
     if (loaded.kind !== 'assistant' || !sameSession) $('prompt').focus({preventScroll:true}); // 刷新助理历史时不抢输入焦点
     if (typeof scheduleContextPreview === 'function') scheduleContextPreview();
@@ -1068,7 +1238,7 @@ function adoptSessionIfChanged(s?: any) {
       if (state[field]) delete state[field][run.id];
     }
   }
-  const next = sessionRevision(s);
+  const next = s.syncRevision || sessionRevision(s);
   if (next === state.sessionJSON) return false;
   const priorRuns = state.session?.id === s.id ? state.session?.runs : null;
   const priorStatuses = new Map((priorRuns || []).map((run: any) => [run.id, run.status]));
@@ -2698,6 +2868,7 @@ function assistantScrollAnchor(host: HTMLElement, scroller: HTMLElement) {
   return message?{node:message,offset:message.getBoundingClientRect().top-top}:null;
 }
 function renderSession() {
+  window.AideSessionSummaryRail?.clear();
   window.AideBackground?.syncStarlink?.();
   const isAssistantSess = state.session?.kind === 'assistant';
   document.body.classList.toggle('assistant-mode', !!isAssistantSess);
@@ -2722,7 +2893,14 @@ function renderSession() {
   const sameAssistant = isAssistantSess && host.dataset.assistantSession === state.session.id;
   const anchor = sameAssistant && (!stickBottom || preserveHistoryScroll) ? assistantScrollAnchor(host,conversation) : null;
   const nextAssistantRows: HTMLElement[] = [];
-  const target = isAssistantSess ? {append: (node: HTMLElement) => {nextAssistantRows.push(node);}} : host;
+  const nextTimelineNodes = new Set<Node>();
+  let timelineCursor: ChildNode | null = host.firstChild;
+  const appendTimelineNode = (node: HTMLElement) => {
+    nextTimelineNodes.add(node);
+    if (node === timelineCursor) { timelineCursor = appendSessionTimelineNode(host,node,timelineCursor); return; }
+    timelineCursor = appendSessionTimelineNode(host,node,timelineCursor);
+  };
+  const target = isAssistantSess ? {append: (node: HTMLElement) => {nextAssistantRows.push(node);}} : {append:appendTimelineNode};
   const previousRuns = new Map<any, any>([...host.querySelectorAll('article.run[data-run]')]
     .map((box?: any) => [box.dataset.run, { node: box, signature: box.dataset.renderSignature }]));
   const previousAssistantMessages = new Map<any, any>([...host.querySelectorAll('.assistant-msg[data-message-key]')]
@@ -2737,7 +2915,7 @@ function renderSession() {
   $('session-title').textContent = state.session?.title || t("开始新的探索");
   // #62：小秘会话始终隐藏通用 welcome（及其 4 个快捷入口），改渲染小蜜专属时间线/空状态
   $('welcome').classList.toggle('hidden', isAssistantSess || !!state.session?.mcpDraftWorkspace || !!state.session?.runs?.length);
-  if (!isAssistantSess) { host.replaceChildren(); delete host.dataset.assistantSession; }
+  if (!isAssistantSess) { delete host.dataset.assistantSession; }
   state.busy = false;
   if (state.session?.mcpDraftWorkspace) {
     const box = el('div','session-quote-attachments');
@@ -2784,11 +2962,11 @@ function renderSession() {
       target.append(row);
     }
   }
-  for (const run of state.session?.runs || []) {
+  for (const [runIndex,run] of (state.session?.runs || []).entries()) {
     if(run.pw){run.steps=run.steps||[];run.files=run.files||[];run.commands=run.commands||[];}
     if (run.status === 'resumed') continue;
     if (['running','awaiting_clarification'].includes(run.status)) state.busy = true;
-    const renderSignature = sessionRunRenderSignature(run, {
+    const renderSignature = sessionRunRenderRevision(run, runIndex, {
       language: window.aideI18n?.language() || '',
       ignoredProposal: ignoredProposals.has(run.id),
       markdownReady: typeof window.marked?.parse === 'function',
@@ -3070,6 +3248,7 @@ function renderSession() {
     target.append(box);
   }
   if (isAssistantSess) { assistantTimelinePatch(host,nextAssistantRows); host.dataset.assistantSession=state.session.id; }
+  else for (const node of Array.from(host.childNodes)) if (!nextTimelineNodes.has(node)) node.remove();
   for (const run of state.session?.runs || []) {
     if(run.pw){run.steps=run.steps||[];run.files=run.files||[];run.commands=run.commands||[];}
     if (run.status === 'running' && state.live[run.id]) scheduleLiveRender(run.id);
@@ -3077,6 +3256,19 @@ function renderSession() {
   // Keep one stop action visible; a draft restores the send action without ending the run.
   setSendMode(state.busy);
   const c = $('conversation');
+  if (!isAssistantSess) window.AideSessionSummaryRail?.render({
+    conversation: c, timeline: host, session: state.session, t,
+    navigate: (article) => {
+      state.autoScroll = false;
+      state.jumpAnimating = false;
+      muteConversationFollow();
+      const top = article.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop - 12;
+      c.scrollTo({top: Math.max(0, top), behavior: 'instant'});
+      article.classList.add('summary-target');
+      setTimeout(() => article.classList.remove('summary-target'), 1700);
+      updateJumpBtn();
+    },
+  });
   muteConversationFollow();
   const expandedHistoryDelta = Math.max(0, c.scrollHeight - previousHeight);
   if (isAssistantSess) {
@@ -12666,6 +12858,12 @@ let stableMarkdownCacheBytes = 0;
 let stableMarkdownRenderer: any = null;
 const STABLE_MARKDOWN_CACHE_MAX_BYTES = 2 * 1024 * 1024;
 function clearStableMarkdownCache() { stableMarkdownCache.clear(); stableMarkdownCacheBytes = 0; }
+function releaseSessionViewCaches() {
+  releaseSessionPrefetchMemory();
+  clearStableMarkdownCache();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseSessionViewCaches(); });
+window.addEventListener('pagehide', releaseSessionViewCaches);
 // @ts-expect-error -- intentional runtime wrapper around the global Markdown function.
 renderMarkdown=function(src?: any,live?: any,basePath?: any,viewerSpec?: any){
   const text=String(src||'');

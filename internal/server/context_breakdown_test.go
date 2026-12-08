@@ -97,6 +97,52 @@ func TestSessionHistoryPageIncludesLifetimeUsageAcrossAllRuns(t *testing.T) {
 	}
 }
 
+func TestSessionHistoryMetadataOmitsProviderPayloadWithoutMutatingSession(t *testing.T) {
+	s := &Session{Runs: []*Task{{
+		ID: "run-1",
+		RequestSnapshots: []RequestSnapshot{{
+			Purpose: "chat#0", At: "2026-12-08T00:00:00Z", CompletedAt: "2026-12-08T00:00:01Z",
+			ElapsedMillis: 1000, Outcome: "success", SHA256: "digest", Messages: []Message{{Role: "user", Content: "private request"}},
+			Tools: []any{map[string]any{"name": "private-tool"}}, Body: json.RawMessage(`{"prompt":"private request"}`),
+		}, {
+			Purpose: "chat#1", At: "2026-12-08T00:00:02Z", SHA256: "compact-digest",
+			Body: json.RawMessage(`{"prompt":"` + strings.Repeat("private request", 20000) + `"}`),
+		}},
+	}}}
+	storedCompact := &s.Runs[0].RequestSnapshots[1]
+	storedCompact.compactBody()
+	if storedCompact.bodyChunks == nil || storedCompact.Body != nil {
+		t.Fatal("test fixture did not exercise compacted snapshot storage")
+	}
+	view := makeSessionHistoryViewWithOptions(s, 1, true)
+	for i, snapshot := range view.Runs[0].RequestSnapshots {
+		if snapshot.Messages != nil || snapshot.Tools != nil || snapshot.Body != nil || snapshot.bodyChunks != nil || snapshot.bodySize != 0 {
+			t.Fatalf("timeline response retained provider payload %d: %#v", i, snapshot)
+		}
+	}
+	snapshot := view.Runs[0].RequestSnapshots[0]
+	if snapshot.Purpose != "chat#0" || snapshot.ElapsedMillis != 1000 || snapshot.Outcome != "success" || snapshot.SHA256 != "digest" {
+		t.Fatalf("timeline metadata was lost: %#v", snapshot)
+	}
+	if len(s.Runs[0].RequestSnapshots[0].Messages) != 1 || len(s.Runs[0].RequestSnapshots[0].Tools) != 1 || string(s.Runs[0].RequestSnapshots[0].Body) == "" {
+		t.Fatal("metadata view mutated the stored session")
+	}
+	storedBody, err := storedCompact.bodyBytes()
+	if err != nil || !strings.Contains(string(storedBody), "private request") || storedCompact.bodyChunks == nil {
+		t.Fatal("metadata view mutated compacted provider payload storage")
+	}
+	if full := makeSessionHistoryView(s, 1); len(full.Runs[0].RequestSnapshots[0].Messages) != 1 {
+		t.Fatal("default history compatibility lost its full request snapshots")
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private request") || strings.Contains(string(encoded), "private-tool") {
+		t.Fatal("provider payload leaked into metadata JSON")
+	}
+}
+
 func TestContextParallelTransientAnchorDoesNotInflateBaseline(t *testing.T) {
 	a := testApp(t)
 	a.settings = Settings{Model: "fixture", Models: []ModelRef{{ID: "fixture", ContextWindow: 65536}}}

@@ -514,14 +514,23 @@ type Session struct {
 // The underlying persistent session remains untouched.
 type sessionHistoryView struct {
 	*Session
-	RunsTotal     int        `json:"runsTotal"`
-	RunningRuns   int        `json:"runningRuns"`
-	MessagesTotal int        `json:"messagesTotal"`
-	HasOlder      bool       `json:"hasOlder"`
-	SessionUsage  TokenUsage `json:"sessionUsage"`
+	RunsTotal        int             `json:"runsTotal"`
+	RunningRuns      int             `json:"runningRuns"`
+	MessagesTotal    int             `json:"messagesTotal"`
+	HasOlder         bool            `json:"hasOlder"`
+	SessionUsage     TokenUsage      `json:"sessionUsage"`
+	SyncRevision     string          `json:"syncRevision,omitempty"`
+	RunRevisions     []sessionRunRev `json:"runRevisions,omitempty"`
+	MessageRevisions []string        `json:"messageRevisions,omitempty"`
+	SyncView         bool            `json:"syncView,omitempty"`
+	PartialRuns      bool            `json:"partialRuns,omitempty"`
 }
 
 func makeSessionHistoryView(s *Session, limit int) sessionHistoryView {
+	return makeSessionHistoryViewWithOptions(s, limit, false)
+}
+
+func makeSessionHistoryViewWithOptions(s *Session, limit int, snapshotMetadataOnly bool) sessionHistoryView {
 	view := *s
 	runsTotal, messagesTotal := len(view.Runs), len(view.Messages)
 	var sessionUsage TokenUsage
@@ -545,6 +554,29 @@ func makeSessionHistoryView(s *Session, limit int) sessionHistoryView {
 		if messagesTotal > limit {
 			view.Messages = append([]Message(nil), view.Messages[messagesTotal-limit:]...)
 		}
+	}
+	if snapshotMetadataOnly {
+		// The timeline reads timing/status metadata only. Keep full provider
+		// payloads in storage and the dedicated request-evidence endpoint instead
+		// of repeatedly downloading them with every active-session refresh.
+		runs := make([]*Task, len(view.Runs))
+		for i, run := range view.Runs {
+			if run == nil {
+				continue
+			}
+			trimmed := *run
+			trimmed.RequestSnapshots = make([]RequestSnapshot, len(run.RequestSnapshots))
+			for j, snapshot := range run.RequestSnapshots {
+				snapshot.Messages = nil
+				snapshot.Tools = nil
+				snapshot.Body = nil
+				snapshot.bodyChunks = nil
+				snapshot.bodySize = 0
+				trimmed.RequestSnapshots[j] = snapshot
+			}
+			runs[i] = &trimmed
+		}
+		view.Runs = runs
 	}
 	return sessionHistoryView{Session: &view, RunsTotal: runsTotal, RunningRuns: runningRuns, MessagesTotal: messagesTotal, HasOlder: runsTotal > len(view.Runs) || messagesTotal > len(view.Messages), SessionUsage: sessionUsage}
 }
@@ -3487,9 +3519,9 @@ func (a *App) getSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	s := a.sessionLocked(r.PathValue("id"))
 	if s == nil {
+		a.mu.Unlock()
 		fail(w, 404, errors.New("会话不存在"))
 		return
 	}
@@ -3515,34 +3547,38 @@ func (a *App) getSession(w http.ResponseWriter, r *http.Request) {
 		// 未解锁时只回元数据（清空 Messages），不得合并 xiaomiHistoryLocked()，
 		// 否则持有 access-token 的请求可绕过密码门拉走小秘全部私聊/历史。
 		if !a.isAssistantUnlocked(s.ID) {
-			view := Session{
+			s = &Session{
 				ID: s.ID, Kind: s.Kind, Number: s.Number, Title: s.Title,
 				Created: s.Created, Updated: s.Updated, Pinned: s.Pinned, Checked: s.Checked,
 				Archived: s.Archived, Messages: []Message{}, Runs: []*Task{},
 			}
-			if limit > 0 {
-				jsonOut(w, 200, makeSessionHistoryView(&view, limit))
-			} else {
-				jsonOut(w, 200, &view)
-			}
-			return
-		}
-		// 旧版语音入口曾将历史单独保存在 voice-history.json；在小秘会话读取时
-		// 合并尚未迁入会话的历史，供时间线展示。仅改响应副本，不覆盖持久化会话。
-		view := *s
-		view.Messages = a.xiaomiHistoryLocked()
-		if limit > 0 {
-			jsonOut(w, 200, makeSessionHistoryView(&view, limit))
 		} else {
-			jsonOut(w, 200, &view)
+			// 旧版语音入口曾将历史单独保存在 voice-history.json；在小秘会话读取时
+			// 合并尚未迁入会话的历史，供时间线展示。仅改响应副本，不覆盖持久化会话。
+			view := *s
+			view.Messages = a.xiaomiHistoryLocked()
+			s = &view
 		}
+	}
+	view := makeSessionHistoryViewWithOptions(s, limit, r.URL.Query().Get("snapshotMode") == "metadata")
+	decorateSessionSync(&view, s)
+	if r.URL.Query().Get("view") == "sync" {
+		makeSessionSyncManifest(&view)
+	} else if runIDs := r.URL.Query().Get("runIds"); runIDs != "" {
+		filterSessionHistoryRuns(&view, runIDs)
+	}
+	// Marshal one consistent snapshot while the workflow is locked, then release
+	// the global session lock before writing to the network. Unlocking earlier
+	// would race with workflows because history views retain run pointers.
+	payload, err := json.Marshal(view)
+	a.mu.Unlock()
+	if err != nil {
+		fail(w, 500, err)
 		return
 	}
-	if limit > 0 {
-		jsonOut(w, 200, makeSessionHistoryView(s, limit))
-	} else {
-		jsonOut(w, 200, s)
-	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(payload, '\n'))
 }
 
 // tlsConfig 构造严格的服务端 TLS 配置：最低 TLS 1.2，仅保留 ECDHE 前向保密 + AES-GCM AEAD 套件。

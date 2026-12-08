@@ -1,0 +1,76 @@
+{
+  "id": "webkit-session-memory",
+  "request": "修复 Aide 大会话页面 WebKit 内存暴涨并配置 Docker 6 GB 内存与 swap",
+  "baseline": "7bc2c587e7feaf700e5a973ad2af9f494d241003",
+  "initial_status": "M compose.yaml\n M docker/compose.offline.yaml\n M internal/server/context_breakdown_test.go\n M internal/server/server.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/session-model-selection.js\n M internal/server/web/session-model-selection.ts\n M internal/server/web/session-plan.js\n M internal/server/web/session-plan.ts\n M scripts/test_ui_click_latency.cjs",
+  "acceptance": [
+    "时间线会话窗口保留请求快照元数据，但不重复传输 messages、tools、body；默认完整 API 与专用请求证据接口保持兼容。",
+    "同一 session、historyLimit、token 的并发窗口 GET 复用同一 Promise，完成后不作为陈旧缓存保留。",
+    "在线与离线 Compose 均配置 6 GiB RAM、memswap_limit=-1、GOMEMLIMIT=5200MiB，并由运行容器 inspect 验证。",
+    "定向回归、完整 quick、Go 基础门禁通过；真实页面和真实大会话接口完成部署验收。",
+    "明确 Docker VM 实际 swap 容量限制，不把容器不限量配置声称为无限实际交换空间。"
+  ],
+  "scope": [
+    "internal/server/server.go",
+    "internal/server/context_breakdown_test.go",
+    "internal/server/web/app.ts 及生成 JS",
+    "internal/server/web/session-plan.ts 及生成 JS",
+    "internal/server/web/session-model-selection.ts 及生成 JS",
+    "scripts/test_ui_click_latency.cjs",
+    "compose.yaml",
+    "docker/compose.offline.yaml",
+    "scripts/resource-guard.sh",
+    "docs/architecture.md",
+    "docs/architecture/software-updates.md",
+    "docker/OFFLINE.md",
+    "docs/tasks/webkit-session-memory.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户明确确认修改 Aide，并要求 Docker 超过 6 GB 后使用交换空间；当前口径为容器 swap 不额外限顶。原生 WebKit 与 Docker 内存分开处理。",
+      "evidence": ["系统日志 /tmp/aide-web-unclean-system.log 确认旧 WebContent 超过 16 GiB 被终止。"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "显式 snapshotMode=metadata 仅裁剪响应副本，前端 in-flight Map 合并同窗口请求；Compose 使用 mem_limit=6g、memswap_limit=-1。",
+      "evidence": ["docs/architecture.md", "docs/architecture/software-updates.md"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "后端、前端、生成 JS、Compose、资源提示和回归测试已完成；元数据副本同时清除原始正文与压缩块，未改持久化会话或第二题工作区源码。",
+      "evidence": ["git diff --check 通过；npm run build:web 通过。"]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、完整 quick、Go 测试/vet/race、真实大会话接口、运行容器和原生 WebKit 采样均已通过。真实接口验收额外发现并修复了压缩正文块在序列化时重新展开的问题。",
+      "evidence": [
+        "node scripts/test_ui_click_latency.cjs：PASS；会话窗口、时间线、执行计划、模型选择、分段输出、渲染缓存定向测试：PASS。",
+        "python3 scripts/agent-route.py verify quick：PASS，fingerprint c000d1f6ef49eb173a6e240fd06f325fa6f0e08874154027da2817d9c0d4c4834b。",
+        ".agent-state/verify-20261207T231924451708Z.log",
+        "最终源码 go test -mod=vendor ./... 与 go vet -mod=vendor ./...：PASS；CGO_ENABLED=1 的 local-mounts race：PASS。",
+        "运行容器 running/healthy；Memory=6442450944，MemorySwap=-1，GOMEMLIMIT=5200MiB，cgroup memory.max=6442450944、memory.swap.max=max。",
+        "真实 #374 窗口：默认 36563305 字节、元数据 14561817 字节，减少 60.17%；135 个快照的非空重字段为 0，稳定元数据差异为 0。",
+        "原生 Aide 刷新并载入 #374 后，WebContent PID 60861 连续 60 秒 RSS 58.0–75.9 MiB，最后 59.9 MiB，进程存活且页面/检查点正常。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "已记录元数据模式、默认兼容性、in-flight 复用及 6 GiB/swap 的虚拟机容量边界；check_docs 随 quick 通过。",
+      "evidence": ["docs/architecture.md", "docs/architecture/software-updates.md", "docker/OFFLINE.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "临时 Go/Node 测试容器已删除；保留用户会话、崩溃证据和正式构建缓存，未加入调试开关。",
+      "evidence": ["docker rm -f youthful_jennings：完成。"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "最终本地源码镜像已构建并部署，容器健康；未提交、未推送、未打 tag、未创建 GitHub Release。",
+      "evidence": ["当前镜像 sha256:b7b3e3d8496b051760b2d84688562b704fa39ec467f081d091276df050b65991；aide-aide-1 running/healthy。"]
+    }
+  },
+  "release_authorization": "本地构建与运行容器部署已授权；本轮未授权 commit、push、tag 或 GitHub Release。",
+  "rollback": "部署前镜像 ID 为 sha256:3b7a784efd692a27b10b4e37d8a9668b63073744afd45db25169eb030dd2128e，已由构建器自动回收；如需回滚，按基线提交重新构建。数据挂载保持不变。",
+  "handoff": "修复和 6 GiB/swap 配置已在本机生效。Docker VM 当前实际 SwapTotal 约 1 GiB，memswap_limit=-1 仅表示容器不另设上限；未修改 Docker Desktop 全局 VM 配置，也未做可能触发 OOM 的超 6 GiB 压力测试。60 秒原生采样不是长期稳定性证明。本轮代码仍未提交或推送。"
+}

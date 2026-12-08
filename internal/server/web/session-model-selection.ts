@@ -58,7 +58,7 @@ interface Window {
         // choice cache; never overwrite messages or switch the visible session.
         if (error.status === 409) {
           epochs.set(id, Math.max(epochs.get(id) || 0, epoch + 1));
-          const latest = await config.api('/sessions/' + encodeURIComponent(session.id) + '?limit=1');
+          const latest = await config.api('/sessions/' + encodeURIComponent(session.id) + '?limit=1&snapshotMode=metadata');
           saved.set(id, {choice:latest.modelSelection, revision:latest.modelSelectionRevision || 0});
         }
         throw error;

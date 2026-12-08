@@ -1,0 +1,18 @@
+/* Local, text-only turn summaries; no additional session payload is retained. */
+.session-summary-rail{position:fixed;z-index:7;width:18px;pointer-events:none;overflow:visible}
+.session-summary-rail[hidden],.session-summary-popover[hidden]{display:none!important}
+.session-summary-marker{position:absolute;left:0;width:18px;height:14px;margin:-7px 0 0;padding:5px 0;pointer-events:auto;border-radius:4px;background:transparent;color:var(--text-faint)}
+.session-summary-marker::before{content:"";display:block;width:12px;height:3px;margin:0 auto;border-radius:3px;background:currentColor;opacity:var(--summary-depth,.36);transition:width var(--motion-fast,120ms) ease,opacity var(--motion-fast,120ms) ease,background-color var(--motion-fast,120ms) ease}
+.session-summary-marker:hover::before,.session-summary-marker:focus-visible::before,.session-summary-marker.active::before{width:16px;opacity:1;background:var(--brand-text)}
+.session-summary-marker.status-running::before{background:var(--accent);opacity:1}
+.session-summary-marker.status-failed::before{background:var(--danger)}
+.session-summary-popover{position:fixed;z-index:45;box-sizing:border-box;width:min(340px,calc(100vw - 24px));max-height:min(360px,calc(100dvh - 24px));overflow:auto;padding:15px 16px 12px;border:1px solid var(--line-composer);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:0 14px 42px var(--shadow-2);pointer-events:none}
+.session-summary-popover h3{margin:0 0 9px;font-size:13px;font-weight:650;line-height:1.55;overflow-wrap:anywhere}
+.session-summary-popover p{margin:0;font-size:12px;line-height:1.8;color:var(--text-dialog);white-space:pre-wrap;overflow-wrap:anywhere}
+.session-summary-popover footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:11px;padding-top:9px;border-top:1px solid var(--line-faint);font-size:10px;color:var(--muted)}
+.session-summary-popover footer time:empty{display:none}
+#timeline>.summary-target{animation:session-summary-target 1.6s ease-out}
+@keyframes session-summary-target{0%,35%{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--accent) 42%,transparent))}100%{filter:none}}
+@media(max-width:720px){.session-summary-rail{display:none!important}.session-summary-popover{display:none!important}}
+@media(prefers-reduced-motion:reduce){.session-summary-marker::before{transition:none}#timeline>.summary-target{animation:none}}
+@media(forced-colors:active){.session-summary-marker::before{background:ButtonText}.session-summary-popover{border-color:ButtonText}}

@@ -1,0 +1,88 @@
+{
+  "id": "session-incremental-sync",
+  "request": "实施后端轻量 revision 与增量同步、锁外网络输出、前端按 run 复用及时间线增量挂载；回归、性能复测、部署、真实页面验收，提交合并 main 并完成 CI",
+  "baseline": "7bc2c587e7feaf700e5a973ad2af9f494d241003",
+  "initial_status": "main 上连续未提交的会话内存、悬停预取、摘要导航及本轮效率修改；继承并保留，不 reset、不清理。",
+  "acceptance": [
+    "后端提供内容感知的 syncRevision、runRevisions 和 messageRevisions，view=sync 不传输正文，runIds 只返回指定 run",
+    "无变化轮询复用会话对象，单 run 变化只读取该 run，元数据变化不读取 run，顺序或消息变化及竞态回退完整窗口",
+    "一致响应在全局锁内完成 JSON marshal，网络写出在解锁后执行",
+    "已完成 run 使用服务端 revision 计算轻量渲染签名，时间线复用未变化 DOM 并仅增量插入、移动和删除",
+    "定向测试、完整 quick、文档检查、真实 #374 性能复测、Chrome 与原生 Aide 验收、本地源码构建部署通过",
+    "经用户明确授权提交并合并 main，远端日常 CI 完成"
+  ],
+  "scope": [
+    "internal/server/session_sync.go、session_sync_test.go、server.go",
+    "internal/server/web/app.ts 及生成 app.js、index.html",
+    "scripts/session-incremental-sync.test.cjs、相关测试桩和 quick 路由",
+    "docs/architecture.md、docs/tasks/session-incremental-sync.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户“都做一下吧”实施全部四项效率建议；后续明确要求完成后提交合并 main 并完成 CI。不新增模型调用，不改变小秘权限门。",
+      "evidence": [
+        "用户原话：都做一下吧",
+        "用户原话：已在线，完成后将代码提交并合并到main，完成ci"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "兼容原 API 的完整窗口＋同步清单＋run 增量协议；revision 覆盖可见元数据和全部正文内容，异常身份或竞态回退完整窗口。锁内构造并 marshal 一致响应，锁外网络写出。前端以 revision 复用对象和 DOM。",
+      "evidence": [
+        "internal/server/session_sync.go",
+        "internal/server/server.go 的 getSession",
+        "internal/server/web/app.ts 的 getSessionWindowForPolling、sessionRunRenderRevision、appendSessionTimelineNode"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "四项效率修改及定向回归已完成；运行 JavaScript 由 TypeScript 构建生成，静态资源版本为 app.js?v=368。",
+      "evidence": [
+        "npm run build:web：PASS",
+        "node scripts/session-incremental-sync.test.cjs：PASS",
+        "相关摘要、预取、点击延迟、稳定 Markdown、结果面板和插话回归：PASS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Go 定向测试、完整 quick、文档检查和真实页面均通过。#374 的 12 轮窗口中，无变化清单由完整响应 16,754,557 字节、API 中位 105.99ms、JSON.parse 中位 34.37ms 降为 2,949 字节、12.32ms、0.02ms；单 run delta 为 4,708,842 字节、32.78ms。数据为同机 Node HTTPS 基准，不称为浏览器 profiler。",
+      "evidence": [
+        "docker run --rm -v \"$PWD:/src\" -w /src golang:1.26-bookworm go test -mod=vendor ./internal/server -run 'Test(SessionRunRevision|SessionSyncManifest|GetSessionSync)' -count=1：PASS，0.630s。",
+        "python3 scripts/agent-route.py verify quick：PASS，fingerprint ead1604413f7a22f5579ac662e701fdcd30a8b676d6074ad59f0dbbc6601e7f3；.agent-state/verify-session-incremental-sync-final.log。",
+        "python3 scripts/check_docs.py：PASS，602 Markdown files、2632 local links、JPEG signatures、FR-01..100。",
+        ".agent-state/session-incremental-sync-performance.json：7 次样本；manifest 不携带正文，revision 稳定；delta 为单 run 且 partialRuns=true。",
+        "真实 Chrome #374：无变化轮询复用原对象；12 个窗口 run 中 resumed 过滤后 7 个可见节点；全部 DOM 节点和展开详情在重复渲染后保留；历史扩展至 13 run／8 可见节点；摘要定位正常；无 pageerror。",
+        "真实 Chrome 主线程微基准：全部完成 run 的服务端 revision 签名中位不足 0.1ms，旧单个 run 内容签名中位 28.8ms；整次未变化 renderSession 中位 38.3ms，仍有其他布局与视图成本，不宣称为零。",
+        "原生 Aide #374：摘要首条点击直接定位且首条选中，审批记录与文件回执可见，回到底部正常，未发送新任务。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已补充同步协议、revision 内容覆盖、回退条件、锁与 marshal 边界、浏览器对象及 DOM 复用，并明确服务端仍需读取和摘要当前窗口。",
+      "evidence": [
+        "docs/architecture.md",
+        "python3 scripts/check_docs.py：PASS"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "临时基准和 UI 脚本、性能 JSON、截图与日志仅位于已忽略的 .agent-state；不纳入提交。生产源码、生成 JS、测试和文档按文件审阅，未清理或覆盖继承工作。",
+      "evidence": [
+        "git diff --check：PASS",
+        "git status --short：仅预期源码、测试、文档和既有连续任务账本"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "本地源码镜像已构建部署且容器健康；用户已授权提交合并 main 和完成 CI，远端结果待本提交推送后确认。未打 tag，未创建 GitHub Release。",
+      "evidence": [
+        "bash build.command：完成 TypeScript 生成、go vet、Docker 构建和标准实例替换；.agent-state/build-session-incremental-sync.log。",
+        "aide-aide-1 running/healthy；aide:source-0653b625c3392f1386bd；镜像 sha256:e49d0de6ca218226d01d2b54d840063d59e4eb8c022dc586124b79d33b6ffce5。"
+      ]
+    }
+  },
+  "release_authorization": "用户明确授权本地部署，以及完成后提交并合并 main、完成 CI；未授权 tag 或 GitHub Release。",
+  "rollback": "保留数据、工作区、设置和本地目录挂载。旧运行镜像可能被构建器回收；如需回滚，按基线提交重新构建，不假定旧 tag 或镜像 ID 仍存在。",
+  "handoff": "四项效率修改已在本机生效并完成真实性能与页面验收。无变化轮询传输量下降约 99.98%，API 中位耗时下降约 88.4%；单 run 更新只传输对应 run。完整 quick、Chrome 和原生 Aide 通过。提交合并与远端 CI 在 release 阶段单独记录，不把本地部署等同于公开发布。"
+}

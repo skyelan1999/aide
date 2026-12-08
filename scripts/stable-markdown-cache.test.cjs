@@ -11,7 +11,9 @@ assert(start >= 0 && end > start, 'stable Markdown cache wrapper should be prese
 const rendered = [];
 let mermaidScheduled = 0;
 const context = {
-  window: {marked:{parse(){}}},
+  window: {marked:{parse(){}},addEventListener(){}},
+  document: {hidden:false,addEventListener(){}},
+  releaseSessionPrefetchMemory(){},
   rendered,
   renderMarkdown(text) { rendered.push(text); return `html:${text}`; },
   scheduleMermaid() { mermaidScheduled++; },

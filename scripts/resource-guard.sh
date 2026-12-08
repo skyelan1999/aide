@@ -22,7 +22,7 @@ aide_check_engine_resources() {
   if (( memory < 4294967296 )); then
     echo 'AIDE: Docker requires at least 4 GiB; 6 GiB is recommended with native CAD. Adjust Docker Desktop resources and retry.' >&2; return 1
   fi
-  echo "Docker budget: $((memory / 1048576)) MiB / $cpus CPUs; AIDE caps: app 2 GiB + CAD 4 GiB, 2 CPUs each; rotating logs 3 x 10 MiB per service."
+  echo "Docker budget: $((memory / 1048576)) MiB / $cpus CPUs; AIDE caps: app 6 GiB + CAD 4 GiB, 2 CPUs each; container swap uses the Docker VM capacity; rotating logs 3 x 10 MiB per service."
   if (( memory > 8589934592 || cpus > 4 )); then
     echo 'AIDE: Docker global allocation is high. On a 16 GiB Mac use about 6 GiB / 4 CPUs; check Docker Desktop disk limit too. Global settings were not changed.' >&2
   fi
