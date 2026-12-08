@@ -292,6 +292,9 @@ func geminiThinkingConfig(cfg Settings) map[string]any {
 		return nil
 	}
 	model := strings.ToLower(strings.TrimSpace(cfg.Model))
+	// Thought summaries are optional output and independent of the model's
+	// thinking level/budget. Disabling their transfer must not reduce reasoning.
+	includeThoughts := effort != "off" && !cfg.NetworkSaver.DisableReasoning
 	if strings.HasPrefix(model, "models/") {
 		model = strings.TrimPrefix(model, "models/")
 	}
@@ -307,7 +310,7 @@ func geminiThinkingConfig(cfg Settings) map[string]any {
 		}
 		switch level {
 		case "MINIMAL", "LOW", "MEDIUM", "HIGH":
-			return map[string]any{"thinkingLevel": level, "includeThoughts": effort != "off"}
+			return map[string]any{"thinkingLevel": level, "includeThoughts": includeThoughts}
 		default:
 			return nil
 		}
@@ -317,7 +320,7 @@ func geminiThinkingConfig(cfg Settings) map[string]any {
 	if !ok {
 		return nil
 	}
-	return map[string]any{"thinkingBudget": budget, "includeThoughts": effort != "off"}
+	return map[string]any{"thinkingBudget": budget, "includeThoughts": includeThoughts}
 }
 
 type geminiContent struct {

@@ -1,6 +1,19 @@
 'use strict';
 // Product-owned interface strings only; never use this catalog on user content.
 window.aideEnglish = {
+    "低流量传输": "Low-bandwidth transfer",
+    "不影响模型能力的省流选项": "Data-saving options that preserve model capability",
+    "只减少网络传输，不降低模型推理强度，不删除正文、工具调用或续接上下文。": "Reduce network transfer only. Reasoning effort, response text, tool calls, and continuation context are preserved.",
+    "不传输模型思考过程": "Do not transfer model reasoning text",
+    "模型仍按原强度推理；实时事件和会话同步不再向界面发送思考正文。支持独立关闭思考摘要的模型也会减少上游返回。": "The model keeps its original reasoning effort. Live events and session sync no longer send reasoning text to the interface. Providers with a separate thought-summary option also return less upstream data.",
+    "低流量流式传输": "Low-bandwidth streaming",
+    "把连续正文分片合并后发送，正文不删减、模型请求不改变；首段立即显示，后续分片最多聚合约 40ms。": "Combine consecutive text chunks without removing content or changing model requests. The first chunk appears immediately; later chunks batch for up to about 40 ms.",
+    "默认关闭。开关只改变传输方式；已保存的原始记录和模型续接状态仍保留在本机。": "Off by default. These options only change transport; original records and model continuation state remain stored locally.",
+    "正在保存低流量设置…": "Saving low-bandwidth settings…",
+    "已保存。模型能力保持不变，仅减少界面接收的数据。": "Saved. Model capability is unchanged; only data sent to the interface is reduced.",
+    "低流量设置已保存": "Low-bandwidth settings saved",
+    "保存失败，已恢复原设置：{0}": "Save failed; previous settings restored: {0}",
+    "低流量设置保存失败：{0}": "Could not save low-bandwidth settings: {0}",
     "开启分块审计": "Start grouped review",
     "分块审计": "Grouped review",
     "测试": "Tests",

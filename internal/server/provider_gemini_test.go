@@ -66,6 +66,22 @@ func TestBuildGeminiBodyNativeMessagesToolsAndState(t *testing.T) {
 	}
 }
 
+func TestNetworkSaverGeminiOmitsThoughtSummaryWithoutLoweringReasoning(t *testing.T) {
+	messages := []Message{
+		{Role: "user", Content: "Preserve high reasoning"},
+		{Role: "assistant", Content: "Prior answer", ResponseModel: "gemini-3.8-flash", ResponseItems: []json.RawMessage{json.RawMessage(`{"text":"Prior answer","thoughtSignature":"keep-signature"}`)}},
+	}
+	body := buildGeminiBody(Settings{Protocol: "gemini", Model: "gemini-3.8-flash", ReasoningEffort: "high", NetworkSaver: NetworkSaverSettings{DisableReasoning: true, CoalesceDeltas: true}}, messages, ProfileParams{}, nil)
+	thinking := body["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)
+	if thinking["thinkingLevel"] != "HIGH" || thinking["includeThoughts"] != false {
+		t.Fatalf("network saver changed reasoning level or left summaries on: %#v", thinking)
+	}
+	encoded, _ := json.Marshal(body["contents"])
+	if !strings.Contains(string(encoded), "keep-signature") || !strings.Contains(string(encoded), "Preserve high reasoning") {
+		t.Fatalf("model input or continuation signature was removed: %s", encoded)
+	}
+}
+
 func TestBuildGeminiBodyTextProfileDoesNotForceJSON(t *testing.T) {
 	for _, format := range []string{"", "text"} {
 		body := buildGeminiBody(Settings{Protocol: "gemini", Model: "gemini-3.8-flash"}, []Message{{Role: "user", Content: "Reply in plain text"}}, ProfileParams{ResponseFormat: format}, nil)

@@ -95,3 +95,54 @@ func TestStreamDeltaCoalescerFirstChunkIsImmediate(t *testing.T) {
 		t.Fatal("first chunk was delayed by the coalescing window")
 	}
 }
+
+func TestLowTrafficCoalescerPreservesTextWithFewerEvents(t *testing.T) {
+	a := testApp(t)
+	events, unsubscribe := a.subscribeStream("low-traffic")
+	defer unsubscribe()
+	coalescer := newStreamDeltaCoalescer(a, "low-traffic", 0, Settings{NetworkSaver: NetworkSaverSettings{CoalesceDeltas: true}})
+	if coalescer.window != lowTrafficCoalesceWindow || coalescer.maxBytes != lowTrafficCoalesceMax {
+		t.Fatalf("low traffic tuning missing: window=%s max=%d", coalescer.window, coalescer.maxBytes)
+	}
+	coalescer.delta("a")
+	coalescer.delta("b")
+	coalescer.delta("c")
+	coalescer.close()
+	var text string
+	count := 0
+	for {
+		select {
+		case event := <-events:
+			if event.Event == "delta" {
+				text += event.Text
+				count++
+			}
+		default:
+			if text != "abc" || count != 2 {
+				t.Fatalf("low traffic events=%d text=%q", count, text)
+			}
+			return
+		}
+	}
+}
+
+func TestNetworkSaverCoalescerSuppressesReasoningOnly(t *testing.T) {
+	a := testApp(t)
+	events, unsubscribe := a.subscribeStream("suppress-reasoning")
+	defer unsubscribe()
+	coalescer := newStreamDeltaCoalescer(a, "suppress-reasoning", 0, Settings{NetworkSaver: NetworkSaverSettings{DisableReasoning: true}})
+	coalescer.reasoning("PRIVATE_REASONING")
+	coalescer.delta("VISIBLE_ANSWER")
+	coalescer.close()
+	for {
+		select {
+		case event := <-events:
+			if event.Event == "reasoning" || event.Reasoning != "" || event.Text != "VISIBLE_ANSWER" {
+				t.Fatalf("unexpected event: %+v", event)
+			}
+			return
+		default:
+			t.Fatal("visible answer was suppressed with reasoning")
+		}
+	}
+}

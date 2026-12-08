@@ -10,15 +10,20 @@ const (
 	// rendering frame, with a byte cap that bounds both latency and copy work.
 	streamDeltaCoalesceWindow = 4 * time.Millisecond
 	streamDeltaCoalesceMax    = 16 << 10
+	lowTrafficCoalesceWindow  = 40 * time.Millisecond
+	lowTrafficCoalesceMax     = 64 << 10
 )
 
 // streamDeltaCoalescer preserves callback order while combining adjacent deltas
 // of the same kind. A model round owns one coalescer and closes it before the
 // request outcome is published, so success, cancellation and errors all flush.
 type streamDeltaCoalescer struct {
-	app    *App
-	taskID string
-	round  int
+	app               *App
+	taskID            string
+	round             int
+	window            time.Duration
+	maxBytes          int
+	suppressReasoning bool
 
 	mu          sync.Mutex
 	pending     *streamEvent
@@ -27,15 +32,23 @@ type streamDeltaCoalescer struct {
 	closed      bool
 }
 
-func newStreamDeltaCoalescer(app *App, taskID string, round int) *streamDeltaCoalescer {
-	return &streamDeltaCoalescer{app: app, taskID: taskID, round: round}
+func newStreamDeltaCoalescer(app *App, taskID string, round int, configs ...Settings) *streamDeltaCoalescer {
+	c := &streamDeltaCoalescer{app: app, taskID: taskID, round: round, window: streamDeltaCoalesceWindow, maxBytes: streamDeltaCoalesceMax}
+	if len(configs) > 0 {
+		c.suppressReasoning = configs[0].NetworkSaver.DisableReasoning
+		if configs[0].NetworkSaver.CoalesceDeltas {
+			c.window = lowTrafficCoalesceWindow
+			c.maxBytes = lowTrafficCoalesceMax
+		}
+	}
+	return c
 }
 
 func (c *streamDeltaCoalescer) delta(text string)     { c.add("delta", text) }
 func (c *streamDeltaCoalescer) reasoning(text string) { c.add("reasoning", text) }
 
 func (c *streamDeltaCoalescer) add(kind, text string) {
-	if c == nil || text == "" {
+	if c == nil || text == "" || (kind == "reasoning" && c.suppressReasoning) {
 		return
 	}
 	c.mu.Lock()
@@ -55,12 +68,12 @@ func (c *streamDeltaCoalescer) add(kind, text string) {
 		} else {
 			event.Text = ""
 		}
-		if c.lastPublish.IsZero() || now.Sub(c.lastPublish) >= streamDeltaCoalesceWindow {
+		if c.lastPublish.IsZero() || now.Sub(c.lastPublish) >= c.window {
 			c.lastPublish = now
 			events = append(events, event)
 		} else {
 			c.pending = &event
-			delay := streamDeltaCoalesceWindow - now.Sub(c.lastPublish)
+			delay := c.window - now.Sub(c.lastPublish)
 			c.timer = time.AfterFunc(delay, c.flush)
 		}
 	} else if kind == "delta" {
@@ -68,7 +81,7 @@ func (c *streamDeltaCoalescer) add(kind, text string) {
 	} else {
 		c.pending.Reasoning += text
 	}
-	if c.pending != nil && len(c.pending.Text)+len(c.pending.Reasoning) >= streamDeltaCoalesceMax {
+	if c.pending != nil && len(c.pending.Text)+len(c.pending.Reasoning) >= c.maxBytes {
 		events = append(events, c.takeLocked())
 	}
 	// Publishing under the same request-local lock keeps timer and callback

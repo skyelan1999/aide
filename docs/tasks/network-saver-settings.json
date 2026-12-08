@@ -1,0 +1,81 @@
+{
+  "id": "network-saver-settings",
+  "request": "在 Aide 设置中增加实际可用的关闭模型思考传输选项，并可加入其他降低网络流量消耗的方法；所有省流措施都必须以不影响模型能力为前提。",
+  "baseline": "dea076bcb98d116e574cb2721d9b89003619c087",
+  "initial_status": "上一项计划轨道任务已推送，开始本任务时工作区干净；本任务另行获得提交和推送授权。",
+  "acceptance": [
+    "设置中提供默认关闭、可独立保存并在刷新后恢复的低流量选项",
+    "关闭思考传输不降低推理强度、不改变提示词和正文、不删除工具调用及后续模型请求所需续接状态",
+    "额外省流仅采用无损分片聚合，不改变正文内容和事件顺序",
+    "OpenAI 兼容请求不随开关变化；Gemini 仅关闭可选思考摘要，保留显式推理 level/budget",
+    "定向 Go/前端测试、完整 quick、文档检查和真实原生 Aide 持久化验收通过",
+    "不宣称未经真实流量对照验证的固定省流比例"
+  ],
+  "scope": [
+    "internal/server 设置持久化、会话响应、SSE、流式合帧及 Gemini 请求",
+    "internal/server/web 低流量设置页面、导航、国际化和生成 JS",
+    "scripts 低流量与设置导航回归",
+    "docs/architecture.md 和本任务账本"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户明确要求所有省流措施不影响模型能力；方案排除降低推理强度、关闭模型内部思考、修改温度或删除续接上下文。",
+      "evidence": ["用户原话：这一切都要基于不影响模型能力的前提下哈"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "新增 networkSaver.disableReasoning 与 networkSaver.coalesceDeltas，默认均 false。前者只过滤发往界面的副本和事件，后者复用既有 coalescer 做 40ms/64KiB 无损聚合。",
+      "evidence": [
+        "OpenAI 兼容请求不变；Gemini 仅 includeThoughts=false，保留原 thinkingLevel/thinkingBudget",
+        "会话存储、事件日志及 Provider 后续请求使用的原始续接状态不变"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "后端设置、会话响应过滤、SSE 过滤、低流量合帧、Gemini 摘要开关及前端独立设置页均已完成；配置通过既有 PUT /api/settings 持久化。",
+      "evidence": [
+        "internal/server/network_saver.go、stream_coalescer.go、workflow.go、provider_gemini.go",
+        "internal/server/web/network-saver.ts/.js、settings-schema.json、app.ts/.js",
+        "npm run build:web 生成 JS 与 TS 同步"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向 Go 测试、低流量静态回归、设置导航及完整 quick 通过。首次原生验收发现 /api/config 漏返 networkSaver，修复并增加磁盘及配置响应回归后重新构建验收通过。",
+      "evidence": [
+        "Go 定向测试：ok aide/internal/server 2.189s",
+        ".agent-state/verify-network-saver-quick-final.log：quick pass，365 checks，fingerprint=f76fa1efcf6fd8ae30a840f03e7e01c0595189971ff215ef0a92c8f87e30099d",
+        ".agent-state/verify-20261208T070707341126Z.log：结构化 quick 通过记录",
+        "node scripts/network-saver.test.cjs、node --test scripts/settings-navigation.test.cjs：PASS",
+        "真实原生 Aide：重启后两个开关恢复为启用；单独关闭思考传输时流式合帧保持启用；重新开启保存成功",
+        "未运行真实模型字节级流量对照，不宣称固定省流比例"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已同步设置入口、能力保持边界、会话/SSE 过滤、Gemini 条件和合帧参数。",
+      "evidence": [
+        "docs/architecture.md",
+        "python3 scripts/check_docs.py：PASS，602 Markdown files，2632 local links，JPEG signatures，FR-01..100"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "最终差异仅包含本任务源码、生成资源、测试、架构文档和任务账本；无调试密钥、临时截图或运行数据进入 Git。",
+      "evidence": ["git diff --check：PASS", "git status --short 已逐项核对"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "当前源码已通过 build.command 构建并部署到本机现有实例，原生 Aide 验收完成；用户已明确授权提交并推送 main，不包含 tag 或 GitHub Release。",
+      "evidence": [
+        ".agent-state/build-network-saver.log：构建、容器启动、https://localhost:9999/ 就绪",
+        "/Users/skyelan/Applications/Aide.app：真实设置页与持久化验收通过",
+        "用户原话：推送"
+      ]
+    }
+  },
+  "release_authorization": "用户原话“推送”，授权当前任务源码提交并推送 main；未授权 tag 或 GitHub Release。",
+  "rollback": "按基线提交 dea076bcb98d116e574cb2721d9b89003619c087 恢复并重新构建；保持现有会话、设置和挂载不变。",
+  "handoff": "低流量传输设置已实现、部署并通过完整 quick 与原生持久化验收；两个选项目前均已启用。提交和推送状态以 main 的 Git 记录为准，未创建 tag 或 Release。"
+}

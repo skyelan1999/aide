@@ -3292,7 +3292,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			a.mu.Unlock()
 		}
-		streamDeltas := newStreamDeltaCoalescer(a, task.ID, round)
+		streamDeltas := newStreamDeltaCoalescer(a, task.ID, round, cfg)
 		onDelta := streamDeltas.delta
 		var reasoningBuffer strings.Builder
 		a.mu.Lock()
@@ -8460,6 +8460,14 @@ func (a *App) serveRunEvents(w http.ResponseWriter, r *http.Request, diagnostic 
 	w.WriteHeader(200)
 
 	writeEvent := func(ev streamEvent) {
+		if !diagnostic && ev.Event == "reasoning" {
+			a.mu.Lock()
+			suppress := a.settings.NetworkSaver.DisableReasoning
+			a.mu.Unlock()
+			if suppress {
+				return
+			}
+		}
 		if diagnostic {
 			var allowed bool
 			ev, allowed = debugStreamMetadata(ev)

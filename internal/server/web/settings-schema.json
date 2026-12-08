@@ -213,6 +213,18 @@
               "advanced": true
             }
           ]
+        },
+        {
+          "id": "network-saver",
+          "title": "低流量传输",
+          "description": "不影响模型能力的省流选项",
+          "controls": [
+            {
+              "id": "network-saver",
+              "type": "network-saver",
+              "label": "低流量传输"
+            }
+          ]
         }
       ]
     },
@@ -601,6 +613,7 @@
       "description": "模型、执行权限与电脑控制",
       "pages": [
         "model-profiles",
+        "network-saver",
         "execution-policy",
         "permissions",
         "agent-management",

@@ -6812,7 +6812,7 @@ function renderModelConnectionsControl(control?: any) {
   const button=el('button','quiet',t('管理模型连接…'));button.type='button';button.onclick=()=>{closeSettingsSheet();openSettings();};
   wrap.append(el('p','section-desc',t('管理提供商、API 密钥和可用模型。')),button);return wrap;
 }
-const controlRenderers: any = { keybindings: () => {const onCleanup=(unsub?: any)=>settingsPanel.refreshers.push({apply:()=>{},unsub}),wrap=window.AideKeybindings!.render({t,onCleanup});wrap.append(window.AideDesktopCapture!.render({t,onCleanup}));return wrap;}, 'computer-control': renderComputerControlSettings, 'model-connections': renderModelConnectionsControl, 'recovery-storage': () => window.AideRecoveryManager!.render({t,error:(e?: any)=>toast(e.message||String(e)),isActive:()=>$('settings-sheet').classList.contains('open')}),
+const controlRenderers: any = { keybindings: () => {const onCleanup=(unsub?: any)=>settingsPanel.refreshers.push({apply:()=>{},unsub}),wrap=window.AideKeybindings!.render({t,onCleanup});wrap.append(window.AideDesktopCapture!.render({t,onCleanup}));return wrap;}, 'computer-control': renderComputerControlSettings, 'model-connections': renderModelConnectionsControl, 'network-saver': () => window.AideNetworkSaver!.render({el,t,api,toast,getConfig:()=>state.config,refreshConfig}), 'recovery-storage': () => window.AideRecoveryManager!.render({t,error:(e?: any)=>toast(e.message||String(e)),isActive:()=>$('settings-sheet').classList.contains('open')}),
   "knowledge-index-policy": renderKnowledgeIndexPolicy,
   "knowledge-embedding-policy": renderKnowledgeEmbeddingPolicy,
   "skill-library": renderSkillLibrarySettings,
