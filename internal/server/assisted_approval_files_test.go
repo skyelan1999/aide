@@ -520,3 +520,28 @@ func TestFileReviewBatchesSharedLinesPreserveBothVersions(t *testing.T) {
 		t.Fatal("missing original, candidate, or version identity")
 	}
 }
+
+func TestAssistedAutoFilesApproveContinuationWithStaleFlag(t *testing.T) {
+	a := testApp(t)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"用户授权创建续接结果文件"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.BaseURL = model.URL
+	a.settings.Model = "test"
+	parent := &Task{ID: "previous-run", Applied: true, FileApplyFollowupID: "files-continuation-stale", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	task := &Task{ID: "files-continuation-stale", Prompt: "Create continuation-result.txt containing verified", Status: "awaiting_approval", AutoReview: false, FileAppliedFrom: parent.ID, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, Files: []Change{{Path: "continuation-result.txt", Content: "verified"}}}
+	s := &Session{ID: "files-continuation-stale-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{parent, task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[s.ID] = s
+	a.reviewPendingFiles(context.Background(), task)
+	if !task.AutoReview || !task.Applied || task.Status != "completed" {
+		t.Fatalf("continuation file proposal was not released: %+v", task)
+	}
+	content, err := os.ReadFile(filepath.Join(a.workPath, "continuation-result.txt"))
+	if err != nil || string(content) != "verified" {
+		t.Fatalf("unexpected continuation content %q: %v", content, err)
+	}
+	if len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Status != "approved" {
+		t.Fatalf("unexpected continuation file receipt: %+v", task.ApprovalReviews)
+	}
+}

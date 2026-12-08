@@ -68,6 +68,23 @@ test('execution journal provides dispatch and result order for older calls', () 
   assert.equal(result.turns[0].flow[2].args, '{"path":"a.md"}');
 });
 
+test('approval records form their own timed flow category without inventing timestamps', () => {
+  const result = review.build({runs:[{id:'run', status:'completed', created:'2026-11-08T00:00:00Z',
+    approvalReviews:[
+      {status:'declined', kind:'shell', command:'rm -f fixture', reason:'operator rejected', at:'2026-11-08T00:00:03Z'},
+      {status:'approved', kind:'read', command:'read fixture'},
+    ]}]});
+  const approvals = result.turns[0].flow.filter(row => row.type === 'approval');
+  assert.equal(approvals.length, 2);
+  assert.equal(approvals[0].at, Date.parse('2026-11-08T00:00:03Z'));
+  assert.equal(approvals[0].id, 'approval-0');
+  assert.match(approvals[0].preview, /人工未批准/);
+  assert.match(approvals[0].content, /operator rejected/);
+  assert.equal(approvals[1].at, null);
+  assert.equal(approvals[1].legacy, true);
+});
+
+
 test('review displays complete flow with search and collapsible turns', () => {
   class Node {
     constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.attributes = {}; this.className = ''; this.textContent = ''; this.scrollLeft = 0; }
@@ -80,7 +97,9 @@ test('review displays complete flow with search and collapsible turns', () => {
   try {
     const host = new Node('div');
     const result = review.mount(host, {id: 'session-1', title: 'Review', runs: [
-      {id: 'one', status: 'completed', created: '2026-11-08T00:00:00Z', orchestrationEvents: [
+      {id: 'one', status: 'completed', created: '2026-11-08T00:00:00Z', approvalReviews:[
+        {status:'confirmed', kind:'shell', command:'printf fixture', at:'2026-11-08T00:00:06Z'},
+      ], orchestrationEvents: [
         {kind: 'model_request', stage: 'chat', startedAt: '2026-11-08T00:00:01Z', completedAt: '2026-11-08T00:00:05Z', elapsedMillis: 4000, outcome: 'completed'},
       ]},
       {id: 'two', status: 'failed', created: '2026-11-08T00:01:00Z', orchestrationEvents: [
@@ -94,7 +113,8 @@ test('review displays complete flow with search and collapsible turns', () => {
     };
     assert.equal(result.turns.length, 2);
     assert.ok(find(host, 'sr-status-failed'));
-    assert.equal(find(host, 'sr-flow-overview').children.length, 4);
+    assert.equal(find(host, 'sr-flow-overview').children.length, 5);
+    assert.ok(find(host, 'sr-flow-mark-approval'));
     const transcript = find(host, 'sr-transcript');
     assert.equal(transcript.children.length, 2);
     const firstRows = transcript.children[0].children[1];

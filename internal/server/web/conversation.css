@@ -108,7 +108,11 @@
 .composer-wrap{position:relative}
 #run-action-content{position:absolute;z-index:36;left:0;right:0;bottom:calc(100% + 8px);width:100%;box-sizing:border-box;min-width:0;max-height:min(52dvh,520px);overflow:auto;overscroll-behavior:contain;pointer-events:auto;animation:task-action-enter 160ms cubic-bezier(.2,.8,.2,1);transform-origin:bottom center}
 #run-action-content[hidden]{display:none!important}
+/* Assisted review is a status overlay above ordinary workbench surfaces.
+   Authentication, lock screen and native modal dialogs retain the top layer. */
+#run-action-content:has(.assisted-approval-live){z-index:1002}
 #run-action-content .clarify-card{margin:0;padding:12px 14px;max-width:100%;box-sizing:border-box;box-shadow:0 14px 42px #00000026,0 2px 8px #00000014}
+#run-action-content .assisted-approval-live{margin:0;padding:12px 14px;max-width:100%;box-sizing:border-box;border:1px solid var(--line-accent,var(--line))!important;border-left:3px solid var(--brand)!important;border-radius:10px!important;background:var(--surface);box-shadow:0 14px 42px #00000026,0 2px 8px #00000014}
 @keyframes task-action-enter{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
 #run-action-content .clarify-question{font-size:13px;margin-bottom:8px}
 .task-command-detail{margin:4px 0 10px;min-width:0}

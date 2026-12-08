@@ -51,6 +51,9 @@ const english=(s,...args)=>t(c.window.aideEnglish[s]||s,...args);
 assert.match(walk(api.render(run,{el,t:english})).map(n=>n.textContent).join('\n'),/Proposal not applied/);
 
 const app=require('./fixtures/app-source.cjs').readAppSource();
+assert.doesNotMatch(app,/box\.append\(pluginPlans\)/,'conversation no longer mounts a standalone plugin graph card');
+assert.match(app,/function renderRunPluginPlans\(/);
+assert.match(app,/traj-plugin-plans/,'plugin graph remains available in the selected trajectory outcome');
 for(const name of ['sessionPluginPlanView','sessionTextRevision','sessionRevision','sessionValueFingerprint','sessionRunRenderSignature']){
  const source=app.match(new RegExp('function '+name+'\\([^]*?\\n\\}'))?.[0];assert.ok(source,name);vm.runInContext(source,c);
 }

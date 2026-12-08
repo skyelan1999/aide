@@ -1,0 +1,79 @@
+{
+  "id": "assisted-approval-top-layer",
+  "request": "辅助审批基于原人工审批浮层位于普通工作台最上方；人工与辅助审批内容都尽量简洁；修复部分自动通过案例未正常放行的问题。",
+  "baseline": "c25f3a9b7134d002f8835831d4c501b71541c31e",
+  "initial_status": "保留上一项界面任务和本任务的未提交修改，不回退、不覆盖。",
+  "acceptance": [
+    "人工审批继续使用输入区上方的原浮层，原命令、按钮、审批轮次与执行语义不变",
+    "辅助审核中和已放行状态复用原浮层卡片外观，并在普通工作台浮层中置顶；不越过锁屏、登录和系统模态对话框",
+    "辅助审核不显示人工操作按钮，转人工后恢复原审批卡与操作入口，轮询和会话切换不残留错误层级",
+    "人工与辅助卡片精简重复和占位文案，完整命令、风险说明、授权与审计信息仍可展开查看",
+    "续接命令、界面操作和文件提案在会话自动审批模式下，审核 approve 后进入实际放行路径",
+    "高风险人工确认、密码授权、审批代次、精确目标核验和审计持久化不被自动放行修复绕过",
+    "1440 与 390 宽度下浮层保持视口内、输入区上方且可实际点击，定向测试、quick、真实浏览器与原生界面验收通过",
+    "不提交、推送或创建 Release；本地构建安装与 Git 发布分别记录"
+  ],
+  "scope": [
+    "internal/server/web/app.ts、构建生成的 app.js、conversation.css、index.html 资源版本及 locales/en.ts、构建生成的 locales/en.js",
+    "internal/server/workflow.go、assisted_approval.go、assisted_approval_surface.go、assisted_approval_files.go",
+    "上述自动通过路径对应的 Go 回归测试",
+    "scripts/task-action-hub.test.cjs、scripts/browser-release-matrix.cjs、internal/server/release_browser_test.go 的隔离夹具",
+    "docs/architecture.md 与本任务账本"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "在原人工审批浮层上实现辅助审批置顶，同时精简全部审批内容并修复续接任务的自动放行；保持高风险确认、授权和审计边界。",
+      "evidence": ["用户提供的审批界面截图", "用户原话：审批的内容尽量简洁，不要光修改辅助审批", "用户原话：还有一些自动通过的案例没有正常的被通过"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用 #run-action-content 与 assisted-approval-live，不新增第二套审批 DOM。辅助状态提升槽位层级；人工状态保持原按钮与层级。以会话审批模式同步续接任务旧 AutoReview 标记，不放宽执行前授权和内容核验。",
+      "evidence": ["internal/server/web/app.ts 的 renderClarification 与 syncTaskActionHub 共用挂载路径", "workflow.go 的 awaitUserAnswer 与三个辅助审核入口"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "辅助状态在原槽位置顶并采用一致卡片边界；人工与辅助卡片去除缺少目的的占位提示，精简目的标签，长风险说明默认折叠。续接命令、界面操作与文件提案在待审和审核入口同步会话自动审批模式。",
+      "evidence": [
+        "internal/server/web/conversation.css、app.ts、app.js、index.html：app.js?v=374、conversation.css?v=29",
+        "internal/server/workflow.go、assisted_approval.go、assisted_approval_surface.go、assisted_approval_files.go",
+        "三个新增续接任务 Go 回归用例及前端定向断言"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "三个续接自动放行回归、前端定向、完整 quick 和 Chromium 16/16 已通过。原生 #405 捕捉到实时辅助浮层，普通辅助审核后的 printf 多次实际执行且退出码为 0。五项英文翻译已从 en.ts 重新生成，运行实例实际提供的 en.js 已核对。原生人工卡和 Firefox/WebKit 为 NOT_RUN；人工按钮、折叠、层级与中英文展示由 Chromium 矩阵覆盖。",
+      "evidence": [
+        "go test ./internal/server -run TestAssistedAuto...：三类续接任务均 PASS",
+        ".agent-state/assisted-approval-top-layer-browser.log：Chromium 16/16 PASS",
+        ".agent-state/assisted-approval-top-layer-quick-final.log：quick PASS，fingerprint 0f077d30beb50fe493aa3f0f0a2965af844b5a13184058e5fb5b0fa226c1db08",
+        "node scripts/test_i18n_coverage.cjs：4660 个显式 UI 翻译位置、设置 schema 与占位符集合 PASS",
+        ".agent-state/native-assisted-live-8.png：原生审核中的精简辅助浮层，无人工按钮",
+        "原生 #405：printf AIDE-AUTO-374-OK 多次实际放行，退出码 0、输出一致",
+        ".agent-state/served-en-final.js：新实例实际提供五项新增英文映射"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档记录辅助浮层、精简展示、续接旧标记同步及不变的安全边界；新增英文文案以 en.ts 为源并生成运行 en.js。",
+      "evidence": ["docs/architecture.md", "internal/server/web/locales/en.ts", "internal/server/web/locales/en.js", "python3 scripts/check_docs.py 与 quick PASS"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "原生验收后已恢复全局辅助审批；无副作用 printf 的额外人工场景未进入待审批，不作为人工原生通过证据。保留两批任务的未提交源码与截图、日志证据。",
+      "evidence": ["原生策略控件显示辅助审批", "git diff --check PASS"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "正式 build.command 成功并替换本地实例，容器健康、首页 HTTP 200；未提交、推送、打 tag 或创建 Release。",
+      "evidence": [
+        ".agent-state/assisted-approval-top-layer-build-final.log：构建与实例替换成功，buildCommit 含 dirty.a77408912f6b82a47ec6b5774fd338590193f348d5c16e74822c4ec6943c4942",
+        "aide-aide-1：aide:source-0653b625c3392f1386bd，healthy",
+        "正式构建日志 AIDE_RUN_TESTS=0；Go 定向回归和 quick 单独记录，未冒充构建内测试"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "本地安装失败时保留现有数据挂载并恢复上一已安装运行包；不得回退工作区中上一任务的未提交源码。",
+  "handoff": "上一项任务图与审批轨迹修改共用工作区，需与当前审批修改共同保护。续接旧标记修复证据来自三类代码级复现与回归，未找到真实用户失败会话样本。原生人工浮层、Firefox、WebKit 和最新翻译改动后的浏览器矩阵为 NOT_RUN；Git 提交、推送和 Release 未执行。"
+}

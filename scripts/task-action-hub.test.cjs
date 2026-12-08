@@ -1,6 +1,8 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=require('./fixtures/app-source.cjs').readAppSource();
+const conversationCSS=fs.readFileSync(require('node:path').join(__dirname,'../internal/server/web/conversation.css'),'utf8');
+assert.match(conversationCSS,/#run-action-content:has\(\.assisted-approval-live\)\{z-index:1002\}/);
 function fn(name){const a=src.indexOf('function '+name+'(');return src.slice(a,src.indexOf('\n}',a)+2)}
 class Node {
  constructor(tag='div',cls='',text=''){this.tag=tag;this.className=cls;this.textContent=text;this.children=[];this.dataset={};this.hidden=false;this.disabled=false;}
@@ -27,9 +29,12 @@ const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]
  assert(all(manual,'button').some(n=>n.textContent==='确认，继续'));
  assert(!all(manual,'button').some(n=>n.textContent==='记住并允许'));
  const history=new Node();ctx.renderClarification(run,history);assert.equal(all(history,'button').length,1);assert.equal(all(history,'pre').length,0,'history is a locator, not duplicate actions');
- ctx.syncTaskActionHub(run);const slot=$('run-action-content'),card=slot.children[0],command=all(card,'details')[0];assert.equal(all(card,'pre')[0].textContent,run.pendingQuestion.command);assert(!command.open,'full command is available on demand');
- assert(all(card,'p').some(n=>n.textContent==='要完成的结果：校验车身模型的关键尺寸'));
- assert(all(card,'p').some(n=>n.textContent==='与当前任务的关系：确认图纸要求的轴距已经实现'));
+ ctx.syncTaskActionHub(run);const slot=$('run-action-content');
+ ctx.syncTaskActionHub(worker);assert.equal(slot.children[0].className,'approval-review assisted-approval-live');assert.equal(all(slot,'button').length,0,'assisted overlay never exposes manual actions');
+ ctx.syncTaskActionHub(run);const card=slot.children[0],command=all(card,'details').find(n=>all(n,'pre').length);assert.equal(card.className,'clarify-card shell-approval-card');assert.equal(all(card,'pre')[0].textContent,run.pendingQuestion.command);assert(!command.open,'full command is available on demand');
+ assert(all(card,'p').some(n=>n.textContent==='目的：校验车身模型的关键尺寸'));
+ assert(all(card,'p').some(n=>n.textContent==='原因：确认图纸要求的轴距已经实现'));
+ assert(!all(card,'details').find(n=>n.className==='approval-intent-details').open,'long risk explanation stays collapsed');
  command.open=true;ctx.syncTaskActionHub(run);assert.equal(slot.children[0],card,'polling retains command disclosure and input state');assert(command.open);
  const allow=all(card,'button').find(b=>b.textContent==='仅本次允许');await allow.onclick();assert.equal(calls.length,1);assert.equal(calls[0].body.questionId,'q1');assert.equal(calls[0].body.round,'round1');assert.equal(calls[0].body.remember,false);await allow.onclick();assert.equal(calls.length,1,'double click cannot duplicate a decision');
  run.pendingQuestion={...run.pendingQuestion,questionId:'q2'};ctx.syncTaskActionHub(run);const stale=all(slot,'button').find(b=>b.textContent==='仅本次允许');run.pendingQuestion={...run.pendingQuestion,questionId:'q3'};await stale.onclick();assert.equal(calls.length,1,'in-place question updates invalidate old actions');
@@ -48,7 +53,7 @@ const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]
    run.pendingQuestion={type:'confirm',approvalKind:'browser-site',question:'允许读取？',host:'github.com',url,questionId:'site-'+answer,approvalRound:'4'};
    const box=new Node();ctx.renderClarification(run,box,true);
    assert.equal(all(box,'pre')[0].textContent,url,'approval card displays the exact requested URL');
-   assert(all(box,'p').some(n=>n.textContent==='模型未提供这一步的目的说明'),'legacy cards preserve their exact target alongside the fallback');
+   assert(!all(box,'p').some(n=>n.textContent==='模型未提供这一步的目的说明'),'approval cards omit missing-purpose fallback text');
    const buttons=all(box,'button');assert.deepEqual(buttons.map(b=>b.textContent),['仅本次允许','记住并允许','拒绝执行']);
    await buttons.find(b=>b.textContent===label).onclick();
    assert.equal(calls.at(-1).body.answer,answer);assert.equal(calls.at(-1).body.questionId,'site-'+answer);

@@ -63,3 +63,31 @@ func TestAssistedBrowserSiteApprovalIsOneShot(t *testing.T) {
 		t.Fatal("approval card should have resolved")
 	}
 }
+
+func TestAssistedAutoSurfaceApprovesContinuationWithStaleFlag(t *testing.T) {
+	a := testApp(t)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","withinWorkspace":false,"authorized":true,"reason":"用户明确要求读取该公开网址"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.BaseURL = model.URL
+	a.settings.Model = "test"
+	parent := &Task{ID: "previous-run", Applied: true, FileApplyFollowupID: "browser-continuation-stale", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	task := &Task{ID: "browser-continuation-stale", Prompt: "续接读取 https://example.org/ 的公开文档", Status: "awaiting_clarification", AutoReview: false, FileAppliedFrom: parent.ID, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, AnswerCh: make(chan string, 1), PendingQuestion: []byte(`{"type":"confirm","approvalKind":"browser-site","url":"https://example.org/","question":"允许读取 https://example.org/"}`)}
+	task.approvalCtx = context.Background()
+	task.answerRound = 1
+	session := &Session{ID: "browser-continuation-stale-session", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{parent, task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[session.ID] = session
+	a.reviewPendingSurfaceAction(task)
+	select {
+	case answer := <-task.AnswerCh:
+		if answer != "确认" {
+			t.Fatalf("unexpected continuation surface answer %q", answer)
+		}
+	default:
+		t.Fatal("continuation surface approval was not released")
+	}
+	if !task.AutoReview || task.ApprovalState != "approved" || len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Status != "approved" {
+		t.Fatalf("unexpected continuation surface receipt: %+v", task)
+	}
+}

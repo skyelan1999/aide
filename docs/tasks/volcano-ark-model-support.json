@@ -1,0 +1,65 @@
+{
+  "id": "volcano-ark-model-support",
+  "request": "添加火山方舟模型支持",
+  "baseline": "c25f3a9b7134d002f8835831d4c501b71541c31e",
+  "initial_status": "M docs/architecture.md\n M docs/architecture/plugin-task-scheduling.md\n M internal/server/approval_reviewer_test.go\n M internal/server/assisted_approval.go\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/assisted_approval_surface.go\n M internal/server/assisted_approval_surface_test.go\n M internal/server/release_browser_test.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/conversation.css\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/session-review.css\n M internal/server/web/session-review.js\n M internal/server/web/session-review.ts\n M internal/server/workflow.go\n M scripts/browser-release-matrix.cjs\n M scripts/plugin-plans.test.cjs\n M scripts/session-review.test.cjs\n M scripts/task-action-hub.test.cjs\n?? docs/tasks/assisted-approval-top-layer.json\n?? docs/tasks/plugin-task-graph-approval-trace.json",
+  "acceptance": [
+    "模型设置提供火山方舟 / Volcengine Ark 预设，Base URL 为 https://ark.cn-beijing.volces.com/api/v3，协议为 openai-compatible",
+    "添加预设时不自动调用模型、不写入虚构模型或密钥；沿用现有模型发现、手动模型 ID 和 SecretVault",
+    "方舟地址显示 API Key 与模型/推理接入点 ID 配置提示，中英文界面和用户使用文档同步",
+    "前端生成、定向回归和 quick 通过；真实浏览器核对添加预设、地址、提示与手动模型 ID，不调用真实付费模型"
+  ],
+  "scope": [
+    "internal/server/web/app.ts 及构建生成的 app.js",
+    "internal/server/web/locales/en.ts 及构建生成的 en.js",
+    "scripts/volcano-ark-model-preset.test.cjs",
+    "docs/user-guide.md、docs/en/user-guide.md、docs/PRD.md 中模型提供商说明",
+    "docs/tasks/volcano-ark-model-support.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "为 Aide 模型设置增加火山方舟官方 OpenAI 兼容端点预设与配置说明；不接入真实账户、不调用付费模型、不扩展专用计费或语音能力。",
+      "evidence": ["用户原话：添加火山方舟模型支持", "acceptance 与 scope 已登记"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有 OpenAI Chat Completions、GET {BaseURL}/models、手动模型 ID 和按提供商 SecretVault；仅新增前端预设及精确地址提示，避免硬编码短期模型版本或伪造厂商专用推理格式。",
+      "evidence": ["internal/server/provider.go：BaseURL 保留路径并拼接 /chat/completions 与 /models", "internal/server/web/app.ts：现有 MODEL_PROVIDER_PRESETS 与模型设置链路"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已新增火山方舟 OpenAI 兼容预设、精确地址提示、中英文翻译与中英文使用文档；未新增后端协议或厂商专用参数。",
+      "evidence": ["internal/server/web/app.ts", "internal/server/web/locales/en.ts", "scripts/volcano-ark-model-preset.test.cjs"]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "前端生成、JS 语法、定向预设、4661 个翻译位置和 quick 通过。原生设置已实际选择并添加方舟卡片，协议、地址、提示和手动模型 ID 输入入口正确；容器健康、HTTP 200，实际运行资源包含方舟预设与英文翻译。真实账户调用和原生手动模型添加为 NOT_RUN。",
+      "evidence": [
+        "node scripts/volcano-ark-model-preset.test.cjs：PASS，未产生模型流量",
+        "node scripts/test_i18n_coverage.cjs：4661 个显式 UI 翻译位置及占位符集合 PASS",
+        ".agent-state/volcano-ark-model-support-quick.log：quick PASS，fingerprint 41ffeb81c1c8c5836a416205ad3f8617a94465f09da84f75a3279c8bde26063f",
+        "原生模型设置：Volcengine Ark、OpenAI / Chat Completions、https://ark.cn-beijing.volces.com/api/v3、方舟提示与模型 ID 输入入口可见",
+        ".agent-state/served-volcano-ark-app.js 与 served-volcano-ark-en.js：运行资源核验通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "中英文用户指南和 PRD 提供商清单已加入方舟；翻译以 en.ts 为源并生成 en.js。",
+      "evidence": ["docs/user-guide.md", "docs/en/user-guide.md", "docs/PRD.md", "quick 内 python3 scripts/check_docs.py PASS"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "原生验收未保存或删除任何提供商配置；检测到用户接管设置后停止输入，未读取或记录密钥。未运行真实方舟模型。",
+      "evidence": ["原生模型 0、密钥 0 的方舟预设卡片验收后保留未保存草稿，用户接管后不再操作", "git diff --check PASS"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "正式 build.command 成功并更新本地实例；aide-aide-1 healthy、首页 HTTP 200。未提交、推送、打 tag 或创建 Release。",
+      "evidence": [".agent-state/volcano-ark-model-support-build.log", "docker ps：aide-aide-1 healthy", "实际 served app.js 与 en.js 已核验"]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "如需撤回，仅移除本任务新增的方舟预设、地址提示、翻译和文档；复用的 OpenAI 兼容后端不变，且不得回退前两批未提交任务。",
+  "handoff": "火山方舟配置支持已安装到本地实例。真实方舟 API Key、模型发现和实际对话 NOT_RUN；原生手动添加 ep- 测试 ID 因用户接管而停止，不视为通过。Firefox、WebKit 和完整浏览器矩阵未执行。全部修改仍未提交、推送或发布，前两批未提交改动保持原样。"
+}

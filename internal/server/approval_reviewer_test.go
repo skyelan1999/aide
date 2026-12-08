@@ -161,3 +161,27 @@ func TestAssistedExportScriptHandoff(t *testing.T) {
 		})
 	}
 }
+
+func TestAssistedAutoApprovesContinuationWithStaleFlag(t *testing.T) {
+	a := testApp(t)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"用户授权在任务目录内创建续接报告目录"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.BaseURL = model.URL
+	a.settings.Model = "test"
+	a.settings.SandboxMode = "danger-full-access"
+	parent := &Task{ID: "previous-run", Applied: true, FileApplyFollowupID: "continuation-stale-flag", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	task := &Task{ID: "continuation-stale-flag", Prompt: "在当前工程创建 continuation-reports 目录用于保存续接报告", Status: "running", AutoReview: false, FileAppliedFrom: parent.ID, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	s := &Session{ID: "continuation-stale-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{parent, task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[s.ID] = s
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	result, ok := a.approvedShell(ctx, task, "mkdir continuation-reports", 0)
+	if !ok || !strings.Contains(result, "exit code: 0") {
+		t.Fatalf("session assisted-auto did not release continuation command: %s", result)
+	}
+	if len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Status != "approved" {
+		t.Fatalf("unexpected continuation review receipt: %+v", task.ApprovalReviews)
+	}
+}

@@ -90,6 +90,10 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 		AppRule string         `json:"appRule"`
 	}
 	_ = json.Unmarshal(task.PendingQuestion, &q)
+	session := a.approvalSessionLocked(task)
+	if sessionApprovalAutoReview(task, session) {
+		task.AutoReview = true
+	}
 	if !surfaceApprovalKind(q.Kind) || !task.AutoReview || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || task.approvalCtx == nil {
 		a.mu.Unlock()
 		return
@@ -110,7 +114,6 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	if keyErr == nil {
 		cfg.APIKey, keyErr = a.modelAPIKeyForConfigLocked(cfg)
 	}
-	session := a.approvalSessionLocked(task)
 	prompt, authorized := a.approvalAuthorizationLocked(task)
 	workspaceID, workspaceRevision := a.wsID(), a.wsRevision
 	input := task.surfaceApprovalInput

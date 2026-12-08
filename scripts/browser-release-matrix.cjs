@@ -26,26 +26,67 @@ fs.mkdirSync(out,{recursive:true});
     page.on('request',request=>{const url=new URL(request.url());if(!request.isNavigationRequest()&&url.origin===new URL(base).origin){const key=url.pathname+url.search;if(!documentRequests.has(key))documentRequests.set(key,new Set());documentRequests.get(key).add(request.method());}});
     page.on('requestfailed',request=>row.failedRequests.push({path:new URL(request.url()).pathname,method:request.method(),error:request.failure()?.errorText,phase,documentGeneration}));
     await page.goto(base,{waitUntil:'networkidle'});
-    // Select a real persisted pending shell approval, inspect original command,
-    // and reject through the product endpoint (not a route stub).
+    const revealSession=async locator=>{for(let attempt=0;attempt<16&&!await locator.count();attempt++){await page.locator('#sessions').evaluate(node=>{node.scrollTop=node.scrollHeight;node.dispatchEvent(new Event('scroll'));});await page.waitForTimeout(120);}};
+    // Inspect a persisted assisted review above ordinary workbench overlays,
+    // then reject the separate manual approval through the product endpoint.
+    if(width===390)await page.locator('#sidebar-toggle').click();
+    const assistedSession=page.locator('[data-session-id="assisted-release-'+id+'"]');
+    await revealSession(assistedSession);
+    await assistedSession.waitFor();await assistedSession.click();
+    if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
+    const assistedOverlay=page.locator('#run-action-content'),assistedCard=assistedOverlay.locator('.assisted-approval-live');
+    await assistedCard.waitFor();await page.waitForTimeout(220);
+    assert.equal(await assistedOverlay.evaluate(e=>getComputedStyle(e).zIndex),'1002','assisted approval is above ordinary workbench overlays');
+    assert.equal(await assistedCard.locator('button').count(),0,'assisted review exposes no manual approval action');
+    const assistedRect=await assistedCard.boundingBox(),assistedComposerRect=await page.locator('.composer-wrap').boundingBox();
+    assert(assistedRect&&assistedRect.x>=0&&assistedRect.x+assistedRect.width<=width+1,'assisted approval stays horizontally inside viewport');
+    assert(assistedComposerRect&&assistedRect.y>=0&&assistedRect.y+assistedRect.height<=assistedComposerRect.y+1,'assisted approval floats above the composer');
+    const assistedSummary=assistedCard.locator('summary').first(),assistedSummaryBox=await assistedSummary.boundingBox();
+    assert.ok(assistedSummaryBox,'assisted operation disclosure is visible');
+    const assistedPoint={x:assistedSummaryBox.x+assistedSummaryBox.width/2,y:assistedSummaryBox.y+assistedSummaryBox.height/2};
+    assert.ok(await page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.closest('.assisted-approval-live')!==null,assistedPoint),'assisted overlay receives the topmost pointer hit');
+    await page.mouse.click(assistedPoint.x,assistedPoint.y);assert.match(await assistedCard.innerText(),/printf release-confirmation/);
+    row.checks.push('assisted approval uses the highest ordinary overlay, stays viewport-bounded and exposes read-only operation details');
     if(width===390)await page.locator('#sidebar-toggle').click();
     const targetSession=page.locator('[data-session-id="release-'+id+'"]');
-    if(!await targetSession.count())await page.locator('#sessions').evaluate(node=>{node.scrollTop=node.scrollHeight;node.dispatchEvent(new Event('scroll'));});
-    await targetSession.waitFor();await targetSession.click();
+    await revealSession(targetSession);await targetSession.waitFor();await targetSession.click();
     if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
     // The current run owns its actionable approval in the composer. An
     // earlier timeline render can briefly still show a fallback card.
     const card=page.locator('#run-action-content .shell-approval-card');await card.waitFor();
-    const overlay=await page.evaluate(()=>{const slot=document.querySelector('#run-action-content'),composer=document.querySelector('.composer-wrap'),rect=slot.getBoundingClientRect(),parent=composer.getBoundingClientRect(),style=getComputedStyle(slot);return{directChild:slot.parentElement===composer,position:style.position,parentPosition:getComputedStyle(composer).position,offsetParent:String(slot.offsetParent?.className||slot.offsetParent?.tagName),top:rect.top,bottom:rect.bottom,composerTop:parent.top,viewportWidth:innerWidth,viewportHeight:innerHeight,left:rect.left,right:rect.right};});
-    assert.ok(overlay.directChild,'approval slot is outside the compact run strip');assert.equal(overlay.position,'absolute');assert.ok(overlay.top>=0&&overlay.bottom<=overlay.viewportHeight,'approval overlay remains vertically within the viewport: '+JSON.stringify(overlay));assert.ok(overlay.bottom<=overlay.composerTop+1,'approval floats above the composer instead of consuming its layout');assert.ok(overlay.left>=0&&overlay.right<=overlay.viewportWidth+1,'approval stays within the viewport');
+    assert.equal(await page.locator('#timeline .plugin-plans').count(),0,'plugin task graph stays out of the conversation body');
+    const overlay=await page.evaluate(()=>{const slot=document.querySelector('#run-action-content'),composer=document.querySelector('.composer-wrap'),rect=slot.getBoundingClientRect(),parent=composer.getBoundingClientRect(),style=getComputedStyle(slot);return{directChild:slot.parentElement===composer,position:style.position,zIndex:style.zIndex,parentPosition:getComputedStyle(composer).position,offsetParent:String(slot.offsetParent?.className||slot.offsetParent?.tagName),top:rect.top,bottom:rect.bottom,composerTop:parent.top,viewportWidth:innerWidth,viewportHeight:innerHeight,left:rect.left,right:rect.right};});
+    assert.ok(overlay.directChild,'approval slot is outside the compact run strip');assert.equal(overlay.position,'absolute');assert.equal(overlay.zIndex,'36','manual approval keeps its original overlay level');assert.ok(overlay.top>=0&&overlay.bottom<=overlay.viewportHeight,'approval overlay remains vertically within the viewport: '+JSON.stringify(overlay));assert.ok(overlay.bottom<=overlay.composerTop+1,'approval floats above the composer instead of consuming its layout');assert.ok(overlay.left>=0&&overlay.right<=overlay.viewportWidth+1,'approval stays within the viewport');
     row.checks.push('approval is a viewport-bounded overlay above the composer and does not consume a document-flow row');
     const commandSummary=card.locator('details.task-command-detail summary'),summaryBox=await commandSummary.boundingBox();assert.ok(summaryBox&&summaryBox.y>=0&&summaryBox.y+summaryBox.height<=overlay.viewportHeight,'command disclosure is visible');
     const summaryPoint={x:summaryBox.x+summaryBox.width/2,y:summaryBox.y+summaryBox.height/2};assert.ok(await page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.closest('details.task-command-detail summary')!==null,summaryPoint),'command disclosure is the actual pointer hit target');await page.mouse.click(summaryPoint.x,summaryPoint.y);
     assert.match(await card.locator('.approval-command').innerText(),/printf release-confirmation/);
     assert.equal(await card.locator('.approval-intent').count(),1);
+    assert.equal(await card.locator('.approval-purpose-missing').count(),0,'missing purpose does not add fallback copy');
+    assert.equal(await card.locator('.approval-intent-details').evaluate(e=>e.open),false,'long risk explanation is collapsed by default');
     const answer=page.waitForResponse(r=>r.url().includes('/approval-'+id+'/answer')&&r.request().method()==='POST');
     await card.locator('.approval-deny').click();assert.equal((await answer).status(),200);
     row.checks.push('manual intent and original command; exact-round rejection reaches real backend');
+    if(width===390)await page.locator('#sidebar-toggle').click();
+    await targetSession.click();
+    if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
+    await page.locator('#trajectory-toggle').click();
+    await page.locator('.traj-main-seg [data-view="review"]').click();
+    const activity=page.locator('.sr-activity');await activity.waitFor();
+    if(!await activity.evaluate(node=>node.open))await activity.locator('summary').click();
+    const approvalMark=page.locator('.sr-flow-mark-approval').first();await approvalMark.waitFor();await approvalMark.click();
+    const approvalRow=page.locator('.sr-row-approval').first();
+    assert.ok(await approvalRow.evaluate(node=>node.open),'approval marker opens its persisted record');
+    assert.ok(await approvalRow.isVisible(),'approval jump expands the owning turn and reveals the record');
+    assert.match(await approvalRow.innerText(),/printf release-confirmation/);
+    row.checks.push('approval timeline category expands and jumps to the persisted approval detail');
+    await page.locator('.traj-main-seg [data-view="outcome"]').click();
+    await page.locator('#traj-outcome-run').selectOption('approval-'+id);
+    const trajectoryGraph=page.locator('.traj-plugin-plans .plugin-plans');await trajectoryGraph.waitFor();
+    await trajectoryGraph.locator('summary').first().click();
+    assert.match(await trajectoryGraph.innerText(),/Release graph fixture/);
+    row.checks.push('plugin task graph remains available in the selected turn outcome, not in the conversation body');
+    await page.locator('#trajectory-sheet-close').click();
     // A new conversation and a real multipart/chunk upload from a drop event.
     if(width===390)await page.locator('#sidebar-toggle').click();
     await page.locator('#new-session').click();
@@ -66,8 +107,7 @@ fs.mkdirSync(out,{recursive:true});
     oldDocumentGeneration=documentGeneration;oldDocumentRequests=documentRequests;phase='reload';await page.reload({waitUntil:'networkidle'});phase='active';
     if(width===390)await page.locator('#sidebar-toggle').click();
     const restoredSession=page.locator('[data-session-id="'+sessionID+'"]');
-    if(!await restoredSession.count())await page.locator('#sessions').evaluate(node=>{node.scrollTop=node.scrollHeight;node.dispatchEvent(new Event('scroll'));});
-    await restoredSession.waitFor();await restoredSession.click();
+    await revealSession(restoredSession);await restoredSession.waitFor();await restoredSession.click();
     if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
     await page.locator('#timeline').getByText('RELEASE_BROWSER_REPLY:',{exact:false}).first().waitFor();
     row.checks.push('chat sends all three attachments, renders streamed Markdown and survives page reload');
@@ -88,6 +128,7 @@ fs.mkdirSync(out,{recursive:true});
    }catch(error){row.error=String(error);row.probes=[];for(const resource of ['/healthz','/style.css','/app.js']){try{const response=await fetch(base+resource,{signal:AbortSignal.timeout(5000)});const data=await response.arrayBuffer();row.probes.push({path:resource,status:response.status,bytes:data.byteLength});}catch(_){row.probes.push({path:resource,status:'unreachable'});}}if(page){await page.screenshot({path:path.join(out,label+'-failed.png')}).catch(()=>{});row.visibleText=(await page.locator('body').innerText().catch(()=>'' )).slice(-3500);}throw error;}finally{try{await context?.close();}finally{await browser.close();}}
   }
  }
- assert.equal(report.cases.length,48);assert.ok(report.cases.every(c=>c.status==='pass'));report.status='pass';
- console.log('PASS: 48 real browser/locale/palette/theme/viewport scenarios');
+ const expectedCases=process.env.AIDE_BROWSER_DEBUG_ENGINE?16:48;
+ assert.equal(report.cases.length,expectedCases);assert.ok(report.cases.every(c=>c.status==='pass'));report.status='pass';
+ console.log(`PASS: ${expectedCases} real browser/locale/palette/theme/viewport scenarios`);
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2)+'\n'));

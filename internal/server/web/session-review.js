@@ -96,6 +96,14 @@
                     args: dispatches.length ? '' : String(tool.args || ''),
                     callId: String(receipts[i]?.callId || tool.callId || ''), legacy: at == null });
             }
+            const approvalStates = { approved: '已自动放行', confirmed: '人工已确认', declined: '人工未批准', reviewing: '审核中', manual: '需手动确认', aborted: '未自动放行' };
+            for (const [index, approval] of (Array.isArray(run.approvalReviews) ? run.approvalReviews : []).entries()) {
+                const at = timeOf(approval.at);
+                const state = approvalStates[approval.status] || String(approval.status || '历史状态未记录');
+                flow.push({ id: `approval-${index}`, type: 'approval', at, label: '审批',
+                    preview: clip(`${state} · ${approval.kind || approval.command || ''}`),
+                    content: [approval.command, approval.reason].filter(Boolean).join('\n'), legacy: at == null });
+            }
             let outputIndex = 0;
             for (const step of Array.isArray(run.steps) ? run.steps : []) {
                 const segments = Array.isArray(step.outputSegments) ? step.outputSegments : [];
@@ -165,7 +173,7 @@
         })[value] || value || t('未记录');
         const typeLabel = (value) => ({
             input: t('输入'), model: t('模型'), tool: t('工具'), tool_result: t('结果'),
-            assistant: t('助手'), system: t('编排'),
+            assistant: t('助手'), system: t('编排'), approval: t('审批'),
         })[value] || value;
         const field = (label, value) => {
             const node = el('div', 'sr-field');
@@ -200,7 +208,7 @@
         const span = Math.max(1, (review.last ?? 0) - (review.first ?? 0));
         const position = (at) => review.first == null || at == null ? 0 :
             Math.max(0, Math.min(99.5, (at - review.first) / span * 100));
-        const kinds = ['input', 'model', 'tool'];
+        const kinds = ['input', 'model', 'tool', 'approval'];
         for (const kind of kinds) {
             const lane = el('div', 'sr-flow-lane');
             lane.append(el('span', 'sr-flow-label', typeLabel(kind)));
@@ -219,6 +227,11 @@
                         const target = document.getElementById?.(`sr-${turn.id}-${item.id}`);
                         if (target) {
                             target.open = true;
+                            const rows = target.closest?.('.sr-turn-rows');
+                            if (rows) {
+                                rows.hidden = false;
+                                rows.parentElement?.querySelector?.('.sr-turn-header')?.setAttribute('aria-expanded', 'true');
+                            }
                             target.scrollIntoView?.({ block: 'center', behavior: window.aideUI?.scrollBehavior?.() ?? 'instant' });
                         }
                     };

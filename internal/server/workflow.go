@@ -6965,6 +6965,13 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 		}
 	}
 	var persistErr error
+	if sessionApprovalAutoReview(task, session) {
+		// Keep the serialized run state aligned with the authoritative session mode.
+		task.AutoReview = true
+		if reviewableApprovalKind(approvalQuestion["approvalKind"]) {
+			task.ApprovalState = "reviewing"
+		}
+	}
 	if session == nil {
 		persistErr = errors.New("任务没有所属会话")
 	} else {

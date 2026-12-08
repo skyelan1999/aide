@@ -3067,16 +3067,13 @@ function shellApprovalExecutionIntentForUI(run, question) {
         impact: '命令可能修改文件、访问网络或改变外部状态；实际影响与可逆性无法仅由摘要确认。',
     };
 }
-function renderApprovalPurpose(container, purpose, showMissing = false) {
+function renderApprovalPurpose(container, purpose, _showMissing = false) {
     const goal = typeof purpose?.goal === 'string' ? purpose.goal.trim() : '';
     const reason = typeof purpose?.reason === 'string' ? purpose.reason.trim() : '';
-    if (!goal || !reason) {
-        if (showMissing)
-            container.append(el('p', 'muted approval-purpose-missing', t('模型未提供这一步的目的说明')));
+    if (!goal || !reason)
         return;
-    }
     const panel = el('section', 'approval-intent approval-purpose');
-    panel.append(el('strong', '', t('模型说明的操作目的')), el('p', '', t('要完成的结果：{0}', goal)), el('p', '', t('与当前任务的关系：{0}', reason)));
+    panel.append(el('strong', '', t('操作目的')), el('p', '', t('目的：{0}', goal)), el('p', '', t('原因：{0}', reason)));
     container.append(panel);
 }
 function renderFileApprovalPurpose(container, path, purpose, showMissing = false) {
@@ -3089,17 +3086,22 @@ function renderApprovalIntent(container, intent) {
     if (!intent)
         return;
     const panel = el('section', 'approval-intent');
-    panel.append(el('strong', '', t('批准后的实际操作')));
+    panel.append(el('strong', '', t('执行内容')));
     if (intent.action)
         panel.append(el('p', '', t('操作：{0}', t(intent.action))));
     if (intent.workingDirectory)
         panel.append(el('p', '', t('工作目录：{0}', intent.workingDirectory)));
     for (const target of intent.targets || [])
         panel.append(el('p', '', t('目标：{0} · {1}', t(target.action), target.path)));
-    if (intent.targetScopeWarning)
-        panel.append(el('p', 'muted', t(intent.targetScopeWarning)));
-    if (intent.impact)
-        panel.append(el('p', 'muted', t(intent.impact)));
+    if (intent.targetScopeWarning || intent.impact) {
+        const details = el('details', 'approval-intent-details');
+        details.append(el('summary', '', t('风险与执行说明')));
+        if (intent.targetScopeWarning)
+            details.append(el('p', 'muted', t(intent.targetScopeWarning)));
+        if (intent.impact)
+            details.append(el('p', 'muted', t(intent.impact)));
+        panel.append(details);
+    }
     container.append(panel);
 }
 function fileApprovalExecutionIntent(files) {
@@ -3899,8 +3901,6 @@ function renderSession() {
     window.AideBackground?.syncStarlink?.();
     const isAssistantSess = state.session?.kind === 'assistant';
     document.body.classList.toggle('assistant-mode', !!isAssistantSess);
-    const pluginPlanFocus = document.activeElement?.dataset?.pluginPlanFocus;
-    const pluginPlanSessionId = state.session?.id;
     const selectionKey = JSON.stringify([state.session?.id, state.session?.modelSelection, state.session?.modelSelectionRevision]);
     if (selectionKey !== state.composerSelectionKey) {
         state.composerSelectionKey = selectionKey;
@@ -4072,20 +4072,6 @@ function renderSession() {
             box.append(routesPanel);
         if (run.pw)
             box.append(renderPWRun(run));
-        const previousPlanKeys = new Set([...(previousRuns.get(run.id)?.node.querySelectorAll('.plugin-plan') || [])].map((node) => node.dataset.key));
-        const pluginPlans = window.AidePluginPlans?.render(run, { el, t, open: openDetails, seen: previousPlanKeys, onEvidence: () => openRunOutcome(run.id, pluginPlanSessionId), onCheck: (plan, node) => {
-                const sequence = sessionSeq.value, scope = recoveryScope();
-                const active = () => !lockScreen.locked && state.session?.id === pluginPlanSessionId && sessionSeq.value === sequence && recoveryScope() === scope;
-                const base = '/sessions/' + encodeURIComponent(pluginPlanSessionId) + '/runs/' + encodeURIComponent(run.id) + '/plugin-plans/' + encodeURIComponent(plan.id) + '/nodes/' + encodeURIComponent(node.id) + '/checks';
-                window.AidePluginPlans.openCheck({ el, t, plan, node, active, submit: (body) => {
-                        if (!active())
-                            throw Error(t('目标会话已变化，请重新打开'));
-                        return api(base, { method: 'POST', body: JSON.stringify(body) });
-                    }, saved: () => { if (active())
-                        refreshSessionSoon(); } });
-            } });
-        if (pluginPlans)
-            box.append(pluginPlans);
         const steps = run.steps || [];
         if (!run.pw && !steps.length && run.status === 'running')
             box.append(el('p', 'muted', t("正在准备模型请求…")));
@@ -4461,7 +4447,6 @@ function renderSession() {
     }
     estimateContext();
     updateJumpBtn();
-    window.AidePluginPlans?.restoreFocus($('timeline'), pluginPlanFocus);
 }
 function renderQueueBar() {
     const bar = $('queue-bar');
@@ -6868,6 +6853,7 @@ const MODEL_PROVIDER_PRESETS = [
     { id: 'gemini-openai', name: 'Google Gemini (OpenAI compatible)', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/', starterModel: { id: 'gemini-flash-latest', name: 'Gemini Flash (latest)' } },
     { id: 'qwen', name: '通义千问 / DashScope', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
     { id: 'qwen-token-plan', name: '通义千问 Token Plan（个人版 / 团队版）', baseURL: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' },
+    { id: 'volcengine-ark', name: '火山方舟 / Volcengine Ark', baseURL: 'https://ark.cn-beijing.volces.com/api/v3' },
     { id: 'xiaomi-mimo', name: '小米 MiMo（按量计费）', baseURL: 'https://api.xiaomimimo.com/v1' },
     { id: 'xiaomi-mimo-token-plan', name: '小米 MiMo Token Plan（中国集群）', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' },
     { id: 'moonshot', name: 'Moonshot / Kimi', baseURL: 'https://api.moonshot.cn/v1' },
@@ -10820,9 +10806,11 @@ function renderModelList() {
             body.append(endpointLabel);
             const endpointNote = el('p', 'model-empty-note');
             function syncEndpointHint() {
-                const isQwenTokenPlan = String(provider.baseURL || '').replace(/\/+$/, '') === 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
-                endpointNote.textContent = isQwenTokenPlan ? t('使用 Token Plan 专属 sk-sp- 密钥；可用模型以账号套餐为准。Token Plan、Coding Plan 和按量付费的密钥与 Base URL 不可混用。') : '';
-                endpointNote.hidden = !isQwenTokenPlan;
+                const normalizedBaseURL = String(provider.baseURL || '').replace(/\/+$/, '');
+                const isQwenTokenPlan = normalizedBaseURL === 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+                const isVolcengineArk = normalizedBaseURL === 'https://ark.cn-beijing.volces.com/api/v3';
+                endpointNote.textContent = isQwenTokenPlan ? t('使用 Token Plan 专属 sk-sp- 密钥；可用模型以账号套餐为准。Token Plan、Coding Plan 和按量付费的密钥与 Base URL 不可混用。') : isVolcengineArk ? t('使用方舟 API Key；可自动获取或手工添加模型 ID，也支持 ep- 开头的推理接入点 ID。实际可用模型以账号为准。') : '';
+                endpointNote.hidden = !isQwenTokenPlan && !isVolcengineArk;
             }
             syncEndpointHint();
             body.append(endpointNote);
@@ -16629,6 +16617,8 @@ window.addEventListener('aide:motion', settleTrajectoryMotion);
 document.addEventListener('visibilitychange', settleTrajectoryMotion);
 function renderTrajectory() {
     const host = $('trajectory-content');
+    const openDetails = new Set([...host.querySelectorAll('details[open][data-key]')].map((node) => node.dataset.key));
+    const previousPlanKeys = new Set([...host.querySelectorAll('.plugin-plan')].map((node) => node.dataset.key));
     ++trajectoryGeneration;
     window.AideTaskOutcome?.close();
     host.replaceChildren();
@@ -16684,7 +16674,7 @@ function renderTrajectory() {
         return;
     }
     if (trajView === 'outcome' && session && session.kind !== 'assistant') {
-        renderTrajectoryOutcome(host, session);
+        renderTrajectoryOutcome(host, session, openDetails, previousPlanKeys);
         return;
     }
     if (!session || (session.kind === 'assistant' ? !session.messages?.length : !session.runs?.length)) {
@@ -16692,7 +16682,7 @@ function renderTrajectory() {
         return;
     }
     if (trajView === 'outcome') {
-        renderTrajectoryOutcome(host, session);
+        renderTrajectoryOutcome(host, session, openDetails, previousPlanKeys);
         return;
     }
     if (trajView === 'calls') {
@@ -16706,7 +16696,7 @@ function renderTrajectory() {
     md.innerHTML = renderMarkdown(buildTrajectoryMarkdown(session)); // 原始记录固定使用 Markdown，减少顶部操作。
     host.append(md);
 }
-function renderTrajectoryOutcome(host, session) {
+function renderTrajectoryOutcome(host, session, openDetails = new Set(), previousPlanKeys = new Set()) {
     if (session.kind === 'assistant') {
         host.append(el('p', 'muted', t('小秘会话记录的是对话历史，没有工作台任务成果。')));
         return;
@@ -16731,7 +16721,10 @@ function renderTrajectoryOutcome(host, session) {
     select.onchange = () => { trajOutcomeRun = { sessionId: session.id, runId: select.value }; renderTrajectory(); };
     bar.append(label, select);
     const content = el('div', 'outcome-content traj-outcome-content');
-    host.append(bar, content);
+    const pluginPlans = el('div', 'traj-plugin-plans');
+    if (selected)
+        renderRunPluginPlans(pluginPlans, selected, session.id, openDetails, previousPlanKeys);
+    host.append(bar, ...(pluginPlans.childElementCount ? [pluginPlans] : []), content);
     if (!selected) {
         window.AideSessionPlan?.sessionOverview(content, { session, t, renderMarkdown, api, workspaceId: state.config?.workspaceId, revision: sessionRevision,
             blocked: () => lockScreen.locked || !state.token || $('login-dialog').open || state.session?.id !== session.id || trajView !== 'outcome' || !host.isConnected || !$('trajectory-sheet').classList.contains('open'),
@@ -16744,6 +16737,27 @@ function renderTrajectoryOutcome(host, session) {
     }
     window.AideTaskOutcome?.mount(content, { sessionId: session.id, runId: selected.id, api, t, error: toast, renderMarkdown,
         blocked: () => lockScreen.locked || !state.token || $('login-dialog').open || state.session?.id !== session.id || trajView !== 'outcome' || !$('trajectory-sheet').classList.contains('open') });
+}
+function renderRunPluginPlans(host, run, sessionId, openDetails = new Set(), previousPlanKeys = new Set()) {
+    const plans = window.AidePluginPlans?.render(run, { el, t, open: openDetails, seen: previousPlanKeys, onCheck: (plan, node) => {
+            const sequence = sessionSeq.value, scope = recoveryScope();
+            const active = () => !lockScreen.locked && state.session?.id === sessionId && sessionSeq.value === sequence && recoveryScope() === scope;
+            const base = '/sessions/' + encodeURIComponent(sessionId) + '/runs/' + encodeURIComponent(run.id) + '/plugin-plans/' + encodeURIComponent(plan.id) + '/nodes/' + encodeURIComponent(node.id) + '/checks';
+            window.AidePluginPlans.openCheck({ el, t, plan, node, active, submit: (body) => {
+                    if (!active())
+                        throw Error(t('目标会话已变化，请重新打开'));
+                    return api(base, { method: 'POST', body: JSON.stringify(body) });
+                }, saved: () => {
+                    if (!active())
+                        return;
+                    void selectSession(sessionId).then(() => {
+                        if (state.session?.id === sessionId && trajView === 'outcome' && trajOutcomeRun?.runId === run.id)
+                            renderTrajectory();
+                    });
+                } });
+        } });
+    if (plans)
+        host.append(plans);
 }
 async function launchPlanTask(session, item) {
     if (!item || !item.id)

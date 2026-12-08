@@ -1,0 +1,69 @@
+{
+  "id": "plugin-task-graph-approval-trace",
+  "request": "插件任务图不需要在会话中单独做个框，审批记录在会话轨迹中做个审批的分类线，然后进行跳转就行",
+  "baseline": "c25f3a9b7134d002f8835831d4c501b71541c31e",
+  "initial_status": "main 与 origin/main 一致，工作区干净。",
+  "acceptance": [
+    "会话正文不再单独渲染插件任务图卡片。",
+    "插件任务图仍可在对应轮次的轨迹详情中查看，保留依赖、节点状态、证据与人工核查入口。",
+    "运行轨迹的活动时间分布增加审批分类线，使用既有 approvalReviews，不虚构时间或新增审批语义。",
+    "点击审批时间标记可展开所属轮次和对应审批详情，并滚动到可见位置。",
+    "完成定向回归、完整 quick、真实浏览器及原生界面验收；不修改提示词、模型推理参数、上下文、Provider 请求或审批执行语义。"
+  ],
+  "scope": [
+    "internal/server/web",
+    "scripts",
+    "internal/server/release_browser_test.go",
+    "docs/architecture.md",
+    "docs/architecture/plugin-task-scheduling.md",
+    "docs/tasks/plugin-task-graph-approval-trace.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "仅调整会话正文、轨迹分类和跳转；任务图与审批记录仍归属原会话和轮次，不改变执行或审批后端。",
+      "evidence": ["用户原话：插件任务图不需要在会话中单独做个框，审批记录在会话轨迹中做个审批的分类线，然后进行跳转就行"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有活动时间分布增加审批 lane；点击标记时同时展开所属轮次。任务图组件复用到任务与规划的选中轮次详情，避免丢失人工核查能力。",
+      "evidence": ["internal/server/web/session-review.ts", "internal/server/web/app.ts"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已移除会话正文任务图挂载，在选中轮次轨迹详情渲染；审批记录进入独立时间线和事件列表，跳转会展开隐藏轮次。资源版本已递增，产品 JS 由 TypeScript 构建生成。",
+      "evidence": ["npm run build:web：PASS", "node --check internal/server/web/app.js：PASS", "node --check internal/server/web/session-review.js：PASS"]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向 Node 回归、完整 quick、Chromium 真实交互矩阵和原生 Aide 审批轨迹验收均通过。原生 #401 中点击第 1 轮审批标记后，所属折叠轮次及审批详情均展开并显示原命令。",
+      "evidence": [
+        "node --test scripts/session-review.test.cjs：7/7 PASS",
+        "node scripts/plugin-plans.test.cjs：PASS",
+        "python3 scripts/check_docs.py：602 Markdown 文件、2632 个本地链接 PASS",
+        "python3 scripts/agent-route.py verify quick：status=pass，fingerprint=838d7abc970b05fb3341e4dad540708885513b6e8a9bfa8e72f2b2fb66825049",
+        "TestReleaseBrowserMatrix / Chromium：16/16 场景 PASS，覆盖审批分类线跳转、正文无任务图、轮次详情任务图展开；日志 .agent-state/plugin-task-approval-trace-browser.log",
+        "原生 Aide #401：审批分类线显示 5 条真实审批记录；点击第 1 轮标记后展开该轮及审批详情，显示 printf AIDE_OVERLAY_NATIVE_CHECK 与审批原因",
+        "Firefox/WebKit：NOT_RUN；本轮只执行 Chromium 调试矩阵"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录任务图的新入口、审批分类线、时间缺失边界和展开跳转行为。",
+      "evidence": ["docs/architecture.md", "docs/architecture/plugin-task-scheduling.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "产品 JavaScript 均由 TypeScript 构建生成，浏览器夹具仅存在于测试代码；未创建生产会话或修改审批记录。",
+      "evidence": ["git diff --check：PASS", "node --check scripts/browser-release-matrix.cjs：PASS"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "已通过 build.command 重建运行镜像并安装原生 Aide，容器内嵌资源确认为 app.js?v=373、session-review.js?v=7、session-review.css?v=7；未执行 Git 提交、推送、tag 或 Release。",
+      "evidence": [".agent-state/build-plugin-task-approval-trace.log：Source build verified，aide 已就绪", "docker exec aide-aide-1：内嵌资源版本 v373 / v7 核验通过"]
+    }
+  },
+  "release_authorization": "仅执行本地构建、测试和原生安装；未授权 Git 提交、推送、tag 或 GitHub Release。",
+  "rollback": "回退本任务前端、浏览器测试和文档改动即可恢复原展示；无数据迁移和后端执行语义变更。",
+  "handoff": "本地实现、部署和验收已完成；改动尚未提交或推送。若需跨引擎发布验收，仍需在可用环境补跑 Firefox 与 WebKit。"
+}

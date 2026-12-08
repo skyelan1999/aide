@@ -259,6 +259,9 @@ func reviewFileBatches(ctx context.Context, cfg Settings, prompt, cwd, sandbox, 
 func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	a.mu.Lock()
 	session := a.approvalSessionLocked(task)
+	if sessionApprovalAutoReview(task, session) {
+		task.AutoReview = true
+	}
 	if session != nil && !session.Deleted && sessionApprovalDenies(session.ApprovalMode) &&
 		task.Status == "awaiting_approval" && len(task.Files) > 0 &&
 		(session.ApprovalMode == sessionApprovalRejectAll || task.FileAudit != nil || !task.AutoReview) {

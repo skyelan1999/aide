@@ -105,6 +105,11 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	_ = json.Unmarshal(task.PendingQuestion, &q)
 	worker := task.environmentShellReview(q.Kind)
+	s := a.approvalSessionLocked(task)
+	if sessionApprovalAutoReview(task, s) {
+		// Continuation runs may carry a stale flag; the session mode is authoritative.
+		task.AutoReview = true
+	}
 	// 续接 run 等路径可能没有及时带上 AutoReview；模式本身是辅助审核时，
 	// 仍然必须进入审核，否则“审批通过”在续接里退化成人工。
 	if !sessionApprovalAutoReview(task, a.approvalSessionLocked(task)) || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || (q.Kind != "shell" && worker.env == nil) || task.approvalCtx == nil {
@@ -128,7 +133,6 @@ func (a *App) reviewPendingCommand(task *Task) {
 	if keyErr == nil {
 		cfg.APIKey, keyErr = a.modelAPIKeyForConfigLocked(cfg)
 	}
-	s := a.approvalSessionLocked(task)
 	prompt, authorizationOK := a.approvalAuthorizationLocked(task)
 	cwd := task.AgentRoot.ContainerAbs
 	if cwd == "" {
