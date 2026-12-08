@@ -74,15 +74,17 @@
       ]
     },
     "release": {
-      "status": "in_progress",
-      "summary": "本地源码镜像已构建部署且容器健康；用户已授权提交合并 main 和完成 CI，远端结果待本提交推送后确认。未打 tag，未创建 GitHub Release。",
+      "status": "pass",
+      "summary": "本地源码镜像已构建部署且容器健康；代码提交 88ab430c1bcac090f3df444ba83c0795686a6647 已直接推送 main，远端 Aide CI 的 go、quick 和 gate 全部通过。未打 tag，未创建 GitHub Release。",
       "evidence": [
         "bash build.command：完成 TypeScript 生成、go vet、Docker 构建和标准实例替换；.agent-state/build-session-incremental-sync.log。",
-        "aide-aide-1 running/healthy；aide:source-0653b625c3392f1386bd；镜像 sha256:e49d0de6ca218226d01d2b54d840063d59e4eb8c022dc586124b79d33b6ffce5。"
+        "aide-aide-1 running/healthy；aide:source-0653b625c3392f1386bd；镜像 sha256:e49d0de6ca218226d01d2b54d840063d59e4eb8c022dc586124b79d33b6ffce5。",
+        "git commit -m \"perf: incrementally synchronize large sessions\"：88ab430c1bcac090f3df444ba83c0795686a6647；git push origin main：PASS。",
+        "Aide CI run 47963347892：https://github.com/skyelan1999/aide/actions/runs/47963347892；go 2m20s、quick 4m47s、gate 5s，conclusion=success。"
       ]
     }
   },
   "release_authorization": "用户明确授权本地部署，以及完成后提交并合并 main、完成 CI；未授权 tag 或 GitHub Release。",
   "rollback": "保留数据、工作区、设置和本地目录挂载。旧运行镜像可能被构建器回收；如需回滚，按基线提交重新构建，不假定旧 tag 或镜像 ID 仍存在。",
-  "handoff": "四项效率修改已在本机生效并完成真实性能与页面验收。无变化轮询传输量下降约 99.98%，API 中位耗时下降约 88.4%；单 run 更新只传输对应 run。完整 quick、Chrome 和原生 Aide 通过。提交合并与远端 CI 在 release 阶段单独记录，不把本地部署等同于公开发布。"
+  "handoff": "四项效率修改已在本机生效并完成真实性能与页面验收。无变化轮询传输量下降约 99.98%，API 中位耗时下降约 88.4%；单 run 更新只传输对应 run。完整 quick、Chrome 和原生 Aide 通过。提交 88ab430c1bcac090f3df444ba83c0795686a6647 已合并 main，Aide CI 的 go、quick、gate 全部成功；本地部署不等同于公开发布。"
 }
