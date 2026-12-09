@@ -77,8 +77,12 @@ class CIPolicyTests(unittest.TestCase):
         runner = (ROOT / 'scripts/browser-release-matrix.cjs').read_text()
         self.assertIn('func TestReleaseBrowserMatrix(', fixture)
         self.assertIn('httptest.NewServer(a.Handler())', fixture)
-        self.assertIn("assert.equal(report.cases.length,48)", runner)
+        self.assertIn("process.env.AIDE_BROWSER_DEBUG_ENGINE?[process.env.AIDE_BROWSER_DEBUG_ENGINE]:['chromium','firefox','webkit']", runner)
+        self.assertIn("const expectedCases=process.env.AIDE_BROWSER_DEBUG_ENGINE?16:48", runner)
+        self.assertIn("assert.equal(report.cases.length,expectedCases)", runner)
         self.assertIn("report.status='pass'", runner)
+        delivery = (ROOT / '.github/workflows/aide-delivery.yml').read_text()
+        self.assertNotIn('AIDE_BROWSER_DEBUG_ENGINE', delivery)
         for archived in ('release-native-transfer.yml', 'release-rc3-finish.yml'):
             workflow = (ROOT / '.github/workflows' / archived).read_text()
             self.assertNotIn('contents: write', workflow)

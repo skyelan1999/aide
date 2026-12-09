@@ -13,6 +13,7 @@
     "internal/server/web/app.ts 及构建生成的 app.js",
     "internal/server/web/locales/en.ts 及构建生成的 en.js",
     "scripts/volcano-ark-model-preset.test.cjs",
+    "scripts/ci/test_ci_policy.py 中浏览器矩阵用例数合约",
     "docs/user-guide.md、docs/en/user-guide.md、docs/PRD.md 中模型提供商说明",
     "docs/tasks/volcano-ark-model-support.json"
   ],
@@ -34,13 +35,14 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "前端生成、JS 语法、定向预设、4661 个翻译位置和 quick 通过。原生设置已实际选择并添加方舟卡片，协议、地址、提示和手动模型 ID 输入入口正确；容器健康、HTTP 200，实际运行资源包含方舟预设与英文翻译。真实账户调用和原生手动模型添加为 NOT_RUN。",
+      "summary": "前端生成、JS 语法、定向预设、4661 个翻译位置和 quick 通过。原生设置已实际选择并添加方舟卡片，协议、地址、提示和手动模型 ID 输入入口正确；容器健康、HTTP 200，实际运行资源包含方舟预设与英文翻译。main CI 后续暴露浏览器矩阵静态合约仍硬编码 48 例，已补充单引擎调试 16 例、默认完整矩阵 48 例及发布工作流不得设置调试变量的精确合约，scripts/ci 全部 50 项测试通过。真实账户调用和原生手动模型添加为 NOT_RUN。",
       "evidence": [
         "node scripts/volcano-ark-model-preset.test.cjs：PASS，未产生模型流量",
         "node scripts/test_i18n_coverage.cjs：4661 个显式 UI 翻译位置及占位符集合 PASS",
         ".agent-state/volcano-ark-model-support-quick.log：quick PASS，fingerprint 41ffeb81c1c8c5836a416205ad3f8617a94465f09da84f75a3279c8bde26063f",
         "原生模型设置：Volcengine Ark、OpenAI / Chat Completions、https://ark.cn-beijing.volces.com/api/v3、方舟提示与模型 ID 输入入口可见",
-        ".agent-state/served-volcano-ark-app.js 与 served-volcano-ark-en.js：运行资源核验通过"
+        ".agent-state/served-volcano-ark-app.js 与 served-volcano-ark-en.js：运行资源核验通过",
+        "python3 -m unittest discover -s scripts/ci -p 'test_*.py' -v：50 项 PASS；正式发布默认 48 例保持不变，AIDE_BROWSER_DEBUG_ENGINE 不得出现在发布工作流"
       ]
     },
     "documentation": {
