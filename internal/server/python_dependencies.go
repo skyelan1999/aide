@@ -20,6 +20,14 @@ const (
 )
 
 type pythonDependencyNetworkKey struct{}
+type pythonDependencyApprovalKey struct{}
+
+type pythonDependencyApproval struct {
+	Packages   []string `json:"packages,omitempty"`
+	LocalPaths []string `json:"localPaths,omitempty"`
+	TargetDir  string   `json:"targetDir"`
+	Online     bool     `json:"online"`
+}
 
 func pythonDependencyArgs(args map[string]any, key string) ([]string, error) {
 	raw, exists := args[key]
@@ -187,9 +195,27 @@ func stagePythonLocalArchives(root *os.Root, paths []string) ([]string, func(), 
 	return staged, cleanup, nil
 }
 
-func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *os.Root, mode string, packages, localPaths []string) (string, error) {
+func pythonDependencyTarget(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return pythonDependencyDir, nil
+	}
+	clean := path.Clean(strings.TrimSpace(value))
+	if err := safePath(clean); err != nil {
+		return "", fmt.Errorf("targetDir 无效：%w", err)
+	}
+	if clean != pythonDependencyDir && !strings.HasSuffix(clean, "/"+pythonDependencyDir) {
+		return "", fmt.Errorf("targetDir 必须是 %s 或任务子目录下的 %s", pythonDependencyDir, pythonDependencyDir)
+	}
+	return clean, nil
+}
+
+func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *os.Root, mode string, packages, localPaths []string, targetValue string) (string, error) {
 	if task == nil || root == nil {
 		return "", fmt.Errorf("依赖安装需要有效的本地任务工作区")
+	}
+	targetDir, err := pythonDependencyTarget(targetValue)
+	if err != nil {
+		return "", err
 	}
 	if mode == "ssh" {
 		return "", fmt.Errorf("当前版本不支持 SSH 工作区的自主依赖安装，请在远程环境中手动安装，或切换到本地工作区后重试")
@@ -226,11 +252,14 @@ func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *o
 	for _, arg := range args {
 		quoted = append(quoted, shellQuote(arg))
 	}
-	command := "python3 -m pip install --disable-pip-version-check --target " + shellQuote(pythonDependencyDir)
+	command := "python3 -m pip install --disable-pip-version-check --target " + shellQuote(targetDir)
 	if !online {
 		command += " --no-index"
 	}
 	command += " " + strings.Join(quoted, " ")
+	ctx = context.WithValue(ctx, pythonDependencyApprovalKey{}, &pythonDependencyApproval{
+		Packages: packages, LocalPaths: localPaths, TargetDir: targetDir, Online: online,
+	})
 	if online {
 		ctx = context.WithValue(ctx, pythonDependencyNetworkKey{}, true)
 	}
@@ -238,11 +267,14 @@ func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *o
 	if !ok {
 		return result, nil
 	}
+	a.mu.Lock()
+	task.PythonDependencyDir = targetDir
+	a.mu.Unlock()
 	modeLabel := "离线本地包"
 	if online {
 		modeLabel = "在线软件源"
 	}
-	return result + fmt.Sprintf("\n\nPython 依赖安装完成（%s）。隔离目录：%s；后续普通本地 Python 命令会自动通过 PYTHONPATH 加载，无需修改 Dockerfile。", modeLabel, pythonDependencyDir), nil
+	return result + fmt.Sprintf("\n\nPython 依赖安装完成（%s）。隔离目录：%s；后续普通本地 Python 命令会自动通过 PYTHONPATH 加载，无需修改 Dockerfile。", modeLabel, targetDir), nil
 }
 
 func pythonDependencyNetworkFailure(output string) bool {
@@ -262,6 +294,18 @@ func pythonDependencyNetworkFailure(output string) bool {
 	return false
 }
 
-func pythonDependencyPath(workspaceDir string) string {
-	return filepath.Join(workspaceDir, filepath.FromSlash(path.Clean(pythonDependencyDir)))
+func (a *App) taskPythonDependencyPath(task *Task, workspaceDir string) string {
+	value := pythonDependencyDir
+	if task != nil {
+		a.mu.Lock()
+		if task.PythonDependencyDir != "" {
+			value = task.PythonDependencyDir
+		}
+		a.mu.Unlock()
+	}
+	target, err := pythonDependencyTarget(value)
+	if err != nil {
+		target = pythonDependencyDir
+	}
+	return filepath.Join(workspaceDir, filepath.FromSlash(target))
 }

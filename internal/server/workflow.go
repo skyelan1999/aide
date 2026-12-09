@@ -186,17 +186,18 @@ type AgentRoot struct {
 }
 
 type Task struct {
-	Spec              *TaskSpec                     `json:"spec,omitempty"`
-	TurnFileSnapshots []TurnFileSnapshot            `json:"turnFileSnapshots,omitempty"`
-	UndoneAt          string                        `json:"undoneAt,omitempty"`
-	NetworkAccess     string                        `json:"networkAccess,omitempty"`
-	ExecutionEvidence *TaskEvidence                 `json:"executionEvidence,omitempty"`
-	DiagnosticTraceID string                        `json:"diagnosticTraceId,omitempty"`
-	Environments      *ExecutionEnvironmentProgress `json:"environments,omitempty"`
-	FlowInputs        []FlowInput                   `json:"flowInputs,omitempty"`
-	FlowTools         map[string]string             `json:"flowTools,omitempty"`
-	GoalInputsStale   bool                          `json:"goalInputsStale,omitempty"`
-	PW                *pwExecution                  `json:"pw,omitempty"`
+	Spec                *TaskSpec                     `json:"spec,omitempty"`
+	TurnFileSnapshots   []TurnFileSnapshot            `json:"turnFileSnapshots,omitempty"`
+	UndoneAt            string                        `json:"undoneAt,omitempty"`
+	NetworkAccess       string                        `json:"networkAccess,omitempty"`
+	PythonDependencyDir string                        `json:"pythonDependencyDir,omitempty"`
+	ExecutionEvidence   *TaskEvidence                 `json:"executionEvidence,omitempty"`
+	DiagnosticTraceID   string                        `json:"diagnosticTraceId,omitempty"`
+	Environments        *ExecutionEnvironmentProgress `json:"environments,omitempty"`
+	FlowInputs          []FlowInput                   `json:"flowInputs,omitempty"`
+	FlowTools           map[string]string             `json:"flowTools,omitempty"`
+	GoalInputsStale     bool                          `json:"goalInputsStale,omitempty"`
+	PW                  *pwExecution                  `json:"pw,omitempty"`
 	// readSnapshots holds hashes captured from complete workspace reads and
 	// writable Markdown source reads in this run. Proposals persist the expected
 	// hash and a bounded preview.
@@ -380,7 +381,7 @@ var builtinTools = append(append(append([]any{
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_resolve_comment", "description": "把 .docx 的原生批注标记为已解决（Word 2016+ commentsExtended 格式）。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}, "id": map[string]any{"type": "string", "description": "批注 id（docx_list_comments 返回的 id）"}}, "required": []string{"path", "id"}}}},
 	writeFileTool,
 	map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Execute a shell command in the sandbox. Read-only commands run immediately; commands that may write files, change external state, or use the network pause for explicit user confirmation.", "parameters": map[string]any{"type": "object", "properties": map[string]any{approvalPurposeField: approvalPurposeSchema(), "command": map[string]any{"type": "string"}, "pythonRuntime": map[string]any{"type": "string", "enum": []string{"pinned"}, "description": "For local assisted approval, run a single previously applied Python entry with the operator's verified pure-Python dependency archive. Use command 'python3 -I -B relative/script.py args'. Disables site startup, project imports and user packages. Fails if no runtime is provisioned."}, "memoryMiB": map[string]any{"type": "integer", "minimum": 128, "maximum": 1536, "description": "Local Linux command RSS budget in MiB, default768. Sampled group/descendant monitor; not a hard cgroup limit. Over-budget commands fail for repair; split heavy CAD workloads rather than retrying unchanged."}}, "required": []string{"command"}}}},
-	map[string]any{"type": "function", "function": map[string]any{"name": "install_python_dependencies", "description": "安装当前本地工作区缺失的 Python 依赖。优先用于 ModuleNotFoundError 或缺少 pip 包，不要要求用户修改 Dockerfile。packages 在线安装 PyPI 包名/extras/版本约束；localPaths 离线安装用户已通过聊天附件上传到当前工作区的 .whl/.tar.gz/.zip 普通文件，必须使用附件返回的工作区相对路径，并同时提供全部传递依赖。两种参数互斥。所有包安装到工作区 .cache/aide/python-deps，后续普通 Python 命令自动加载。在线下载失败时阅读网络/软件源原因，请用户上传适配当前 Python 版本与平台的安装包后用 localPaths 重试；不要反复执行相同命令。当前不支持 SSH 工作区。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "在线包规格，例如 [\"requests==2.32.3\", \"numpy>=2\"]；禁止 URL、选项和 Shell 表达式"}, "localPaths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "离线安装包的工作区相对路径，例如 [\".cache/aide/attachments/chat-xxx-demo.whl\"]"}}}, "additionalProperties": false}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "install_python_dependencies", "description": "安装当前本地工作区缺失的 Python 依赖。优先用于 ModuleNotFoundError 或缺少 pip 包，不要要求用户修改 Dockerfile。packages 在线安装 PyPI 包名/extras/版本约束；localPaths 离线安装用户已通过聊天附件上传到当前工作区的 .whl/.tar.gz/.zip 普通文件，必须使用附件返回的工作区相对路径，并同时提供全部传递依赖。两种参数互斥。默认安装到工作区 .cache/aide/python-deps；任务限定在子目录时，用 targetDir 指定该子目录下的 .cache/aide/python-deps，后续普通 Python 命令自动加载。在线下载失败时阅读网络/软件源原因，请用户上传适配当前 Python 版本与平台的安装包后用 localPaths 重试；不要反复执行相同命令。当前不支持 SSH 工作区。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "在线包规格，例如 [\"requests==2.32.3\", \"numpy>=2\"]；禁止 URL、选项和 Shell 表达式"}, "localPaths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "离线安装包的工作区相对路径，例如 [\".cache/aide/attachments/chat-xxx-demo.whl\"]"}, "targetDir": map[string]any{"type": "string", "description": "可选：工作区相对安装目录；必须是 .cache/aide/python-deps 或某个任务子目录下的 .cache/aide/python-deps，例如 satb-audio-transcription/.cache/aide/python-deps"}}}, "additionalProperties": false}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "spawn_subagent", "description": "Spawn a sub-agent for an independent subtask. Foreground subagents must be collected with collect_subagent before the parent task finishes. Set background=true only when the result is intentionally not required by the current task.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string", "description": "The subtask instruction for the sub-agent"}, "agent": map[string]any{"type": "string", "description": "Optional configured agent name from the catalog"}, "profile": map[string]any{"type": "string", "description": "Optional profile id chosen by actual sampling parameters"}, "background": map[string]any{"type": "boolean", "description": "Default false. A background subagent does not block parent completion and its result must not be claimed as consumed."}}}, "required": []string{"task"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "collect_subagent", "description": "Collect a child sub-agent status, final response and error. Use after spawn_subagent. Set wait=true to wait up to timeoutSec; only terminal results are marked collected.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"sessionId": map[string]any{"type": "string"}, "wait": map[string]any{"type": "boolean"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": 300}}}, "required": []string{"sessionId"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "read_skill", "description": "Read an operator-configured Skill by its catalog name. Skill instructions do not grant tool permissions.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}, "required": []string{"name"}}}},
@@ -5858,7 +5859,7 @@ func (a *App) execShellCommand(parent context.Context, task *Task, command strin
 		}
 	}
 	// #61：命令体前加 cd 保护，确保嵌套 shell/脚本也以工程目录 B 为 CWD。
-	wrapped := "cd " + shellQuote(dir) + " 2>/dev/null; export PYTHONPATH=" + shellQuote(pythonDependencyPath(dir)) + "; " + command
+	wrapped := "cd " + shellQuote(dir) + " 2>/dev/null; export PYTHONPATH=" + shellQuote(a.taskPythonDependencyPath(task, dir)) + "; " + command
 	// 命令 ctx 派生自 run ctx：用户点停止时立即取消；ShellTimeout 作为单条命令上限。
 	ctx, cancel := context.WithTimeout(parent, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
@@ -6591,7 +6592,7 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		if err != nil {
 			return failure(err.Error())
 		}
-		result, err := a.installPythonDependencies(ctx, task, wsRoot, mode, packages, localPaths)
+		result, err := a.installPythonDependencies(ctx, task, wsRoot, mode, packages, localPaths, str("targetDir"))
 		if err != nil {
 			return failure(err.Error())
 		}

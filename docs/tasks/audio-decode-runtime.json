@@ -1,0 +1,85 @@
+{
+  "id": "audio-decode-runtime",
+  "request": "查清并修复 Aide 的 pip 依赖安装链路：允许经审批把在线或上传的 Python 依赖安装到限定任务子目录，后续普通 Python 自动加载；保留普通 Shell 禁网边界，并完成真实 pip、部署和原生第三题验收。",
+  "baseline": "e86baba0b1e42a4b6e5f4185986f59fcc87d1707",
+  "initial_status": "第三题 install_python_dependencies 因固定根目录目标超出题目范围被审批拒绝；普通 run_shell pip 继承 networkAccess=disabled，DNS 失败。后续原生复测又发现辅助审批把依赖工具内部 Shell 实现误判为模型直接 run_shell pip。",
+  "acceptance": [
+    "targetDir 仅接受默认 .cache/aide/python-deps 或任务子目录下同名路径，拒绝绝对路径、目录逃逸和任意后缀目录。",
+    "在线和上传 wheel 离线安装均真实成功，且仅安装成功后持久化任务依赖目录；后续普通 Python 通过任务级 PYTHONPATH 自动加载。",
+    "普通 run_shell 的网络策略保持 disabled；仅专用依赖安装上下文获得 scoped network。",
+    "辅助审批获得 install_python_dependencies 的 tool/actionArgs 上下文，仍审查原始命令，不把内部实现误判为直接 run_shell pip。",
+    "本地构建部署后，原生 #375 在第三题内在线安装 av==14.0.1，并由普通 Python 直接解码原始 MP3。"
+  ],
+  "scope": [
+    "internal/server/python_dependencies.go",
+    "internal/server/workflow.go",
+    "internal/server/harness_runtime.go",
+    "internal/server/assisted_approval.go",
+    "internal/server/python_dependencies_test.go",
+    "docs/tasks/audio-decode-runtime.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "从原生 #375 的真实失败记录确认目录范围与普通 Shell 禁网是两条独立原因；用户授权第三题临时在线 pip，不授权全面联网。",
+      "evidence": [
+        ".aide-data/storage/data/sessions/active/session-e9110e8d2c90832cf95cca4a32453a03.json",
+        "run ae5ae4b470647e4d0164f391580aa41f"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅扩展专用依赖工具：scoped targetDir、成功后记录任务依赖目录、动态 PYTHONPATH、安装上下文网络例外；审批载荷增加可信 tool/actionArgs，同时保留原始命令复核。",
+      "evidence": [
+        "internal/server/python_dependencies.go",
+        "internal/server/workflow.go",
+        "internal/server/harness_runtime.go",
+        "internal/server/assisted_approval.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "完成限定目录在线/离线安装、任务级自动加载及辅助审批语义修复；未修改 Dockerfile，未预装 ffmpeg，未开放普通 Shell 网络。",
+      "evidence": [
+        "git diff --check",
+        "build.command: vet 及 binary compile 通过"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "PythonDependency 定向回归全部通过，包括真实在线 six==1.17.0、真实上传 wheel 离线安装、非法目录、审批上下文、PYTHONPATH 和网络 socket 边界。原生 #375 的 soundfile 与 av 在线安装成功；av 普通 Python 解码原 MP3 返回 44100 Hz、单声道、6561792 帧、148.793 秒。",
+      "evidence": [
+        "docker run aide:pip-test: go test -mod=vendor ./internal/server -run TestPythonDependency -count=1 -v（真实 pip 环境变量启用）",
+        "native #375 run b2fecf5d58453b25bc45b7eb72a4d472: soundfile==0.12.1 scoped install exit 0",
+        "native #375 run dde878cb3b43020c1f0911d039b851b6: av==14.0.1 scoped install exit 0；run_shell av decode exit 0",
+        "原始输入 satb-audio-transcription/audio/task.mp3，未使用宿主 work/task.wav"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "任务账本已按实际 pip 修复范围、验收结果和未发布边界更新。",
+      "evidence": [
+        "docs/tasks/audio-decode-runtime.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "临时 aide:pip-test 测试镜像已删除；生产镜像、第三题原始音频和用户已有文件保留。",
+      "evidence": [
+        "docker image rm aide:pip-test"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "已通过 build.command 本地构建并部署；当前镜像 aide:source-0653b625c3392f1386bd，容器 healthy，/healthz status=ok。未 commit、push、CI 或公开发布。",
+      "evidence": [
+        "container aide-aide-1 image sha256:4b5e1946bbe10a82f51fcd903f3c6557afa9531bb1b377d002e5385fb9d615e0",
+        "instance 2026-12-09T02:35:36.484426217Z",
+        "https://localhost:9999/healthz"
+      ]
+    }
+  },
+  "release_authorization": "用户明确授权第三题临时在线 pip 安装和本次 Aide 修复的本地构建部署；未授权 commit、push 或公开 Release。",
+  "rollback": "仅回退本账本 scope 中五个生产/测试源码文件，重新执行 PythonDependency 定向回归和 build.command；不删除第三题原始音频或用户已有工作。",
+  "handoff": "pip 工具修复已完成本地及原生闭环，但源码与账本仍未提交；全量 Go 测试未运行。第三题正式 score.musicxml 与官方 verifier 属于任务 #341，尚未完成。"
+}

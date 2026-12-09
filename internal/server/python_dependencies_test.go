@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +21,8 @@ func TestPythonDependencyToolExposed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(encoded), `"name":"install_python_dependencies"`) ||
-		!strings.Contains(string(encoded), `"localPaths"`) || !strings.Contains(string(encoded), `"packages"`) {
+		!strings.Contains(string(encoded), `"localPaths"`) || !strings.Contains(string(encoded), `"packages"`) ||
+		!strings.Contains(string(encoded), `"targetDir"`) {
 		t.Fatal("Python dependency tool or its online/offline inputs are not exposed")
 	}
 }
@@ -35,6 +38,19 @@ func TestPythonPackageSpecValidation(t *testing.T) {
 	for _, spec := range invalid {
 		if validPythonPackageSpec(spec) {
 			t.Errorf("unsafe or unsupported package accepted: %q", spec)
+		}
+	}
+}
+
+func TestPythonDependencyTargetValidation(t *testing.T) {
+	for _, target := range []string{"", pythonDependencyDir, "satb-audio-transcription/.cache/aide/python-deps", "satb-audio-transcription/nested/../.cache/aide/python-deps"} {
+		if _, err := pythonDependencyTarget(target); err != nil {
+			t.Errorf("valid scoped target rejected: %q: %v", target, err)
+		}
+	}
+	for _, target := range []string{".", "work/deps", "/tmp/python-deps", "../.cache/aide/python-deps", "satb-audio-transcription/.cache/aide/other"} {
+		if _, err := pythonDependencyTarget(target); err == nil {
+			t.Errorf("unsafe or unscoped target accepted: %q", target)
 		}
 	}
 }
@@ -143,6 +159,11 @@ func TestPythonDependencyEnvironmentAndScopedNetwork(t *testing.T) {
 	if err != nil || code != 0 || !strings.Contains(out, filepath.Join(a.containerAbs, filepath.FromSlash(pythonDependencyDir))) {
 		t.Fatalf("workspace dependency PYTHONPATH missing: code=%d err=%v out=%q", code, err, out)
 	}
+	task.PythonDependencyDir = "satb-audio-transcription/.cache/aide/python-deps"
+	out, code, err = a.execShellCommand(context.Background(), task, `printf '%s' "$PYTHONPATH"`)
+	if err != nil || code != 0 || !strings.Contains(out, filepath.Join(a.containerAbs, "satb-audio-transcription", ".cache/aide/python-deps")) {
+		t.Fatalf("scoped dependency PYTHONPATH missing: code=%d err=%v out=%q", code, err, out)
+	}
 	const socketProbe = `python3 -c "import socket; socket.socket()"`
 	if out, code, err := a.execShellCommand(context.Background(), task, socketProbe); err == nil || code == 0 || !strings.Contains(strings.ToLower(out), "operation not permitted") {
 		t.Fatalf("ordinary shell unexpectedly created a network socket: code=%d err=%v out=%q", code, err, out)
@@ -181,7 +202,7 @@ func TestPythonDependencyOfflineUsesExistingApproval(t *testing.T) {
 	}
 	done := make(chan installResult, 1)
 	go func() {
-		output, err := a.installPythonDependencies(ctx, task, root, "local", nil, []string{archive})
+		output, err := a.installPythonDependencies(ctx, task, root, "local", nil, []string{archive}, "")
 		done <- installResult{output: output, err: err}
 	}()
 	command := "python3 -m pip install --disable-pip-version-check --target " + shellQuote(pythonDependencyDir) + " --no-index " + shellQuote(archive)
@@ -215,6 +236,71 @@ func TestPythonDependencyOfflineUsesExistingApproval(t *testing.T) {
 	}
 }
 
+func TestPythonDependencyAssistedReviewContext(t *testing.T) {
+	a := testApp(t)
+	archive := ".cache/aide/attachments/broken.whl"
+	if err := os.MkdirAll(filepath.Join(a.workPath, filepath.Dir(archive)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.workPath, filepath.FromSlash(archive)), []byte("not a wheel"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(a.workPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	reviewPayload := make(chan string, 1)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Messages []Message }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(body.Messages) > 0 {
+			reviewPayload <- body.Messages[len(body.Messages)-1].Content
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"medium","withinWorkspace":true,"authorized":true,"reason":"用户授权在题目录内离线安装指定依赖"}`}}}})
+	}))
+	defer model.Close()
+	a.settings.BaseURL, a.settings.Model = model.URL, "test"
+	task := &Task{ID: "dependency-review", Prompt: `只调用 install_python_dependencies，禁止直接调用 run_shell pip；用 localPaths 离线安装到 satb-audio-transcription/.cache/aide/python-deps`, Status: "running", AutoReview: true, WorkspaceID: a.wsID()}
+	session := &Session{ID: "dependency-review-session", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
+	a.sessions[session.ID] = session
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	output, err := a.installPythonDependencies(ctx, task, root, "local", nil, []string{archive}, "satb-audio-transcription/.cache/aide/python-deps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output, "Python 依赖安装完成") {
+		t.Fatalf("invalid archive was reported as installed: %s", output)
+	}
+	var raw string
+	select {
+	case raw = <-reviewPayload:
+	case <-ctx.Done():
+		t.Fatal("assisted reviewer did not receive the dependency request")
+	}
+	var payload struct {
+		Command    string `json:"command"`
+		Tool       string `json:"tool"`
+		ActionArgs struct {
+			TargetDir  string   `json:"targetDir"`
+			LocalPaths []string `json:"localPaths"`
+			Online     bool     `json:"online"`
+		} `json:"actionArgs"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Tool != "install_python_dependencies" || payload.ActionArgs.TargetDir != "satb-audio-transcription/.cache/aide/python-deps" ||
+		len(payload.ActionArgs.LocalPaths) != 1 || payload.ActionArgs.LocalPaths[0] != archive || payload.ActionArgs.Online ||
+		!strings.Contains(payload.Command, "--no-index") {
+		t.Fatalf("reviewer lost trusted dependency-tool context: %s", raw)
+	}
+}
+
 func TestPythonDependencyRejectsUnsupportedModesAndArguments(t *testing.T) {
 	a := testApp(t)
 	root, err := os.OpenRoot(a.workPath)
@@ -223,7 +309,7 @@ func TestPythonDependencyRejectsUnsupportedModesAndArguments(t *testing.T) {
 	}
 	defer root.Close()
 	task := &Task{ID: "invalid-install", Status: "running"}
-	if _, err := a.installPythonDependencies(context.Background(), task, root, "ssh", []string{"requests"}, nil); err == nil || !strings.Contains(err.Error(), "SSH") {
+	if _, err := a.installPythonDependencies(context.Background(), task, root, "ssh", []string{"requests"}, nil, ""); err == nil || !strings.Contains(err.Error(), "SSH") {
 		t.Fatalf("SSH install was not explicitly rejected: %v", err)
 	}
 	for _, test := range []struct {
@@ -234,13 +320,13 @@ func TestPythonDependencyRejectsUnsupportedModesAndArguments(t *testing.T) {
 		{},
 		{packages: []string{"requests;touch x"}},
 	} {
-		if _, err := a.installPythonDependencies(context.Background(), task, root, "workspace-write", test.packages, test.local); err == nil {
+		if _, err := a.installPythonDependencies(context.Background(), task, root, "workspace-write", test.packages, test.local, ""); err == nil {
 			t.Fatalf("invalid install arguments accepted: %+v", test)
 		}
 	}
 }
 
-func runConfirmedPythonDependencyInstall(t *testing.T, a *App, task *Task, root *os.Root, packages, localPaths []string) string {
+func runConfirmedPythonDependencyInstall(t *testing.T, a *App, task *Task, root *os.Root, packages, localPaths []string, targetDir string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -250,7 +336,7 @@ func runConfirmedPythonDependencyInstall(t *testing.T, a *App, task *Task, root 
 	}
 	done := make(chan installResult, 1)
 	go func() {
-		output, err := a.installPythonDependencies(ctx, task, root, "local", packages, localPaths)
+		output, err := a.installPythonDependencies(ctx, task, root, "local", packages, localPaths, targetDir)
 		done <- installResult{output: output, err: err}
 	}()
 	for {
@@ -326,7 +412,7 @@ func TestPythonDependencyRealOnlineInstall(t *testing.T) {
 	defer root.Close()
 	task := &Task{ID: "real-online-install", Status: "running", WorkspaceID: a.wsID()}
 	a.sessions["real-online-install"] = &Session{ID: "real-online-install", Runs: []*Task{task}}
-	result := runConfirmedPythonDependencyInstall(t, a, task, root, []string{"six==1.17.0"}, nil)
+	result := runConfirmedPythonDependencyInstall(t, a, task, root, []string{"six==1.17.0"}, nil, "satb-audio-transcription/.cache/aide/python-deps")
 	if !strings.Contains(result, "Python 依赖安装完成") {
 		t.Fatalf("online install failed: %s", result)
 	}
@@ -353,7 +439,7 @@ func TestPythonDependencyRealOfflineInstall(t *testing.T) {
 	defer root.Close()
 	task := &Task{ID: "real-offline-install", Status: "running", WorkspaceID: a.wsID()}
 	a.sessions["real-offline-install"] = &Session{ID: "real-offline-install", Runs: []*Task{task}}
-	result := runConfirmedPythonDependencyInstall(t, a, task, root, nil, []string{uploaded})
+	result := runConfirmedPythonDependencyInstall(t, a, task, root, nil, []string{uploaded}, "satb-audio-transcription/.cache/aide/python-deps")
 	if !strings.Contains(result, "Python 依赖安装完成") || !strings.Contains(result, "离线本地包") {
 		t.Fatalf("offline install failed: %s", result)
 	}

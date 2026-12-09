@@ -197,6 +197,11 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 			reviewCtx = context.WithValue(ctx, reviewedPythonContextKey{}, script)
 		}
 		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "approvalTier": tier.String(), "approvalTierReason": tierReason, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)}
+		if dependency, ok := ctx.Value(pythonDependencyApprovalKey{}).(*pythonDependencyApproval); ok && dependency != nil {
+			question["question"] = "install_python_dependencies 已在参数校验后生成以下内部命令；这不是模型直接调用 run_shell。请审查原始命令及依赖参数后决定是否继续：\n\n" + command
+			question["tool"] = "install_python_dependencies"
+			question["actionArgs"] = dependency
+		}
 		if script != nil {
 			question["reviewedEntrySHA256"] = script.SHA256
 			if script.Runtime != nil {
