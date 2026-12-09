@@ -1,0 +1,92 @@
+{
+  "id": "complex-execution-recovery",
+  "request": "第二题未获官方通过，分析并修复 Aide 复杂任务中的插话上下文丢失、已核验脚本辅助审批反复退回和重复读取空转，提升复杂问题自主解决能力；不上传第二题、不启动第三题。",
+  "baseline": "79292f283f2e8021a341b63216c2ba6f6406b448",
+  "initial_status": "",
+  "acceptance": [
+    "暂停收尾时已接收但未消费的用户插话按原顺序写入检查点，恢复后的首次真实模型请求包含该插话，且不重放未决工具调用。",
+    "辅助审批可复用同一任务 read_file 形成的服务端完整读取哈希；仅当当前工作区、路径和逐字节内容仍匹配时提供入口脚本正文，并由原摘要校验加载器执行同一版本。",
+    "读取证据缺失、文件已变化、越界路径、SSH 或工作区身份变化均继续转人工，不扩大命令授权或依赖可见性。",
+    "重复读取恢复测试、插话恢复测试、脚本证据正负路径测试及相关 Go 包回归通过，quick 通过，文档与任务证据同步。",
+    "不宣称第二题官方通过，不上传第二题结果，不启动第三题。"
+  ],
+  "scope": [
+    "internal/server/workflow.go",
+    "internal/server/file_apply_script.go",
+    "internal/server/queue_steer_test.go",
+    "internal/server/workflow_budget_test.go",
+    "internal/server/file_apply_followup_test.go",
+    "docs/architecture.md",
+    "docs/tasks/complex-execution-recovery.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "第二题官方 verifier 为 NOT_RUN，按用户要求走未通过分支；真实失效点为暂停收尾丢失未消费插话，以及 read_file 完整读取证据未进入脚本审批链。范围限定 Aide 执行与审批可靠性，不修改题解、不上传、不启动第三题。",
+      "evidence": [
+        "原生会话 #374 的请求快照与恢复记录；run 0495ece2f7f415804194f977560c8b8c、e03baff574977d648eedd4350137f3d0",
+        "internal/server/workflow.go:588-642,1112-1235,1719-1937",
+        "internal/server/file_apply_script.go:71-152"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "采用最小闭环：暂停时把 Steer 通道内已接收消息原子 drain 到 CheckpointMessages；脚本审批先沿用已应用提案证据，无该证据时再使用当前任务的完整读取哈希并重新逐字节读回。原生复测进一步定位到全局辅助审批也会被 AutoReview 启用，证据入口必须同时覆盖会话级与全局路径；全权自动和拒绝模式仍不获得额外授权。两条路径都保留原摘要校验加载器和人工兜底。",
+      "evidence": [
+        "docs/architecture.md:192-210",
+        "internal/server/empty_length_recovery.go:118-203",
+        "internal/server/file_apply_script.go:154-171"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "workflow.go 新增暂停收尾插话固化；file_apply_script.go 新增完整读取证据复用，统一通过原受限 Python 命令转换和摘要校验加载器执行。补充暂停恢复、真实 executeToolCall(read_file)、全局辅助审批及安全负路径回归；新增全局路径测试在旧守卫下稳定失败，修正后通过。",
+      "evidence": [
+        "internal/server/workflow.go",
+        "internal/server/file_apply_script.go",
+        "internal/server/workflow_budget_test.go",
+        "internal/server/file_apply_followup_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "旧实现上插话恢复及全局辅助审批读取证据测试均失败；修复后普通、-race、周边回归和完整 quick 通过。当前源码已构建部署，原生会话 #408 在全局辅助审批下无人工放行完成 read_file → run_shell，退出码 0 且输出 AIDE-READ-EVIDENCE-OK，恢复轮 completed。完整 internal/server Go 套件已运行但受极简测试环境缺 Python cryptography、assistant agent 不可用等影响整体 FAIL，未记为通过，也未据此扩大修复范围。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run 'Test(ToolLoopSteerAndQueue|QueueUpdateActions|RepeatedRead|FollowupPython|FileApplyFollowup|Assisted.*Command)' -count=1: PASS",
+        "go test -mod=vendor -race ./internal/server -run 'Test(FollowupPython|FileApplyFollowup|RepeatedReadPause)' -count=1: PASS (14.750s)",
+        "python3 scripts/agent-route.py verify quick: status=pass，fingerprint=ffd181e918bc5f1d9b55a6424e11e66ce6e22dd4be2095fb60fbc69cebcdccf1，日志 .agent-state/verify-20261208T191927268331Z.log",
+        "原生 #408 最新恢复轮 05abb90fe8cb2c6d1da7baea8bd8d859：qwen4-max，AutoReview=true，completed，无待人工问题；python3 -B .aide-native-validation/read_evidence_check.py 返回 exit code: 0 / AIDE-READ-EVIDENCE-OK",
+        "go test -mod=vendor ./internal/server -count=1 -timeout=30m: FAIL (689.981s)，环境依赖和 assistant 运行条件不满足；输出见工具结果归档 bash_C4F99D079258.txt"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "architecture.md 已同步暂停插话恢复、会话级与全局辅助审批的完整读取脚本证据边界；任务记录保留真实验收和完整套件限制。",
+      "evidence": [
+        "docs/architecture.md",
+        "docs/tasks/complex-execution-recovery.json",
+        "python3 scripts/check_docs.py: PASS (602 Markdown files, 2632 local links)"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "变更限定为两项生产修复、两项回归测试、架构文档和任务记录；未改第二题源码，未上传第二题，未启动第三题，未留下待人工审批。",
+      "evidence": [
+        "git diff --check: PASS",
+        "git status --short: 5 个已修改文件和本任务记录，范围与 scope 一致"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "当前源码已通过正式 build.command 构建、镜像身份核验、原生应用安装与容器健康检查；本地部署验收通过，并随后续用户明确指令提交、push main；未创建公开 Release。",
+      "evidence": [
+        "./build.command: PASS，aide 已就绪 https://localhost:9999/",
+        "运行镜像 aide:source-0653b625c3392f1386bd，源码指纹 ffc6e25110ccbc04a7b7967b7a8c3aea1424de3fa88b72a5e7a93ce4e7ebc4b9",
+        "原生 #408 恢复后真实脚本执行与整轮完成"
+      ]
+    }
+  },
+  "release_authorization": "用户授权本轮分析、修复和本地构建部署；后续又明确授权继续、提交并 push main。未创建公开 Release。",
+  "rollback": "恢复 workflow.go 与 file_apply_script.go 到基线 79292f283f2e8021a341b63216c2ba6f6406b448，并移除对应测试、文档和任务记录；运行实例可通过上一已核验镜像回退。",
+  "handoff": "第二题官方 verifier 在本任务结束时仍 NOT_RUN，正式 result.json 不存在；当前修复已本地部署并通过原生全局辅助审批验收。完整 internal/server Go 套件因测试环境依赖与 assistant 条件不满足整体 FAIL，后续如需全绿应在具备完整依赖的官方环境复跑。"
+}

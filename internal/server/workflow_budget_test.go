@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -220,5 +222,83 @@ func TestEmptyWorkerCollectionsCountConsecutivePolls(t *testing.T) {
 	counts.observe(poll, `[{"result":{"status":"completed"}}]`)
 	if got := counts.observe(poll, "[]"); got != 1 {
 		t.Fatalf("newly collected work did not reset empty streak: %d", got)
+	}
+}
+
+func TestRepeatedReadPausePreservesAcceptedSteerForResume(t *testing.T) {
+	a := testApp(t)
+	var resumedRequest []Message
+	provider := newToolProvider(t, []func() (string, []ToolCall){
+		func() (string, []ToolCall) {
+			// The tool batch and an accepted steer can cross. The repetition guard
+			// pauses inside the batch before the ordinary round loop drains it.
+			a.mu.Lock()
+			current := a.sessions["steer-race"].Runs[0]
+			current.Steer <- "停止重复读取；基于已有证据给出下一步补丁。"
+			a.mu.Unlock()
+			calls := make([]ToolCall, 12)
+			for i := range calls {
+				calls[i] = readCall("list_files", `{"path":"."}`)
+				calls[i].ID = fmt.Sprintf("probe-%d", i)
+			}
+			return "", calls
+		},
+		func() (string, []ToolCall) { return "recovered", nil },
+	})
+	defer provider.Close()
+	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
+	s := &Session{ID: "steer-race", ApprovalMode: sessionApprovalFullAuto}
+	a.sessions[s.ID] = s
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs", map[string]any{"mode": "chat", "prompt": "stop repeated exploration"}), 202)
+	waitTaskDone(t, a, s.ID)
+	a.mu.Lock()
+	task := s.Runs[0]
+	checkpoint := append([]Message(nil), task.CheckpointMessages...)
+	a.mu.Unlock()
+	if task.Status != "paused" || !task.CanResume {
+		t.Fatalf("repeat fixture did not pause: status=%s canResume=%v recovery=%q error=%q", task.Status, task.CanResume, task.OutputLimitRecovery, task.Error)
+	}
+	if len(checkpoint) == 0 || !strings.Contains(checkpoint[len(checkpoint)-1].Content, "停止重复读取") || checkpoint[len(checkpoint)-1].Role != "user" {
+		t.Fatalf("accepted steer was not persisted before pause: status=%s error=%q pending=%d checkpoint=%+v", task.Status, task.Error, len(task.Steer), checkpoint)
+	}
+	requestSeen := make(chan struct{}, 1)
+	capture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []Message `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		resumedRequest = req.Messages
+		select {
+		case requestSeen <- struct{}{}:
+		default:
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": "recovered"}}}})
+	}))
+	defer capture.Close()
+	a.settings.BaseURL = capture.URL
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/resume", map[string]any{}), 202)
+	select {
+	case <-requestSeen:
+	case <-time.After(5 * time.Second):
+		t.Fatal("resumed provider request was not received")
+	}
+	steerDelivered := false
+	for _, message := range resumedRequest {
+		if message.Role == "user" && strings.Contains(message.Content, "停止重复读取") {
+			steerDelivered = true
+			break
+		}
+	}
+	if !steerDelivered {
+		a.mu.Lock()
+		states := make([]string, 0, len(s.Runs))
+		for _, run := range s.Runs {
+			states = append(states, run.Status+":"+run.Error)
+		}
+		a.mu.Unlock()
+		t.Fatalf("resumed provider request lost accepted steer: states=%v request=%+v", states, resumedRequest)
 	}
 }

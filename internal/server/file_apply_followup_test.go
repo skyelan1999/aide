@@ -480,6 +480,69 @@ func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
 	}
 }
 
+func TestFollowupPythonUsesCompleteReadEvidence(t *testing.T) {
+	a := testApp(t)
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	parent.Applied = true // An unrelated application must not hide newer read evidence.
+	script := "import sys\nprint(sys.argv[1])\n"
+	if err := os.WriteFile(filepath.Join(a.workPath, "read_job.py"), []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
+	child := &Task{ID: "read-child", FileAppliedFrom: parent.ID, AutoReview: true,
+		WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode()}
+	s.Runs = append(s.Runs, child)
+	child.AgentRoot = a.snapshotAgentRootLocked()
+	if got := a.executeToolCall(context.Background(), readCall("read_file", `{"path":"read_job.py"}`), child, nil); got != script {
+		t.Fatalf("real read_file did not return the complete script: %q", got)
+	}
+	if _, ok := child.readSnapshots["read_job.py"]; !ok {
+		t.Fatal("real read_file did not record a complete-read snapshot")
+	}
+	e, checked := a.followupScriptLocked(child, "python3 read_job.py ok")
+	if e == nil || e.Source != script || e.SHA256 != hash([]byte(script)) || checked == "" {
+		t.Fatalf("complete read evidence was not reusable: evidence=%+v command=%q", e, checked)
+	}
+	if _, err := exec.LookPath("python3"); err == nil {
+		cmd := exec.Command("sh", "-c", checked)
+		cmd.Dir = a.workPath
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "ok" {
+			t.Fatalf("read-evidence execution: %s %v", out, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(a.workPath, "read_job.py"), []byte("print('changed')\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if e, checked := a.followupScriptLocked(child, "python3 read_job.py ok"); e != nil || checked != "python3 read_job.py ok" {
+		t.Fatal("changed file must not reuse stale read evidence")
+	}
+	a.rememberWorkspaceRead(child, "read_job.py", []byte("print('changed')\n"))
+	child.WorkspaceID = "different-workspace"
+	if e, checked := a.followupScriptLocked(child, "python3 read_job.py ok"); e != nil || checked != "python3 read_job.py ok" {
+		t.Fatal("workspace mismatch must fail closed")
+	}
+}
+
+func TestFollowupPythonUsesCompleteReadEvidenceWithGlobalReview(t *testing.T) {
+	a := testApp(t)
+	a.approvalPolicy.Enabled = true
+	s, _ := newFileApplyFollowupFixture(a, "")
+	script := "print('global review evidence')\n"
+	if err := os.WriteFile(filepath.Join(a.workPath, "global_read.py"), []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
+	child := &Task{ID: "global-read-child", AutoReview: true,
+		WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(),
+		AgentRoot: a.snapshotAgentRootLocked()}
+	s.Runs = append(s.Runs, child)
+	if got := a.executeToolCall(context.Background(), readCall("read_file", `{"path":"global_read.py"}`), child, nil); got != script {
+		t.Fatalf("real read_file did not return the complete script: %q", got)
+	}
+	e, checked := a.followupScriptLocked(child, "python3 global_read.py")
+	if e == nil || e.Source != script || e.SHA256 != hash([]byte(script)) || checked == "" {
+		t.Fatalf("global assisted review did not receive complete-read evidence: evidence=%+v command=%q", e, checked)
+	}
+}
+
 func TestFileApplyFollowupStillRequiresTheRequestedArtifact(t *testing.T) {
 	a := testApp(t)
 	provider := newToolProvider(t, []func() (string, []ToolCall){

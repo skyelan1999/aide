@@ -380,6 +380,7 @@ var builtinTools = append(append(append([]any{
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_resolve_comment", "description": "把 .docx 的原生批注标记为已解决（Word 2016+ commentsExtended 格式）。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}, "id": map[string]any{"type": "string", "description": "批注 id（docx_list_comments 返回的 id）"}}, "required": []string{"path", "id"}}}},
 	writeFileTool,
 	map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Execute a shell command in the sandbox. Read-only commands run immediately; commands that may write files, change external state, or use the network pause for explicit user confirmation.", "parameters": map[string]any{"type": "object", "properties": map[string]any{approvalPurposeField: approvalPurposeSchema(), "command": map[string]any{"type": "string"}, "pythonRuntime": map[string]any{"type": "string", "enum": []string{"pinned"}, "description": "For local assisted approval, run a single previously applied Python entry with the operator's verified pure-Python dependency archive. Use command 'python3 -I -B relative/script.py args'. Disables site startup, project imports and user packages. Fails if no runtime is provisioned."}, "memoryMiB": map[string]any{"type": "integer", "minimum": 128, "maximum": 1536, "description": "Local Linux command RSS budget in MiB, default768. Sampled group/descendant monitor; not a hard cgroup limit. Over-budget commands fail for repair; split heavy CAD workloads rather than retrying unchanged."}}, "required": []string{"command"}}}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "install_python_dependencies", "description": "安装当前本地工作区缺失的 Python 依赖。优先用于 ModuleNotFoundError 或缺少 pip 包，不要要求用户修改 Dockerfile。packages 在线安装 PyPI 包名/extras/版本约束；localPaths 离线安装用户已通过聊天附件上传到当前工作区的 .whl/.tar.gz/.zip 普通文件，必须使用附件返回的工作区相对路径，并同时提供全部传递依赖。两种参数互斥。所有包安装到工作区 .cache/aide/python-deps，后续普通 Python 命令自动加载。在线下载失败时阅读网络/软件源原因，请用户上传适配当前 Python 版本与平台的安装包后用 localPaths 重试；不要反复执行相同命令。当前不支持 SSH 工作区。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "在线包规格，例如 [\"requests==2.32.3\", \"numpy>=2\"]；禁止 URL、选项和 Shell 表达式"}, "localPaths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "离线安装包的工作区相对路径，例如 [\".cache/aide/attachments/chat-xxx-demo.whl\"]"}}}, "additionalProperties": false}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "spawn_subagent", "description": "Spawn a sub-agent for an independent subtask. Foreground subagents must be collected with collect_subagent before the parent task finishes. Set background=true only when the result is intentionally not required by the current task.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string", "description": "The subtask instruction for the sub-agent"}, "agent": map[string]any{"type": "string", "description": "Optional configured agent name from the catalog"}, "profile": map[string]any{"type": "string", "description": "Optional profile id chosen by actual sampling parameters"}, "background": map[string]any{"type": "boolean", "description": "Default false. A background subagent does not block parent completion and its result must not be claimed as consumed."}}}, "required": []string{"task"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "collect_subagent", "description": "Collect a child sub-agent status, final response and error. Use after spawn_subagent. Set wait=true to wait up to timeoutSec; only terminal results are marked collected.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"sessionId": map[string]any{"type": "string"}, "wait": map[string]any{"type": "boolean"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": 300}}}, "required": []string{"sessionId"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "read_skill", "description": "Read an operator-configured Skill by its catalog name. Skill instructions do not grant tool permissions.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}, "required": []string{"name"}}}},
@@ -1174,6 +1175,11 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 				task.ApprovalState = "reviewing"
 			}
 		}
+	}
+	if task.Status == "paused" && task.CanResume {
+		// A steer accepted near the terminal tool result may not have reached the
+		// ordinary round loop. Persist it before execute closes the channel.
+		a.preservePendingSteersLocked(task)
 	}
 	if task.Status == "paused" && task.CanResume && task.OutputLimitRecovery == "" {
 		task.OutputLimitReads = collectOutputLimitReadEvidence(task)
@@ -2892,6 +2898,28 @@ func (a *App) finishLiveRun(sessionID, taskID, taskStatus string) {
 func wrapSteer(content string) string {
 	return "【你回答过程中用户插话】" + strings.TrimSpace(content) +
 		"\n\n请把这条视为对上文的补充或调整，承接前面已经给出的内容继续作答，不要当作全新话题从头开始。"
+}
+
+// preservePendingSteersLocked moves accepted but unconsumed steering into the
+// resumable conversation. Caller holds a.mu and the execute-owned channel is
+// still open, so each message is transferred exactly once and in arrival order.
+func (a *App) preservePendingSteersLocked(task *Task) {
+	if task == nil || task.Steer == nil {
+		return
+	}
+	for {
+		select {
+		case steer, ok := <-task.Steer:
+			if !ok {
+				return
+			}
+			if strings.TrimSpace(steer) != "" {
+				task.CheckpointMessages = append(task.CheckpointMessages, Message{Role: "user", Content: wrapSteer(steer)})
+			}
+		default:
+			return
+		}
+	}
 }
 
 // emptyNudgePrompt 在模型空响应（d 类）后注入，引导它基于已有工具结果直接收尾，
@@ -5830,11 +5858,15 @@ func (a *App) execShellCommand(parent context.Context, task *Task, command strin
 		}
 	}
 	// #61：命令体前加 cd 保护，确保嵌套 shell/脚本也以工程目录 B 为 CWD。
-	wrapped := "cd " + shellQuote(dir) + " 2>/dev/null; " + command
+	wrapped := "cd " + shellQuote(dir) + " 2>/dev/null; export PYTHONPATH=" + shellQuote(pythonDependencyPath(dir)) + "; " + command
 	// 命令 ctx 派生自 run ctx：用户点停止时立即取消；ShellTimeout 作为单条命令上限。
 	ctx, cancel := context.WithTimeout(parent, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
-	cmd, cleanup, err := execsandbox.CommandWithNetwork(ctx, sandboxMode(mode), dir, wrapped, taskNetworkDisabled(task, mode))
+	networkDisabled := taskNetworkDisabled(task, mode)
+	if parent.Value(pythonDependencyNetworkKey{}) == true {
+		networkDisabled = false
+	}
+	cmd, cleanup, err := execsandbox.CommandWithNetwork(ctx, sandboxMode(mode), dir, wrapped, networkDisabled)
 	if err != nil {
 		return "", -1, err
 	}
@@ -5926,9 +5958,18 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	case strings.Contains(lowCmd, "apt-get") || strings.Contains(lowCmd, "apt ") || strings.Contains(lowCmd, "dpkg") || strings.Contains(lowCmd, "sudo"):
 		causeTitle = "容器内无 root 权限，无法用 apt/sudo 安装系统包"
 		causeFix = "不要重复 apt-get install / sudo。需要系统库时告知用户在镜像里预装；Python 能力优先用容器已装的包（如 ezdxf），pip 全局安装通常也无写权限"
-	case strings.Contains(lowCmd, "pip install") && (strings.Contains(hay, "permission denied") || strings.Contains(hay, "externally-managed") || strings.Contains(hay, "no module named pip")):
-		causeTitle = "pip 安装失败（无写权限或受外部管理环境限制）"
-		causeFix = "不要反复 pip install。优先使用容器已预装的库；确需新库时请用户在 Dockerfile 里预装后重建镜像"
+	case strings.Contains(lowCmd, "pip install") && pythonDependencyNetworkFailure(hay):
+		causeTitle = "Python 依赖下载失败：网络、代理或软件源不可达"
+		causeFix = "不要重复相同安装命令。保留上方原始网络错误；请用户通过聊天附件上传适配当前 Python 版本和平台的 .whl/.tar.gz/.zip 及全部传递依赖，然后调用 install_python_dependencies，把附件相对路径放入 localPaths 离线安装"
+	case strings.Contains(lowCmd, "pip install") && strings.Contains(lowCmd, "--no-index") && strings.Contains(hay, "no matching distribution"):
+		causeTitle = "离线依赖包不完整，或安装包与当前 Python 版本/平台不匹配"
+		causeFix = "根据上方缺失包名补齐其传递依赖，并核对 wheel 的 Python ABI 与操作系统/CPU 架构；让用户通过聊天附件补传后，用 install_python_dependencies 的 localPaths 一次性提供全部安装包"
+	case strings.Contains(lowCmd, "pip install") && strings.Contains(hay, "no module named pip"):
+		causeTitle = "当前 Python 运行环境没有 pip"
+		causeFix = "上传安装包不能解决 pip 本身缺失；请改用带 pip 的 Aide 运行镜像，不要宣称依赖已经安装"
+	case strings.Contains(lowCmd, "pip install"):
+		causeTitle = "pip 安装失败（权限、包版本或运行环境限制）"
+		causeFix = "使用 install_python_dependencies 安装到工作区隔离目录；在线包放 packages，本地上传包放 localPaths。不要全局 pip install，也不要要求用户修改 Dockerfile 后重建镜像"
 	case strings.Contains(hay, "权限策略拦截") || strings.Contains(hay, "沙箱模式 read-only"):
 		causeTitle = "被沙箱权限策略拦截（破坏性/写操作在当前模式被禁止）"
 		causeFix = "该命令需要你手动在终端运行，或切换到 danger-full-access 模式后重试"
@@ -6539,6 +6580,20 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		result, ok := a.approvedShell(resourceCtx, task, str("command"), 0)
 		if !ok {
 			return failure(result)
+		}
+		return result
+	case "install_python_dependencies":
+		packages, err := pythonDependencyArgs(args, "packages")
+		if err != nil {
+			return failure(err.Error())
+		}
+		localPaths, err := pythonDependencyArgs(args, "localPaths")
+		if err != nil {
+			return failure(err.Error())
+		}
+		result, err := a.installPythonDependencies(ctx, task, wsRoot, mode, packages, localPaths)
+		if err != nil {
+			return failure(err.Error())
 		}
 		return result
 	case "spawn_subagent":

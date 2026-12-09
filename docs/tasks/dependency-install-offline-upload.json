@@ -1,0 +1,90 @@
+{
+  "id": "dependency-install-offline-upload",
+  "request": "需要支持添加自主安装依赖功能，如果未联网的话需要把问题报告出来支持手动上传安装",
+  "baseline": "79292f283f2e8021a341b63216c2ba6f6406b448",
+  "initial_status": "M docs/architecture.md\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/workflow.go\n M internal/server/workflow_budget_test.go\n?? docs/tasks/complex-execution-recovery.json",
+  "acceptance": [
+    "模型在 Python 依赖缺失时可调用 install_python_dependencies，在线包安装到当前工作区隔离目录，后续普通 Python 命令可导入。",
+    "在线安装只对该工具生成的命令开放网络，普通 run_shell 的 task NetworkAccess 策略不变，安装仍经过现有命令审批。",
+    "网络不可达、DNS、代理或软件源连接失败时返回明确原因，以及通过现有附件入口上传适配 wheel/sdist 和传递依赖的指引。",
+    "用户上传的 .whl、.tar.gz、.zip 可通过 localPaths 以 --no-index 离线安装；路径穿越、符号链接、目录、非法包参数和 SSH 工作区被明确拒绝。",
+    "定向 Go 测试、竞态测试、quick、文档检查、构建部署和真实本地安装验收有实际证据；未覆盖的在线源和平台组合明确记录。"
+  ],
+  "scope": [
+    "internal/server/workflow.go",
+    "internal/server/python_dependencies.go",
+    "internal/server/python_dependencies_test.go",
+    "docs/architecture.md",
+    "docs/tasks/dependency-install-offline-upload.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复用现有 run_shell 审批和聊天附件上传，不新增第二套上传接口。首版覆盖本地 Linux 工作区的 Python 依赖：在线安装、离线诊断、上传 wheel/sdist 后 --no-index 安装。普通 Shell 网络策略、人工确认和独立审核均保持有效。",
+      "evidence": [
+        "普通任务 NetworkAccess 默认 disabled；UI 普通发送未设置 networkAccess，现有 pip 失败建议要求 Dockerfile 重建，无法形成自主安装闭环。",
+        "internal/server/web/app.ts 的 queueComposerFiles 可将任意文件上传到 .cache/aide/attachments；二进制附件在 context.go 中保留可定位引用。",
+        "acceptance/scope 已补齐"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "新增 install_python_dependencies 专用工具。服务端白名单校验包规格或本地安装包，生成固定 pip --target .cache/aide/python-deps 命令，经 approvedShell 审批后执行。仅在线工具调用通过内部 context 放开该命令网络；localPaths 强制 --no-index。普通本地 Python 命令注入同一工作区 PYTHONPATH，-I/pinned 隔离行为不变。",
+      "evidence": [
+        "复用 execShellCommand、approvedShell、shellApprovalTier 和现有上传路径，不修改普通任务 NetworkAccess 默认值。",
+        "包规格禁止选项、URL、Shell 元字符；本地路径限定任务工作区普通文件，限制数量、类型与大小，SSH 明确不支持。",
+        "失败反馈区分网络/软件源不可达与本地传递依赖缺失，指引用户通过现有附件入口补包。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已新增 install_python_dependencies 及独立实现/测试文件；在线 packages 与离线 localPaths 互斥，统一 pip --target 工作区隔离目录。execShellCommand 注入 PYTHONPATH，并仅对内部依赖 context 放开网络；普通任务禁网不变。失败分析改为上传补包指引，不再建议 Dockerfile 重建。复用现有聊天附件，无新增前端上传接口。",
+      "evidence": [
+        "internal/server/python_dependencies.go",
+        "internal/server/python_dependencies_test.go",
+        "internal/server/workflow.go",
+        "首次编译暴露 safePath/approvedShell 签名假设错误，已按磁盘真实签名修正并重新编译通过。",
+        "首次沙箱环境测试发现 runChild 会重建环境变量，cmd.Env 的 PYTHONPATH 不进入受限子进程；改为服务端在受控命令前缀 export，定向测试随后通过。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向 Go、真实 pip 在线/离线集成、quick、原生在线与真实附件离线闭环均通过。原生离线验收首次发现聊天 UUID 前缀导致 wheel 文件名非法，已在工具内受控暂存并恢复原始包名，复测通过。真实断网的原生展示未单独制造，网络/DNS/代理/软件源失败指引由错误样本回归覆盖。",
+      "evidence": [
+        "go test ./internal/server -run 'TestPythonDependency|TestPythonPackage|TestPythonLocal' -count=1：PASS。",
+        "运行容器内 AIDE_TEST_REAL_PIP=1，TestPythonDependencyRealOnlineInstall 与 TestPythonDependencyRealOfflineInstall 均 PASS；离线用例使用真实 chat-<UUID>- 前缀 wheel。",
+        "quick：pass，365 项检查退出码均为 0，指纹 c81668e53fdd3d0f28cdf377485a2fe83ab5de443af56cebd4bec97f532c035e，日志 .agent-state/verify-20261209T010652009450Z.log。",
+        "原生 #409：install_python_dependencies 在线安装 six==1.17.0，随后导入输出 AIDE-DEPENDENCY-OK 1.17.0。",
+        "原生 #411（session-0b1f7f547c0499243dd6ed26b12e25d6）：Finder 复制并粘贴上传 wheel，模型直接使用附件 localPaths，单次审批后 --no-index 安装成功，导入输出 AIDE-OFFLINE-UPLOAD-OK。",
+        "范围限制：本地 Linux/Python；SSH、其他语言包管理器和真实断网原生展示未覆盖。完整 internal/server 套件本轮未重跑，不声明全量 Go 套件通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录隔离目录、在线/离线参数、审批和网络例外、失败补包指引、上传文件名前缀恢复及 SSH 限制。",
+      "evidence": [
+        "docs/architecture.md 第 192 行附近依赖安装说明。",
+        "python3 scripts/check_docs.py 已随最新 quick 通过：602 个 Markdown 文件、2632 个本地链接及 FR-01..100。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "受控安装暂存目录在安装结束后删除，上传原件保留；测试二进制和 quick 日志仅位于忽略的 .agent-state，不纳入提交。未清理或覆盖上一任务修改。",
+      "evidence": [
+        "TestPythonDependencyUploadedArchiveStaging 验证暂存清理且原附件仍存在。",
+        "git status 仅包含上一复杂执行恢复任务与当前依赖功能的源码、测试和文档。"
+      ]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "修正后生产源码已重新构建并本地部署，原生 #411 在部署版本上验收通过。用户已授权提交并 push main；不发布公开 Release。",
+      "evidence": [
+        "build.command 成功，运行镜像 aide:source-51d0c60f64851ea2c843，服务 https://localhost:9999/ 健康。",
+        "部署后原生 #411 完成真实上传、离线安装和导入验证。"
+      ]
+    }
+  },
+  "release_authorization": "用户已明确授权继续、提交并 push main；未授权公开 Release。",
+  "rollback": "如需回滚，revert 本次依赖安装提交；保留 .cache/aide/attachments 和 python-deps 中用户数据，不做删除。",
+  "handoff": "本地 Linux 工作区可自主安装 Python 依赖；离线时按错误指引上传安装包及传递依赖后重试。真实断网原生展示、SSH 和其他语言包管理器属于后续验证或扩展范围。"
+}

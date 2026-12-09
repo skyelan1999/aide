@@ -77,10 +77,27 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 		return nil, command
 	}
 	session := a.approvalSessionLocked(task)
-	if session == nil || session.ApprovalMode != sessionApprovalAssistedAuto {
+	if session == nil {
 		return nil, command
 	}
 	target := path.Join(m[1], m[3])
+	withEvidence := func(evidence *reviewedPythonScript) (*reviewedPythonScript, string) {
+		if evidence == nil {
+			return nil, command
+		}
+		isolated := strings.Contains(m[2], " -I")
+		evidence.IsolatedImports = isolated
+		interpreter, importMode := m[2], "isolated"
+		if !isolated {
+			interpreter += " -I"
+			importMode = "script"
+		}
+		cmd := interpreter + " -c " + shellQuote(reviewedPythonLoader) + " " + evidence.SHA256 + " " + importMode + " " + m[3] + m[4]
+		if m[1] != "" {
+			cmd = "cd " + m[1] + " && " + cmd
+		}
+		return evidence, cmd
+	}
 	var parent *Task
 	if task.FileAppliedFrom != "" {
 		// Script evidence belongs to the immediate application, while the
@@ -121,7 +138,7 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 		}
 	}
 	if parent == nil {
-		return nil, command
+		return withEvidence(a.followupReadScriptLocked(task, target))
 	}
 	for _, f := range parent.Files {
 		if !f.Applied || f.HistoryPending || f.Source != "" || f.Path != target || len(f.Content) > 32000 || !utf8.ValidString(f.Content) {
@@ -137,18 +154,32 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 		// The child interpreter reads once and compiles those very bytes after
 		// checking the digest. Editing the file after review cannot replace
 		// the approved program. Other imports are explicitly outside this proof.
-		interpreter, importMode := m[2], "isolated"
-		if !isolated {
-			interpreter += " -I"
-			importMode = "script"
-		}
-		cmd := interpreter + " -c " + shellQuote(reviewedPythonLoader) + " " + evidence.SHA256 + " " + importMode + " " + m[3] + m[4]
-		if m[1] != "" {
-			cmd = "cd " + m[1] + " && " + cmd
-		}
-		return evidence, cmd
+		return withEvidence(evidence)
 	}
-	return nil, command
+	return withEvidence(a.followupReadScriptLocked(task, target))
+}
+
+// followupReadScriptLocked reuses a server-recorded complete read, never source
+// text supplied by the model. Current bytes must still match that read and the
+// digest-pinned loader verifies them again at execution. Drift fails closed.
+func (a *App) followupReadScriptLocked(task *Task, target string) *reviewedPythonScript {
+	if task == nil || task.WorkspaceID == "" || task.WorkspaceID != a.wsID() || task.WorkspaceRev != a.wsRevision ||
+		task.WorkspaceMode == "ssh" || a.workspaceMode() == "ssh" ||
+		(task.AgentRoot.ID != "" && task.AgentRoot.ID != task.WorkspaceID) ||
+		(task.AgentRoot.ContainerAbs != "" && task.AgentRoot.ContainerAbs != a.containerAbs) ||
+		(task.AgentRoot.DisplayHost != "" && task.AgentRoot.DisplayHost != a.workspaceDisplay) ||
+		(task.WorktreeID != "" && task.WorktreeID != a.currentWorktreeIDLocked()) {
+		return nil
+	}
+	snapshot, ok := task.readSnapshots[target]
+	if !ok || snapshot.BaseHash == "" {
+		return nil
+	}
+	b, err := a.readAppliedProposalLocked(task, Change{Path: target, BaseHash: snapshot.BaseHash, NoSymlinks: true})
+	if err != nil || len(b) > 32000 || !utf8.Valid(b) || hash(b) != snapshot.BaseHash {
+		return nil
+	}
+	return &reviewedPythonScript{Path: target, Source: string(b), SHA256: hash(b)}
 }
 
 // Isolated startup prevents workspace modules from shadowing the digest
