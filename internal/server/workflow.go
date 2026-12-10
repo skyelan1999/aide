@@ -2,6 +2,7 @@ package server
 
 import (
 	"aide/internal/execsandbox"
+	"aide/internal/searchrank"
 	"bufio"
 	"bytes"
 	"context"
@@ -31,7 +32,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode"
 )
 
 type Attachment struct {
@@ -5382,68 +5382,6 @@ func stripTags(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// tfidfStopwords 中英文停用词。
-var tfidfStopwords = map[string]bool{
-	"the": true, "a": true, "an": true, "is": true, "are": true, "was": true, "were": true,
-	"的": true, "了": true, "在": true, "是": true, "我": true, "有": true, "和": true,
-	"就": true, "不": true, "人": true, "都": true, "一": true, "上": true, "也": true,
-	"很": true, "到": true, "说": true, "要": true, "去": true, "你": true, "会": true,
-	"着": true, "没有": true, "看": true, "好": true, "自己": true, "这": true,
-}
-
-// tokenizeTFIDF 英文按空格/标点切词（小写），中文按单字 + 相邻 bigram。
-func tokenizeTFIDF(s string) []string {
-	var out []string
-	var buf []rune
-	flushWord := func() {
-		if len(buf) == 0 {
-			return
-		}
-		w := strings.ToLower(string(buf))
-		if !tfidfStopwords[w] && len(w) > 1 {
-			out = append(out, w)
-		}
-		buf = nil
-	}
-	var hanRun []rune
-	flushHan := func() {
-		for i, r := range hanRun {
-			ch := string(r)
-			if !tfidfStopwords[ch] {
-				out = append(out, ch)
-			}
-			if i+1 < len(hanRun) {
-				bg := string(hanRun[i]) + string(hanRun[i+1])
-				out = append(out, bg)
-			}
-		}
-		hanRun = nil
-	}
-	for _, r := range s {
-		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			flushHan()
-			buf = append(buf, r)
-		case unicode.Is(unicode.Han, r):
-			flushWord()
-			hanRun = append(hanRun, r)
-		default:
-			flushWord()
-			flushHan()
-		}
-	}
-	flushWord()
-	flushHan()
-	return out
-}
-
-type tfidfDoc struct {
-	path       string
-	start, end int
-	text       string
-	tf         map[string]float64
-}
-
 // semanticSearch 离线 TF-IDF 余弦相似度（非向量 embedding）。
 func (a *App) semanticSearch(query, sourceID string, wsRoot *os.Root) string {
 	if strings.TrimSpace(query) == "" {
@@ -5559,7 +5497,7 @@ func (a *App) semanticSearchCorpus(sourceID string, wsRoot *os.Root) ([]tfidfDoc
 				for _, tk := range toks {
 					tf[tk]++
 				}
-				docs = append(docs, tfidfDoc{path: p, start: startLine, end: endLine, text: para, tf: tf})
+				docs = append(docs, tfidfDoc{Path: p, Start: startLine, End: endLine, Text: para, TF: tf})
 			}
 			for i, line := range lines {
 				if strings.TrimSpace(line) == "" {
@@ -5577,90 +5515,15 @@ func (a *App) semanticSearchCorpus(sourceID string, wsRoot *os.Root) ([]tfidfDoc
 	return docs, source.Name, ""
 }
 
+// tfidfDoc aliases the extracted ranking type so corpus construction and
+// tests keep their local vocabulary while the scoring rules live in
+// internal/searchrank.
+type tfidfDoc = searchrank.Doc
+
+func tokenizeTFIDF(s string) []string { return searchrank.Tokenize(s) }
+
 func rankSemanticSearch(query, sourceID, sourceName string, docs []tfidfDoc) string {
-	if len(docs) == 0 {
-		where := "工作区"
-		if sourceID != "" {
-			where = "引用源 " + sourceName
-		}
-		return where + "中未扫描到可索引的文本片段。（本地 TF-IDF 检索，非向量 embedding）"
-	}
-	// document frequency
-	df := map[string]int{}
-	for _, d := range docs {
-		seen := map[string]bool{}
-		for tk := range d.tf {
-			if !seen[tk] {
-				df[tk]++
-				seen[tk] = true
-			}
-		}
-	}
-	N := float64(len(docs))
-	idf := func(tk string) float64 {
-		return math.Log(N/float64(1+df[tk])) + 1
-	}
-	// score each doc against query
-	qtoks := tokenizeTFIDF(query)
-	if len(qtoks) == 0 {
-		return "查询未提取到有效词元。（本地 TF-IDF 语义搜索，非向量 embedding）"
-	}
-	qvec := map[string]float64{}
-	for _, tk := range qtoks {
-		qvec[tk]++
-	}
-	var qnorm float64
-	for tk, f := range qvec {
-		qvec[tk] = f * idf(tk)
-		qnorm += qvec[tk] * qvec[tk]
-	}
-	qnorm = math.Sqrt(qnorm)
-	type scored struct {
-		idx   int
-		score float64
-	}
-	var ranks []scored
-	for i, d := range docs {
-		var dot, dnorm float64
-		for tk, w := range d.tf {
-			dw := (1 + math.Log(w)) * idf(tk)
-			dnorm += dw * dw
-			if qv, ok := qvec[tk]; ok {
-				dot += dw * qv
-			}
-		}
-		dnorm = math.Sqrt(dnorm)
-		if dnorm == 0 || qnorm == 0 {
-			continue
-		}
-		score := dot / (dnorm * qnorm)
-		if score > 0 {
-			ranks = append(ranks, scored{idx: i, score: score})
-		}
-	}
-	if len(ranks) == 0 {
-		return "没有找到与查询词匹配的文本片段。（本地 TF-IDF 检索，非向量 embedding）"
-	}
-	sort.Slice(ranks, func(i, j int) bool { return ranks[i].score > ranks[j].score })
-	var b strings.Builder
-	if sourceID != "" {
-		b.WriteString("引用源: " + sourceName + "\n")
-	}
-	limit := 5
-	if len(ranks) < limit {
-		limit = len(ranks)
-	}
-	for i := 0; i < limit; i++ {
-		d := docs[ranks[i].idx]
-		preview := d.text
-		if len([]rune(preview)) > 200 {
-			preview = string([]rune(preview)[:200]) + "…"
-		}
-		preview = strings.ReplaceAll(preview, "\n", " ")
-		b.WriteString(fmt.Sprintf("%d. 文件:%s (行%d-%d)\n   相似度: %.2f\n   内容预览: %s\n\n", i+1, d.path, d.start, d.end, ranks[i].score, preview))
-	}
-	b.WriteString("（本地 TF-IDF 语义搜索，非向量 embedding）")
-	return b.String()
+	return searchrank.Rank(query, sourceID, sourceName, docs)
 }
 
 // feedbackHandler 记录用户对回答的评价（好/有问题），写入记忆文件用于重训练

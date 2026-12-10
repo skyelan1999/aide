@@ -92,7 +92,7 @@ func TestSemanticSearchBatchCacheLoadsCorpusOnceConcurrently(t *testing.T) {
 	var loads atomic.Int32
 	cache := &semanticSearchBatchCache{loadCorpus: func() ([]tfidfDoc, string, string) {
 		loads.Add(1)
-		return []tfidfDoc{{path: "notes.txt", start: 1, end: 1, text: "approval concurrency workspace recovery", tf: map[string]float64{"approval": 1, "concurrency": 1, "workspace": 1, "recovery": 1}}}, "", ""
+		return []tfidfDoc{{Path: "notes.txt", Start: 1, End: 1, Text: "approval concurrency workspace recovery", TF: map[string]float64{"approval": 1, "concurrency": 1, "workspace": 1, "recovery": 1}}}, "", ""
 	}}
 	queries := []string{"approval", "concurrency", "workspace", "recovery", "approval workspace"}
 	var wg sync.WaitGroup
