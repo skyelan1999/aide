@@ -54,10 +54,17 @@ func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
 		a.mu.Lock()
-		if len(session.Runs) >= 2 && session.Runs[1].Status == wanted {
-			out := *session.Runs[1]
-			a.mu.Unlock()
-			return &out
+		if len(session.Runs) >= 2 {
+			run := session.Runs[1]
+			// Full-auto can apply the child proposal before a 10ms poll observes the
+			// transient awaiting_approval state. The applied terminal state proves
+			// the same follow-up ran, so accept it instead of requiring that window.
+			applied := run.Status == "completed" && run.Applied && len(run.Files) == 1 && run.Files[0].Applied
+			if run.Status == wanted || applied {
+				out := *run
+				a.mu.Unlock()
+				return &out
+			}
 		}
 		a.mu.Unlock()
 		time.Sleep(time.Millisecond * 10)
