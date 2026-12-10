@@ -1,0 +1,56 @@
+package server
+
+import (
+	"net/http"
+)
+
+// registerFileRoutes 注册文件、资料源与检索相关路由。
+// 自 server.go buildHandler 原样拆出，注册内容与顺序不变。
+func (a *App) registerFileRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/file/history", a.markdownHistoryAPI)
+	mux.HandleFunc("GET /api/file/git-history", a.fileGitHistoryAPI)
+	mux.HandleFunc("GET /api/file/history/backup", a.markdownBackupAPI)
+	mux.HandleFunc("POST /api/file/history/manage", a.markdownManageAPI)
+	mux.HandleFunc("GET /api/file/history/restore", a.markdownRestorePreviewAPI)
+	mux.HandleFunc("POST /api/file/history/restore", a.markdownRestoreAPI)
+	mux.HandleFunc("GET /api/sources", a.listSources)
+	mux.HandleFunc("GET /api/sources/{id}/relay-script", a.downloadSourceRelay)
+	mux.HandleFunc("POST /api/sources/{id}/relay-probe", a.probeSourceRelay)
+	mux.HandleFunc("POST /api/sources/{id}/test", a.testMCPSource)
+	mux.HandleFunc("POST /api/sources/browse", a.browseSFTPSource)
+	mux.HandleFunc("GET /api/search", a.searchSessions)
+	mux.HandleFunc("PUT /api/sources", a.updateSources)
+	mux.HandleFunc("PUT /api/sources/ai-visibility", a.setSourceAIVisibility)
+	mux.HandleFunc("GET /api/files", a.listFiles)
+	mux.HandleFunc("GET /api/file/raw", a.readFileRaw)
+	mux.HandleFunc("GET /api/file/dwg-preview", a.readDWGPreview)
+	mux.HandleFunc("GET /api/file/pdf-preview", a.readPDFPreview)
+	mux.HandleFunc("GET /api/file/download", a.downloadFile)
+	mux.HandleFunc("POST /api/file/archive", a.createWorkspaceArchive)
+	mux.HandleFunc("POST /api/file/extract", a.extractArchive)
+	mux.HandleFunc("POST /api/file/upload", a.uploadFile)
+	mux.HandleFunc("POST /api/file/upload-batch", a.uploadBatchFile)
+	mux.HandleFunc("POST /api/file/transfer", a.transferFiles)
+	mux.HandleFunc("GET /api/file/transfers", a.transferJobsAPI)
+	mux.HandleFunc("POST /api/file/transfers", a.transferJobsAPI)
+	mux.HandleFunc("GET /api/file/transfers/{id}", a.transferJobsAPI)
+	mux.HandleFunc("DELETE /api/file/transfers/{id}", a.transferJobsAPI)
+	mux.HandleFunc("POST /api/file/transfers/{id}/{action}", a.transferJobsAPI)
+	mux.HandleFunc("PUT /api/file/transfers/{id}/chunks/{chunk}", a.transferJobsAPI)
+	mux.HandleFunc("GET /api/file/stream", a.streamFileDownload)
+	mux.HandleFunc("HEAD /api/file/stream", a.streamFileDownload)
+	mux.HandleFunc("GET /api/file", a.readFile)
+	mux.HandleFunc("PUT /api/file", a.writeFile)
+	mux.HandleFunc("POST /api/file/rename", a.renameFile)
+	mux.HandleFunc("GET /api/file/properties", a.fileProperties)
+	mux.HandleFunc("POST /api/file/delete", a.deleteWorkspaceFile)
+	// ── 侧车批注（#63，跨格式通用；接口约定见 docs/architecture/office-viewer.md）──
+	mux.HandleFunc("GET /api/comments", a.listComments)
+	mux.HandleFunc("POST /api/comments", a.createComment)
+	mux.HandleFunc("PUT /api/comments/{id}", a.updateComment)
+	mux.HandleFunc("DELETE /api/comments/{id}", a.deleteComment)
+	mux.HandleFunc("GET /api/file/markdown-comments", a.markdownComments)
+	mux.HandleFunc("POST /api/file/markdown-comments", a.markdownComments)
+	mux.HandleFunc("PUT /api/file/markdown-comments/{id}", a.markdownComments)
+	mux.HandleFunc("DELETE /api/file/markdown-comments/{id}", a.markdownComments)
+}

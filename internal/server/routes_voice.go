@@ -1,0 +1,55 @@
+package server
+
+import (
+	"net/http"
+)
+
+// registerVoiceRoutes 注册语音、助理通话与人格相关路由。
+// 自 server.go buildHandler 原样拆出，注册内容与顺序不变。
+func (a *App) registerVoiceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/voip/settings", a.voipSettingsAPI)
+	mux.HandleFunc("PUT /api/voip/settings", a.voipSettingsAPI)
+	mux.HandleFunc("GET /api/voip/socket", a.voipCallSocket)
+	mux.HandleFunc("GET /api/voip/host", a.voipHostSocket)
+	mux.HandleFunc("GET /api/assistant-sip/status", a.assistantSIPStatus)
+	mux.HandleFunc("POST /api/assistant-sip/callback-settings", a.sipCallbackSettings)
+	mux.HandleFunc("POST /api/assistant-sip/calls", a.sipCallControl)
+	mux.HandleFunc("POST /api/assistant-sip/opening", a.sipIncomingOpening)
+	mux.HandleFunc("POST /api/assistant-sip/callbacks/claim", a.claimSIPCallback)
+	mux.HandleFunc("POST /api/assistant-sip/callbacks/report", a.sipCallbackReport)
+	mux.HandleFunc("POST /api/assistant-sip/callbacks/release", a.releaseSIPCallback)
+	mux.HandleFunc("POST /api/persona/unlock", a.personaUnlock)
+	mux.HandleFunc("POST /api/persona/save", a.personaSave)
+	mux.HandleFunc("POST /api/persona/reset", a.personaReset)
+	mux.HandleFunc("GET /api/persona", a.personaGet)
+	mux.HandleFunc("GET /api/personas", a.personasList)
+	mux.HandleFunc("POST /api/personas/active", a.personasActive)
+	mux.HandleFunc("GET /api/personality", a.personalityGet)
+	mux.HandleFunc("PUT /api/personality", a.personalitySave)
+	mux.HandleFunc("POST /api/personality/reset", a.personalityReset)
+	mux.HandleFunc("POST /api/personality/rollback", a.personalityRollback)
+	mux.HandleFunc("POST /api/personality/evolve", a.personalityEvolve)
+	mux.HandleFunc("POST /api/voice-filter", a.voiceFilter)
+	mux.HandleFunc("POST /api/voice-narrate", a.voiceNarrate)
+	mux.HandleFunc("POST /api/tts/synthesize", a.ttsSynthesize)
+	mux.HandleFunc("GET /api/tts/catalog", a.ttsCatalog)
+	mux.HandleFunc("POST /api/tts/catalog", a.ttsCatalog)
+	mux.HandleFunc("POST /api/tts/models", a.discoverTTSModels)
+	mux.HandleFunc("POST /api/tts/colloquialize", a.ttsColloquialize)
+	// ── 少样本音色克隆 + 性格推断（#36）──
+	mux.HandleFunc("POST /api/voice-sample/upload", a.voiceSampleUpload)
+	mux.HandleFunc("GET /api/voice-samples", a.voiceSamplesList)
+	mux.HandleFunc("DELETE /api/voice-sample/{id}", a.voiceSampleDelete)
+	mux.HandleFunc("GET /api/voice-sample/{id}/audio", a.voiceSampleAudio)
+	mux.HandleFunc("POST /api/voice-samples/wipe", a.voiceSamplesWipe)
+	mux.HandleFunc("POST /api/voice-clone/create", a.voiceCloneCreate)
+	mux.HandleFunc("POST /api/voice-personality/infer", a.voicePersonalityInfer)
+	mux.HandleFunc("POST /api/voice-personality/adopt", a.voicePersonalityAdopt)
+	mux.HandleFunc("GET /api/voice-history", a.voiceHistory)
+	mux.HandleFunc("DELETE /api/voice-history", a.voiceHistoryClear)
+	mux.HandleFunc("POST /api/voice-history/enable", a.voiceHistoryEnable)
+	mux.HandleFunc("POST /api/voice-history/unlock", a.voiceHistoryUnlock)
+	mux.HandleFunc("POST /api/voice-history/lock", a.voiceHistoryLock)
+	mux.HandleFunc("POST /api/voice-history/change-password", a.voiceHistoryChangePassword)
+	mux.HandleFunc("POST /api/voice-history/disable", a.voiceHistoryDisable)
+}

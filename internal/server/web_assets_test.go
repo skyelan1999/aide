@@ -20,6 +20,10 @@ func TestEmbeddedWebAssetsMatchRuntimeInventory(t *testing.T) {
 		if entry.IsDir() {
 			return nil
 		}
+		// Finder/AppleDouble metadata is not a runtime asset and must not fail the inventory.
+		if name := entry.Name(); strings.HasPrefix(name, ".") || strings.HasPrefix(name, "._") {
+			return nil
+		}
 		path = filepath.ToSlash(path)
 		file, err := assets.Open(path)
 		if buildOnly(path) {
