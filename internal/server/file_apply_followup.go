@@ -29,7 +29,7 @@ func (w *fileApplyFollowupResponse) recordFailure(status int, err error) string 
 
 func fileApplyFollowupTools(parent *Task) []string {
 	var tools []string
-	for _, name := range []string{"list_files", "read_file", "read_proposal", "semantic_search", "document_search", "write_file", "run_shell"} {
+	for _, name := range []string{"list_files", "read_file", "read_proposal", "semantic_search", "document_search", "write_file", "run_shell", "install_python_dependencies"} {
 		if !taskToolDenied(parent, name) {
 			tools = append(tools, name)
 		}
@@ -227,6 +227,7 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 		Status: "running", Created: time.Now().UTC().Format(time.RFC3339Nano),
 		AutoReview:      session.ApprovalMode == sessionApprovalAssistedAuto,
 		FileAppliedFrom: parent.ID, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev,
+		PythonVenvDir: parent.PythonVenvDir, PythonDependencyDir: parent.PythonDependencyDir,
 		WorkspaceMode: parent.WorkspaceMode, WorkspaceRemotePath: parent.WorkspaceRemotePath,
 		AgentRoot: parent.AgentRoot, WorktreeID: parent.WorktreeID, Model: parent.Model,
 		Strategy: strategy, Profile: profileID, TokenBudget: parent.TokenBudget,

@@ -106,7 +106,7 @@ func terminateMemoryTree(root int, rows []processMemory) {
 // This is a sampled RSS guard, not a cgroup/hard allocation or security boundary.
 // Callers must use a new process group and retain their existing cancellation.
 func RunBounded(cmd *exec.Cmd, memoryMiB int) error {
-	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.SysProcAttr.Pgid != 0 || memoryMiB < 1 || memoryMiB > 1536 {
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.SysProcAttr.Pgid != 0 || memoryMiB < 1 || memoryMiB > MaxCommandMemoryMiB {
 		return fmt.Errorf("invalid command resource policy")
 	}
 	if _, err := os.ReadDir("/proc"); err != nil {
@@ -134,7 +134,7 @@ func RunBounded(cmd *exec.Cmd, memoryMiB int) error {
 				if err != nil {
 					monitored <- fmt.Errorf("command memory monitor failed; command terminated: %w", err)
 				} else {
-					monitored <- fmt.Errorf("command memory budget exceeded: %d MiB RSS > %d MiB; command group terminated; split the work into smaller batches before retrying", rss/1024/1024, memoryMiB)
+					monitored <- fmt.Errorf("command memory budget exceeded: %d MiB RSS > %d MiB; command group terminated; split divisible work or explicitly raise the configured budget within the supported limit before retrying", rss/1024/1024, memoryMiB)
 				}
 				return
 			}

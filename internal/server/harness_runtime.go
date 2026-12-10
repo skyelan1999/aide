@@ -139,7 +139,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		cwd = a.containerAbs
 	}
 	a.mu.Unlock()
-	if err := shellSandboxPolicy(mode, command, remote, false); err != nil {
+	if err := shellSandboxPolicy(mode, pythonDependencyPolicyCommand(ctx, command), remote, false); err != nil {
 		return err.Error(), false
 	}
 	declarativeRule, declarativeErr := a.evaluateDeclarativePermission(task, "shell", "run_shell", map[string]any{"command": command})

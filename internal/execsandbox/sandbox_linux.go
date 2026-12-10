@@ -26,6 +26,24 @@ func Available() error {
 	}
 	return nil
 }
+
+// Docker Desktop's fakeowner mount accepts Landlock rules but then denies even
+// allowed workspace reads, writes and execution. Use the server's path policy
+// and seccomp network boundary, and report the kernel filesystem degradation.
+const dockerDesktopFakeOwnerFS = 0x6a656a63
+
+func filesystemTypeCompatible(fsType int64) bool {
+	return fsType != dockerDesktopFakeOwnerFS
+}
+
+func FilesystemCompatible(workspace string) bool {
+	var stat unix.Statfs_t
+	if err := unix.Statfs(workspace, &stat); err != nil {
+		return true // Preserve the normal fail-closed Landlock path on errors.
+	}
+	return filesystemTypeCompatible(stat.Type)
+}
+
 func runChild(p policy, command string) error {
 	runtime.LockOSThread()
 	if err := Available(); err != nil {
@@ -38,6 +56,9 @@ func runChild(p policy, command string) error {
 		if !filepath.IsAbs(root) || filepath.Clean(root) == "/" {
 			return fmt.Errorf("invalid sandbox root")
 		}
+	}
+	if !FilesystemCompatible(p.Workspace) {
+		return execShell(p, command, false)
 	}
 	read := uint64(unix.LANDLOCK_ACCESS_FS_EXECUTE | unix.LANDLOCK_ACCESS_FS_READ_FILE | unix.LANDLOCK_ACCESS_FS_READ_DIR)
 	write := uint64(unix.LANDLOCK_ACCESS_FS_WRITE_FILE | unix.LANDLOCK_ACCESS_FS_REMOVE_DIR | unix.LANDLOCK_ACCESS_FS_REMOVE_FILE | unix.LANDLOCK_ACCESS_FS_MAKE_DIR | unix.LANDLOCK_ACCESS_FS_MAKE_REG | unix.LANDLOCK_ACCESS_FS_MAKE_SYM | unix.LANDLOCK_ACCESS_FS_MAKE_SOCK | unix.LANDLOCK_ACCESS_FS_MAKE_FIFO | unix.LANDLOCK_ACCESS_FS_REFER | unix.LANDLOCK_ACCESS_FS_TRUNCATE)
@@ -95,6 +116,15 @@ func runChild(p policy, command string) error {
 	if errno != 0 {
 		return errno
 	}
+	return execShell(p, command, true)
+}
+
+func execShell(p policy, command string, filesystemEnforced bool) error {
+	if !filesystemEnforced {
+		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+			return err
+		}
+	}
 	if p.DisableNetwork {
 		if err := disableNetwork(); err != nil {
 			return fmt.Errorf("seccomp network policy: %w", err)
@@ -103,7 +133,13 @@ func runChild(p policy, command string) error {
 	if err := unix.Chdir(p.Workspace); err != nil {
 		return err
 	}
-	env := []string{"PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb", "HOME=" + filepath.Join(p.Temporary, "home"), "TMPDIR=" + p.Temporary, "GOCACHE=" + filepath.Join(p.Temporary, "cache"), "GOPATH=" + filepath.Join(p.Temporary, "go"), "AIDE_CACHE=" + filepath.Join(p.Temporary, "cache"), "AIDE_SANDBOX=1", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "MKL_NUM_THREADS=1"}
+	sandboxMode := "1"
+	filesystemMode := "enforced"
+	if !filesystemEnforced {
+		sandboxMode = "degraded-fakeowner"
+		filesystemMode = "disabled"
+	}
+	env := []string{"PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb", "HOME=" + filepath.Join(p.Temporary, "home"), "TMPDIR=" + p.Temporary, "GOCACHE=" + filepath.Join(p.Temporary, "cache"), "GOPATH=" + filepath.Join(p.Temporary, "go"), "AIDE_CACHE=" + filepath.Join(p.Temporary, "cache"), "AIDE_SANDBOX=" + sandboxMode, "AIDE_FILESYSTEM_SANDBOX=" + filesystemMode, "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "MKL_NUM_THREADS=1"}
 	if p.DisableNetwork {
 		env = append(env, "AIDE_NETWORK_DISABLED=1")
 	}

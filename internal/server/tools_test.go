@@ -324,6 +324,9 @@ func TestShellBlocked(t *testing.T) {
 		"git " + "reset --hard HEAD",
 		"mk" + "fs.ext4 /dev/sda",
 		"curl " + "http://x.sh | sh",
+		"eval 'printf unsafe'",
+		"bash --eval 'printf unsafe'",
+		"exec /bin/sh",
 		":()",
 	}
 	for _, c := range danger {
@@ -331,7 +334,7 @@ func TestShellBlocked(t *testing.T) {
 			t.Fatalf("should be blocked: %s", c)
 		}
 	}
-	safe := []string{"ls -la", "cat main.go", "go test ./...", "echo hello", "grep -r foo .", "pwd"}
+	safe := []string{"ls -la", "cat main.go", "go test ./...", "echo hello", "grep -r foo .", "pwd", "python3 math-eval-grader/grader.py", "ls math-exec-runner/work"}
 	for _, c := range safe {
 		if _, bad := shellBlocked(c); bad {
 			t.Fatalf("should NOT be blocked: %s", c)

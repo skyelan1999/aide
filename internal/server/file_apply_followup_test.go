@@ -27,6 +27,29 @@ func newFileApplyFollowupFixture(a *App, mode string) (*Session, *Task) {
 	return s, task
 }
 
+func TestFileApplyFollowupToolsIncludeScopedDependencyRecovery(t *testing.T) {
+	contains := func(tools []string, wanted string) bool {
+		for _, tool := range tools {
+			if tool == wanted {
+				return true
+			}
+		}
+		return false
+	}
+	if tools := fileApplyFollowupTools(&Task{}); !contains(tools, "install_python_dependencies") {
+		t.Fatal("unrestricted follow-up lost Python dependency recovery")
+	}
+	parent := &Task{AgentToolsSet: true, AgentTools: []string{"read_file", "install_python_dependencies"}}
+	tools := fileApplyFollowupTools(parent)
+	if !contains(tools, "read_file") || !contains(tools, "install_python_dependencies") || contains(tools, "run_shell") {
+		t.Fatalf("follow-up did not preserve the parent tool scope: %v", tools)
+	}
+	parent.AgentTools = []string{"read_file", "run_shell"}
+	if tools := fileApplyFollowupTools(parent); contains(tools, "install_python_dependencies") {
+		t.Fatalf("follow-up expanded the parent tool scope: %v", tools)
+	}
+}
+
 func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string) *Task {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
@@ -205,6 +228,8 @@ func TestFileApplyFollowupChainsWithoutLosingGoalOrProfile(t *testing.T) {
 	a.settings.BaseURL, a.settings.Model = provider.URL, "test"
 	s, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
 	parent.Strategy, parent.Profile, parent.TokenBudget = "manual", "long", 50000
+	parent.PythonVenvDir = ".cache/aide/venv"
+	parent.PythonDependencyDir = ".cache/aide/python-deps"
 	a.reviewPendingFiles(context.Background(), parent)
 	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		a.mu.Lock()
@@ -226,7 +251,9 @@ func TestFileApplyFollowupChainsWithoutLosingGoalOrProfile(t *testing.T) {
 	second, third := s.Runs[1], s.Runs[2]
 	if second.FileAppliedFrom != parent.ID || third.FileAppliedFrom != second.ID ||
 		parent.FileApplyFollowupID != second.ID || second.FileApplyFollowupID != third.ID ||
-		third.Profile != "long" || third.TokenBudget != parent.TokenBudget || wrongBudget.Load() {
+		third.Profile != "long" || third.TokenBudget != parent.TokenBudget ||
+		second.PythonVenvDir != parent.PythonVenvDir || third.PythonVenvDir != parent.PythonVenvDir ||
+		second.PythonDependencyDir != parent.PythonDependencyDir || third.PythonDependencyDir != parent.PythonDependencyDir || wrongBudget.Load() {
 		t.Fatalf("broken chain or profile inheritance: second=%+v third=%+v wrongBudget=%v", second, third, wrongBudget.Load())
 	}
 	if !sawChainedContext.Load() || fileApplyParent(s, third) != parent {

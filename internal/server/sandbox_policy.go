@@ -68,7 +68,14 @@ func (a *App) sandboxStatusLocked() map[string]any {
 	if remote {
 		backend = "unsupported-ssh"
 	}
-	return map[string]any{"mode": mode, "backend": backend, "abi": abi, "available": available, "filesystemEnforced": available && mode != "danger-full-access", "remote": remote, "scope": "local-shell-file-content-and-directory-entries", "pluginsIsolated": false, "networkIsolated": false, "metadataFullyIsolated": false, "approvalIndependent": true}
+	filesystemEnforced := available && mode != "danger-full-access"
+	scope := "local-shell-file-content-and-directory-entries"
+	if filesystemEnforced && !execsandbox.FilesystemCompatible(a.containerAbs) {
+		filesystemEnforced = false
+		backend = "linux-seccomp-path-policy-degraded-fakeowner"
+		scope = "server-path-policy-without-kernel-filesystem-isolation"
+	}
+	return map[string]any{"mode": mode, "backend": backend, "abi": abi, "available": available, "filesystemEnforced": filesystemEnforced, "remote": remote, "scope": scope, "pluginsIsolated": false, "networkIsolated": false, "metadataFullyIsolated": false, "approvalIndependent": true}
 }
 
 func (a *App) sandboxToolError(name string) error {

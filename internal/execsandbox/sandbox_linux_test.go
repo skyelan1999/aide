@@ -142,3 +142,42 @@ func TestSandboxPrivateTemporaryDirectory(t *testing.T) {
 		t.Fatalf("isolated scratch failed: %s %v", out, err)
 	}
 }
+
+func TestFakeOwnerFilesystemCompatibility(t *testing.T) {
+	if filesystemTypeCompatible(dockerDesktopFakeOwnerFS) {
+		t.Fatal("fakeowner must use the explicitly degraded compatibility path")
+	}
+	if !filesystemTypeCompatible(0x794c7630) {
+		t.Fatal("ordinary filesystems lost Landlock enforcement")
+	}
+}
+
+func TestSandboxWorkspaceExecutable(t *testing.T) {
+	workspace, _ := sandboxFixture(t)
+	script := filepath.Join(workspace, "probe.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf WORKSPACE_EXECUTABLE\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runFixture(t, "workspace-write", workspace, "./probe.sh")
+	if err != nil || !strings.Contains(out, "WORKSPACE_EXECUTABLE") {
+		t.Fatalf("workspace executable blocked: %q %v", out, err)
+	}
+}
+
+func TestFakeOwnerWorkspaceExecution(t *testing.T) {
+	workspace := os.Getenv("AIDE_FAKEOWNER_WORKSPACE")
+	if workspace == "" {
+		t.Skip("set AIDE_FAKEOWNER_WORKSPACE for the Docker Desktop compatibility check")
+	}
+	if FilesystemCompatible(workspace) {
+		t.Fatal("workspace filesystem was not recognized as fakeowner")
+	}
+	out, err := runFixture(t, "workspace-write", workspace, `cat math-eval-grader/grader.py >/dev/null && .cache/aide/sandbox-probe.sh && printf '%s:%s\n' "$AIDE_SANDBOX" "$AIDE_FILESYSTEM_SANDBOX"`)
+	if err != nil || !strings.Contains(out, "SANDBOX_SCRIPT_OK") || !strings.Contains(out, "degraded-fakeowner:disabled") {
+		t.Fatalf("fakeowner workspace compatibility failed: %q %v", out, err)
+	}
+	out, err = runNetworkFixture(t, "workspace-write", workspace, `python3 -c 'import socket; socket.socket()'`, true)
+	if err == nil {
+		t.Fatalf("degraded filesystem compatibility disabled network isolation: %s", out)
+	}
+}
