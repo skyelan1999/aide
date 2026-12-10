@@ -3,7 +3,9 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,4 +140,45 @@ func BenchmarkStartupSessionValidation(b *testing.B) {
 			}
 		})
 	}
+}
+
+func BenchmarkLoadStartupSessions(b *testing.B) {
+	const files = 64
+	dir := b.TempDir()
+	paths := make([]string, files)
+	for i := range paths {
+		paths[i] = filepath.Join(dir, fmt.Sprintf("session-%03d.json", i))
+		payload, err := json.Marshal(&Session{ID: fmt.Sprintf("bench%03d", i), Title: "benchmark", Messages: []Message{{Role: "user", Content: strings.Repeat("history ", 60000)}}})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(paths[i], payload, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Run("batched-read-decode", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			cache := &startupSessionCache{}
+			if _, err := loadStartupSessions(paths, cache); err != nil {
+				b.Fatal(err)
+			}
+			if cache.decoded != files {
+				b.Fatalf("decoded=%d want %d", cache.decoded, files)
+			}
+		}
+	})
+	b.Run("serial-read-decode", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			cache := &startupSessionCache{}
+			for _, p := range paths {
+				data, err := os.ReadFile(p)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := cache.decode(p, data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	})
 }

@@ -1269,27 +1269,50 @@ func New(work, reference, data string) (*App, error) {
 		entries = append(entries, got...)
 	}
 	recoveredSessions := 0
-	for _, path := range entries {
+	// First pass classifies files without reading them; metadata-only sessions
+	// keep their entry order so duplicate-ID precedence matches the old serial
+	// loop. The remaining files are read and decoded concurrently in batches.
+	type startupEntryPlan struct {
+		path string
+		meta *Session
+		load int
+	}
+	plans := make([]startupEntryPlan, len(entries))
+	for i := range plans {
+		plans[i].load = -1
+	}
+	var loadPaths []string
+	for i, path := range entries {
 		if meta, _, ok := startupSessions.catalogue.metadata(path); ok && meta.Kind != assistantSessionKind {
 			if !meta.Deleted {
-				a.sessions[meta.ID] = meta
-				a.lazySessions[meta.ID] = &lazySessionRecord{path: path}
+				plans[i] = startupEntryPlan{path: path, meta: meta, load: -1}
 			}
 			continue
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			a.Close()
-			return nil, err
-		}
-		s, decodeErr := startupSessions.decode(path, b)
-		if decodeErr != nil {
-			log.Printf("跳过损坏会话文件 %s: %v", filepath.Base(path), decodeErr) // R09：坏文件不阻断启动
+		plans[i] = startupEntryPlan{path: path, load: len(loadPaths)}
+		loadPaths = append(loadPaths, path)
+	}
+	loaded, err := loadStartupSessions(loadPaths, startupSessions)
+	if err != nil {
+		a.Close()
+		return nil, err
+	}
+	for _, plan := range plans {
+		if plan.load < 0 {
+			if plan.meta != nil {
+				a.sessions[plan.meta.ID] = plan.meta
+				a.lazySessions[plan.meta.ID] = &lazySessionRecord{path: plan.path}
+			}
 			continue
 		}
-		startupSessions.catalogue.record(path, b, s)
+		item := loaded[plan.load]
+		if item.decodeErr != nil {
+			log.Printf("跳过损坏会话文件 %s: %v", filepath.Base(item.path), item.decodeErr) // R09：坏文件不阻断启动
+			continue
+		}
+		s := item.session
 		if !validSessionID(s.ID) {
-			log.Printf("跳过无效会话ID文件 %s", filepath.Base(path))
+			log.Printf("跳过无效会话ID文件 %s", filepath.Base(item.path))
 			continue
 		}
 		if s.Deleted {
