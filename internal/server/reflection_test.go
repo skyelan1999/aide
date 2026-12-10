@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -166,5 +167,68 @@ func TestCompletionReviewIncludesFileAndValidationLedger(t *testing.T) {
 		if !strings.Contains(review, want) {
 			t.Fatalf("completion review missing %q: %s", want, review)
 		}
+	}
+}
+
+func TestDirectActionProgressReviewInterruptsDistinctProbes(t *testing.T) {
+	a := testApp(t)
+	normalCalls, reflectionCalls := 0, 0
+	sawProgressInstruction := false
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Messages  []Message `json:"messages"`
+			Tools     []any     `json:"tools"`
+			MaxTokens int       `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(in.Tools) == 0 {
+			reflectionCalls++
+			if in.MaxTokens != toolReflectionMaxTokens {
+				t.Errorf("reflection budget = %d", in.MaxTokens)
+			}
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"confirmed_facts":["已读取相同材料"],"ineffective_attempts":["继续换参数前置读取"],"revised_hypothesis":"现有证据已足够执行指定动作","next_action":"直接复制并执行已确认脚本","success_check":"目标脚本真实执行并产生落盘结果","stop_condition":"不再做前置读取"}`}}}})
+			return
+		}
+		normalCalls++
+		for _, m := range in.Messages {
+			if m.Role == "user" && strings.Contains(m.Content, "系统执行进度提醒") && strings.Contains(m.Content, "可继续当前策略") && strings.Contains(m.Content, "直接复制并执行已确认脚本") {
+				sawProgressInstruction = true
+			}
+		}
+		out := Message{Role: "assistant"}
+		if normalCalls <= directActionProgressInterval {
+			out.ToolCalls = []ToolCall{readCall("update_plan", fmt.Sprintf(`{"plan":[{"step":"probe-%d","status":"in_progress"}]}`, normalCalls))}
+		} else {
+			out.Content = "已按指定动作继续"
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": out}}})
+	}))
+	defer provider.Close()
+
+	task := reflectionTestTask(t, a)
+	task.Prompt = "下一步必须直接复制并执行已确认脚本，不要重读。"
+	task.Model = "test"
+	out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, []any{updatePlanTool}, task, nil, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "已按指定动作继续" || normalCalls != directActionProgressInterval+1 || reflectionCalls != 1 {
+		t.Fatalf("unexpected review sequence: out=%q normal=%d reflections=%d", out, normalCalls, reflectionCalls)
+	}
+	if len(task.ToolUses) != directActionProgressInterval || len(task.Reflections) != 1 {
+		t.Fatalf("unexpected ledger: tools=%d reflections=%d", len(task.ToolUses), len(task.Reflections))
+	}
+	reflection := task.Reflections[0]
+	if reflection.Trigger != "progress_review" || reflection.Repeats != 0 || reflection.Diverged || !sawProgressInstruction {
+		t.Fatalf("progress review was not advisory and goal-bound: %+v instruction=%v", reflection, sawProgressInstruction)
+	}
+	if interval := toolProgressReviewInterval("普通复杂任务，没有指定立即动作"); interval != defaultToolProgressReviewInterval {
+		t.Fatalf("default progress interval = %d", interval)
+	}
+	if key, allowed := a.toolReflectionRecovery(task); !allowed || key != "" {
+		t.Fatalf("progress review must not lock the last tool: key=%q allowed=%v", key, allowed)
 	}
 }

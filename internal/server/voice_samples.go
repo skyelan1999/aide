@@ -210,8 +210,11 @@ func (a *App) voiceSampleUpload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("录制/上传前必须勾选「本人或已获被录制者同意」（GDPR Art.9）"))
 		return
 	}
-	key, err := a.voiceSampleKey()
-	if err != nil {
+	// Fail closed before reading the body, but defer the deliberately expensive
+	// KDF until this request owns the per-profile mutation slot. Otherwise a
+	// queued request can spend seconds deriving a key before it is observable
+	// in the queue, and a lock change can invalidate that work anyway.
+	if _, err := a.voiceSamplePassword(); err != nil {
 		fail(w, 403, err)
 		return
 	}
@@ -247,10 +250,12 @@ func (a *App) voiceSampleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	if _, err := a.voiceSamplePassword(); err != nil {
+	pw, err := a.voiceSamplePassword()
+	if err != nil {
 		fail(w, 403, err)
 		return
 	}
+	key := deriveKey(pw)
 	dir := a.voiceSamplesDir(profile)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		fail(w, 500, err)
@@ -347,8 +352,7 @@ func (a *App) voiceSampleAudio(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	key, err := a.voiceSampleKey()
-	if err != nil {
+	if _, err := a.voiceSamplePassword(); err != nil {
 		fail(w, 403, err)
 		return
 	}
@@ -358,10 +362,12 @@ func (a *App) voiceSampleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	if _, err := a.voiceSamplePassword(); err != nil {
+	pw, err := a.voiceSamplePassword()
+	if err != nil {
 		fail(w, 403, err)
 		return
 	}
+	key := deriveKey(pw)
 	idx, err := a.readVoiceSampleIndex(profile)
 	if err != nil {
 		fail(w, 500, err)
@@ -426,8 +432,7 @@ func (a *App) voiceCloneCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("尚未配置克隆服务地址：请先在设置填 CloneTTSBaseURL"))
 		return
 	}
-	key, err := a.voiceSampleKey()
-	if err != nil {
+	if _, err := a.voiceSamplePassword(); err != nil {
 		fail(w, 403, err)
 		return
 	}
@@ -447,9 +452,11 @@ func (a *App) voiceCloneCreate(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			defer release()
-			if _, err := a.voiceSamplePassword(); err != nil {
+			pw, err := a.voiceSamplePassword()
+			if err != nil {
 				return err
 			}
+			key := deriveKey(pw)
 			// Inspect every encrypted size before creating any Base64 payload.
 			var declared int64
 			for _, sid := range in.SampleIDs {

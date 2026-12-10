@@ -103,10 +103,26 @@ func TestSSHLiveFinalPluginCompatibility(t *testing.T) {
 	if e = a.ensureSourceSession(ctx, src); e != nil {
 		t.Fatal(e)
 	}
- refFS,e:=a.streamTransferFS(ctx,src.ID,true);if e!=nil{t.Fatal(e)};if e=refFS.MkdirAll(run+"-reference");e!=nil{refFS.Close();t.Fatal(e)};refFS.Close()
- src.Config.Path="/home/fixture/"+run+"-reference"
- a.mu.Lock();for i:=range a.sourceRegistry.Sources{if a.sourceRegistry.Sources[i].ID==src.ID{a.sourceRegistry.Sources[i]=src}};a.mu.Unlock()
- if e=a.ensureSourceSession(ctx,src);e!=nil{t.Fatal(e)}
+	refFS, e := a.streamTransferFS(ctx, src.ID, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = refFS.MkdirAll(run + "-reference"); e != nil {
+		refFS.Close()
+		t.Fatal(e)
+	}
+	refFS.Close()
+	src.Config.Path = "/home/fixture/" + run + "-reference"
+	a.mu.Lock()
+	for i := range a.sourceRegistry.Sources {
+		if a.sourceRegistry.Sources[i].ID == src.ID {
+			a.sourceRegistry.Sources[i] = src
+		}
+	}
+	a.mu.Unlock()
+	if e = a.ensureSourceSession(ctx, src); e != nil {
+		t.Fatal(e)
+	}
 	if e = a.sftpWriteSource(src, "probe.db", db); e != nil {
 		t.Fatal(e)
 	}

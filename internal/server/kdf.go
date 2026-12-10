@@ -165,4 +165,3 @@ func mustHashPassword(password string) string {
 	}
 	return h
 }
-

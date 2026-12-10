@@ -416,13 +416,13 @@ func TestQwenEmptyLengthContinuesToolsAcrossTwoStalls(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Model          string `json:"model"`
-			Thinking       bool   `json:"enable_thinking"`
-			Effort         string `json:"reasoning_effort"`
-			ThinkingBudget int    `json:"thinking_budget"`
-			MaxTokens      int    `json:"max_tokens"`
-			Tools     []any     `json:"tools"`
-			Messages  []Message `json:"messages"`
+			Model          string    `json:"model"`
+			Thinking       bool      `json:"enable_thinking"`
+			Effort         string    `json:"reasoning_effort"`
+			ThinkingBudget int       `json:"thinking_budget"`
+			MaxTokens      int       `json:"max_tokens"`
+			Tools          []any     `json:"tools"`
+			Messages       []Message `json:"messages"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)

@@ -1,0 +1,93 @@
+{
+  "id": "adaptive-execution-foundation",
+  "request": "只优化 Aide 核心公共能力：可靠工件状态、可恢复检查点、无新证据循环提醒，然后回归部署并继续第四题",
+  "baseline": "96ae8840c39126b00ebc5fc330c120d0f92733a7",
+  "initial_status": "M README.md\n M docs/architecture/continuity-roadmap.md\n M internal/server/approval_purpose_test.go\n M internal/server/context.go\n M internal/server/environment_guide_test.go\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/model_led_agent.go\n M internal/server/reflection.go\n M internal/server/reflection_test.go\n M internal/server/remediation_test.go\n M internal/server/shell_readonly_test.go\n M internal/server/workflow.go\n?? docs/tasks/complex-execution-commonality.json\n?? docs/tasks/complex-request-planning.json\n?? docs/tasks/readme-agent-development-support.json\n?? docs/tasks/server-full-suite-green.json\n?? internal/server/initial_plan_test.go",
+  "acceptance": [
+    "write_file 的局部补丁可对当前运行已完整读取的磁盘文件使用精确 SHA256 建候选，仍走正常审批、权限和陈旧磁盘检查。",
+    "取消或停止的运行可恢复历史未保存候选，不要求模型重新输出整份文件，且原始候选基线与磁盘保护不回退。",
+    "复杂任务可直接探索、实施或验证，update_plan 仅按需协调；完全相同工具、参数和结果的重复调用仍有结构化防护。",
+    "周期进度审查允许有持续新证据的探索继续，不以调用次数强制换工具、收尾或生成固定工件。",
+    "定向回归、完整隔离 Go 回归、标准源码构建、本地部署和原生界面验收均有明确证据；随后继续第四题，不扩大为题目专用核心逻辑。"
+  ],
+  "scope": [
+    "internal/server/proposal_patch.go",
+    "internal/server/proposal_patch_test.go",
+    "internal/server/model_led_agent.go",
+    "internal/server/workflow.go",
+    "internal/server/reflection.go",
+    "internal/server/reflection_test.go",
+    "internal/server/initial_plan_test.go",
+    "docs/tasks/adaptive-execution-foundation.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "completed",
+      "summary": "用户明确授权本批 Aide 本体修改，范围限定为题目无关的公共执行底座。保留审批、工作区、权限、磁盘版本和既有重复调用防护，不引入 H100、CUDA 或固定解题流程分支。",
+      "evidence": [
+        "用户指令：做一下，然后继续那道题",
+        "git HEAD=96ae8840c39126b00ebc5fc330c120d0f92733a7"
+      ]
+    },
+    "design": {
+      "status": "completed",
+      "summary": "复用现有 proposalPatch、完整读取快照、候选账本和检查点机制：磁盘来源以 runId 内完整读取快照及精确 SHA256 建未应用候选；历史候选以空 replacements 恢复；计划工具取消首步强制门；进度审查只在没有新证据时建议改变策略。",
+      "evidence": [
+        "internal/server/proposal_patch.go",
+        "internal/server/model_led_agent.go",
+        "internal/server/workflow.go",
+        "internal/server/reflection.go"
+      ]
+    },
+    "implementation": {
+      "status": "completed",
+      "summary": "已实现磁盘 SHA256 局部补丁及 sourceKind=disk|candidate 回执、取消/停止候选恢复、按需 update_plan 和柔性进度提醒；未绕过正常审批、工作区权限、候选基线或落盘前版本检查。既有完全相同调用防护保留。",
+      "evidence": [
+        "internal/server/proposal_patch.go",
+        "internal/server/proposal_patch_test.go",
+        "internal/server/model_led_agent.go",
+        "internal/server/workflow.go",
+        "internal/server/reflection.go",
+        "internal/server/reflection_test.go",
+        "internal/server/initial_plan_test.go"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "macOS 定向 Go 回归通过，8 个相关顶层测试 ok 6.057s；此前同一组 Linux 定向回归 ok 7.125s。标准 ./build.command 已完成源码构建并替换本地实例，aide-aide-1 使用新镜像 sha256:4ae8f29ac22e9ba7982d42c341e08294059bab47e14cc09e9d10e9b2ee2b8c47，容器 healthy，/healthz status=ok。有效完整隔离回归已跑完 2325 个服务测试的 24 个分片：23 个分片通过，第 6 分片仅 TestIssue151QueuedSampleOperationsRecheckLock 的 upload/clone 定时等待失败；该测试 macOS race 连续 3 次通过，Linux 隔离复跑 3 次中后 2 次通过、首次 audio 等待失败，确认存在与本批核心改动无关的偶发定时不稳定，故不宣称完整套件全绿，也不扩大本批去修改语音样本逻辑。其余 Go 包 race、平台合约和 go vet 已独立补跑并全部通过（REMAINDER_PASS）。原生界面验收及后续火山 DeepSeek 运行现受模型账户 402 Insufficient Balance 阻塞。早期纯 Go 镜像缺依赖及 Go 文件混装两轮日志均不作为产品失败结论。",
+      "evidence": [
+        ".agent-state/adaptive-execution-targeted.log",
+        ".agent-state/adaptive-execution-go-suite-final-v2.log",
+        ".agent-state/adaptive-execution-issue151-rerun.log（macOS 3 次通过，ok 39.254s）",
+        ".agent-state/adaptive-execution-go-suite-continuation.log（Linux 3 次中 2 次通过，首次 audio 定时等待失败）",
+        ".agent-state/adaptive-execution-go-remainder.log（其余包、平台合约、vet 全部通过）",
+        "docker image sha256:4ae8f29ac22e9ba7982d42c341e08294059bab47e14cc09e9d10e9b2ee2b8c47",
+        "https://localhost:9999/healthz"
+      ]
+    },
+    "documentation": {
+      "status": "completed",
+      "summary": "任务账本已记录实现边界、完整服务分片结果、偶发定时失败、其余检查通过证据、部署状态及原生验收/模型余额阻塞；未把部分通过写成全绿。",
+      "evidence": [
+        "docs/tasks/adaptive-execution-foundation.json"
+      ]
+    },
+    "cleanup": {
+      "status": "completed",
+      "summary": "完整回归与补跑所用临时容器均已删除；保留工作树中此前各批未提交修改，没有整文件恢复、清理、提交或推送。测试日志和任务账本作为本地证据保留。",
+      "evidence": []
+    },
+    "release": {
+      "status": "completed",
+      "summary": "仅完成用户授权的本地源码构建和部署；未提交、未推送、未创建公开 Release。",
+      "evidence": [
+        "标准 ./build.command 完成",
+        "aide-aide-1 healthy",
+        "镜像 sha256:4ae8f29ac22e9ba7982d42c341e08294059bab47e14cc09e9d10e9b2ee2b8c47"
+      ]
+    }
+  },
+  "release_authorization": "仅授权本批核心公共能力的本地构建部署；未授权提交、推送或公开发布。",
+  "rollback": "本批修改尚未提交。回退时仅按 scope 中本批实际差异处理，保留 initial_status 中此前未提交工作，不得整文件覆盖或清理其他批次。",
+  "handoff": "核心代码、定向回归和本地部署已完成；完整服务分片、其余包、平台合约和 vet 均已实际执行，唯一遗留是既有语音样本定时测试偶发失败，不能宣称全量全绿；原生界面验收未完成。第八轮 CUDA 官方单 Trial 日志：build 成功、公开几何平均 0.9200x，11 项官方失败均源于候选执行前的 setpriv 降权环境错误。原生模型已实时证明当前 r8 主路径为 4WG 完整覆盖 256 行，早期‘只覆盖 64 行’假设已撤回且未修改文件。第九轮拟做真实主路径 128x256 宽 tile 优化，但续跑在写文件前被火山方舟 402 Insufficient Balance 阻断；r9 未生成、无新官方 Job，不得重交未修改 r8。余额恢复后从原生会话 35b5e235d754798f24a736f5023aba5a 继续。"
+}

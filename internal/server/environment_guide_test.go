@@ -9,8 +9,8 @@ import (
 
 func TestEnvironmentGuide(t *testing.T) {
 	a := testApp(t)
-	if a.environmentGuide() != "" {
-		t.Fatal("disabled plugin injected context")
+	if a.environmentGuide() == "" {
+		t.Fatal("native environment guide was unavailable without its retired plugin")
 	}
 	a.pluginRegistry.Plugins = append(a.pluginRegistry.Plugins, PluginManifest{ID: "environment-guide", Enabled: true})
 	os.WriteFile(filepath.Join(a.workPath, "README.md"), []byte("PRIVATE BODY"), 0600)
@@ -37,7 +37,7 @@ func TestEnvironmentGuide(t *testing.T) {
 		t.Fatal("not counted in budget")
 	}
 	a.pluginRegistry.Plugins[len(a.pluginRegistry.Plugins)-1].Enabled = false
-	if a.environmentGuide() != "" {
-		t.Fatal("toggle off ignored")
+	if a.environmentGuide() == "" {
+		t.Fatal("retired plugin toggle disabled the native environment guide")
 	}
 }

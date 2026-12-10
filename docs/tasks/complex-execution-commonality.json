@@ -1,0 +1,94 @@
+{
+  "id": "complex-execution-commonality",
+  "request": "先检查第三题过程中 Aide 的共性问题并优先修复：明确指令后仍重复读取或无效调查、落盘续接重新调查，以及由重复调查放大的辅助审批等待；保留第三题现场，不上传、不发布。",
+  "baseline": "96ae8840c39126b00ebc5fc330c120d0f92733a7",
+  "initial_status": "main...origin/main，工作树干净；用户明确要求修复 Aide 本体共性问题。",
+  "acceptance": [
+    "从原生 #375 持久化会话与工具账本归因，而非仅凭界面现象推断。",
+    "明确指定第一步或下一动作时直接执行，不再用换参数调查绕过重复调用防护。",
+    "进度反思有触发间隔和执行段预算，不锁死工具、不替代审批，也不把反思文本当作执行证据。",
+    "落盘续接保留更大的近期工具账本和省略计数，同时保持载荷上限、目标继承、读回哈希和权限边界。",
+    "定向测试、相关历史测试、定向 race、官方 quick、文档检查、真实构建部署和独立原生模型验收均有明确结果。",
+    "不放宽解释器命令白名单，不续跑第三题，不提交、不推送、不公开发布。"
+  ],
+  "scope": [
+    "internal/server/model_led_agent.go",
+    "internal/server/reflection.go",
+    "internal/server/workflow.go",
+    "internal/server/file_apply_followup.go",
+    "internal/server/reflection_test.go",
+    "internal/server/file_apply_followup_test.go",
+    "docs/architecture/continuity-roadmap.md",
+    "docs/tasks/complex-execution-commonality.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "completed",
+      "summary": "原生 #375 两个长执行段分别为 85 次工具调用/50 次辅助审批/approvalWaitMs=507115，以及 78 次工具调用/50 次辅助审批/approvalWaitMs=465151。确认换参数同义读取绕过旧完全相同调用检测、明确动作缺少硬约束、续接仅带最后 6 条工具结果。",
+      "evidence": [
+        ".aide-data/storage/data/sessions/active/session-e9110e8d2c90832cf95cca4a32453a03.json"
+      ]
+    },
+    "design": {
+      "status": "completed",
+      "summary": "普通任务每 12 次工具调用做一次有界进度反思；含明确直接行动约束时每 3 次检查。每执行段与旧重复调用反思共享最多 2 次预算。续接近期账本扩为 16 条，参数/结果分别限制 200/300 字符，并记录 omittedEarlierToolResults。",
+      "evidence": [
+        "internal/server/reflection.go",
+        "internal/server/workflow.go",
+        "internal/server/file_apply_followup.go",
+        "docs/architecture/continuity-roadmap.md"
+      ]
+    },
+    "implementation": {
+      "status": "completed",
+      "summary": "新增直接行动执行提示、progress_review 独立反思及确定性降级、恢复不锁工具边界、16 条续接账本窗口和省略计数；保留原 repeated_tool 防护及全部安全审批边界。",
+      "evidence": [
+        "internal/server/model_led_agent.go",
+        "internal/server/reflection.go",
+        "internal/server/workflow.go",
+        "internal/server/file_apply_followup.go"
+      ]
+    },
+    "verification": {
+      "status": "completed",
+      "summary": "新增不同参数探测第 3 次触发 progress_review 测试通过；相关历史兼容测试、16 条续接测试及定向 race 通过。官方 quick 通过（fingerprint dffe965199c6678deb016e25c30055b8e6b332fc27889be066da9e7b2d519158），最终工作树再次执行 quick。该轮完整 internal/server Go 套件的 57 个失败及 10 分钟超时保留为历史基线；后续 server-full-suite-green 已在完整工具链和官方隔离测试器下取得 24/24 分片 PASS，其余 Go 包、平台合约和 vet 同样通过。build.command 成功，构建内 go vet 通过但 AIDE_RUN_TESTS=0。独立原生 #412 第一阶段唯一调用 write_file，落盘续接唯一调用 run_shell python3 -B check.py；退出码 0、输出 COMMONALITY-NATIVE-OK，外部读回 result.txt=AIDE-COMMONALITY-OK\\n。Shell 审批由人工仅本次允许，未宣称审批状态机全部问题已修复。",
+      "evidence": [
+        "go test ./internal/server -run '^TestDirectActionProgressReviewInterruptsDistinctProbes$' -count=1 -timeout=60s: PASS",
+        "相关 repeated_tool、reflection fallback、连续落盘续接和 16 条账本测试: PASS",
+        "上述新旧相关用例定向 race: PASS",
+        ".agent-state/verify-20261209T061752843489Z.log",
+        "历史完整 internal/server Go 套件：57 个失败并在 10 分钟超时终止；后续修复证据见 docs/tasks/server-full-suite-green.json",
+        ".agent-state/server-full-suite-final-driver-20261209T074500Z.log",
+        "build.command: PASS；aide:source-0653b625c3392f1386bd；https://localhost:9999/",
+        "原生 #412: direct write_file -> file apply follow-up -> single run_shell -> exit 0；/Users/skyelan/linshi/Aide-commonality-validation-20261209/result.txt 独立读回一致"
+      ]
+    },
+    "documentation": {
+      "status": "completed",
+      "summary": "架构文档同步进度反思、触发预算、恢复边界和续接窗口语义；check_docs 通过。",
+      "evidence": [
+        "docs/architecture/continuity-roadmap.md",
+        "python3 scripts/check_docs.py: PASS，602 Markdown files，2632 local links，JPEG signatures，FR-01..100"
+      ]
+    },
+    "cleanup": {
+      "status": "completed",
+      "summary": "变更仅限上述 8 个文件；第三题输入、候选、反馈、评分器和其他题目均未修改。当前变更保持未提交脏树，独立验收文件位于 /Users/skyelan/linshi/Aide-commonality-validation-20261209。",
+      "evidence": [
+        "git status --short",
+        "git diff --stat"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "仅完成本地源码构建和现有实例部署；未提交、未推送、未创建 Issue、未创建公开 Release。",
+      "evidence": [
+        "aide:source-0653b625c3392f1386bd",
+        "buildCommit=96ae8840c39126b00ebc5fc330c120d0f92733a7-dirty.9e2dd1d21f2590d5e3f201acbec495f60520a87d902c1dc61c599d367f9e3b9a"
+      ]
+    }
+  },
+  "release_authorization": "未授权提交、推送或公开发布。",
+  "rollback": "源码尚未提交；如需回退，按上述 scope 恢复 7 个已跟踪文件并移除本任务记录，再重新构建部署。第三题现场不需要回滚。",
+  "handoff": "共性问题已完成源码、定向回归、本地部署和独立原生验收；后续完整 Go 套件问题已由 server-full-suite-green 修复并全量验证通过。第三题 #375 保持暂停，第四轮 reward 0、28/40，未运行第五轮；后续恢复第三题时使用既有 score-r4.musicxml 与 official-r4-reward-details.json，不把本轮共性修复记作第三题评分进展。"
+}

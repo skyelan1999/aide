@@ -3134,6 +3134,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
 	a.mu.Lock()
+	progressReviewBaseline := len(task.ToolUses)
 	lengthRetryUsed := task.OutputLimitRecovery != ""
 	lengthRecoveryAttempts := 0
 	qwenRecoveryAttemptPending := 0
@@ -4101,6 +4102,19 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				reflectionDiverged = false
 				input = append(input, Message{Role: "user", Content: reflection.instruction()})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "已生成结构化反思并锁定原样重试；下一假设：" + reflection.RevisedHypothesis + "；下一步：" + reflection.NextAction, Round: round})
+				progressReviewBaseline = len(task.ToolUses)
+				saveCheckpoint()
+				if ctx.Err() != nil {
+					return "", input, ctx.Err()
+				}
+			} else if a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
+				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, 0)
+				a.mu.Lock()
+				task.Usage = addUsage(task.Usage, reflectionUsage)
+				a.mu.Unlock()
+				progressReviewBaseline = len(task.ToolUses)
+				input = append(input, Message{Role: "user", Content: reflection.instruction()})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "已生成可继续当前策略的进度提醒；建议：" + reflection.NextAction, Round: round})
 				saveCheckpoint()
 				if ctx.Err() != nil {
 					return "", input, ctx.Err()

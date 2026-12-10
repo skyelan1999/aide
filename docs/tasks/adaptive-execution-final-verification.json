@@ -1,0 +1,94 @@
+{
+  "id": "adaptive-execution-final-verification",
+  "request": "先全修好：修复语音样本队列偶发失败，跑通完整回归并完成原生界面验收；完成后才恢复第四题",
+  "baseline": "96ae8840c39126b00ebc5fc330c120d0f92733a7",
+  "initial_status": "工作树包含多批未提交修改；不得整文件恢复、清理或覆盖其他批次。初始完整 Go 隔离回归失败分片为 6、16、23，标准 quick 仅 macOS 指纹存储测试 SIGTRAP。",
+  "acceptance": [
+    "语音 audio/upload/clone/infer 排队测试在完整 Linux race 分片中通过",
+    "重复读取暂停与恢复在完整 race 分片中通过，文件落盘续接不再报告 data race",
+    "24 个服务分片、其余 Go 包、平台合约、go vet 和标准 quick 全部通过",
+    "以最新源码本地构建部署并核验真实镜像及原生前端",
+    "原生完成直接执行、文件审批落盘与读回、取消或停止候选恢复；启动和草稿预算不得无限等待",
+    "第四题在以上事项完成前保持冻结"
+  ],
+  "scope": [
+    "internal/server/voice_samples.go",
+    "internal/server/voice_personality.go",
+    "internal/server/document_proposals_test.go",
+    "internal/server/workflow_budget_test.go",
+    "internal/server/web/app.ts",
+    "internal/server/web/startup-progress.ts",
+    "对应生成的 JavaScript 与最终验证证据"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "completed",
+      "summary": "保留既有工作树和第四题冻结边界；不提交、不推送、不公开发布，仅授权本地源码修复、构建部署与原生验收。",
+      "evidence": [
+        "用户指令：先全修好，之后继续 fp8-rmsnorm-gemm"
+      ]
+    },
+    "design": {
+      "status": "completed",
+      "summary": "语音操作把昂贵 KDF 移到 per-profile 队列槽内，排队前后均检查锁状态；直接读取内部 Session 的测试与后台回执写者共用 App.mu；重复读取行为测试采用 30 秒 race 上限而非五秒墙钟基准；启动和草稿预览增加有限等待与可恢复回退。",
+      "evidence": [
+        ".agent-state/final-verification-full-suite-driver.log",
+        ".agent-state/verify-20261210T004445470858Z.log"
+      ]
+    },
+    "implementation": {
+      "status": "completed",
+      "summary": "已修改语音上传、试听、克隆和推断的 KDF/排队顺序，修复两处测试所有权/时限，并为启动及草稿预算增加 20 秒和 15 秒看门狗。macOS 指纹安全存储源码未改：失败无法复现，独立 20 轮与桌面 16 项测试均通过。",
+      "evidence": [
+        "npm run build:web && npm run typecheck：通过",
+        "启动看门狗 Node 运行时检查：PASS startup watchdog and normal completion"
+      ]
+    },
+    "verification": {
+      "status": "completed",
+      "summary": "定向 macOS race 三项测试通过；完整 Linux 隔离回归 24/24 服务分片、其余 Go 包 race、11 项平台合约和 go vet 全绿，报告 overall=pass、server=pass、missing=0；标准 quick 365/365 通过。新版原生 #420 完成首步直接 run_shell、真实 running run 取消、read_proposal 与空 replacements 恢复、独立审批、read_file 回读和磁盘字节核验。服务停止后原生启动器自动重连恢复，草稿预算恢复显示且临时草稿已清空；启动与草稿看门狗由 quick 运行时测试覆盖。",
+      "evidence": [
+        ".agent-state/final-verification-targeted-fixes-macos.log",
+        ".agent-state/final-verification-full-suite-fixed-driver.log",
+        ".agent-state/go-suite-c208345594fd/report.json",
+        ".agent-state/final-verification-quick-fixed-driver.log",
+        ".agent-state/quick.json",
+        ".agent-state/verify-20261210T031458296051Z.log",
+        ".agent-state/native-cancel-session-final.json",
+        "原生会话 #420：取消 run a315f34a312371021528a7508a836fb6 为 cancelled，恢复 run cc79621eb40cf6b77ade9ac18c4494f9 为 completed/applied；FINAL-CANCEL-RECOVERY-VERIFIED",
+        "final-cancel-recovery.txt：RECOVERED\\n，10 字节，SHA256=2197338f7a0600b495bf402df6d7b71759c9509bc6b7a400bf209f06a38cf873",
+        "python3 scripts/test_macos_desktop.py：16 tests OK",
+        "native-touchid-store-test：额外连续 20 轮通过"
+      ]
+    },
+    "documentation": {
+      "status": "completed",
+      "summary": "已回填完整回归、标准 quick、构建身份、本地部署和原生验收真实收据；未把静态检查或模型自述当作运行验收。",
+      "evidence": [
+        "docs/tasks/adaptive-execution-final-verification.json"
+      ]
+    },
+    "cleanup": {
+      "status": "completed",
+      "summary": "git diff --check、文档一致性检查和 JSON 格式检查全部通过；未清理用户或其他批次的未提交工作，未删除本轮证据。",
+      "evidence": [
+        "git diff --check：通过",
+        "python3 scripts/check_docs.py：PASS，602 Markdown files、2633 local links、JPEG signatures、FR-01..100",
+        "python3 -m json.tool docs/tasks/adaptive-execution-final-verification.json：通过"
+      ]
+    },
+    "release": {
+      "status": "completed",
+      "summary": "仅完成本地源码构建部署，未提交、推送或公开发布。aide-aide-1 使用 aide:source-0653b625c3392f1386bd 且 healthy；部署 app.js 与 startup-progress.js 均和 TS 生成文件 cmp 一致。",
+      "evidence": [
+        ".agent-state/final-verification-build-driver.log",
+        "srcsha=b88052351abc0dc4d9cd07df7b933f9c26e0f0d249544152f614cbeb6088c3dd",
+        "app.js SHA256=e23b406c034c01023e19880c3a59364dab0781f984fc92b0c805597a5d608dc273",
+        "startup-progress.js SHA256=619294dc39f74e517b98309b6f4c2b7fb772903457e46c4e0673001758390586b3"
+      ]
+    }
+  },
+  "release_authorization": "用户授权本轮本地源码构建部署和原生验收；未授权提交、推送或公开 Release。",
+  "rollback": "只回退本账本 scope 中本轮新增差异，逐块核对既有未提交工作；不得使用整文件 checkout 或清理命令。",
+  "handoff": "Aide 本轮修复、完整回归、标准 quick、新构建部署、原生验收和文档检查已全部完成。下一步可恢复第四题 fp8-rmsnorm-gemm；当前 CUDA 仍为 r8，r9 尚未生成，官方 correctness 与五批量几何平均 ≥2.6× 目标仍未达成。"
+}

@@ -107,7 +107,10 @@ func TestRepeatedReadResumeRetainsWorkspaceBaseline(t *testing.T) {
 	s := createSession(t, a)
 	endpoint := "/api/sessions/" + s.ID + "/runs"
 	requireStatus(t, request(a, "POST", endpoint, map[string]any{"mode": "chat", "prompt": "修改 example.txt"}), 202)
-	waitTaskDone(t, a, s.ID)
+	// This is a behavioral checkpoint, not a wall-clock benchmark. The race
+	// instrumented full suite can still be executing the repeated-read batch
+	// after the generic five-second test helper expires.
+	waitTaskDoneWithin(t, a, s.ID, 30*time.Second)
 	a.mu.Lock()
 	session := a.sessions[s.ID]
 	original := session.Runs[0]

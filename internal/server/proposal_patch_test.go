@@ -68,6 +68,67 @@ func TestContentFromReadProducesReviewedCandidate(t *testing.T) {
 	}
 }
 
+func TestProposalPatchFullyReadDiskCreatesCandidate(t *testing.T) {
+	a, session, _, current := proposalPatchFixture(t)
+	read := a.executeToolCall(context.Background(), testToolCall("read_file", `{"path":"draft.py"}`), current, nil)
+	snapshot, ok := current.readSnapshots["draft.py"]
+	if !ok || snapshot.BaseHash != hash([]byte("disk before\n")) {
+		t.Fatal("fixture did not establish a full disk read", read)
+	}
+	args := map[string]any{"path": "draft.py", "proposalPatch": map[string]any{
+		"sha256":       hash([]byte("disk before\n")),
+		"replacements": []any{map[string]any{"oldText": "before", "newText": "after"}},
+	}}
+	text, err := a.patchPendingProposal(current, args, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt map[string]any
+	if json.Unmarshal([]byte(text), &receipt) != nil || receipt["sourceKind"] != "disk" || receipt["applied"] != false {
+		t.Fatal("disk patch did not return an explicit candidate receipt", text)
+	}
+	if len(current.Files) != 1 || current.Files[0].Content != "disk after\n" || current.Files[0].BaseHash != hash([]byte("disk before\n")) || !current.Files[0].NoSymlinks {
+		t.Fatalf("unexpected disk patch candidate: %+v", current.Files)
+	}
+	disk, _ := os.ReadFile(filepath.Join(a.workPath, "draft.py"))
+	if string(disk) != "disk before\n" {
+		t.Fatal("disk patch bypassed proposal review")
+	}
+	current.Status = "awaiting_approval"
+	response := request(a, "POST", "/api/sessions/"+session.ID+"/runs/"+current.ID+"/apply", map[string]any{})
+	disk, _ = os.ReadFile(filepath.Join(a.workPath, "draft.py"))
+	if response.Code != 200 || string(disk) != "disk after\n" {
+		t.Fatal("ordinary approval did not apply disk patch", response.Code, response.Body.String())
+	}
+}
+
+func TestProposalPatchDiskRejectsStaleAndUnreadSources(t *testing.T) {
+	for _, mode := range []string{"unread", "stale-read", "changed-disk"} {
+		t.Run(mode, func(t *testing.T) {
+			a, _, _, current := proposalPatchFixture(t)
+			expected := hash([]byte("disk before\n"))
+			if mode != "unread" {
+				a.executeToolCall(context.Background(), testToolCall("read_file", `{"path":"draft.py"}`), current, nil)
+			}
+			if mode == "stale-read" {
+				expected = strings.Repeat("0", 64)
+			}
+			if mode == "changed-disk" {
+				if err := os.WriteFile(filepath.Join(a.workPath, "draft.py"), []byte("user edit\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := map[string]any{"path": "draft.py", "proposalPatch": map[string]any{
+				"sha256":       expected,
+				"replacements": []any{map[string]any{"oldText": "before", "newText": "after"}},
+			}}
+			if _, err := a.patchPendingProposal(current, args, nil, false); err == nil || len(current.Files) != 0 {
+				t.Fatal("invalid disk source created a candidate", err)
+			}
+		})
+	}
+}
+
 func TestProposalPatchHistoricalCandidatePreservesBaselineAndDisk(t *testing.T) {
 	a, _, old, current := proposalPatchFixture(t)
 	original := old.Files[0]
@@ -276,6 +337,24 @@ func TestProposalPatchCarryUnchangedDeclinedFile(t *testing.T) {
 	got := current.Files[0]
 	if got.Content != old.Files[0].Content || got.BaseHash != old.Files[0].BaseHash || got.Applied {
 		t.Fatal("unchanged sibling lost its baseline or inherited approval")
+	}
+}
+
+func TestProposalPatchCarriesCancelledCandidateWithoutReprinting(t *testing.T) {
+	a, _, old, current := proposalPatchFixture(t)
+	old.Status = "cancelled"
+	old.ApprovalState = ""
+	args := proposalPatchArgs(old, "", "")
+	args["proposalPatch"].(map[string]any)["replacements"] = []any{}
+	text, err := a.patchPendingProposal(current, args, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(current.Files) != 1 || current.Files[0].Content != old.Files[0].Content || current.Files[0].BaseHash != old.Files[0].BaseHash || current.Files[0].Applied {
+		t.Fatal("cancelled candidate was not recovered transactionally", text)
+	}
+	if !strings.Contains(text, `"sourceKind":"candidate"`) {
+		t.Fatal("recovery receipt lost source identity", text)
 	}
 }
 

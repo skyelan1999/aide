@@ -125,9 +125,11 @@ func TestPostApplyReadOnlyDiscoveryWithStderrDiscard(t *testing.T) {
 	}
 }
 
-func TestPostApplyFullAutoReadOnlyDoesNotGrantWrites(t *testing.T) {
+func TestPostApplyReadOnlyDoesNotGrantWritesWithoutFullAuto(t *testing.T) {
 	a := testApp(t)
-	session, parent := newFileApplyFollowupFixture(a, sessionApprovalFullAuto)
+	// Full-auto continuation approval has separate positive and protected-command
+	// coverage. In the ordinary mode, read-only classification grants no writes.
+	session, parent := newFileApplyFollowupFixture(a, "")
 	followup := &Task{ID: "readonly-post-apply", Status: "running", FileAppliedFrom: parent.ID}
 	session.Runs = append(session.Runs, followup)
 	testDir := filepath.Join(a.workPath, "sglang", "test")

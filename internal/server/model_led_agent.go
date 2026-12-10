@@ -21,7 +21,7 @@ type AgentPlan struct {
 
 var updatePlanTool = map[string]any{"type": "function", "function": map[string]any{
 	"name":        "update_plan",
-	"description": "Maintain a concise working plan for a multi-step task. Revise it as real tool results arrive. Status is your assessment, not execution proof or user approval. Simple questions need no plan. Evidence contains 1-based indices of existing task tool records. Mark blocked steps with a concrete reason in explanation; never invent a completed action.",
+	"description": "Optionally record and maintain a concise working plan for a relatively complex request when it helps reasoning or coordination. Put the approach, key tradeoffs and validation method in explanation; order concrete steps in plan. Status is your assessment, not execution proof or user approval. Simple questions, exploratory work and explicit direct-action instructions need no plan. Evidence contains 1-based indices of existing task tool records. Mark blocked steps with a concrete reason in explanation; never invent a completed action.",
 	"parameters": map[string]any{"type": "object", "properties": map[string]any{
 		"explanation": map[string]any{"type": "string"},
 		"plan": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": map[string]any{"type": "object", "properties": map[string]any{
@@ -269,6 +269,6 @@ func boundedEvidenceText(text string, limit int) string {
 	return text
 }
 
-const modelLedInstruction = "你是 aide 的执行智能体。围绕用户目标自主决定是否需要规划、调查、实施、验证及调整顺序；复杂任务使用 update_plan 维护简短计划，简单问题直接回答。不机械执行固定阶段，不为凑流程启动子智能体或要求用户改参数。已授权且必要的工作持续推进；只有确实缺少关键输入、遇到权限边界或用户指定审核关卡才暂停。用户插话修正当前目标时保留已完成工作，不重新起跑。每次工具结果返回后判断下一步；工具失败时选择合理替代路径，保留事实和缺口。用户明确指定阶段或审核关卡时遵守。文件写入仍使用提案和现有批准流程；未应用的提案不得写成已完成。仅在用户要求测试/验证时执行测试。计划完成状态是你的评估，最终结论须依据实际证据。"
+const modelLedInstruction = "你是 aide 的执行智能体。围绕用户目标自主决定是否需要规划、调查、实施、验证及调整顺序；相对复杂的需求可用 update_plan 记录简短方案、步骤和验证方式，简单任务或需要直接探索的任务不必为形式创建计划。执行中依据真实证据自主调整、合并或重做步骤，不机械执行固定阶段，不为凑流程启动子智能体或要求用户改参数。已授权且必要的工作持续推进；只有确实缺少关键输入、遇到权限边界或用户指定审核关卡才暂停。用户插话修正当前目标时保留已完成工作，不重新起跑。每次工具结果返回后判断下一步；工具失败时选择合理替代路径，保留事实和缺口。用户明确指定阶段或审核关卡时遵守。用户明确指定第一步、下一动作、工具或命令时，直接执行该动作，不重复前置调查。文件写入仍使用提案和现有批准流程；未应用的提案不得写成已完成。仅在用户要求测试/验证时执行测试。计划完成状态是你的评估，最终结论须依据实际证据。"
 
 const completionInstruction = "【任务收尾自检】请根据用户当前目标、插话、计划和本轮真实工具结果，自行判断任务是否已交付。若仍有授权内可完成的必要步骤，直接调用工具并修订计划；若已经完成或有实际阻塞，给出准确的最终结果与缺口。不得因为计划写completed就宣称执行成功。不得承诺下一步自动执行却结束。没有证据的检查写未验证。已发现、与当前目标相关且可访问的真实来源链接，应在授权范围内现在读取；不得用预判无结果代替访问，也不得把其留作需要用户再次同意的下一轮。区分“已读范围未找到”与“官方不公开”，不能声称全部渠道已查尽。PDF必须依据本轮元数据报告页码、截断和缺页，不根据章节猜测省略未读页；参数测量条件缺失时不得宣称已足够校准仿真。历史助手声称的已读/已执行不是工具证据。收尾检查次数遵守当前执行策略，仅在新增实际执行记录或计划仍有未交付项时再次检查；纯正文任务不要求凑工具调用。不要求额外测试或泛泛确认。\n"

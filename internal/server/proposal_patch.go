@@ -16,7 +16,7 @@ const proposalPatchEditBytes = 64 << 10
 
 var writeFileTool = map[string]any{"type": "function", "function": map[string]any{
 	"name":        "write_file",
-	"description": "Create, revise or withdraw a file proposal, never apply it. Supply exactly one of content, contentFromRead, proposalPatch or proposalWithdraw. To revise a pending local workspace candidate, inspect read_proposal then use proposalPatch with its exact SHA256 and ordered literal replacements; oldText must match exactly once. A historical edit creates a current-run candidate retaining its original disk baseline. To retract a rejected unsaved local workspace candidate, use proposalWithdraw with its exact SHA256 and reason; original candidate/tool records are archived, no disk file is deleted or written. runId selects the same-chat/workspace source run; withdrawal from another active/completed run or a batch with any saved/history-pending file is rejected. Normal approval, visibility, editor, binding and disk-version checks remain required for remaining proposals. Existing disk files must first be fully read or attached for content proposals. New documents use source=system-docs or a user-authorized visible writable source; patch/withdraw support workspace only. Do not read pending candidates as disk files. 使用 PjPlan 时，先查询分类并按插件设置生成文件名。",
+	"description": "Create, revise or withdraw a file proposal, never apply it. Supply exactly one of content, contentFromRead, proposalPatch or proposalWithdraw. For a small edit to a fully read local disk file, use proposalPatch with its exact disk SHA256 and omit runId. To revise a pending candidate, inspect read_proposal and use its runId and candidate SHA256. ordered literal oldText values must each match exactly once. A historical or cancelled-run edit creates a current-run candidate retaining its original disk baseline; empty replacements can carry an unchanged inactive candidate without reprinting it. To retract a rejected unsaved local workspace candidate, use proposalWithdraw with its exact SHA256 and reason; original candidate/tool records are archived, no disk file is deleted or written. Normal approval, visibility, editor, binding and disk-version checks remain required. Existing disk files must first be fully read or attached. New documents use source=system-docs or a user-authorized visible writable source; patch/withdraw support workspace only. Do not read pending candidates as disk files. 使用 PjPlan 时，先查询分类并按插件设置生成文件名。",
 	"parameters": map[string]any{"type": "object", "properties": map[string]any{
 		approvalPurposeField: approvalPurposeSchema(),
 		"source":             map[string]any{"type": "string", "description": "system-docs or a visible writable reference ID; omitted means workspace. proposalPatch is workspace-only."},
@@ -29,9 +29,9 @@ var writeFileTool = map[string]any{"type": "function", "function": map[string]an
 			"reason": map[string]any{"type": "string", "description": "Reason for retracting this candidate, up to1024UTF8bytes."},
 		}, "required": []string{"sha256", "reason"}, "additionalProperties": false},
 		"proposalPatch": map[string]any{"type": "object", "properties": map[string]any{
-			"runId":  map[string]any{"type": "string", "description": "Optional pending source run in this chat and workspace; default current run."},
-			"sha256": map[string]any{"type": "string", "description": "Exact SHA256 from read_proposal."},
-			"replacements": map[string]any{"type": "array", "minItems": 0, "maxItems": 16, "description": "Use an empty array only to include an unchanged file from a paused, interrupted, or declined batch in a new proposal for independent review. Specify the historical runId and exact sha256.", "items": map[string]any{"type": "object", "properties": map[string]any{
+			"runId":  map[string]any{"type": "string", "description": "Optional pending source run in this chat and workspace. Omit for a fully read disk file; default current run for candidates."},
+			"sha256": map[string]any{"type": "string", "description": "Exact candidate SHA256 from read_proposal, or exact disk SHA256 from a full read_file when runId is omitted."},
+			"replacements": map[string]any{"type": "array", "minItems": 0, "maxItems": 16, "description": "Use an empty array only to carry an unchanged file from a paused, interrupted, cancelled, stopped or declined batch into a new proposal for independent review. Specify the historical runId and exact sha256.", "items": map[string]any{"type": "object", "properties": map[string]any{
 				"oldText": map[string]any{"type": "string"}, "newText": map[string]any{"type": "string"},
 			}, "required": []string{"oldText", "newText"}, "additionalProperties": false}},
 		}, "required": []string{"sha256", "replacements"}, "additionalProperties": false},
@@ -153,6 +153,7 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 	if session == nil {
 		return "", errors.New("task is not registered in this chat")
 	}
+	allowDiskSource := runID == ""
 	if runID == "" {
 		runID = task.ID
 	}
@@ -170,10 +171,10 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 		return "", fileContractError("contracted_source_patch_unsupported")
 	}
 	if len(edits) == 0 {
-		inactive := origin.Status == "paused" || origin.Status == "interrupted" ||
+		inactive := origin.Status == "paused" || origin.Status == "interrupted" || origin.Status == "cancelled" || origin.Status == "stopped" ||
 			(origin.Status == "failed" && origin.ApprovalState == "declined")
 		if origin == task || !inactive {
-			return "", errors.New("empty replacements require a previous paused, interrupted or declined batch")
+			return "", errors.New("empty replacements require a previous paused, interrupted, cancelled, stopped or declined batch")
 		}
 	}
 	var source *Change
@@ -183,8 +184,30 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 			break
 		}
 	}
+	sourceKind := "candidate"
+	if source == nil && allowDiskSource && origin == task {
+		snapshot, ok := task.readSnapshots[p]
+		if !ok || snapshot.BaseHash == "" {
+			return "", errors.New("disk patch requires a fully read file in this run; omit runId and use its exact disk SHA256")
+		}
+		if snapshot.BaseHash != expected {
+			return "", errors.New("disk SHA256 differs from the full read; reread the current file before patching")
+		}
+		window, err := readTextWindowWithOpener(p, boundFileOpener(a.workspace), 0, 0, true, 0, maxReadToolWindow)
+		if err != nil {
+			return "", err
+		}
+		if window.Hash != expected || window.Size != int64(len(window.Content)) || window.TooLarge || len(window.Content) > proposalPatchMaxBytes {
+			return "", errors.New("disk changed after the full read or exceeds the patch read limit; no candidate changed")
+		}
+		if err := validateTextContent(window.Content); err != nil {
+			return "", err
+		}
+		source = &Change{Path: p, Content: string(window.Content), BaseHash: window.Hash, Before: snapshot.Before, NoSymlinks: true}
+		sourceKind = "disk"
+	}
 	if source == nil || source.Applied || source.HistoryPending || !utf8.ValidString(source.Content) || len(source.Content) > proposalPatchMaxBytes {
-		return "", errors.New("source candidate is missing, saved, invalid UTF-8, or over 1 MiB")
+		return "", errors.New("source candidate is missing, saved, invalid UTF-8, or over 1 MiB; for a disk patch fully read the file and omit runId")
 	}
 	if hash([]byte(source.Content)) != expected {
 		return "", errors.New("candidate SHA256 changed; inspect the current proposal before editing")
@@ -222,7 +245,7 @@ func (a *App) patchPendingProposal(task *Task, args map[string]any, purpose *app
 	} else {
 		task.Files[index] = change
 	}
-	data, _ := json.Marshal(map[string]any{"path": p, "sourceRunId": runID, "previousSHA256": expected,
+	data, _ := json.Marshal(map[string]any{"path": p, "sourceRunId": runID, "sourceKind": sourceKind, "previousSHA256": expected,
 		"sha256": hash([]byte(content)), "bytes": len(content), "replacements": len(replacements), "applied": false,
 		"boundary": "candidate bytes only; original disk baseline retained; normal file approval, permission and version checks still required"})
 	return string(data), nil

@@ -748,3 +748,20 @@ func TestFileApplyFollowupStartsAfterManualApply(t *testing.T) {
 		t.Fatalf("manual apply did not start the model continuation: %+v", child)
 	}
 }
+
+func TestFileApplyPreviousProgressRetainsSixteenRecentReceipts(t *testing.T) {
+	parent := &Task{Steps: []Step{{Name: "assistant", Content: "completed proposal"}}}
+	for i := 0; i < 20; i++ {
+		parent.ToolUses = append(parent.ToolUses, ToolUse{
+			Tool: "read_file", Args: fmt.Sprintf(`{"index":%d}`, i), Result: fmt.Sprintf("receipt-%d", i),
+		})
+	}
+	output, receipts := fileApplyPreviousProgress(parent)
+	if output != "completed proposal" || len(receipts) != 16 {
+		t.Fatalf("unexpected bounded progress: output=%q receipts=%d", output, len(receipts))
+	}
+	if receipts[0].Args != `{"index":4}` || receipts[0].Result != "receipt-4" ||
+		receipts[15].Args != `{"index":19}` || receipts[15].Result != "receipt-19" {
+		t.Fatalf("wrong recent ledger window: first=%+v last=%+v", receipts[0], receipts[15])
+	}
+}

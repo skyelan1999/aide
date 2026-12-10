@@ -91,7 +91,7 @@ func fileApplyPreviousProgress(parent *Task) (string, []fileApplyToolReceipt) {
 			break
 		}
 	}
-	first := len(parent.ToolUses) - 6
+	first := len(parent.ToolUses) - 16
 	if first < 0 {
 		first = 0
 	}
@@ -102,7 +102,7 @@ func fileApplyPreviousProgress(parent *Task) (string, []fileApplyToolReceipt) {
 			result = use.Result
 		}
 		receipts = append(receipts, fileApplyToolReceipt{
-			Tool: use.Tool, Args: boundedFileApplyText(use.Args, 400), Result: boundedFileApplyText(result, 700),
+			Tool: use.Tool, Args: boundedFileApplyText(use.Args, 200), Result: boundedFileApplyText(result, 300),
 		})
 	}
 	return output, receipts
@@ -243,6 +243,10 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 		}
 	}
 	previousOutput, previousTools := fileApplyPreviousProgress(parent)
+	omittedEarlierTools := len(parent.ToolUses) - len(previousTools)
+	if omittedEarlierTools < 0 {
+		omittedEarlierTools = 0
+	}
 	payload, err := json.Marshal(map[string]any{
 		"operation":           "approved_files_applied_and_verified",
 		"sourceRunId":         parent.ID,
@@ -250,6 +254,7 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 		"originalUserRequest": boundedFileApplyText(originalRequest, 12000),
 		"previousRun": map[string]any{
 			"output": previousOutput, "recentToolResults": previousTools,
+			"omittedEarlierToolResults": omittedEarlierTools,
 		},
 	})
 	// Bound the new provider input independently of the first execution.

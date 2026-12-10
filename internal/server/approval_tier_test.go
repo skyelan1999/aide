@@ -89,7 +89,6 @@ func TestShellApprovalTierProtectionWinsInsidePipeline(t *testing.T) {
 	}
 }
 
-
 func TestFullAutoConfirmableKinds(t *testing.T) {
 	for _, kind := range []string{"shell", "environment", environmentShellKind, "browser-site", "browser-action", "computer-app", "computer-action", "tool"} {
 		if !fullAutoConfirmableKind(kind) {

@@ -274,11 +274,11 @@ func TestFullAutoAnswersContinuationShellApproval(t *testing.T) {
 func TestSessionApprovalAutoReviewFollowsMode(t *testing.T) {
 	task := &Task{ID: "child", FileAppliedFrom: "parent"}
 	for mode, want := range map[string]bool{
-		sessionApprovalAssistedAuto:  true,
+		sessionApprovalAssistedAuto:   true,
 		sessionApprovalAssistedReject: true,
-		sessionApprovalFullAuto:      false,
-		sessionApprovalRejectAll:     false,
-		"":                           false,
+		sessionApprovalFullAuto:       false,
+		sessionApprovalRejectAll:      false,
+		"":                            false,
 	} {
 		session := &Session{ID: "s", ApprovalMode: mode}
 		if got := sessionApprovalAutoReview(task, session); got != want {

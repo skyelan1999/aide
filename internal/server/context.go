@@ -518,7 +518,11 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	if a.pjplanEnabledLocked() {
 		history[0].Content += "\nPjPlan 文档规则：主动新建 Markdown、文本、表格和 Office 等文档前，先用 pjplan_class_lookup 确认分类，再用 pjplan_build_filename 生成完整文件名；PjPlan 项目标识和版本设置缺失时向用户询问/提示配置，不猜分类或文件名。新建文档通过 write_file 默认进入独立的自动系统文档来源；若目标是其他引用来源，显式传入 source，且仅能写入当前工作区对 AI 可见并已配置为读写的来源。编辑引用文件前先附加原文件并使用其来源 ID。代码及工程文件继续写入工作区。所有 write_file 都是审批提案，未收到应用回执前不声称已保存。"
 	}
-	if guide := a.environmentGuide(); guide != "" {
+	if executionEvidenceEnabled(task) || os.Getenv("AIDE_EXECUTION_CONTRACTS") == "1" {
+		// Strong file contracts cannot yet prove mutable directory listings. Keep
+		// their input narrow instead of making every native-guide task unsupported.
+		history[0].Content += "\n执行合约模式：未注入未跟踪的动态环境目录清单；仅依据已绑定附件和带有执行证据的读取形成文件提案。"
+	} else if guide := a.environmentGuide(); guide != "" {
 		markContextEvidenceOpaque(&history[0], task, "environment_inventory_unsupported")
 		history[0].Content += "\n" + guide
 	}

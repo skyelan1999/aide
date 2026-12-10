@@ -1,0 +1,70 @@
+{
+  "id": "readme-agent-development-support",
+  "request": "项目主 README 增加 DSH、Codex、Claude Code、豆包工作、WorkBuddy、Aide 对 Aide 代理开发支持说明；第三方 Logo 授权不明确时不放 Logo",
+  "baseline": "96ae8840c39126b00ebc5fc330c120d0f92733a7",
+  "initial_status": "M docs/architecture/continuity-roadmap.md\n M internal/server/approval_purpose_test.go\n M internal/server/context.go\n M internal/server/environment_guide_test.go\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/model_led_agent.go\n M internal/server/reflection.go\n M internal/server/reflection_test.go\n M internal/server/remediation_test.go\n M internal/server/shell_readonly_test.go\n M internal/server/workflow.go\n?? docs/tasks/complex-execution-commonality.json\n?? docs/tasks/complex-request-planning.json\n?? docs/tasks/server-full-suite-green.json\n?? internal/server/initial_plan_test.go",
+  "acceptance": [
+    "主 README.md 增加一行 DSH、Codex、Claude Code、豆包工作、WorkBuddy 和 Aide 自身对 Aide 代理开发的支持说明",
+    "第三方 Logo 授权未统一确认，因此不加入第三方 Logo",
+    "python3 scripts/check_docs.py 通过，README.md 的 git diff --check 通过"
+  ],
+  "scope": [
+    "README.md",
+    "docs/tasks/readme-agent-development-support.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "仅更新项目主 README 的代理开发支持说明；授权不明确时不使用第三方 Logo，不改源码、不提交、不发布。",
+      "evidence": [
+        "用户本轮明确请求",
+        "docs/agent/router.json clients 已登记 codex、claude、deepseek、doubao、workbuddy"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在使用与扩展段落加入一行文字说明，并链接现有统一开发流程；为保持商标使用审慎和视觉一致，不加入第三方 Logo。",
+      "evidence": [
+        "README.md 第 83 行附近现有开发者入口"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已在主 README 增加六个代理开发入口的文字说明。",
+      "evidence": [
+        "README.md"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "文档链接、Markdown 检查和目标文件 diff whitespace 检查通过。",
+      "evidence": [
+        "python3 scripts/check_docs.py：PASS，602 Markdown files，2633 local links，JPEG signatures，FR-01..100",
+        "git diff --check -- README.md：退出码 0"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "主 README 已说明六个入口及统一开发流程；未声称新增运行时能力或已发布。",
+      "evidence": [
+        "README.md",
+        "docs/tasks/readme-agent-development-support.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "目标 diff 仅含一行新增说明及必要空行；既有源码和其他任务修改均未触碰。",
+      "evidence": [
+        "git diff -- README.md：仅新增代理开发支持说明"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户未要求提交、推送或发布，本次仅完成本地文档修改。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "如需回退，仅移除 README.md 本次新增的代理开发支持说明及空行，并删除本任务记录；不要触碰既有源码修改。",
+  "handoff": "本地文档修改与检查已完成；未提交、未推送、未发布。第四题原生评测会话与本任务无关，继续独立运行。"
+}

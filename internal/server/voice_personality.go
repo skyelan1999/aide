@@ -179,8 +179,10 @@ func (a *App) voicePersonalityInfer(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, id)
 		}
 	}
-	key, err := a.voiceSampleKey()
-	if err != nil {
+	// Keep the cheap lock check before any sample work. Key derivation runs only
+	// after queue acquisition so slow Argon2 work cannot hide a pending request
+	// from the per-profile queue or outlive a lock transition.
+	if _, err := a.voiceSamplePassword(); err != nil {
 		fail(w, 403, err)
 		return
 	}
@@ -188,6 +190,7 @@ func (a *App) voicePersonalityInfer(w http.ResponseWriter, r *http.Request) {
 	var feats voiceAcousticFeatures
 	var transcriptStr string
 	inputStatus := 400
+	var err error
 	err = func() error {
 		profile := personaXiaomi
 		release, err := a.voiceSampleMutations.acquire(r.Context(), profile)
@@ -196,10 +199,12 @@ func (a *App) voicePersonalityInfer(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		defer release()
-		if _, err := a.voiceSamplePassword(); err != nil {
+		pw, err := a.voiceSamplePassword()
+		if err != nil {
 			inputStatus = 403
 			return err
 		}
+		key := deriveKey(pw)
 		idx, err := a.readVoiceSampleIndex(profile)
 		if err != nil {
 			inputStatus = 500

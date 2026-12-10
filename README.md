@@ -82,6 +82,8 @@ bash scripts/install.sh --source
 3. 根据工具事实、文件差异、应用回执和命令结果判断完成状态。
 4. 使用插件扩展专业能力；开发者从 `AGENTS.md` 和[开发流程](docs/agent/WORKFLOW.md)进入。
 
+现已支持使用 **DSH、Codex、Claude Code、豆包工作、WorkBuddy 以及 Aide 自身**，通过各自的项目入口对 Aide 进行代理开发；统一任务流程见[开发流程](docs/agent/WORKFLOW.md)。
+
 插件独立建库和发行，从市场或 ZIP 安装。主程序更新不会自动替换本地已安装插件。Node 插件运行可信代码，插件协议和工具开关不构成恶意代码隔离沙箱。
 
 项目状态与文件由本地或用户配置的服务保存；使用云端模型时，发送的任务上下文、图片和工具结果会交给相应提供商。`AIDE_LOCAL_ROOT`、工作区挂载和引用写锁决定可访问范围，配置前应阅读[目录与存储边界](docs/workspace-paths.md)。

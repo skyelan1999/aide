@@ -88,7 +88,7 @@ func TestContextOverflowCompactsHistoryBeforeRetry(t *testing.T) {
 	}))
 	defer provider.Close()
 	a.mu.Lock()
-	a.settings = Settings{BaseURL: provider.URL, Model: "test", Models: []ModelRef{{ID: "test", ContextWindow: 16000}}}
+	a.settings = Settings{BaseURL: provider.URL, Model: "test", Models: []ModelRef{{ID: "test", ContextWindow: 24000}}}
 	s = a.sessions[s.ID]
 	for i := 0; i < 10; i++ {
 		s.Messages = append(s.Messages, Message{Role: "user", Content: strings.Repeat("u", 6000)}, Message{Role: "assistant", Content: strings.Repeat("a", 6000)})

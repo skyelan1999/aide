@@ -5097,12 +5097,18 @@ async function refreshContextPreview() {
     renderContextMeter({draftNotice: notice}, true);
     updateSendEnabled();
   };
+  let previewTimedOut = false;
+  let previewTimeout = 0;
   try {
     if (composerByteLength(prompt) > PROMPT_MAX_BYTES) {
       showNotice(t('任务文字超过 20,000 字节，请缩短文字或改用附件。'), true);
       return;
     }
     showNotice(t('上下文预算计算中…（估算）'));
+    previewTimeout = setTimeout(() => {
+      previewTimedOut = true;
+      controller.abort();
+    }, 15000);
     const strategy = sessionModelPreferences().strategy;
     const profile = strategy === 'auto' ? '' : sessionModelPreferences().profile;
     const data = await api('/context-preview', { method: 'POST', signal: controller.signal, body: JSON.stringify({ modelSelection: sessionModelPreferences(), sessionId: state.session?.id || '', parallelism: window.AideParallelChat?.value(state.mode, state.session?.kind === 'assistant') || 1, prompt, mode: state.mode, attachments: state.attachments, strategy, profile, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
@@ -5110,9 +5116,10 @@ async function refreshContextPreview() {
     renderContextPreview(data);
   } catch (error: any) {
     if (seq !== state.previewSeq.value || scope !== contextMeterScope() || contextMeterTransitioning()) return;
-    if (error?.name === 'AbortError') return;
+    if (error?.name === 'AbortError' && !previewTimedOut) return;
     showNotice(t('草稿预算暂不可用，发送时将重新检查。'));
   } finally {
+    clearTimeout(previewTimeout);
     if (state.previewController === controller) state.previewController = null;
   }
 }

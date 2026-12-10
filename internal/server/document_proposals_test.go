@@ -63,6 +63,11 @@ func TestDocumentProposalBindingAndMixedPaths(t *testing.T) {
 		}
 	}
 	a.recordReviewedFileResult(task)
+	// Applying a file schedules an automatic verified receipt/follow-up. Keep
+	// direct session-pointer assertions under the same ownership lock as that
+	// background writer; normal API reads already take this lock.
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if !strings.Contains(task.Steps[len(task.Steps)-1].Content, "自动系统文档 / report.md") || !strings.Contains(task.Steps[len(task.Steps)-1].Content, "读回一致") {
 		t.Fatal("receipt did not use document binding")
 	}

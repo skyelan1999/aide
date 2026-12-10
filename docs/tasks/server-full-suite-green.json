@@ -1,0 +1,93 @@
+{
+  "id": "server-full-suite-green",
+  "request": "完整 internal/server Go 套件未全绿：57 个失败，含大量沙箱环境错误，并在 10 分钟超时终止，把这个也修复一下",
+  "baseline": "96ae8840c39126b00ebc5fc330c120d0f92733a7",
+  "initial_status": "M docs/architecture/continuity-roadmap.md\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/model_led_agent.go\n M internal/server/reflection.go\n M internal/server/reflection_test.go\n M internal/server/workflow.go\n?? docs/tasks/complex-execution-commonality.json\n?? docs/tasks/complex-request-planning.json\n?? internal/server/initial_plan_test.go",
+  "acceptance": [
+    "使用仓库隔离快照测试器，在当前脏树源码上运行完整 internal/server 注册测试、Fuzz seed 和 Example，不再以宿主缺 Go 或基础镜像缺依赖冒充产品失败。",
+    "逐项区分工具链/沙箱环境错误、测试缺陷和真实产品缺陷；真实失败最小修复，不通过跳过、放宽断言或扩大权限制造全绿。",
+    "完整 internal/server 套件取得明确 PASS；相关 race、官方 quick 和文档检查按变更范围执行并保留原始证据。",
+    "保留既有复杂执行与计划优先修改，不续跑第三题，不提交、不推送、不公开发布。"
+  ],
+  "scope": [
+    "internal/server",
+    "scripts/test_go_snapshot.py",
+    "scripts/run_go_test_shards.py",
+    "scripts/test_go_test_shards.py",
+    "docs/verification.md",
+    "docs/tasks/server-full-suite-green.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "completed",
+      "summary": "当前宿主无 go；旧 full-server-tests.log 为历史基础 SDK 缺少 Node/Python/Git 的运行，不足以解释当前源码。首次隔离基线发现本地 golang:1.26-bookworm 自身的 TLS 初始化 panic；固定使用 golang:1.26.0-bookworm 并清除运行镜像中的 Go 源残留后，当前源码可正常发现 2323 个顶层测试、Fuzz seed 和 Example。",
+      "evidence": [
+        ".agent-state/server-full-baseline-20261209T070227Z.log",
+        ".agent-state/server-full-suite-baseline-driver-20261209T070456Z.log",
+        ".agent-state/server-full-suite-fixed-driver-20261209T071500Z.log",
+        "docker image aide:full-suite-sdk-local（Go 1.26.0；本地测试工具链，不是运行镜像）"
+      ]
+    },
+    "design": {
+      "status": "completed",
+      "summary": "使用固定版本、依赖完整且无源码残留的本地 SDK，按仓库官方 24 个互斥 race 分片执行完整套件；10 分钟包级超时不再作为完整套件上限。基线 2323 项全部纳入分片，102 个既定跳过项单独保留，失败限定在分片 2、8、10、11、22。",
+      "evidence": [
+        ".agent-state/server-full-suite-fixed-driver-20261209T071500Z.log",
+        ".agent-state/server-full-suite-fixed-evidence/server/report.json"
+      ]
+    },
+    "implementation": {
+      "status": "completed",
+      "summary": "修复 5 个已复现问题：审批回执测试以 a.mu 同步 Session 快照；上下文恢复夹具窗口调至 24K 以容纳当前固定提示与工具；普通模式续接只读不授权写入的负例与 full-auto 正向/受保护命令测试分离；强执行合约省略未追踪的动态环境清单，普通会话原生导览保持常驻；更新退役插件开关的旧测试预期。相关定向 race 均连续 10 次通过。",
+      "evidence": [
+        "internal/server/approval_purpose_test.go",
+        "internal/server/remediation_test.go",
+        "internal/server/shell_readonly_test.go",
+        "internal/server/context.go",
+        "internal/server/environment_guide_test.go",
+        ".agent-state/server-full-suite-targeted-fixes.log：7 个相关顶层测试，race -count=10，ok 69.100s"
+      ]
+    },
+    "verification": {
+      "status": "completed",
+      "summary": "最终完整隔离回归 exit 0：2323 项全部进入 24 个互斥 race 分片，2221 项 PASS、102 项按既有环境或外部条件跳过、0 失败、0 遗漏；跳过名单与修复前基线完全一致，没有新增跳过。server 分片累计 1568.9 秒，未发生 10 分钟超时。其余 Go 包、11 项平台合约及 go vet 均通过。7 个相关顶层测试 race -count=10 通过（69.100 秒）；官方 quick 通过，fingerprint=533fc5e7ce99827ffcd6c65536928e0e7fbefea2110debd7b4033641156aabd8。旧 57 失败及 10 分钟超时仅作为历史基线保留，不再代表当前源码状态。",
+      "evidence": [
+        ".agent-state/server-full-suite-final-driver-20261209T074500Z.log",
+        ".agent-state/server-full-suite-final-evidence/report.json",
+        ".agent-state/server-full-suite-final-evidence/server/report.json",
+        ".agent-state/server-full-suite-targeted-fixes.log",
+        ".agent-state/verify-20261209T081513400052Z.log",
+        ".agent-state/server-full-suite-fixed-driver-20261209T071500Z.log"
+      ]
+    },
+    "documentation": {
+      "status": "completed",
+      "summary": "架构文档补充强执行合约与原生环境导览的兼容边界；本任务及前两项任务记录已回写最终结果。文档检查通过：602 个 Markdown 文件、2632 个本地链接、JPEG signatures、FR-01..100。",
+      "evidence": [
+        "docs/architecture/continuity-roadmap.md",
+        "docs/tasks/server-full-suite-green.json",
+        "python3 scripts/check_docs.py: PASS"
+      ]
+    },
+    "cleanup": {
+      "status": "completed",
+      "summary": "本轮产品修改仅 context.go，另修正 4 个测试文件并更新架构与任务记录；未修改官方快照、分片脚本或超时配置。最终测试容器已退出并自动清理，本地 aide:full-suite-sdk-local 仅保留为测试工具链。前两轮修改和第三题现场均保留，未续跑第三题。",
+      "evidence": [
+        "git status --short",
+        "git diff --check: PASS",
+        "docker ps --filter name=aide-go-full-final: 无残留容器"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "仅完成本地源码修复与隔离验证；未提交、未推送、未部署本批修改、未创建 Issue 或公开 Release。",
+      "evidence": [
+        "baseline=96ae8840c39126b00ebc5fc330c120d0f92733a7，工作树保持未提交",
+        "aide:full-suite-sdk-local 仅用于本地测试，不是部署或发布产物"
+      ]
+    }
+  },
+  "release_authorization": "未授权提交、推送、部署本批修改或公开发布。",
+  "rollback": "本轮源码尚未提交；如需单独回退，按 implementation 列出的 5 个 Go 文件及架构文档中的本轮差异恢复，移除本任务记录。不得整文件覆盖前两轮共性执行与计划优先修改。",
+  "handoff": "完整 internal/server Go 套件已在固定 Go 1.26.0 工具链和仓库官方隔离测试器下全绿：24/24 分片通过，其余 Go 包、平台合约、vet 与官方 quick 通过。2323 项中 2221 项 PASS、102 项既有条件跳过，跳过名单与基线一致且原因留在各分片日志。首轮 57 个失败、缺依赖错误和 10 分钟超时均未被混报为当前结果；未提交、未推送、未部署、未公开发布。"
+}

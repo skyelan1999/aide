@@ -78,7 +78,7 @@ func TestControlWorkflowConfirmationAndRevocation(t *testing.T) {
 func TestComputerControlCannotBeInstalledAsStandalonePlugin(t *testing.T) {
 	a := testApp(t)
 	w := request(a, "POST", "/api/plugins", map[string]any{
-		"id": "computer-control",
+		"id":   "computer-control",
 		"name": "Computer Control",
 		"code": `module.exports={name:"computer-control",apply(){}};`,
 	})

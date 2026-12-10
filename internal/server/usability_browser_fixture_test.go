@@ -173,9 +173,9 @@ func TestUsabilityBrowserFixture(t *testing.T) {
 	}
 	if os.Getenv("AIDE_COMMON_WORKFLOW_FIXTURE") == "1" {
 		for name, content := range map[string]string{
-			"qa-map.yaml": "image: qa-map.pgm\nresolution: 0.05\norigin: [0.0, 0.0, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n",
-			"qa-map.pgm": "P2\n4 4\n255\n255 255 255 255\n255 0 0 255\n255 0 0 255\n255 255 255 255\n",
-			"qa-left.txt": "Synthetic comparison\nValue: 10\n",
+			"qa-map.yaml":  "image: qa-map.pgm\nresolution: 0.05\norigin: [0.0, 0.0, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n",
+			"qa-map.pgm":   "P2\n4 4\n255\n255 255 255 255\n255 0 0 255\n255 0 0 255\n255 255 255 255\n",
+			"qa-left.txt":  "Synthetic comparison\nValue: 10\n",
 			"qa-right.txt": "Synthetic comparison\nValue: 20\n",
 		} {
 			if err := os.WriteFile(filepath.Join(a.workPath, name), []byte(content), 0600); err != nil {

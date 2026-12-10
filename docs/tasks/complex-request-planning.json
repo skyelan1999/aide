@@ -1,0 +1,93 @@
+{
+  "id": "complex-request-planning",
+  "request": "还有一个就是收到相对复杂的需求，先排步骤方案和思路",
+  "baseline": "96ae8840c39126b00ebc5fc330c120d0f92733a7",
+  "initial_status": "M docs/architecture/continuity-roadmap.md\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/model_led_agent.go\n M internal/server/reflection.go\n M internal/server/reflection_test.go\n M internal/server/workflow.go\n?? docs/tasks/complex-execution-commonality.json",
+  "acceptance": [
+    "复杂需求在调查、实施或执行结论之前，先形成包含方案思路、关键取舍、有序步骤和验证方式的 update_plan。",
+    "计划回执后继续执行，不增加用户确认环节；提前工具调用只获得未执行回执，不进入真实工具账本。",
+    "简单问答、已有非计划工具账本的恢复任务，以及明确第一步必须或直接执行的指令不被首轮计划门槛拦截。",
+    "定向测试、相关定向 race、官方 quick、文档检查、真实构建部署和独立原生模型验收均有明确结果。",
+    "不扩大命令、目录、联网或审批权限；不续跑第三题，不提交、不推送、不公开发布。"
+  ],
+  "scope": [
+    "internal/server/model_led_agent.go",
+    "internal/server/workflow.go",
+    "internal/server/initial_plan_test.go",
+    "docs/architecture/continuity-roadmap.md",
+    "docs/tasks/complex-request-planning.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "completed",
+      "summary": "确认 Aide 已有 update_plan 与 AgentPlan，但旧提示只要求复杂任务维护简短计划，没有约束计划必须早于其他工具或执行结论。新行为需要覆盖真实执行顺序，同时保留简单问答、恢复任务和明确直接行动指令的既有语义。",
+      "evidence": [
+        "internal/server/model_led_agent.go",
+        "internal/server/workflow.go"
+      ]
+    },
+    "design": {
+      "status": "completed",
+      "summary": "采用有界首轮执行门槛：复杂需求、声明 update_plan、尚无 AgentPlan 且没有非计划工具账本时，首个有效动作必须是单独一次 update_plan。最多注入 2 次计划纠正；被拦截调用不真实执行、不写入 task.ToolUses。complexRequestNeedsPlan 使用保守本地规则，明确直接行动、简单问题和已有执行账本恢复不拦截。",
+      "evidence": [
+        "internal/server/model_led_agent.go: complexRequestNeedsPlan、initialPlanRequired、initialPlanCorrection、maxInitialPlanCorrections=2",
+        "internal/server/workflow.go: 真实工具执行前的首轮计划门槛",
+        "docs/architecture/continuity-roadmap.md"
+      ]
+    },
+    "implementation": {
+      "status": "completed",
+      "summary": "已加入复杂需求分类、直接行动豁免、首轮计划纠正与真实账本隔离；update_plan 的 explanation 承载方案思路、关键取舍和验证方式，plan 按顺序列出调查、实施、验证或交付步骤。计划成功后自动继续，不新增用户确认环节。",
+      "evidence": [
+        "internal/server/model_led_agent.go",
+        "internal/server/workflow.go",
+        "internal/server/initial_plan_test.go"
+      ]
+    },
+    "verification": {
+      "status": "completed",
+      "summary": "三组新增定向测试通过（ok aide/internal/server 3.033s）；上述测试及计划/反思相关链定向 race 通过（ok aide/internal/server 5.093s）。官方 quick 通过，fingerprint=394883612416a2e864c67863e6aaf607c4098715fa0d4ff809706ccf6ac2f72e。build.command 从当前脏树成功构建并部署，构建内 TypeScript、源码检查、go vet 和 Go 编译成功；AIDE_RUN_TESTS=0，未据此宣称完整 Go 套件通过。独立原生 #414 使用火山方舟 deepseek-v4-1-flash-261017，首轮真实工具顺序为 update_plan -> run_shell -> read_file -> write_file -> write_file -> submit_file_proposals；计划含 6 个有序步骤及明确取舍和验证方式。落盘续接完成 read_file/read_file/run_shell/run_shell，check.py 退出码 0、输出 PLAN-NATIVE-OK，plan-result.txt 独立读回为 PLAN-NATIVE-OK\\n，原 result.txt 哈希保持 8a4b596d04d1a8bf67ec149179336748c29ea5997082f83359b8bb1269a09197。原生 #415 简单问答无工具调用并回复 SIMPLE-NO-PLAN-OK；原生 #416 在复杂动作措辞与明确第一步指令并存时仅调用 run_shell，exit 0、输出 DIRECT-FIRST-OK，未先制定计划。初次 #413 使用 DeepSeek 自定义接口因 HTTP 402 余额不足未进入执行，最终验收改用火山方舟，未把 402 记作产品行为失败。本轮完整 internal/server Go 套件未运行；上一轮 57 个失败及 10 分钟超时仅保留为历史基线，后续 server-full-suite-green 已完成修复并取得 24/24 分片 PASS。",
+      "evidence": [
+        "go test ./internal/server -run '^(TestComplexRequestNeedsPlan|TestComplexRequestPlansBeforeToolExecution|TestDirectActionBypassesInitialPlanGate)$' -count=1 -timeout=60s: PASS，3.033s",
+        "上述三组及 TestDirectActionProgressReviewInterruptsDistinctProbes、TestRepeatedToolTriggersStructuredReflectionAndDivergence、TestReflectionFallbackAndBudget 定向 race: PASS，5.093s",
+        ".agent-state/verify-20261209T064430657538Z.log",
+        "build.command: PASS；aide:source-0653b625c3392f1386bd；buildCommit=96ae8840c39126b00ebc5fc330c120d0f92733a7-dirty.2a18ffc8128f323fdedf54ff6845288dae4c4a7cdc3cc7931f616be9712fe70c；https://localhost:9999/",
+        "原生 #414: .aide-data/storage/data/sessions/active/session-5903dd635a086be3cb5a7749c7352718.json",
+        "原生 #415: .aide-data/storage/data/sessions/active/session-71f4d8ebf806dc5664405ef40f2083d7.json",
+        "原生 #416: .aide-data/storage/data/sessions/active/session-a82ed96b951ae29d792b91efa0ca53a4.json",
+        "/Users/skyelan/linshi/Aide-commonality-validation-20261209/plan-input.txt、check.py、plan-result.txt 独立读回一致；result.txt 未修改",
+        "历史完整 internal/server Go 套件：57 个失败并在 10 分钟超时终止；后续修复与最终 PASS 见 docs/tasks/server-full-suite-green.json"
+      ]
+    },
+    "documentation": {
+      "status": "completed",
+      "summary": "架构文档已同步复杂需求首轮计划、最多 2 次纠正、恢复与直接行动边界；任务记录补齐实现、测试、部署和原生验收证据。check_docs 通过。",
+      "evidence": [
+        "docs/architecture/continuity-roadmap.md",
+        "docs/tasks/complex-request-planning.json",
+        "python3 scripts/check_docs.py: PASS，602 Markdown files，2632 local links，JPEG signatures，FR-01..100",
+        "git diff --check: PASS"
+      ]
+    },
+    "cleanup": {
+      "status": "completed",
+      "summary": "本任务产品修改限于 model_led_agent.go、workflow.go、initial_plan_test.go 及架构/任务文档；当前脏树还保留上一轮共性修复。独立验收只修改验收工作区的 plan-input.txt、check.py、plan-result.txt，既有 result.txt 与 known-input.txt 未变。第三题输入、候选、反馈、评分器和其他题目均未修改。",
+      "evidence": [
+        "git status --short",
+        "git diff --stat",
+        "原生 #414 最终 sha256 与外部读回"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "仅完成本地源码构建和现有实例部署；未提交、未推送、未创建 GitHub Issue 或公开 Release。",
+      "evidence": [
+        "aide:source-0653b625c3392f1386bd",
+        "buildCommit=96ae8840c39126b00ebc5fc330c120d0f92733a7-dirty.2a18ffc8128f323fdedf54ff6845288dae4c4a7cdc3cc7931f616be9712fe70c"
+      ]
+    }
+  },
+  "release_authorization": "未授权提交、推送或公开发布。",
+  "rollback": "源码尚未提交；如需单独回退本任务，按 scope 恢复 model_led_agent.go、workflow.go 与 continuity-roadmap.md 中本任务差异，移除 initial_plan_test.go 和本任务记录，再重新构建部署。注意 model_led_agent.go、workflow.go 与架构文档同时含上一轮共性修复，不应整文件覆盖回退。",
+  "handoff": "复杂需求先排方案思路、有序步骤和验证方式已完成源码、定向回归、本地部署及独立原生 #414 验收；简单问答 #415 和明确第一步直接执行 #416 均通过。当前变更仍未提交、未推送。完整 Go 套件的历史环境失败与 10 分钟超时已由 server-full-suite-green 单独修复并完成全量验证。第三题 #375 保持暂停，第四轮 reward 0、28/40，未运行第五轮；本任务不属于第三题评分进展。"
+}

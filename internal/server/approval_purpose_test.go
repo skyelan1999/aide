@@ -44,7 +44,12 @@ func TestApprovalPurposeForFileProposalAndReceipt(t *testing.T) {
 		t.Fatal("explanation changed exact authorization fingerprints")
 	}
 	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/apply", nil), 200)
-	raw, _ := json.Marshal(s)
+	a.mu.Lock()
+	raw, err := json.Marshal(s)
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var restored Session
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
