@@ -105,8 +105,9 @@ type Provider interface {
 
 | 阶段 | 状态 |
 | --- | --- |
-| P0-2 文件级拆分 | 已完成 52 个新文件（路由 11、files 4、插件/执行/SSH/知识/上下文/并行 14、更新/模型/KV/传输/来源/迁移/调试 14、插件升级/市场/工作区/守护 9），`go build` 全绿 |
-| 接口抽取 | 未开始（本方案的下一步） |
+| P0-2 文件级拆分 | 已完成 50 个新文件（路由 11、files 4、插件/执行/SSH/知识/上下文/并行 14、更新/模型/KV/传输/来源/迁移/调试 14、插件升级/市场/工作区/守护 7），`go build` 全绿 |
+| 接口抽取 | 已起步：`internal/searchrank` 抽出 TF-IDF 分词与排序（纯函数，server 只留别名与薄封装），作为第一步样板 |
+| 下一刀 | 候选：`archive_formats.go` 的格式编解码（需一并搬 `archiveItem`/`extractedArchiveFile`），或 `knowledge_go_types.go` 的 Go 源码解析 |
 | 域迁移 | 未开始 |
 | `internal/server` 行数 | 123,717（拆分前 125,200，文件级拆分不减少总量，只降低单文件规模） |
 
