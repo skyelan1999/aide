@@ -100,7 +100,7 @@ Go 文件数比改动前多 15 个，`server.go` 行数比改动前少 348 行�
 \* 首片统计含导入收敛导致的少量减少；批量拆分本身只移动代码，不改变总量。
 
 具体落地文件：路由 11 个（`routes_*.go`）、文件域 4 个、插件/执行环境/SSH/知识/上下文/并行 14 个、更新/模型/KV/传输/来源/迁移/调试 14 个、插件升级/市场/工作区/守护进程 7 个。
-仍保留未拆：`workflow.go`（有未提交修改）、`assistant_realtime.go`（单函数 1,100 行，需人工按阶段拆函数而非拆文件）、`transfer_worker.go`（单函数 390 行）。
+仍保留未拆：`workflow.go`（8,667→6,618：已再拆出 stream/memory/requirements/search/compaction/compaction-summary 6 个文件；剩余主体是 `toolLoop`/`executeToolCall` 两个大函数，需人工按阶段拆函数）、`assistant_realtime.go`（单函数 1,100 行，需人工按阶段拆函数而非拆文件）、`transfer_worker.go`（单函数 390 行）。
 
 ---
 
