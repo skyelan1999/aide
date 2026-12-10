@@ -14,19 +14,37 @@ import (
 
 const (
 	pythonDependencyDir          = ".cache/aide/python-deps"
+	pythonVenvDir                = ".cache/aide/venv"
+	pythonUVBootstrapDir         = ".cache/aide/uv-bootstrap"
+	pythonManagedRuntimeDir      = ".cache/aide/python-runtimes"
+	pythonUVCacheDir             = ".cache/aide/uv-cache"
 	maxPythonDependencyPackages  = 32
 	maxPythonDependencyFileSize  = int64(256 << 20)
 	maxPythonDependencyTotalSize = int64(512 << 20)
+	maxPythonDependencyTimeout   = 3600
 )
 
 type pythonDependencyNetworkKey struct{}
 type pythonDependencyApprovalKey struct{}
+type pythonDependencyTimeoutKey struct{}
+
+func pythonDependencyPolicyCommand(ctx context.Context, command string) string {
+	if _, dedicatedInstall := ctx.Value(pythonDependencyApprovalKey{}).(*pythonDependencyApproval); dedicatedInstall {
+		// 命令来自固定模板，所有包规格、路径和本地包均已校验。避免合法目录名中的
+		// eval 等子串触发普通 Shell 关键字误判；审批与执行仍使用原始 command。
+		return "python3 -m pip install"
+	}
+	return command
+}
 
 type pythonDependencyApproval struct {
-	Packages   []string `json:"packages,omitempty"`
-	LocalPaths []string `json:"localPaths,omitempty"`
-	TargetDir  string   `json:"targetDir"`
-	Online     bool     `json:"online"`
+	Packages      []string `json:"packages,omitempty"`
+	LocalPaths    []string `json:"localPaths,omitempty"`
+	TargetDir     string   `json:"targetDir,omitempty"`
+	VenvDir       string   `json:"venvDir,omitempty"`
+	PythonVersion string   `json:"pythonVersion,omitempty"`
+	TimeoutSec    int      `json:"timeoutSec"`
+	Online        bool     `json:"online"`
 }
 
 func pythonDependencyArgs(args map[string]any, key string) ([]string, error) {
@@ -209,16 +227,98 @@ func pythonDependencyTarget(value string) (string, error) {
 	return clean, nil
 }
 
-func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *os.Root, mode string, packages, localPaths []string, targetValue string) (string, error) {
+func pythonVenvTarget(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return pythonVenvDir, nil
+	}
+	clean := path.Clean(strings.TrimSpace(value))
+	if err := safePath(clean); err != nil {
+		return "", fmt.Errorf("venvDir 无效：%w", err)
+	}
+	if clean != pythonVenvDir && !strings.HasSuffix(clean, "/"+pythonVenvDir) {
+		return "", fmt.Errorf("venvDir 必须是 %s 或任务子目录下的 %s", pythonVenvDir, pythonVenvDir)
+	}
+	return clean, nil
+}
+
+func validPythonVersion(value string) bool {
+	if value == "" {
+		return true
+	}
+	parts := strings.Split(value, ".")
+	if len(parts) != 2 || parts[0] != "3" || parts[1] == "" || len(parts[1]) > 2 {
+		return false
+	}
+	if len(parts[1]) > 1 && parts[1][0] == '0' {
+		return false
+	}
+	for _, r := range parts[1] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func pythonVenvCreateCommand(venvDir, pythonVersion string, allowBootstrap bool) string {
+	create := "python3 -m venv " + shellQuote(venvDir)
+	if pythonVersion == "" {
+		return create
+	}
+	interpreter := "python" + pythonVersion
+	uvEnvironment := "UV_PYTHON_INSTALL_DIR=" + shellQuote(pythonManagedRuntimeDir) + " UV_CACHE_DIR=" + shellQuote(pythonUVCacheDir)
+	uvCreate := uvEnvironment + " uv venv --seed --python " + shellQuote(pythonVersion) + " " + shellQuote(venvDir)
+	bootstrapUV := shellQuote(pythonUVBootstrapDir + "/bin/uv")
+	bootstrapCreate := "printf '%s\\n' " + shellQuote("离线模式缺少 "+interpreter+" 和 uv；请先用在线安装创建该 Python 环境，或提供已存在的解释器") + " >&2; exit 1"
+	if allowBootstrap {
+		bootstrapCreate = "python3 -m venv " + shellQuote(pythonUVBootstrapDir) + " && " +
+			shellQuote(pythonUVBootstrapDir+"/bin/python") + " -m pip install --disable-pip-version-check uv==0.5.31 && " +
+			uvEnvironment + " " + bootstrapUV + " venv --seed --python " + shellQuote(pythonVersion) + " " + shellQuote(venvDir)
+	}
+	return "if command -v " + shellQuote(interpreter) + " >/dev/null 2>&1; then " + interpreter + " -m venv " + shellQuote(venvDir) +
+		"; elif command -v uv >/dev/null 2>&1; then " + uvCreate + "; else " + bootstrapCreate + "; fi"
+}
+
+func pythonVenvVersionCheck(pythonVersion string) string {
+	if pythonVersion == "" {
+		return "import sys"
+	}
+	parts := strings.Split(pythonVersion, ".")
+	return "import sys; assert sys.version_info[:2] == (" + parts[0] + ", " + parts[1] + "), sys.version"
+}
+
+func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *os.Root, mode string, packages, localPaths []string, targetValue, venvValue, pythonVersion string, timeoutSec int) (string, error) {
 	if task == nil || root == nil {
 		return "", fmt.Errorf("依赖安装需要有效的本地任务工作区")
 	}
-	targetDir, err := pythonDependencyTarget(targetValue)
-	if err != nil {
-		return "", err
-	}
 	if mode == "ssh" {
 		return "", fmt.Errorf("当前版本不支持 SSH 工作区的自主依赖安装，请在远程环境中手动安装，或切换到本地工作区后重试")
+	}
+	if strings.TrimSpace(targetValue) != "" && strings.TrimSpace(venvValue) != "" {
+		return "", fmt.Errorf("targetDir 与 venvDir 互斥：新任务请使用 venvDir，targetDir 仅用于兼容旧 PYTHONPATH 环境")
+	}
+	legacyTarget := strings.TrimSpace(targetValue) != "" && strings.TrimSpace(venvValue) == ""
+	if !validPythonVersion(pythonVersion) {
+		return "", fmt.Errorf("pythonVersion 必须为空或 3.x 次版本，例如 3.10、3.11、3.12")
+	}
+	if legacyTarget && pythonVersion != "" {
+		return "", fmt.Errorf("pythonVersion 只支持 venvDir 模式，不能用于旧 targetDir")
+	}
+	if timeoutSec == 0 {
+		timeoutSec = 900
+	}
+	if timeoutSec < 60 || timeoutSec > maxPythonDependencyTimeout {
+		return "", fmt.Errorf("timeoutSec 必须在 60-%d 秒之间", maxPythonDependencyTimeout)
+	}
+	var targetDir, venvDir string
+	var err error
+	if legacyTarget {
+		targetDir, err = pythonDependencyTarget(targetValue)
+	} else {
+		venvDir, err = pythonVenvTarget(venvValue)
+	}
+	if err != nil {
+		return "", err
 	}
 	online := len(packages) > 0
 	if online == (len(localPaths) > 0) {
@@ -252,14 +352,26 @@ func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *o
 	for _, arg := range args {
 		quoted = append(quoted, shellQuote(arg))
 	}
-	command := "python3 -m pip install --disable-pip-version-check --target " + shellQuote(targetDir)
+	var command string
+	if legacyTarget {
+		command = "python3 -m pip install --disable-pip-version-check --target " + shellQuote(targetDir)
+	} else {
+		pythonExecutable := venvDir + "/bin/python"
+		// approvedShell prepends the previous task dependency environment. Do
+		// not let a legacy --target directory leak into a new isolated venv.
+		command = "export PYTHONPATH= VIRTUAL_ENV=; if [ ! -x " + shellQuote(pythonExecutable) + " ]; then " + pythonVenvCreateCommand(venvDir, pythonVersion, online) + "; fi && " +
+			shellQuote(pythonExecutable) + " -c " + shellQuote(pythonVenvVersionCheck(pythonVersion)) + " && " +
+			shellQuote(pythonExecutable) + " -m pip install --disable-pip-version-check"
+	}
 	if !online {
 		command += " --no-index"
 	}
 	command += " " + strings.Join(quoted, " ")
 	ctx = context.WithValue(ctx, pythonDependencyApprovalKey{}, &pythonDependencyApproval{
-		Packages: packages, LocalPaths: localPaths, TargetDir: targetDir, Online: online,
+		Packages: packages, LocalPaths: localPaths, TargetDir: targetDir, VenvDir: venvDir,
+		PythonVersion: pythonVersion, TimeoutSec: timeoutSec, Online: online,
 	})
+	ctx = context.WithValue(ctx, pythonDependencyTimeoutKey{}, timeoutSec)
 	if online {
 		ctx = context.WithValue(ctx, pythonDependencyNetworkKey{}, true)
 	}
@@ -268,13 +380,26 @@ func (a *App) installPythonDependencies(ctx context.Context, task *Task, root *o
 		return result, nil
 	}
 	a.mu.Lock()
-	task.PythonDependencyDir = targetDir
+	if legacyTarget {
+		task.PythonDependencyDir = targetDir
+		task.PythonVenvDir = ""
+	} else {
+		task.PythonVenvDir = venvDir
+		task.PythonDependencyDir = ""
+	}
 	a.mu.Unlock()
 	modeLabel := "离线本地包"
 	if online {
 		modeLabel = "在线软件源"
 	}
-	return result + fmt.Sprintf("\n\nPython 依赖安装完成（%s）。隔离目录：%s；后续普通本地 Python 命令会自动通过 PYTHONPATH 加载，无需修改 Dockerfile。", modeLabel, targetDir), nil
+	if legacyTarget {
+		return result + fmt.Sprintf("\n\nPython 依赖安装完成（%s）。兼容隔离目录：%s；后续普通本地 Python 命令通过 PYTHONPATH 加载，无需修改 Dockerfile。", modeLabel, targetDir), nil
+	}
+	versionLabel := pythonVersion
+	if versionLabel == "" {
+		versionLabel = "当前默认 Python"
+	}
+	return result + fmt.Sprintf("\n\nPython 依赖安装完成（%s）。任务级虚拟环境：%s；解释器：%s。后续普通 python3/python 命令会自动使用该 venv，依赖、受管解释器和缓存均位于工作区挂载目录，不改系统 Python 或 Docker 镜像。请立即用实际导入/版本命令验证后再继续原任务。", modeLabel, venvDir, versionLabel), nil
 }
 
 func pythonDependencyNetworkFailure(output string) bool {
@@ -308,4 +433,31 @@ func (a *App) taskPythonDependencyPath(task *Task, workspaceDir string) string {
 		target = pythonDependencyDir
 	}
 	return filepath.Join(workspaceDir, filepath.FromSlash(target))
+}
+
+func (a *App) taskPythonVenvDir(task *Task) string {
+	if task == nil {
+		return ""
+	}
+	a.mu.Lock()
+	value := task.PythonVenvDir
+	a.mu.Unlock()
+	if value == "" {
+		return ""
+	}
+	target, err := pythonVenvTarget(value)
+	if err != nil {
+		return ""
+	}
+	return target
+}
+
+func (a *App) taskPythonShellPrefix(task *Task, workspaceDir string, pinned bool) string {
+	if !pinned {
+		if venvDir := a.taskPythonVenvDir(task); venvDir != "" {
+			venvPath := filepath.Join(workspaceDir, filepath.FromSlash(venvDir))
+			return "export PYTHONPATH= PATH=" + shellQuote(filepath.Join(venvPath, "bin")) + ":$PATH VIRTUAL_ENV=" + shellQuote(venvPath) + "; "
+		}
+	}
+	return "export PYTHONPATH=" + shellQuote(a.taskPythonDependencyPath(task, workspaceDir)) + "; "
 }

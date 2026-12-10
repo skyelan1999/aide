@@ -10,7 +10,12 @@ import (
 	"path/filepath"
 )
 
-const childFlag = "--aide-sandbox-child-v1"
+const (
+	childFlag = "--aide-sandbox-child-v1"
+	// MaxCommandMemoryMiB bounds the explicitly requested sampled RSS budget.
+	// The container/host cgroup remains the outer hard memory limit.
+	MaxCommandMemoryMiB = 4864
+)
 
 type policy struct {
 	Mode           string

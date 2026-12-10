@@ -191,6 +191,7 @@ type Task struct {
 	UndoneAt            string                        `json:"undoneAt,omitempty"`
 	NetworkAccess       string                        `json:"networkAccess,omitempty"`
 	PythonDependencyDir string                        `json:"pythonDependencyDir,omitempty"`
+	PythonVenvDir       string                        `json:"pythonVenvDir,omitempty"`
 	ExecutionEvidence   *TaskEvidence                 `json:"executionEvidence,omitempty"`
 	DiagnosticTraceID   string                        `json:"diagnosticTraceId,omitempty"`
 	Environments        *ExecutionEnvironmentProgress `json:"environments,omitempty"`
@@ -380,8 +381,9 @@ var builtinTools = append(append(append([]any{
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_add_comment", "description": "给 .docx 精确选中的 quote 原文添加原生 Word 批注；支持本地/SSH 工作区及已授权引用；写入需要 RW。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}, "quote": map[string]any{"type": "string", "description": "文档中已存在的原文片段"}, "text": map[string]any{"type": "string", "description": "批注内容"}, "author": map[string]any{"type": "string", "description": "可选，默认 aide"}, "anchorIndex": map[string]any{"type": "integer", "description": "可选：quote 第几次出现（0 起始），默认 0"}}, "required": []string{"path", "quote", "text"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_resolve_comment", "description": "把 .docx 的原生批注标记为已解决（Word 2016+ commentsExtended 格式）。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}, "id": map[string]any{"type": "string", "description": "批注 id（docx_list_comments 返回的 id）"}}, "required": []string{"path", "id"}}}},
 	writeFileTool,
-	map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Execute a shell command in the sandbox. Read-only commands run immediately; commands that may write files, change external state, or use the network pause for explicit user confirmation.", "parameters": map[string]any{"type": "object", "properties": map[string]any{approvalPurposeField: approvalPurposeSchema(), "command": map[string]any{"type": "string"}, "pythonRuntime": map[string]any{"type": "string", "enum": []string{"pinned"}, "description": "For local assisted approval, run a single previously applied Python entry with the operator's verified pure-Python dependency archive. Use command 'python3 -I -B relative/script.py args'. Disables site startup, project imports and user packages. Fails if no runtime is provisioned."}, "memoryMiB": map[string]any{"type": "integer", "minimum": 128, "maximum": 1536, "description": "Local Linux command RSS budget in MiB, default768. Sampled group/descendant monitor; not a hard cgroup limit. Over-budget commands fail for repair; split heavy CAD workloads rather than retrying unchanged."}}, "required": []string{"command"}}}},
-	map[string]any{"type": "function", "function": map[string]any{"name": "install_python_dependencies", "description": "安装当前本地工作区缺失的 Python 依赖。优先用于 ModuleNotFoundError 或缺少 pip 包，不要要求用户修改 Dockerfile。packages 在线安装 PyPI 包名/extras/版本约束；localPaths 离线安装用户已通过聊天附件上传到当前工作区的 .whl/.tar.gz/.zip 普通文件，必须使用附件返回的工作区相对路径，并同时提供全部传递依赖。两种参数互斥。默认安装到工作区 .cache/aide/python-deps；任务限定在子目录时，用 targetDir 指定该子目录下的 .cache/aide/python-deps，后续普通 Python 命令自动加载。在线下载失败时阅读网络/软件源原因，请用户上传适配当前 Python 版本与平台的安装包后用 localPaths 重试；不要反复执行相同命令。当前不支持 SSH 工作区。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "在线包规格，例如 [\"requests==2.32.3\", \"numpy>=2\"]；禁止 URL、选项和 Shell 表达式"}, "localPaths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "离线安装包的工作区相对路径，例如 [\".cache/aide/attachments/chat-xxx-demo.whl\"]"}, "targetDir": map[string]any{"type": "string", "description": "可选：工作区相对安装目录；必须是 .cache/aide/python-deps 或某个任务子目录下的 .cache/aide/python-deps，例如 satb-audio-transcription/.cache/aide/python-deps"}}}, "additionalProperties": false}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "description": "Execute a shell command in the sandbox. Read-only commands run immediately; commands that may write files, change external state, or use the network pause for explicit user confirmation.", "parameters": map[string]any{"type": "object", "properties": map[string]any{approvalPurposeField: approvalPurposeSchema(), "command": map[string]any{"type": "string"}, "pythonRuntime": map[string]any{"type": "string", "enum": []string{"pinned"}, "description": "For local assisted approval, run a single previously applied Python entry with the operator's verified pure-Python dependency archive. Use command 'python3 -I -B relative/script.py args'. Disables site startup, project imports and user packages. Fails if no runtime is provisioned."}, "memoryMiB": map[string]any{"type": "integer", "minimum": 128, "maximum": execsandbox.MaxCommandMemoryMiB, "description": "Local Linux command RSS budget in MiB, default 768, maximum 4864. Sampled group/descendant monitor, not a hard cgroup limit; the container/host cgroup remains the outer limit. Prefer splitting divisible work. For an indivisible model load, check available cgroup/host memory and explicitly raise this budget instead of bypassing the monitor."},
+		"timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": maxShellCommandTimeoutSec, "description": "Optional per-command timeout in seconds, maximum 7200. The run deadline and user cancellation still take precedence. Use for an indivisible long-running local workload with checkpointing; do not detach processes to evade the monitor."}}, "required": []string{"command"}}}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "install_python_dependencies", "description": "主动修复本地工作区的 Python 包、解释器版本或模型依赖缺失。遇到 ModuleNotFoundError、项目要求不同 Python 3.x、缺少 pip/torch/transformers 等时优先调用，不要把它直接作为任务阻塞，不要全局 pip install 或修改 Dockerfile。默认创建/复用工作区 .cache/aide/venv，后续普通 python3/python 自动进入该任务级环境；任务限定在子目录时传 venvDir=<子目录>/.cache/aide/venv。pythonVersion 可指定 3.10/3.11 等，缺少对应解释器时会在工作区受管目录自动引导 uv 和独立 Python，不写入镜像系统目录。packages 在线安装 PyPI 包名/extras/版本约束；localPaths 离线安装工作区内 .whl/.tar.gz/.zip 普通文件及全部传递依赖，二者互斥。旧 targetDir 仅用于兼容既有 PYTHONPATH 环境，不能与 venvDir 同用。安装后必须立即用实际 import、版本或最小运行验证，再继续原任务；失败时读取真实错误，网络恢复后重试或改用 localPaths，不要重复同一失败命令。当前不支持 SSH 工作区。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "在线包规格，例如 [\"sympy==1.14.0\", \"torch\", \"transformers\", \"accelerate\", \"pymupdf\"]；禁止 URL、选项和 Shell 表达式"}, "localPaths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 32, "description": "离线安装包的工作区相对路径，例如 [\".cache/aide/attachments/chat-xxx-demo.whl\"]"}, "venvDir": map[string]any{"type": "string", "description": "可选：.cache/aide/venv 或任务子目录下的同路径，例如 math-eval-grader/.cache/aide/venv；默认根工作区 venv"}, "pythonVersion": map[string]any{"type": "string", "description": "可选：仅 Python 3.x 次版本，例如 3.10；留空使用当前默认 Python，已有环境会复用"}, "targetDir": map[string]any{"type": "string", "description": "旧版兼容参数：.cache/aide/python-deps 或任务子目录下同路径；与 venvDir 互斥，新任务优先 venvDir"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 60, "maximum": 3600, "description": "安装超时秒数，默认 900；大型模型依赖可提高，最高 3600"}}}, "additionalProperties": false}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "spawn_subagent", "description": "Spawn a sub-agent for an independent subtask. Foreground subagents must be collected with collect_subagent before the parent task finishes. Set background=true only when the result is intentionally not required by the current task.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"task": map[string]any{"type": "string", "description": "The subtask instruction for the sub-agent"}, "agent": map[string]any{"type": "string", "description": "Optional configured agent name from the catalog"}, "profile": map[string]any{"type": "string", "description": "Optional profile id chosen by actual sampling parameters"}, "background": map[string]any{"type": "boolean", "description": "Default false. A background subagent does not block parent completion and its result must not be claimed as consumed."}}}, "required": []string{"task"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "collect_subagent", "description": "Collect a child sub-agent status, final response and error. Use after spawn_subagent. Set wait=true to wait up to timeoutSec; only terminal results are marked collected.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"sessionId": map[string]any{"type": "string"}, "wait": map[string]any{"type": "boolean"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": 300}}}, "required": []string{"sessionId"}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "read_skill", "description": "Read an operator-configured Skill by its catalog name. Skill instructions do not grant tool permissions.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}, "required": []string{"name"}}}},
@@ -3337,7 +3339,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return
 			}
 			now := time.Now()
-			if !force && reasoningBuffer.Len()-reasoningFlushed < 4096 && now.Sub(lastReasoningFlush) < 100*time.Millisecond {
+			if !force && reasoningBuffer.Len()-reasoningFlushed < 4608 && now.Sub(lastReasoningFlush) < 100*time.Millisecond {
 				return
 			}
 			snapshot := reasoningBuffer.String()
@@ -4347,12 +4349,15 @@ func hasShellWord(low, w string) bool {
 	isWord := func(c byte) bool {
 		return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 	}
+	isJoinedHyphen := func(i int) bool {
+		return i > 0 && i+1 < len(low) && low[i] == '-' && isWord(low[i-1]) && isWord(low[i+1])
+	}
 	for i := 0; i+n <= len(low); i++ {
 		if low[i:i+n] != w {
 			continue
 		}
-		leftOK := i == 0 || !isWord(low[i-1])
-		rightOK := i+n >= len(low) || !isWord(low[i+n])
+		leftOK := i == 0 || (!isWord(low[i-1]) && !isJoinedHyphen(i-1))
+		rightOK := i+n >= len(low) || (!isWord(low[i+n]) && !isJoinedHyphen(i+n))
 		if leftOK && rightOK {
 			return true
 		}
@@ -5813,7 +5818,14 @@ func (a *App) execShellCommand(parent context.Context, task *Task, command strin
 	if timeoutSec > 300 {
 		timeoutSec = 300
 	}
-	if err := shellSandboxPolicy(mode, shellPolicyCommand(parent, command), remoteMode, false); err != nil {
+	if override, ok := parent.Value(pythonDependencyTimeoutKey{}).(int); ok && override >= 60 && override <= maxPythonDependencyTimeout {
+		timeoutSec = override
+	}
+	if override, ok := shellTimeoutOverride(parent); ok {
+		timeoutSec = override
+	}
+	policyCommand := pythonDependencyPolicyCommand(parent, shellPolicyCommand(parent, command))
+	if err := shellSandboxPolicy(mode, policyCommand, remoteMode, false); err != nil {
 		return "", -1, err
 	}
 	stdin, hasStdin := shellInputFromContext(parent)
@@ -5873,7 +5885,8 @@ func (a *App) execShellCommand(parent context.Context, task *Task, command strin
 		}
 	}
 	// #61：命令体前加 cd 保护，确保嵌套 shell/脚本也以工程目录 B 为 CWD。
-	wrapped := "cd " + shellQuote(dir) + " 2>/dev/null; export PYTHONPATH=" + shellQuote(a.taskPythonDependencyPath(task, dir)) + "; " + command
+	_, pinnedPython := parent.Value(pinnedPythonRuntimeKey{}).(bool)
+	wrapped := "cd " + shellQuote(dir) + " 2>/dev/null; " + a.taskPythonShellPrefix(task, dir, pinnedPython) + command
 	// 命令 ctx 派生自 run ctx：用户点停止时立即取消；ShellTimeout 作为单条命令上限。
 	ctx, cancel := context.WithTimeout(parent, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
@@ -5969,13 +5982,13 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	switch {
 	case strings.Contains(hay, "command memory budget exceeded"):
 		causeTitle = "本次命令超过作业内存预算，进程已终止"
-		causeFix = "按零件或工序拆成更小批次，减少同时保留的几何实体，复用已生成文件；修改后再执行，并核对上一批输出的实际状态"
+		causeFix = "可拆分任务优先按零件或工序拆成更小批次并复用已生成文件；不可分割的模型加载等任务先核对容器/宿主可用内存，再用 run_shell 的 memoryMiB 显式提高本次预算（最高 4864），不得通过 setsid 等方式绕过资源监控；修改后重试并核对输出"
 	case strings.Contains(lowCmd, "apt-get") || strings.Contains(lowCmd, "apt ") || strings.Contains(lowCmd, "dpkg") || strings.Contains(lowCmd, "sudo"):
 		causeTitle = "容器内无 root 权限，无法用 apt/sudo 安装系统包"
 		causeFix = "不要重复 apt-get install / sudo。需要系统库时告知用户在镜像里预装；Python 能力优先用容器已装的包（如 ezdxf），pip 全局安装通常也无写权限"
 	case strings.Contains(lowCmd, "pip install") && pythonDependencyNetworkFailure(hay):
 		causeTitle = "Python 依赖下载失败：网络、代理或软件源不可达"
-		causeFix = "不要重复相同安装命令。保留上方原始网络错误；请用户通过聊天附件上传适配当前 Python 版本和平台的 .whl/.tar.gz/.zip 及全部传递依赖，然后调用 install_python_dependencies，把附件相对路径放入 localPaths 离线安装"
+		causeFix = "保留上方原始网络错误，先检查 DNS、代理、证书和软件源是否恢复；恢复后用 install_python_dependencies 重试。只有确实无法在线安装时，才请用户上传适配当前 Python 版本和平台的 .whl/.tar.gz/.zip 及全部传递依赖，再用 localPaths 离线安装。不要重复同一失败命令"
 	case strings.Contains(lowCmd, "pip install") && strings.Contains(lowCmd, "--no-index") && strings.Contains(hay, "no matching distribution"):
 		causeTitle = "离线依赖包不完整，或安装包与当前 Python 版本/平台不匹配"
 		causeFix = "根据上方缺失包名补齐其传递依赖，并核对 wheel 的 Python ABI 与操作系统/CPU 架构；让用户通过聊天附件补传后，用 install_python_dependencies 的 localPaths 一次性提供全部安装包"
@@ -5984,13 +5997,13 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 		causeFix = "上传安装包不能解决 pip 本身缺失；请改用带 pip 的 Aide 运行镜像，不要宣称依赖已经安装"
 	case strings.Contains(lowCmd, "pip install"):
 		causeTitle = "pip 安装失败（权限、包版本或运行环境限制）"
-		causeFix = "使用 install_python_dependencies 安装到工作区隔离目录；在线包放 packages，本地上传包放 localPaths。不要全局 pip install，也不要要求用户修改 Dockerfile 后重建镜像"
+		causeFix = "使用 install_python_dependencies 创建或复用任务级 venv；在线包放 packages，本地上传包放 localPaths，项目要求不同解释器时设置 pythonVersion。安装后立即 import/运行验证；不要全局 pip install，也不要要求用户修改 Dockerfile 后重建镜像"
 	case strings.Contains(hay, "权限策略拦截") || strings.Contains(hay, "沙箱模式 read-only"):
 		causeTitle = "被沙箱权限策略拦截（破坏性/写操作在当前模式被禁止）"
 		causeFix = "该命令需要你手动在终端运行，或切换到 danger-full-access 模式后重试"
 	case strings.Contains(hay, "超时") || strings.Contains(hay, "context deadline exceeded"):
 		causeTitle = "命令执行超时被终止"
-		causeFix = "简化命令（去掉全量构建/测试/下载），或在设置里调大 ShellTimeout 后重试"
+		causeFix = "可拆分任务先简化或分批；不可分割且已有 checkpoint 的长任务可用 run_shell 的 timeoutSec 显式延长本次受管执行（最高 7200 秒），任务总截止时间和取消仍然生效，不得通过后台脱离绕过超时"
 	case strings.Contains(hay, "command not found"):
 		causeTitle = "命令不存在或不在 PATH 中"
 		causeFix = "检查命令拼写；确认工具已安装（容器内 PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin）；必要时用绝对路径"
@@ -6586,6 +6599,10 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		if err != nil {
 			return failure(err.Error())
 		}
+		resourceCtx, err = shellTimeoutContext(resourceCtx, args["timeoutSec"])
+		if err != nil {
+			return failure(err.Error())
+		}
 		if value, exists := args["pythonRuntime"]; exists {
 			if value != "pinned" {
 				return failure("unsupported Python runtime")
@@ -6606,7 +6623,18 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		if err != nil {
 			return failure(err.Error())
 		}
-		result, err := a.installPythonDependencies(ctx, task, wsRoot, mode, packages, localPaths, str("targetDir"))
+		timeoutSec := 0
+		if rawTimeout, exists := args["timeoutSec"]; exists {
+			value, ok := rawTimeout.(float64)
+			if !ok {
+				return failure("timeoutSec 必须是整数秒数")
+			}
+			timeoutSec = int(value)
+			if float64(timeoutSec) != value {
+				return failure("timeoutSec 必须是整数秒数")
+			}
+		}
+		result, err := a.installPythonDependencies(ctx, task, wsRoot, mode, packages, localPaths, str("targetDir"), str("venvDir"), str("pythonVersion"), timeoutSec)
 		if err != nil {
 			return failure(err.Error())
 		}
@@ -7482,7 +7510,7 @@ func (a *App) compactSessionForContext(ctx context.Context, sessionID string, cf
 	}
 	a.compactingSessions[sessionID] = true
 	// Leave headroom for the new prompt, system/tool schemas, compacted summary,
-	// and estimation error. A 4096-token allowance was too tight for a 16k
+	// and estimation error. A 4608-token allowance was too tight for a 16k
 	// window with an 8192-token output reserve: the first compacted retry could
 	// still exceed the limit by a few tokens even with old history available.
 	keepBudget := a.modelWindow(cfg.Model) - outputReserve - 6144

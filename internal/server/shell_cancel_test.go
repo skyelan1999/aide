@@ -42,8 +42,31 @@ func TestExecShellCommandCancellable(t *testing.T) {
 }
 
 // TestExecShellCommandStillHonorsTimeout 未取消时，ShellTimeout 仍然作为单命令上限生效。
+func TestExecShellCommandHonorsTimeoutOverride(t *testing.T) {
+	a := testApp(t)
+	a.mu.Lock()
+	a.settings.SandboxMode = "danger-full-access"
+	a.settings.ShellTimeout = 60
+	a.mu.Unlock()
+	ctx, err := shellTimeoutContext(context.Background(), float64(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, _, err = a.execShellCommand(ctx, nil, "sleep 30")
+	if err == nil || !strings.Contains(err.Error(), "超过 1 秒") {
+		t.Fatalf("timeout override not honored: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("timeout override took too long: %v", elapsed)
+	}
+}
+
 func TestExecShellCommandStillHonorsTimeout(t *testing.T) {
 	a := testApp(t)
+	a.mu.Lock()
+	a.settings.SandboxMode = "danger-full-access"
+	a.mu.Unlock()
 	start := time.Now()
 	// ShellTimeout 默认 60s，这里用一条正常快速命令确认链路正常返回。
 	_, code, err := a.execShellCommand(context.Background(), nil, "echo hello-aide")

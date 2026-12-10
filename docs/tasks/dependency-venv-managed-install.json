@@ -1,0 +1,86 @@
+{
+  "id": "dependency-venv-managed-install",
+  "request": "网络畅通时，Aide 遇到不同依赖应主动安装和部署；推荐任务级 venv，避免所有依赖全局装入 Aide Docker，并用 math-eval-grader 的真实阻塞验收。",
+  "baseline": "7145dac2906717988100ea35589a76d85dba8498",
+  "initial_status": "## main...origin/main，工作区干净。",
+  "acceptance": [
+    "install_python_dependencies 默认在工作区 venv 安装，任务子目录可指定独立 venvDir；后续普通 python3/python 自动使用该环境，不修改镜像或系统 Python。",
+    "可选 pythonVersion 能按需在受管工作区目录引导 uv 和独立 Python；解释器、uv、缓存与依赖均不写入 Aide 系统目录。",
+    "现有 targetDir + PYTHONPATH、在线 packages、离线 localPaths、路径校验、审批和普通 Shell 网络策略保持兼容。",
+    "模型遇到 ModuleNotFoundError、Python 版本或模型依赖缺失时优先使用专用工具自救并验证，不把可安装依赖直接当作最终阻塞。",
+    "fakeowner 工作区可读取、写入和执行任务文件；兼容路径明确报告文件沙箱降级，保留服务端路径策略、审批和 seccomp 网络隔离。",
+    "聚焦测试、真实挂载执行、标准 quick、源码构建部署和第五题原生续作有实际证据；未执行项如实记录。"
+  ],
+  "scope": [
+    "internal/server/python_dependencies.go",
+    "internal/server/python_dependencies_test.go",
+    "internal/server/workflow.go",
+    "internal/server/file_apply_followup.go",
+    "internal/server/file_apply_followup_test.go",
+    "internal/server/harness_runtime.go",
+    "internal/server/model_led_agent.go",
+    "internal/server/tools_test.go",
+    "internal/execsandbox/sandbox_linux.go",
+    "internal/execsandbox/sandbox_linux_test.go",
+    "internal/execsandbox/sandbox_other.go",
+    "internal/server/sandbox_policy.go",
+    "docs/architecture.md",
+    "docs/tasks/dependency-venv-managed-install.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "第五题实际缺少 Python 3.10、模型依赖和可执行的工作区环境。用户明确授权修改 Aide 本体，网络当前可用，依赖应落在任务工作区而非镜像全局环境。",
+      "evidence": [
+        "任务 venv 已真实安装 Python 3.10.16、torch 2.3.1、transformers 4.44.2 等，约 3.4 GB。",
+        "真实挂载类型为 fakeowner；旧 Landlock 路径连文件读取、写入、脚本和 ELF 执行都拒绝。",
+        "只移除 EXECUTE 处理位的已部署版本仍失败，unshare 与 bwrap 后备不可用。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "venvDir 与旧 targetDir 互斥；默认 .cache/aide/venv，支持受管 Python/uv、安装成功状态、续接环境继承和专用网络例外。fakeowner 上跳过 Landlock，保留服务端路径检查、命令审批、NO_NEW_PRIVS 和可选 seccomp 网络隔离，并明确报告降级；普通文件系统继续完整 Landlock。",
+      "evidence": [
+        "降级环境报告 AIDE_SANDBOX=degraded-fakeowner、AIDE_FILESYSTEM_SANDBOX=disabled；配置报告 filesystemEnforced=false。",
+        "真正 eval/exec 仍被拦截，math-eval-grader 合法路径放行。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已实现任务 venv、受管解释器、依赖自救提示、续接继承、连字符路径修复和 fakeowner 整体降级及配置报告。",
+      "evidence": [
+        "PR_SET_NO_NEW_PRIVS 在 Landlock RESTRICT_SELF 前设置，普通沙箱回归已验证启动顺序。",
+        "本轮没有 commit、push 或公开 Release。"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "沙箱全包、依赖/续接/Shell 聚焦测试及真实 fakeowner 新测试二进制已通过；标准 quick、源码部署和第五题完整验收待完成。",
+      "evidence": [
+        "go test -mod=vendor ./internal/execsandbox：pass。",
+        "服务端精确聚焦测试集：pass，含 FileApplyFollowupStartsAfterManualApply。",
+        "真实挂载 TestFakeOwnerWorkspaceExecution：pass，覆盖 grader.py 读取、sandbox-probe.sh 执行、降级环境标记和禁网 socket 拒绝。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "架构文档已记录 venv、续接、连字符路径以及 fakeowner 整体降级与真实安全边界。",
+      "evidence": [
+        "docs/architecture.md 与当前实现一致，不再声称只移除 EXECUTE 足够。"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "待最终核对工作区，不删除用户任务 venv、受管解释器、缓存或第五题文件。",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅授权源码构建、本地部署和原生验收；提交、push 与公开 Release 未由本轮请求授权。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "本轮允许修改 Aide、构建和本地部署；不允许从依赖修复请求推导提交、push 或公开 Release。",
+  "rollback": "如需回滚，恢复上述范围内文件；保留用户工作区既有 venv、解释器、缓存和依赖，不做删除。",
+  "handoff": "目标是由 Aide 自主完成依赖安装和环境续作，而不是主 agent 直接完成第五题。"
+}

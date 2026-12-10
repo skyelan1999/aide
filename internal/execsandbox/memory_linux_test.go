@@ -126,6 +126,21 @@ func TestRunBoundedReportsExitAndCancellation(t *testing.T) {
 	}
 }
 
+func TestRunBoundedAcceptsExplicitRaisedBudget(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "printf raised")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	if err := RunBounded(cmd, MaxCommandMemoryMiB); err != nil || output.String() != "raised" {
+		t.Fatalf("raised budget rejected: %v %s", err, output.String())
+	}
+	cmd = exec.Command("/bin/sh", "-c", "true")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := RunBounded(cmd, MaxCommandMemoryMiB+1); err == nil {
+		t.Fatal("budget above supported maximum accepted")
+	}
+}
+
 func TestProcessMemoryStatWithParentheses(t *testing.T) {
 	fields := []string{"S", "41", "42", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "12"}
 	row, err := parseProcessMemory(43, "43 (name with ) spaces) "+strings.Join(fields, " "))
