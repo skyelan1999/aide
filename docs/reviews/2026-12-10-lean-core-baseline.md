@@ -118,3 +118,20 @@ Go 文件数比改动前多 15 个，`server.go` 行数比改动前少 348 行�
 干净 HEAD 上同样失败、因此判定为环境问题而非本次改动引入：`TestOffice*`（镜像缺 python3/openpyxl）、`TestReferenceRelay*`（缺 tar/gzip 与 relay 依赖）、`TestRemoteWorkspaceDispatch`、`TestSFTPRelayActualSSH`（缺 sshd）。`TestFileApplyFollowupReadsSavedBytesAndAutoAppliesUnderFullAuto` 在 HEAD 失败、在工作区通过，原因是工作区里该文件的未提交改动。
 
 结论：文件级拆分未引入可观测回归；剩余失败全部可在干净 HEAD 复现。
+
+---
+
+## 四、运行效率抽样（容器内 benchmark，10 核）
+
+`go test -bench` 采样，用于判断 P0-4 剩余项值不值得动。
+
+| 基准 | 结果 | 解读 |
+| --- | --- | --- |
+| 会话启动校验：完整类型化解码 | 6.35 ms/个，181 MB/s | 全量解码是慢路径 |
+| 会话启动校验：哈希复用 | 0.42 ms/个，2.7 GB/s | 增量路径已存在，启动不该走全量解码 |
+| 知识发现：1,000 文件 | 1.54 ms | 线性 |
+| 知识发现：10,000 文件 | 41 ms | 线性 |
+| 知识发现：19,000 文件 | 146 ms | 线性，无超线性退化 |
+| 历史分页 | 0.17 ms | 可忽略 |
+
+结论：会话与知识两条 I/O 路径都已是线性且带增量分支，继续压 micro-benchmark 收益有限；P0-4 剩下真正有量级的是压缩批次的串行模型调用，但它属于"上下文压缩"保护面，需要真实长会话压测后再动，不能凭基准盲改。
