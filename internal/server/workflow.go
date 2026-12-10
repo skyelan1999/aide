@@ -106,12 +106,35 @@ func (c *semanticSearchBatchCache) search(a *App, query string, wsRoot *os.Root)
 	return rankSemanticSearch(query, "", c.sourceName, c.docs)
 }
 
+// parallelReadOnlyToolArgs lists the tools whose handlers only observe the
+// local workspace. A tool joins the concurrent surface by registering its
+// argument contract here; absence keeps a call on the serial path, so new
+// tools are serial until someone deliberately proves them side-effect free.
+var parallelReadOnlyToolArgs = map[string]func(map[string]any) bool{
+	"list_files":      func(map[string]any) bool { return true },
+	"read_file":       func(map[string]any) bool { return true },
+	"search_text":     func(map[string]any) bool { return true },
+	"docx_structure":  validParallelDocxPath,
+	"semantic_search": validParallelSemanticQuery,
+}
+
+func validParallelDocxPath(args map[string]any) bool {
+	p, _ := args["path"].(string)
+	return safePath(p) == nil && strings.EqualFold(path.Ext(p), ".docx")
+}
+
+func validParallelSemanticQuery(args map[string]any) bool {
+	query, _ := args["query"].(string)
+	return strings.TrimSpace(query) != ""
+}
+
 func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
 	if task == nil || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls || task.WorkspaceMode != "local" {
 		return false
 	}
 	for _, call := range calls {
-		if call.Function.Name != "list_files" && call.Function.Name != "read_file" && call.Function.Name != "docx_structure" && call.Function.Name != "semantic_search" {
+		validate, readOnly := parallelReadOnlyToolArgs[call.Function.Name]
+		if !readOnly {
 			return false
 		}
 		var args map[string]any
@@ -121,17 +144,8 @@ func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
 		if source, _ := args["source"].(string); strings.TrimSpace(source) != "" {
 			return false
 		}
-		if call.Function.Name == "semantic_search" {
-			query, _ := args["query"].(string)
-			if strings.TrimSpace(query) == "" {
-				return false
-			}
-		}
-		if call.Function.Name == "docx_structure" {
-			p, _ := args["path"].(string)
-			if safePath(p) != nil || !strings.EqualFold(path.Ext(p), ".docx") {
-				return false
-			}
+		if !validate(args) {
+			return false
 		}
 	}
 	for _, hook := range taskHarnessConfig(task).Hooks {

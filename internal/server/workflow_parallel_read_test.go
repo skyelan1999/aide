@@ -42,6 +42,13 @@ func TestParallelReadOnlyToolBatchEligibility(t *testing.T) {
 	if !parallelReadOnlyToolBatchEligible(task, semanticBatch) {
 		t.Fatal("independent local semantic queries should be eligible")
 	}
+	textBatch := []ToolCall{
+		readToolCall("text-a", "search_text", `{"query":"approval","path":"internal/server"}`),
+		readToolCall("text-b", "search_text", `{"query":"recovery","path":"docs"}`),
+	}
+	if !parallelReadOnlyToolBatchEligible(task, textBatch) {
+		t.Fatal("independent local text searches should be eligible")
+	}
 	for name, calls := range map[string][]ToolCall{
 		"single":               {readBatch[0]},
 		"mutation":             {readBatch[0], readToolCall("w", "write_file", `{}`)},
@@ -51,6 +58,7 @@ func TestParallelReadOnlyToolBatchEligibility(t *testing.T) {
 		"non-DOCX structure":   {docxBatch[0], readToolCall("txt", "docx_structure", `{"path":"notes.txt"}`)},
 		"comment operation":    {docxBatch[0], readToolCall("comments", "docx_list_comments", `{"path":"docs/a.docx"}`)},
 		"empty semantic query": {semanticBatch[0], readToolCall("empty", "semantic_search", `{"query":" "}`)},
+		"unregistered read":    {readBatch[0], readToolCall("memory", "read_memory", `{}`)},
 	} {
 		if parallelReadOnlyToolBatchEligible(task, calls) {
 			t.Fatalf("%s batch must stay serial", name)
