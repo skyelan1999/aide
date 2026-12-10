@@ -4420,10 +4420,7 @@ func (a *App) searchText(root *os.Root, query, requestedPath string) string {
 	var result strings.Builder
 	results, totalBytes := 0, int64(0)
 	searchFile := func(name string) error {
-		ext := strings.ToLower(path.Ext(name))
-		switch ext {
-		case ".txt", ".md", ".go", ".js", ".py", ".json", ".html", ".css":
-		default:
+		if !searchableTextFile(name) {
 			return nil
 		}
 		f, err := root.Open(name)
@@ -4437,7 +4434,7 @@ func (a *App) searchText(root *os.Root, query, requestedPath string) string {
 			text := scanner.Text()
 			totalBytes += int64(len(text))
 			if totalBytes > 64<<20 {
-				return errors.New("搜索内容超过 64 MiB 安全上限")
+				return errSearchTextBudget
 			}
 			if strings.Contains(strings.ToLower(text), wanted) {
 				fmt.Fprintf(&result, "%s:%d:%s\n", name, line, text)
@@ -4450,16 +4447,30 @@ func (a *App) searchText(root *os.Root, query, requestedPath string) string {
 		return scanner.Err()
 	}
 	if !info.IsDir() {
+		if !searchableTextFile(rel) {
+			return "该文件类型不在文本搜索范围: " + path.Ext(rel)
+		}
 		err = searchFile(rel)
 	} else {
 		err = fs.WalkDir(root.FS(), rel, func(name string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
-				return walkErr
+				// 单个子目录不可读时只跳过该分支，不让整次搜索失败。
+				if name == rel {
+					return walkErr
+				}
+				return nil
 			}
 			if entry.IsDir() || entry.Type()&fs.ModeSymlink != 0 {
 				return nil
 			}
-			return searchFile(name)
+			if err := searchFile(name); err != nil {
+				if errors.Is(err, fs.SkipAll) || errors.Is(err, errSearchTextBudget) {
+					return err
+				}
+				// 单个文件不可读或扫描失败时跳过，其余文件继续搜。
+				return nil
+			}
+			return nil
 		})
 	}
 	if err != nil && !errors.Is(err, fs.SkipAll) {
@@ -4471,8 +4482,49 @@ func (a *App) searchText(root *os.Root, query, requestedPath string) string {
 	return result.String()
 }
 
-// webSearch 在线搜索（DuckDuckGo HTML 爬取，限流时 fallback SearXNG 公共 JSON 实例）。
-// 端点由环境变量 AIDE_WEBSEARCH_URL（SearXNG 兼容 JSON 端点）配置；未配置（离线/空气 gap
+// errSearchTextBudget 表示累计扫描量触及 64 MiB 安全上限。它属于整次搜索的硬停，
+// 与单个文件不可读不同，必须向上返回而不是被跳过。
+var errSearchTextBudget = errors.New("搜索内容超过 64 MiB 安全上限")
+
+// searchTextFileExtensions 是 search_text 按文本读取的扩展名集合。只列纯文本/源码/配置，
+// 二进制与富文档（pdf、docx、图片、压缩包、字体）继续交给专门工具，避免把二进制当文本扫。
+var searchTextFileExtensions = map[string]bool{
+	".txt": true, ".md": true, ".markdown": true, ".mdx": true, ".rst": true, ".adoc": true,
+	".org": true, ".tex": true, ".csv": true, ".tsv": true,
+	".go": true, ".mod": true, ".sum": true, ".js": true, ".mjs": true, ".cjs": true,
+	".jsx": true, ".ts": true, ".tsx": true, ".vue": true, ".svelte": true,
+	".py": true, ".pyi": true, ".rb": true, ".php": true, ".java": true, ".kt": true,
+	".kts": true, ".scala": true, ".groovy": true, ".gradle": true,
+	".c": true, ".h": true, ".cc": true, ".cpp": true, ".cxx": true, ".hpp": true, ".hh": true,
+	".m": true, ".mm": true, ".cs": true, ".rs": true, ".swift": true, ".dart": true,
+	".lua": true, ".pl": true, ".pm": true, ".r": true, ".jl": true,
+	".sql": true, ".proto": true, ".graphql": true, ".gql": true,
+	".sh": true, ".bash": true, ".zsh": true, ".fish": true, ".ps1": true, ".bat": true, ".cmd": true,
+	".yaml": true, ".yml": true, ".toml": true, ".ini": true, ".cfg": true, ".conf": true,
+	".properties": true, ".xml": true, ".html": true, ".htm": true,
+	".css": true, ".scss": true, ".sass": true, ".less": true,
+	".json": true, ".jsonc": true, ".json5": true, ".svg": true,
+}
+
+// searchTextFileBasenames 覆盖没有扩展名但属于文本的常见工程文件。含密钥的
+// .env、.npmrc 之类不列入默认搜索范围，需要时用 read_file 明确读取。
+var searchTextFileBasenames = map[string]bool{
+	"makefile": true, "gnumakefile": true, "dockerfile": true, "containerfile": true,
+	"license": true, "readme": true, "changelog": true, "authors": true,
+	"go.mod": true, "go.sum": true, "go.work": true,
+	".gitignore": true, ".gitattributes": true, ".dockerignore": true,
+	".editorconfig": true, ".nvmrc": true,
+}
+
+func searchableTextFile(name string) bool {
+	base := strings.ToLower(path.Base(name))
+	if searchTextFileBasenames[base] {
+		return true
+	}
+	return searchTextFileExtensions[strings.ToLower(path.Ext(base))]
+}
+
+// webSearch 在线搜索（DuckDuckGo HTML 爬取，限流时 fallback SearXNG 公共 JSON 实例）。// 端点由环境变量 AIDE_WEBSEARCH_URL（SearXNG 兼容 JSON 端点）配置；未配置（离线/空气 gap
 // 部署）时优雅降级：不发起任何外联，提示改用本地 search_text，不崩溃。配置后保持原有搜索行为。
 func (a *App) webSearch(query string) string {
 	if strings.TrimSpace(query) == "" {

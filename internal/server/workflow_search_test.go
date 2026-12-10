@@ -59,3 +59,54 @@ func TestTaskMemoryRejectsDifferentWorkspace(t *testing.T) {
 		t.Fatalf("stale task memory write was not rejected: %q", got)
 	}
 }
+
+func TestSearchTextCoversSourceAndConfigFiles(t *testing.T) {
+	workspace := t.TempDir()
+	files := map[string]string{
+		"app.ts":               "const approvalPolicy = 1\n",
+		"config/settings.yaml": "approvalPolicy: strict\n",
+		"scripts/build.sh":     "approvalPolicy=1\n",
+		"Dockerfile":           "RUN approvalPolicy\n",
+		"image.png":            "approvalPolicy",
+	}
+	for name, content := range files {
+		full := filepath.Join(workspace, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	a := &App{}
+	got := a.searchText(root, "approvalPolicy", ".")
+	for _, want := range []string{"app.ts:1:", "settings.yaml:1:", "build.sh:1:", "Dockerfile:1:"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected %q in search output, got %q", want, got)
+		}
+	}
+	if strings.Contains(got, "image.png:") {
+		t.Fatalf("binary file was scanned as text: %q", got)
+	}
+}
+
+func TestSearchTextRejectsNonTextFileTarget(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "photo.png"), []byte("marker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	a := &App{}
+	if got := a.searchText(root, "marker", "photo.png"); !strings.Contains(got, "不在文本搜索范围") {
+		t.Fatalf("expected explicit non-text rejection, got %q", got)
+	}
+}
