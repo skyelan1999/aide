@@ -61,12 +61,16 @@ func Tokenize(s string) []string {
 	}
 	for _, r := range s {
 		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			flushHan()
-			buf = append(buf, r)
+		// Han must be checked before the generic letter branch: Han runes are
+		// letters too, and letting them fall into buf would emit one token per
+		// whitespace-delimited phrase instead of the documented single
+		// characters plus bigrams.
 		case unicode.Is(unicode.Han, r):
 			flushWord()
 			hanRun = append(hanRun, r)
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			flushHan()
+			buf = append(buf, r)
 		default:
 			flushWord()
 			flushHan()

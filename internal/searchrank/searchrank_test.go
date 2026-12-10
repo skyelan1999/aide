@@ -11,7 +11,7 @@ func TestTokenizeSplitsLatinAndHan(t *testing.T) {
 	for _, token := range tokens {
 		got[token] = true
 	}
-	for _, want := range []string{"hello", "world", "test", "世界"} {
+	for _, want := range []string{"hello", "world", "test", "世", "界", "世界"} {
 		if !got[want] {
 			t.Fatalf("missing token %q in %v", want, tokens)
 		}
@@ -54,5 +54,18 @@ func TestRankEmptyAndUnmatchedMessages(t *testing.T) {
 	}
 	if out := Rank("的", "", "", docs); !strings.Contains(out, "查询未提取到有效词元") {
 		t.Fatalf("empty-token message changed: %q", out)
+	}
+}
+
+func TestRankMatchesChineseSubstringViaBigrams(t *testing.T) {
+	text := "审批策略需要复核"
+	tf := map[string]float64{}
+	for _, token := range Tokenize(text) {
+		tf[token]++
+	}
+	docs := []Doc{{Path: "policy.md", Start: 1, End: 1, Text: text, TF: tf}}
+	out := Rank("审批", "", "", docs)
+	if !strings.Contains(out, "policy.md") {
+		t.Fatalf("chinese substring query should hit via bigrams: %q", out)
 	}
 }
