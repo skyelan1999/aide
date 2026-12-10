@@ -182,3 +182,62 @@ func BenchmarkLoadStartupSessions(b *testing.B) {
 		}
 	})
 }
+
+func TestLoadStartupSessionsBatchesPreserveOrderAndReuse(t *testing.T) {
+	dir := t.TempDir()
+	const files = 40
+	paths := make([]string, files)
+	titles := make([]string, files)
+	for i := range paths {
+		paths[i] = filepath.Join(dir, fmt.Sprintf("session-%02d.json", i))
+		titles[i] = fmt.Sprintf("title-%02d", i)
+		payload, err := json.Marshal(&Session{ID: fmt.Sprintf("s%02d", i), Title: titles[i], Messages: []Message{{Role: "user", Content: strings.Repeat("body ", 200)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(paths[i], payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache := &startupSessionCache{}
+	first, err := loadStartupSessions(paths, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.decoded != files || cache.reused != 0 {
+		t.Fatalf("first load decoded=%d reused=%d", cache.decoded, cache.reused)
+	}
+	for i := range first {
+		if first[i].decodeErr != nil || first[i].session == nil || first[i].session.Title != titles[i] {
+			t.Fatalf("batch order changed at %d: %+v", i, first[i])
+		}
+		if first[i].data != nil {
+			t.Fatalf("raw bytes retained for %d", i)
+		}
+	}
+	second, err := loadStartupSessions(paths, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.decoded != files || cache.reused != files {
+		t.Fatalf("reuse decoded=%d reused=%d", cache.decoded, cache.reused)
+	}
+	for i := range second {
+		if second[i].session != first[i].session {
+			t.Fatalf("cache hit did not reuse typed session at %d", i)
+		}
+	}
+	if err := os.WriteFile(paths[7], []byte(`{"id":"broken","runs":"not an array"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := loadStartupSessions(paths, &startupSessionCache{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh[7].decodeErr == nil || fresh[6].session == nil || fresh[8].session == nil {
+		t.Fatal("one corrupt session must not poison the batch")
+	}
+	if _, err := loadStartupSessions([]string{filepath.Join(dir, "missing.json")}, &startupSessionCache{}); err == nil {
+		t.Fatal("missing file error was swallowed")
+	}
+}
