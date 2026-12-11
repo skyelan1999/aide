@@ -33,7 +33,7 @@
 | 选择测试与交付检查 | [Release 验收](testing/release-validation.md) · [测试目录](testing/test-cases.md) |
 | 维护文档或独立产品站点 | [文档分层和维护规则](documentation-map.md) · [网站说明](website.md) |
 
-全部项目文档统一在 `docs/`，不再创建 `doc/`。英文操作入口见 [English documentation](en/README.md)。
+全部项目文档统一在 `docs/`，不再创建 `doc/`。英文操作入口见 [English documentation](en/README.md)；全量文档清单见机器生成的[文档索引](INDEX.md)（568 篇，可检索率 98%），增删文档后运行 `python3 scripts/measure/docs-index.py` 重新生成。
 
 ## 证据与历史
 

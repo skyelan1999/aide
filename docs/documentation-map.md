@@ -13,6 +13,7 @@
 | 开发运维 | [HANDOVER](../HANDOVER.md)、[Agent 工作流](agent/WORKFLOW.md)、[启动器契约](architecture/launcher-contract.md) | 命令与实际脚本一致；先识别并保留现有实例及数据 |
 | 验证与交付 | `docs/tasks/`、`docs/reviews/`、`docs/releases/` | 按日期、提交、环境保存真实结果；不改写历史失败为成功 |
 | 展示与历史 | `docs/images/`、`docs/archive/`、带日期设计与交接 | 标记原环境；已有截图不证明新版本视觉效果 |
+| 全量索引 | [INDEX.md](INDEX.md)，由 `scripts/measure/docs-index.py` 从全部 Markdown 生成 | 增删或改名文档后重新生成；`--check` 校验索引是否落后 |
 
 ## 清理过时内容的规则
 
