@@ -108,7 +108,7 @@ func (a *App) compactSessionForContext(ctx context.Context, sessionID string, cf
 	// and estimation error. A 4608-token allowance was too tight for a 16k
 	// window with an 8192-token output reserve: the first compacted retry could
 	// still exceed the limit by a few tokens even with old history available.
-	keepBudget := a.modelWindow(cfg.Model) - outputReserve - 6144
+	keepBudget := a.modelWindow(cfg.Model) - outputReserve - compactRequestAllowance
 	if keepBudget > compactKeepTokens {
 		keepBudget = compactKeepTokens
 	}

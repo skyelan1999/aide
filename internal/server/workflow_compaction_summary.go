@@ -528,8 +528,9 @@ func compactionErrorPhase(ctx context.Context, compactErr error, fallback string
 	return "failed", fallback
 }
 
-// autoCompactThreshold 按模型窗口比例决定自动压缩阈值。固定 12K 对 200K+
-// 窗口的大模型过于激进，会把仍有充足预算的历史提前折叠，并额外消耗一次模型请求。
+// autoCompactThreshold 是「旧阈值兜底」：历史估算超过窗口的 55% 时压缩。
+// 固定 12K 对 200K+ 窗口的大模型过于激进，会把仍有充足预算的历史提前折叠，
+// 并额外消耗一次模型请求；但它对没有校准数据的小窗口仍有意义，因此保留为兜底。
 func autoCompactThreshold(window int) int {
 	if window <= 0 {
 		window = defaultContextWindow
@@ -537,14 +538,106 @@ func autoCompactThreshold(window int) int {
 	return window * 55 / 100
 }
 
+const (
+	// compactTriggerRemainingPercent 是触发前移的水位：下一次请求的剩余预算不足
+	// 窗口的这个比例时，在本次运行结束就压缩一次，而不是等下一次请求预检超限后补救。
+	// 预检补救要在最长的历史上做最贵的摘要调用，且用户要等两次模型往返。
+	compactTriggerRemainingPercent = 20
+	// compactRequestAllowance 是系统提示、工具 schema、本轮 prompt 与估算误差的
+	// 固定让位；与 compactSessionForContext 的 keepBudget 同源，避免两处口径漂移。
+	compactRequestAllowance = 6144
+)
+
+// compactionBudget 是触发判定用的预算视图。全部字段来自已落库的观测值
+// （上一轮的 provider usage 或历史估算），不重新构建首轮 preview——那会读项目
+// 指令、harness 与插件提示，是每次运行结束都不该付的成本。
+type compactionBudget struct {
+	Window        int  // 当前模型窗口
+	PromptTokens  int  // 下一次请求预计的输入占用（含系统提示与工具 schema）
+	ReplyReserve  int  // 下一次回复的预留
+	HistoryTokens int  // DSH 口径的历史估算，供旧阈值兜底
+	Calibrated    bool // PromptTokens 是否来自真实 usage 校准
+}
+
+// remainingPercent 返回剩余预算占窗口的百分比（可为 0，表示已经放不下）。
+func (b compactionBudget) remainingPercent() int {
+	if b.Window <= 0 {
+		return 0
+	}
+	remaining := b.Window - b.PromptTokens - b.ReplyReserve
+	if remaining <= 0 {
+		return 0
+	}
+	return remaining * 100 / b.Window
+}
+
+// compactionTrigger 把两条触发条件合成一次决策：接近预算提前压，旧阈值兜底。
+// 任一满足即在本次运行结束压缩一次；两者都不满足时普通会话行为不变。
+func compactionTrigger(b compactionBudget) (bool, string) {
+	if b.Window <= 0 {
+		return false, ""
+	}
+	if pct := b.remainingPercent(); pct <= compactTriggerRemainingPercent {
+		return true, fmt.Sprintf("剩余上下文预算约 %d%%（≤%d%%）", pct, compactTriggerRemainingPercent)
+	}
+	if threshold := autoCompactThreshold(b.Window); b.HistoryTokens > threshold {
+		return true, fmt.Sprintf("历史估算 %d tokens 超过窗口 55%% 阈值 %d", b.HistoryTokens, threshold)
+	}
+	return false, ""
+}
+
+// compactionBudgetLocked 计算触发预算。调用方须持 a.mu。
+//
+// 优先用最近一次真实 usage：它已经包含系统提示、工具 schema 与历史，比任何
+// 本地估算都准。只有同一模型、非估算、未被并行摘要污染、且属于当前压缩代际的
+// 锚点才算数（与 compactSessionForContext 判定「历史是否真的超窗」的口径一致）。
+// 没有可用锚点时退化为「历史估算 + 固定让位 + 最小输出预留」，此时只有旧阈值
+// 兜底能触发，保证普通会话不会因为估算口径变化而被提前压缩。
+func (a *App) compactionBudgetLocked(s *Session, cfg Settings) compactionBudget {
+	window := a.modelWindow(cfg.Model)
+	budget := compactionBudget{Window: window, HistoryTokens: sessionContextTokens(s)}
+	if anchor := sessionLatestContextAnchor(s); anchor != nil &&
+		!anchor.Usage.Estimated && anchor.Usage.Prompt > 0 && anchor.Scope == "" &&
+		(anchor.Usage.Model == "" || anchor.Usage.Model == cfg.Model) &&
+		anchor.CompactedAt == s.CompactedAt {
+		budget.PromptTokens = anchor.Usage.Prompt
+		budget.ReplyReserve = max(anchor.Usage.Completion, minimumContextOutputReserve)
+		budget.Calibrated = true
+		return budget
+	}
+	budget.PromptTokens = budget.HistoryTokens + compactRequestAllowance
+	budget.ReplyReserve = minimumContextOutputReserve
+	return budget
+}
+
+// sessionLatestContextAnchor 返回最近一次模型调用的校准锚点。
+func sessionLatestContextAnchor(s *Session) *ContextUsageAnchor {
+	if s == nil {
+		return nil
+	}
+	for i := len(s.Runs) - 1; i >= 0; i-- {
+		if anchor := s.Runs[i].ContextAnchor; anchor != nil {
+			return anchor
+		}
+	}
+	return nil
+}
+
 func (a *App) maybeAutoCompact(ctx context.Context, s *Session, cfg Settings, taskID string) {
 	if cfg.Model == "" {
 		return
 	}
 	circuitKey := compactionCircuitKey{sessionID: s.ID, model: cfg.Model}
-	// 自动压缩按 DSH 口径估算的消息 token 量和当前模型窗口阈值触发。
+	// 自动压缩按「剩余上下文比例 + 旧窗口阈值兜底」触发。窗口太小、放不下最近
+	// 消息预算时仍交给发送前预检，自动压缩在这里无法保留连续上下文。
 	a.mu.Lock()
 	if a.autoCompactionRetryAfterLocked(circuitKey, time.Now()) > 0 {
+		a.mu.Unlock()
+		return
+	}
+	// 同一轮合并为一次：本轮的触发点（发送前预检与运行结束）都在同一 taskID 下，
+	// 已经压过一次就不再折叠，避免把刚整理好的历史再拆一遍。
+	if record, ok := a.contextCompactionProgress[s.ID]; ok && record.Event.RunID == taskID && record.Event.Phase == "completed" {
 		a.mu.Unlock()
 		return
 	}
@@ -552,20 +645,14 @@ func (a *App) maybeAutoCompact(ctx context.Context, s *Session, cfg Settings, ta
 		a.mu.Unlock()
 		return
 	}
-	total := 0
-	if s.Compact != "" {
-		total += contextMessageTokens(Message{Role: "system", Content: "历史摘要（已压缩 " + fmt.Sprint(s.CompactedMessages) + " 条消息）:\n" + s.Compact})
-	}
-	for _, m := range s.Messages {
-		total += contextMessageTokens(m)
-	}
-	threshold := autoCompactThreshold(a.modelWindow(cfg.Model))
-	if threshold <= compactKeepTokens {
+	budget := a.compactionBudgetLocked(s, cfg)
+	if autoCompactThreshold(budget.Window) <= compactKeepTokens {
 		// 窗口小到连最近消息预算都放不下，自动压缩无法保留连续上下文；交给发送前预检处理。
 		a.mu.Unlock()
 		return
 	}
-	if total <= threshold {
+	trigger, triggerReason := compactionTrigger(budget)
+	if !trigger {
 		a.mu.Unlock()
 		return
 	}
@@ -593,17 +680,20 @@ func (a *App) maybeAutoCompact(ctx context.Context, s *Session, cfg Settings, ta
 		return
 	}
 	startedAt := time.Now().UnixMilli()
+	// RunID 让「同一轮只压一次」可判定：进度记录与会话一起用于去重，不写进会话文件。
 	publishProgress := func(event streamEvent) {
 		event.StartedAt = startedAt
+		event.RunID = taskID
 		a.setContextCompactionProgress(s.ID, event)
 		a.publishStream(taskID, event)
 	}
 	publishLockedProgress := func(event streamEvent) {
 		event.StartedAt = startedAt
+		event.RunID = taskID
 		a.setContextCompactionProgressLocked(s.ID, event)
 		a.publishStream(taskID, event)
 	}
-	publishProgress(streamEvent{Event: "compaction", SessionID: s.ID, Phase: "started", BeforeTokens: beforeTokens, Folded: split, Text: fmt.Sprintf("正在整理 %d 条早期消息并生成连续摘要", split)})
+	publishProgress(streamEvent{Event: "compaction", SessionID: s.ID, Phase: "started", BeforeTokens: beforeTokens, Folded: split, Text: fmt.Sprintf("正在整理 %d 条早期消息并生成连续摘要（%s）", split, triggerReason)})
 	hookDirectives, hookErr := a.runPreCompactHooks(ctx, s, taskID)
 	if hookErr != nil {
 		publishProgress(streamEvent{Event: "compaction", SessionID: s.ID, Phase: "failed", BeforeTokens: beforeTokens, Folded: split, Text: "PreCompact Hook 已取消压缩：" + hookErr.Error()})
