@@ -8,6 +8,23 @@
     function closeMenu() { if (!menu)
         return; const { host, button, dispose } = menu; menu = null; dispose(); host.remove(); button.setAttribute('aria-expanded', 'false'); button.focus(); }
     function close() { closeMenu(); window.AideMarkdownPdfAppearance?.close(); active?.controller.abort(); active?.frame?.remove(); active?.renderFrame?.remove(); active = null; }
+    // lean 构建用 /api/config 的加法式 assetFeatures 声明缺失的可选资产；本文件先于 app-core.js 执行，
+    // 读不到或读失败时按"能力齐全"处理，保证默认构建行为不变。
+    function assetUnavailable(feature) {
+        try {
+            const gate = assetMissing;
+            if (typeof gate === 'function' && gate(feature))
+                return true;
+        }
+        catch (e) { /* app-core.js 尚未执行（TDZ）时忽略 */ }
+        try {
+            const config = window.state?.config || globalThis.state?.config;
+            return !!(config && Array.isArray(config.assetFeatures) && config.assetFeatures.includes(feature));
+        }
+        catch (e) {
+            return false;
+        }
+    }
     window.LockCluster?.on('effective', value => { if (value)
         close(); });
     window.addEventListener('pagehide', close);
@@ -1268,8 +1285,14 @@
             host.setAttribute('role', 'menu');
             host.setAttribute('aria-label', t('导出'));
             button.parentNode.append(host);
-            const formats = [['pdf', 'PDF', '直接下载 · 分页文档'], ['md', 'Markdown', '下载原文 · .md'], ['zip', 'Markdown + 资源', '图片与附件 · .zip'], ['png', 'PNG 图片', '渲染为一张长图']];
-            if (window.AideMarkdownPdfAppearance)
+            // markdown-pdf 缺失时不列出依赖 pdfmake/html2canvas/字体的入口，只保留纯文本下载。
+            const pdfAssetsMissing = assetUnavailable('markdown-pdf'), formats = [];
+            if (!pdfAssetsMissing)
+                formats.push(['pdf', 'PDF', '直接下载 · 分页文档']);
+            formats.push(['md', 'Markdown', '下载原文 · .md'], ['zip', 'Markdown + 资源', '图片与附件 · .zip']);
+            if (!pdfAssetsMissing)
+                formats.push(['png', 'PNG 图片', '渲染为一张长图']);
+            if (!pdfAssetsMissing && window.AideMarkdownPdfAppearance)
                 formats.push(['appearance', 'PDF 版式设置', '首页、页眉、页脚与目录']);
             for (const [format, label, description] of formats) {
                 const item = document.createElement('button');

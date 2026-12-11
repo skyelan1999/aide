@@ -410,7 +410,7 @@ WebP 实测（Chromium headless + canvas）脚本的要点：`--allow-file-acces
 - `internal/server/assets_optional_lean.go`（`lean`）：同名函数注册显式 404；drawio 前缀额外返回一段说明 HTML，避免 iframe 里空白等待 ready 握手。
 - `server.go`：删除整块 embed，构造 mux 时调用 `mountOptionalAssets`；`/api/config` 改为先组装 map，仅当 `optionalAssetFeatures()` 非空才追加 `assetFeatures`（默认构建不出现该字段，响应逐字节不变）。
 - 测试：`web_assets_test.go` 跳过四条可选前缀；新增 `assets_optional_test.go`（默认构建验证三条 embed 非空、四个前缀实际可服务）与 `assets_lean_test.go`（lean 下三条前缀 404、旗标非空）。
-- 前端暂未消费 `assetFeatures`：lean 下按钮仍在，点击后由 drawio 说明页兜底；隐藏入口留待前端改造一并做。
+- 前端消费 `assetFeatures`（2026-12-11 补齐）：`markdown-export` 菜单在 `markdown-pdf` 缺失时只留 md/zip，drawio 帧直接给出说明，头像设置过滤两套内置鲸鱼包并在旧设置指向 404 资源时回退到可见包；默认构建五项菜单与内置包行为不变。
 
 实测（`aide-test:go-node`，未 trimpath、未 `-s -w`）：
 

@@ -6973,8 +6973,19 @@ $('settings-form').onsubmit = action(async (event) => {
     const canonical = (motion) => ({ eating: 'generating', working: 'executing', done: 'completed', tantrum: 'error', failed: 'error', cancelled: 'paused', interrupted: 'paused', awaiting_approval: 'awaiting_user', awaiting_clarification: 'awaiting_user' }[motion] || motion);
     const builtinPack = () => ({ id: 'builtin-whale', name: '小鲸鱼 - 精致增强动态包', builtin: true, revision: 5, assets: [{ id: 'whale-enhanced-animation-pack', name: '小鲸', motion: 'idle', src: '/avatars/xiaomi-enhanced/idle-v1.webp', poster: '/avatars/xiaomi-enhanced/idle-v1-poster.webp', manifest: '/avatars/xiaomi-enhanced/manifest.json' }] });
     const builtinOriginalPack = () => ({ id: 'builtin-whale-original', name: '小鲸鱼 - 原画动态包', builtin: true, revision: 5, assets: [{ id: 'whale-original-animation-pack', name: '小鲸', motion: 'idle', src: '/avatars/xiaomi-original/idle-v1.webp', poster: '/avatars/xiaomi-original/idle-v1-poster.webp', manifest: '/avatars/xiaomi-original/manifest.json' }] });
+    // lean 构建不含内置素材包（/api/config 的 assetFeatures 含 avatar-packs）：隐藏、不默认选中、也不让旧设置继续指向 404 资源。
+    const builtinPackIds = ['builtin-whale', 'builtin-whale-original'];
+    const builtinPacksMissing = () => { try {
+        return typeof assetMissing === 'function' && assetMissing('avatar-packs');
+    }
+    catch (e) {
+        return false;
+    } };
+    const hiddenBuiltin = (pack) => !!pack && pack.builtin === true && builtinPackIds.includes(pack.id);
+    const builtinAssetPath = (asset) => !!asset?.manifest && /^\/avatars\/xiaomi-(enhanced|original)\//.test(asset.manifest);
+    const visiblePacks = () => builtinPacksMissing() ? p.packs.filter((pack) => !hiddenBuiltin(pack)) : p.packs;
     const normalizePlaybackRate = (value) => Number.isFinite(Number(value)) && Number(value) > 0 ? Math.max(0.25, Math.min(4, Number(value))) : 1;
-    const defaults = () => ({ version: 6, avatar: { enabled: false, chat: true, lock: true, opacity: 100, playbackRate: 1, smoothFrames: true, activePack: 'builtin-whale', packs: [builtinPack(), builtinOriginalPack()] } });
+    const defaults = () => { const packs = builtinPacksMissing() ? [] : [builtinPack(), builtinOriginalPack()]; return { version: 6, avatar: { enabled: false, chat: true, lock: true, opacity: 100, playbackRate: 1, smoothFrames: true, activePack: packs[0]?.id || '', packs } }; };
     const normalize = (value) => ({ ...value, enabled: !!value?.enabled, chat: value?.chat !== false, lock: value?.lock !== false, opacity: Math.max(25, Math.min(100, Number(value?.opacity) || 100)), playbackRate: normalizePlaybackRate(value?.playbackRate), smoothFrames: value?.smoothFrames !== false, activePack: String(value?.activePack || ''), packs: Array.isArray(value?.packs) ? value.packs.filter((pack) => pack && typeof pack.id === 'string' && Array.isArray(pack.assets)) : [] });
     function migrate(parsed) {
         if (parsed?.version === 6) {
@@ -7078,7 +7089,14 @@ $('settings-form').onsubmit = action(async (event) => {
     };
     const refreshContextBudget = () => { if (typeof scheduleContextPreview === 'function')
         scheduleContextPreview(); };
-    const activePack = () => p.packs.find((pack) => pack.id === p.activePack);
+    // 持久化的内置包在此构建中不可用：只在"原选择被隐藏"时回退到第一个可见包，其余情况保持原语义。
+    const activePackId = () => {
+        const packs = visiblePacks();
+        if (packs.some((pack) => pack.id === p.activePack))
+            return p.activePack;
+        return p.packs.some((pack) => hiddenBuiltin(pack) && pack.id === p.activePack) && packs.length ? packs[0].id : p.activePack;
+    };
+    const activePack = () => { const id = activePackId(); return visiblePacks().find((pack) => pack.id === id); };
     const manifests = new Map();
     function manifestFor(asset) {
         if (!asset?.manifest)
@@ -7115,7 +7133,11 @@ $('settings-form').onsubmit = action(async (event) => {
         const asset = (activePack()?.assets || []).find((item) => canonical(item.motion) === 'idle') || activePack()?.assets?.[0];
         if (!asset)
             return null;
-        const manifest = manifestFor(asset), first = manifest && Object.keys(manifest.clips)[0];
+        const manifest = manifestFor(asset);
+        // manifest 未加载或加载失败时不挂载播放器：避免先向 404 的 /avatars/... 发请求并留下破图。
+        if (builtinAssetPath(asset) && !manifest)
+            return null;
+        const first = manifest && Object.keys(manifest.clips)[0];
         return first ? { id: first, asset, index: 0, clip: manifest.clips[first] } : { id: 'idle', asset, index: 0 };
     }
     function setCharacter(slot, selection, scene, autoTransition = false) {
@@ -7123,6 +7145,10 @@ $('settings-form').onsubmit = action(async (event) => {
             return;
         const deferUntilLoop = autoTransition && slot.dataset.motion === scene;
         const { asset, id } = selection;
+        if (builtinAssetPath(asset) && manifests.get(asset.manifest)?.failed) {
+            clearCharacter(slot);
+            return;
+        }
         slot.dataset.motion = scene;
         slot.dataset.clip = id;
         if (asset.manifest && window.AideAvatarPlayer) {
@@ -7451,11 +7477,11 @@ $('settings-form').onsubmit = action(async (event) => {
             const list = el('div', 'avatar-pack-list');
             body.append(list);
             const packRefreshers = [];
-            for (const pack of p.packs) {
-                const row = el('article', 'avatar-pack' + (pack.id === p.activePack ? ' active' : '')), head = el('div', 'avatar-pack-row'), radio = el('input');
+            for (const pack of visiblePacks()) {
+                const row = el('article', 'avatar-pack' + (pack.id === activePackId() ? ' active' : '')), head = el('div', 'avatar-pack-row'), radio = el('input');
                 radio.type = 'radio';
                 radio.name = 'avatar-active-pack';
-                radio.checked = pack.id === p.activePack;
+                radio.checked = pack.id === activePackId();
                 radio.setAttribute('aria-label', t('激活素材包 {0}', pack.name));
                 radio.onchange = () => { p.activePack = pack.id; save(); update(); draw(); };
                 const badge = el('span', 'avatar-pack-count');
@@ -7464,7 +7490,7 @@ $('settings-form').onsubmit = action(async (event) => {
                 remove.type = 'button';
                 remove.onclick = () => { if (!confirm(t('删除素材包「{0}」？', pack.name)))
                     return; p.packs = p.packs.filter((item) => item.id !== pack.id); if (p.activePack === pack.id)
-                    p.activePack = p.packs[0]?.id || ''; save(); update(); draw(); };
+                    p.activePack = visiblePacks()[0]?.id || ''; save(); update(); draw(); };
                 head.append(remove);
                 row.append(head);
                 const thumbs = el('div', 'avatar-pack-assets');
@@ -7490,7 +7516,7 @@ $('settings-form').onsubmit = action(async (event) => {
             }
             refreshPacks = () => packRefreshers.forEach((refresh) => refresh());
             refreshPacks();
-            if (!p.packs.length)
+            if (!visiblePacks().length)
                 list.append(el('div', 'avatar-empty', t('还没有素材包，可添加图片创建一个。')));
             files.onchange = async () => {
                 const picked = Array.from(files.files || []);
