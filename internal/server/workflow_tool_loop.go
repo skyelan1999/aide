@@ -1,0 +1,1151 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// toolLoop 与模型交互并执行工具调用（≤10 轮）；写操作只生成提案（P2/P3 原则保留）。
+// 返回最终答复与该步骤的完整对话链（含工具调用与原始结果，R05 证据链跨步骤保留）。
+// 每轮实际发出的请求体以快照记录（R08-04：预览与真实请求的可比证据）。
+func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, params ProfileParams, tools []any, task *Task, versions map[string]Change, stepIndex int, checkpoints ...func(string, []Message)) (string, []Message, error) {
+	ctx = withIncidentTask(ctx, task)
+	a.mu.Lock()
+	a.initializeTaskEvidenceLocked(task, a.approvalSessionLocked(task), versions)
+	for _, message := range input {
+		if message.ContextOpaqueReason != "" {
+			taskEvidenceOpaque(task, message.ContextOpaqueReason)
+		}
+	}
+	a.syncTaskEvidenceLocked(task)
+	a.mu.Unlock()
+	defer a.observeIncidentPanic(ctx, incident{Module: "workflow", Phase: "execute"})
+	if err := a.prepareTaskDeliveryBaseline(ctx, task); err != nil {
+		return "", input, err
+	}
+	// A later workflow phase can receive the original pre-route settings.
+	// Bind it to the same provider that produced the empty output as well.
+	a.mu.Lock()
+	if task.OutputLimitProvider != "" && outputLimitProviderFingerprint(cfg) != task.OutputLimitProvider {
+		choice := a.taskModelSelectionLocked(task)
+		choice.Model, choice.ModelRouter = task.OutputLimitModel, ""
+		resolved, err := a.selectionSettingsLocked(choice)
+		if err != nil || outputLimitProviderFingerprint(resolved) != task.OutputLimitProvider {
+			task.OutputLimitRecovery = outputLimitPaused
+			a.mu.Unlock()
+			return "", input, errors.Join(errDeliveryIncomplete, errors.New("检查点使用的模型或提供商配置已变化，请恢复原配置后再继续"))
+		}
+		cfg = resolved
+	}
+	a.mu.Unlock()
+	if mediaTask(cfg) {
+		cfg = a.routedModel(task, cfg, input, params, nil, "chat")
+		if cfg.generationError != "" {
+			return "", input, errors.New(cfg.generationError)
+		}
+		if isQwenImageModel(cfg.Model) {
+			out, chain, err := a.imageChat(ctx, cfg, input, task, stepIndex)
+			if err == nil {
+				err = a.checkTaskDelivery(task, out)
+			}
+			return out, chain, err
+		}
+		out, chain, err := a.mediaGenerationChat(ctx, cfg, input, task, stepIndex)
+		if err == nil {
+			err = a.checkTaskDelivery(task, out)
+		}
+		return out, chain, err
+	}
+
+	var environmentPool *executionPool
+	if task.Mode == "chat" && task.Parallel == nil && a.executionEnvironment == nil && len(tools) > 0 {
+		var err error
+		environmentPool, err = a.newExecutionPool(ctx, task, cfg, params)
+		if err != nil {
+			return "", input, err
+		}
+		defer environmentPool.close()
+		ctx = context.WithValue(ctx, executionPoolKey{}, environmentPool)
+		instruction := executionSchedulerInstruction(task)
+		if task.Environments.Capacity < task.Parallelism {
+			input = append(input, Message{Role: "system", Content: "Execution runtime receipt: temporary environments are unavailable for this captured/remote workspace. Continue with ordinary main tools on the task-bound project; do not allocate workers."})
+		}
+		input = withExecutionSchedulerInstruction(input, instruction)
+		a.mu.Lock()
+		tools = a.executionToolsLocked(task, tools)
+		a.mu.Unlock()
+	}
+	a.mu.Lock()
+	var parallelSession *Session
+	if task.Mode == "chat" && task.Parallelism > 1 && task.Parallel != nil {
+		for _, session := range a.sessions {
+			for _, run := range session.Runs {
+				if run == task {
+					parallelSession = session
+				}
+			}
+		}
+	}
+	stepName := "step"
+	if stepIndex >= 0 && stepIndex < len(task.Steps) {
+		stepName = task.Steps[stepIndex].Name
+	}
+	a.mu.Unlock()
+	// Older checkpoints may already contain an assistant response with unnamed
+	// calls followed by empty-name tool errors. Replaying that malformed exchange
+	// teaches the model to repeat it. Filter only the model-input copy and retain
+	// the original ToolUses/approval records as the audit trail.
+	input, malformedHistoryMessages := withoutMalformedToolCallExchanges(input)
+	if malformedHistoryMessages > 0 {
+		input = append(input, Message{Role: "user", Content: fmt.Sprintf("恢复运行说明：本次发送给模型的历史副本已移除 %d 条空工具名及其错误回执；原始工具审计记录未修改。不要模仿这些无效调用。请使用带名称、合法 JSON 参数的工具调用，或直接输出正常正文。", malformedHistoryMessages)})
+	}
+	saveCheckpoint := func() {
+		if len(checkpoints) > 0 && checkpoints[0] != nil {
+			checkpoints[0](stepName, input)
+		}
+	}
+	saveCheckpoint()
+	a.mu.Lock()
+	avatarEnabled := task.AvatarFeedback && avatarCueFormatAllowed(params)
+	avatarCuesUsed := task.AvatarCuesUsed
+	a.mu.Unlock()
+	tools = withAvatarCueTool(tools, avatarEnabled && avatarCuesUsed < avatarCueBudget)
+	tools = filterTaskTools(task, tools)
+	maxRounds := taskExecutionPolicy(task).ToolMaxRounds
+	correctionLimit := taskExecutionPolicy(task).ResearchCorrections
+	if maxRounds <= 0 {
+		maxRounds = 60
+	}
+	consecutiveFail := map[string]int{} // 工具名 → 连续失败次数
+	toolCallsUsed := 0
+	maxToolCalls := maxToolCallsForRounds(maxRounds)
+
+	if environmentPool != nil {
+		environmentPool.toolBudget = maxToolCalls
+	}
+	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
+	reflectionAvoidKey, reflectionDiverged := a.toolReflectionRecovery(task)
+	var lastOut string
+	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
+	a.mu.Lock()
+	progressReviewBaseline := len(task.ToolUses)
+	lengthRetryUsed := task.OutputLimitRecovery != ""
+	lengthRecoveryAttempts := 0
+	qwenRecoveryAttemptPending := 0
+	if lengthRetryUsed {
+		lengthRecoveryAttempts = 1
+		if qwenOutputLimitRecoveryNeedsNonThinking(cfg) {
+			qwenRecoveryAttemptPending = 1
+		}
+	}
+	var checkpointEffects map[string]ToolUse
+	if lengthRetryUsed {
+		checkpointEffects = completedOutputLimitEffects(task.ToolUses)
+	}
+	a.mu.Unlock()
+	toolNoticeCorrected := false
+	malformedToolCallCorrections := 0 // Never execute or repeatedly accept unnamed tool calls.
+	webReadCorrections := 0           // At most one correction for a research answer without a real page attempt.
+	clarificationCorrections := 0     // Bound prose-question repair to one extra model round.
+	coverageCorrections := 0
+	researchContinuations := 0 // Repair immediate read commitments at most twice.
+	partialResult := func(round int, out string, chain []Message, err error) (string, []Message, error) {
+		if errors.Is(err, errIncompleteProviderStream) {
+			err = errors.Join(errDeliveryIncomplete, err)
+		}
+		if saveErr := a.saveOutputSegment(task, stepIndex, round, out); saveErr != nil {
+			err = errors.Join(err, saveErr)
+		}
+		return out, chain, err
+	}
+	expandRecoveryOutput := lengthRetryUsed
+	stopHookContinues := 0
+	if !task.HarnessSessionStarted {
+		directives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookSessionStart, HarnessHookInput{})
+		if err != nil {
+			return "", input, err
+		}
+		input = appendHarnessHookContext(input, directives)
+		a.mu.Lock()
+		task.HarnessSessionStarted = true
+		a.mu.Unlock()
+	}
+	if !task.HarnessPromptSubmitted {
+		directives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookUserPromptSubmit, HarnessHookInput{Prompt: task.Prompt})
+		if err != nil {
+			return "", input, err
+		}
+		input = appendHarnessHookContext(input, directives)
+		a.mu.Lock()
+		task.HarnessPromptSubmitted = true
+		a.mu.Unlock()
+	}
+	for round := 0; round < maxRounds; round++ {
+		// 插话优先：从第二轮起先吸收已到达的插话，长工具链结束后也能立刻生效。
+		// 首轮沿用原有语义，避免把任务开始前预置的输入并进第一次请求。
+		if round > 0 {
+			if steer, ok := takeSteer(task); ok {
+				if strings.TrimSpace(lastOut) != "" {
+					input = append(input, Message{Role: "assistant", Content: lastOut})
+				}
+				input = append(input, Message{Role: "user", Content: wrapSteer(steer)})
+			}
+		}
+		roundCtx, _ := a.beginSteerRound(ctx, task)
+		if environmentPool != nil {
+			environmentPool.mergeMu.Lock()
+			environmentPool.toolBudget = maxToolCalls - toolCallsUsed
+			environmentPool.mergeMu.Unlock()
+			input = environmentPool.withSchedulerReceipt(input)
+		}
+		a.mu.Lock()
+		tools = a.routedPluginSchemasLocked(task, tools, task.Prompt)
+		a.mu.Unlock()
+		if err := a.checkpointExecution(task, stepName, input, "model_request", nil, ""); err != nil {
+			return "", input, err
+		}
+		if !lengthRetryUsed && stepName == "chat" && generationIntent(taskMediaPrompt(task)) != "" {
+			native := a.routedModel(task, cfg, input, params, nil, "chat")
+			if mediaTask(native) {
+				return a.toolLoop(ctx, native, input, params, nil, task, versions, stepIndex, checkpoints...)
+			}
+		}
+		var contextErr error
+		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, tools, task)
+		if contextErr != nil {
+			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
+		}
+		saveCheckpoint()
+		if parallelSession != nil && stepName == "chat" {
+			var err error
+			draftBudget := &parallelEditBudget{Remaining: maxToolCalls - toolCallsUsed}
+			input, err = a.prepareParallel(context.WithValue(ctx, parallelEditBudgetKey{}, draftBudget), parallelSession, task, cfg, input, params)
+			toolCallsUsed += draftBudget.Used
+			if err != nil {
+				return "", input, err
+			}
+			saveCheckpoint()
+			a.mu.Lock()
+			assembled := ""
+			if task.Parallel != nil {
+				assembled = task.Parallel.AssembledAnswer
+			}
+			a.mu.Unlock()
+			if assembled != "" {
+				if err := a.checkTaskDelivery(task, assembled); err != nil {
+					return assembled, input, err
+				}
+				a.publishStream(task.ID, streamEvent{Event: "delta", Text: assembled, Round: round})
+				a.publishLiveDelta(task.ID, assembled)
+				input = append(input, Message{Role: "assistant", Content: assembled})
+				saveCheckpoint()
+				return assembled, input, nil
+			}
+		}
+		if !lengthRetryUsed {
+			cfg = a.routedModel(task, cfg, input, params, tools, stepName)
+		}
+		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, tools, task)
+		if contextErr != nil {
+			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
+		}
+		saveCheckpoint()
+		a.mu.Lock()
+		if checkpointEffects == nil {
+			for _, m := range input {
+				if m.Role == "system" && m.Content == compactLocalRecoveryNotice {
+					checkpointEffects = completedOutputLimitEffects(task.ToolUses)
+					break
+				}
+			}
+		}
+		requestWindow := a.modelWindow(cfg.Model)
+		a.mu.Unlock()
+		// Keep the configured budget on ordinary rounds. A retry may use the
+		// unused context space after the original request has already fit.
+		requestParams := params
+		// qwen4-max 在 Token Plan 上的默认输出上限是 32768；默认 profile 的 8192
+		// 会让高思考每轮都撞 length。按默认值放宽一次，后续轮次沿用该预算。
+		if qwenExpandedOutputModel(cfg) && task.Profile == "default" && requestParams.MaxTokens == maxTokensDefault {
+			requestParams.MaxTokens = expandedOutputBudget(cfg, requestParams.MaxTokens, requestWindow, input, tools)
+		}
+		a.mu.Lock()
+		tokenBudget, tokensUsed := task.TokenBudget, task.Usage.Total
+		a.mu.Unlock()
+		if tokenBudget > 0 {
+			remaining := tokenBudget - tokensUsed
+			if remaining <= 0 {
+				return partialResult(round, lastOut, input, fmt.Errorf("token budget exhausted: used=%d budget=%d", tokensUsed, tokenBudget))
+			}
+			if requestParams.MaxTokens <= 0 || requestParams.MaxTokens > remaining {
+				requestParams.MaxTokens = remaining
+			}
+		}
+		if expandRecoveryOutput {
+			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, tools)
+			if tokenBudget > 0 {
+				requestParams.MaxTokens = min(requestParams.MaxTokens, tokenBudget-tokensUsed)
+			}
+			expandRecoveryOutput = false
+		}
+		snapshotIndex := -1
+		activeRequestTools := tools
+		requestRecoveryAttempt := 0
+		rec := func(body []byte) {
+			sum := sha256.Sum256(body)
+			a.mu.Lock()
+			a.captureRequestEvidenceLocked(task, input, body, cfg.Model)
+			if task.Parallel != nil && hasParallelBriefing(input) {
+				task.Parallel.MainContext = requestContext(input, activeRequestTools, requestParams.MaxTokens, requestWindow)
+			}
+			if !task.SnapshotsTruncated && len(task.RequestSnapshots) < 12 {
+				task.RequestSnapshots = append(task.RequestSnapshots, RequestSnapshot{
+					Purpose:   stepName + "#" + fmt.Sprint(round),
+					Model:     cfg.Model,
+					MaxTokens: requestParams.MaxTokens,
+					Messages:  append([]Message{}, input...),
+					Tools:     activeRequestTools,
+					Body:      append(json.RawMessage{}, body...),
+					SHA256:    hex.EncodeToString(sum[:]),
+					At:        time.Now().UTC().Format(time.RFC3339Nano),
+				})
+				snapshotIndex = len(task.RequestSnapshots) - 1
+				task.RequestSnapshots[snapshotIndex].compactBody()
+			} else {
+				task.SnapshotsTruncated = true
+			}
+			a.mu.Unlock()
+		}
+		streamDeltas := newStreamDeltaCoalescer(a, task.ID, round, cfg)
+		onDelta := streamDeltas.delta
+		var reasoningBuffer strings.Builder
+		a.mu.Lock()
+		if stepIndex >= 0 && stepIndex < len(task.Steps) {
+			reasoningBuffer.WriteString(task.Steps[stepIndex].Reasoning)
+		}
+		a.mu.Unlock()
+		reasoningFlushed := reasoningBuffer.Len()
+		lastReasoningFlush := time.Now()
+		flushReasoning := func(force bool) {
+			if reasoningBuffer.Len() == reasoningFlushed {
+				return
+			}
+			now := time.Now()
+			if !force && reasoningBuffer.Len()-reasoningFlushed < 4608 && now.Sub(lastReasoningFlush) < 100*time.Millisecond {
+				return
+			}
+			snapshot := reasoningBuffer.String()
+			a.mu.Lock()
+			if stepIndex >= 0 && stepIndex < len(task.Steps) {
+				task.Steps[stepIndex].Reasoning = snapshot
+			}
+			a.mu.Unlock()
+			reasoningFlushed = reasoningBuffer.Len()
+			lastReasoningFlush = now
+		}
+		onReasoning := func(rc string) {
+			streamDeltas.reasoning(rc)
+			reasoningBuffer.WriteString(rc)
+			flushReasoning(false)
+		}
+		markSnapshotComplete := func(started, completed time.Time, usage TokenUsage, finish string, requestErr error, out string, calls []ToolCall) (string, bool) {
+			emptyResponse := len(calls) == 0 && strings.TrimSpace(out) == ""
+			prose, unissuedTools := toolResponseProse(task.Prompt, out, finish, tools, calls, requestErr)
+			a.mu.Lock()
+			outcome := "completed"
+			if requestErr != nil {
+				outcome = "failed"
+			} else if unissuedTools {
+				outcome = "missing_tool_call"
+			} else if emptyResponse {
+				outcome = "empty_response"
+			}
+			a.appendOrchestrationEventLocked(task, "model_request", stepName, started, completed, outcome)
+			if snapshotIndex >= 0 && snapshotIndex < len(task.RequestSnapshots) {
+				snapshot := &task.RequestSnapshots[snapshotIndex]
+				snapshot.CompletedAt = completed.UTC().Format(time.RFC3339Nano)
+				snapshot.ElapsedMillis = completed.Sub(started).Milliseconds()
+				applyProviderRequestTiming(snapshot, started, usage)
+				snapshot.Outcome = outcome
+				switch finish {
+				case "stop", "length", "tool_calls", "function_call", "content_filter":
+					snapshot.FinishReason = finish
+				}
+				snapshot.FailureCode = ""
+				if requestErr != nil {
+					if isEmptyCompletionErr(requestErr) {
+						snapshot.Outcome = "empty_response"
+						snapshot.FailureCode = "EMPTY_RESPONSE"
+					} else {
+						snapshot.Outcome = "failed"
+						snapshot.FailureCode, _, _ = incidentClass(requestErr, 0)
+					}
+				} else if unissuedTools {
+					snapshot.FailureCode = "MISSING_TOOL_CALL"
+				} else if emptyResponse {
+					snapshot.Outcome = "empty_response"
+					snapshot.FailureCode = "EMPTY_RESPONSE"
+				}
+			}
+			a.mu.Unlock()
+			return prose, unissuedTools
+		}
+		requestModel := func() (string, []ToolCall, TokenUsage, string, error) {
+			requestCfg := cfg
+			activeRequestTools = tools
+			requestRecoveryAttempt = qwenRecoveryAttemptPending
+			qwenRecoveryAttemptPending = 0
+			if requestRecoveryAttempt > 0 {
+				requestCfg = qwenOutputLimitRequest(requestCfg, requestRecoveryAttempt)
+			}
+			out, calls, usage, finish, err := completeStream(roundCtx, requestCfg, input, requestParams, activeRequestTools, rec, onDelta, onReasoning)
+			// SSE reports an entirely empty declared call as an empty completion.
+			// Treat it like the equivalent JSON reply at the tool protocol boundary.
+			var empty *emptyCompletionError
+			if len(tools) > 0 && errors.As(err, &empty) && toolCallFinish(empty.finish) {
+				return out, calls, usage, empty.finish, nil
+			}
+			return out, calls, usage, finish, err
+		}
+		requestStarted := time.Now()
+		out, calls, usage, finish, err := requestModel()
+		streamDeltas.close()
+		flushReasoning(true)
+		prose, unissuedTools := markSnapshotComplete(requestStarted, time.Now(), usage, finish, err, out, calls)
+		if err != nil {
+			a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
+		}
+		a.mu.Lock()
+		task.Usage = addUsage(task.Usage, usage)
+		a.mu.Unlock()
+		recoverLength := func() (bool, error) {
+			emptyLength := isEmptyOutputLimit(out, calls, finish, err)
+			emptyWhileRecovering := lengthRecoveryAttempts > 0 && isEmptyCompletionErr(err) && len(calls) == 0 && strings.TrimSpace(out) == ""
+			invalidRecoveryCall := requestRecoveryAttempt > 0 && (unnamedToolCallIndex(calls) >= 0 || len(calls) == 0 && strings.TrimSpace(out) == "" && toolCallFinish(finish))
+			if ctx.Err() != nil || roundCtx.Err() != nil || (!emptyLength && !emptyWhileRecovering && !invalidRecoveryCall) {
+				return false, nil
+			}
+			a.endSteerRound(task)
+			input = outputLimitInstruction(input)
+			limit := 1
+			qwenRecovery := qwenOutputLimitRecoveryNeedsNonThinking(cfg)
+			if qwenRecovery {
+				limit = 2
+			}
+			var empty *emptyCompletionError
+			filtered := finish == "content_filter" || errors.As(err, &empty) && empty.finish == "content_filter"
+			retry := !filtered && lengthRecoveryAttempts < limit && round+1 < maxRounds
+			a.mu.Lock()
+			task.OutputLimitReads = collectOutputLimitReadEvidence(task)
+			task.OutputLimitModel, task.OutputLimitProvider = cfg.Model, outputLimitProviderFingerprint(cfg)
+			if retry {
+				task.OutputLimitRecovery = outputLimitRetrying
+				checkpointEffects = completedOutputLimitEffects(task.ToolUses)
+			} else {
+				task.OutputLimitRecovery = outputLimitPaused
+			}
+			a.mu.Unlock()
+			if e := a.checkpointExecution(task, stepName, input, "model_empty_output_limit", nil, ""); e != nil {
+				return false, e
+			}
+			if !retry {
+				if filtered {
+					return false, errors.Join(errDeliveryIncomplete, errors.New("模型拒绝继续生成（content_filter），已保留原检查点"))
+				}
+				return false, errors.Join(errDeliveryIncomplete, errors.New(outputLimitPauseMessage))
+			}
+			lengthRetryUsed = true
+			lengthRecoveryAttempts++
+			if qwenRecovery {
+				qwenRecoveryAttemptPending = lengthRecoveryAttempts
+			}
+			expandRecoveryOutput = true
+			a.publishStream(task.ID, streamEvent{Event: "note", Text: outputLimitRetryNote, Round: round})
+			return true, nil
+		}
+		if retry, recoverErr := recoverLength(); recoverErr != nil {
+			return partialResult(round, out, input, recoverErr)
+		} else if retry {
+			continue
+		}
+		if err != nil {
+			if isQwenRealtime(cfg.Model) {
+				return partialResult(round, out, input, err)
+			}
+			// (a) 用户主动停止：保留已流式输出的部分内容与完整对话链
+			if ctx.Err() != nil {
+				return partialResult(round, out, input, ctx.Err())
+			}
+			// (b) 插话打断：本轮流式请求被插话取消。保留已生成的部分正文，
+			// 立即把插话注入下一轮，任务本身继续执行而不是被判定中断。
+			if roundCtx.Err() != nil {
+				if steer, ok := takeSteer(task); ok {
+					if strings.TrimSpace(out) != "" {
+						if segmentErr := a.saveOutputSegmentAt(task, stepIndex, round, out, a.steerRoundStart(task)); segmentErr != nil {
+							return partialResult(round, out, input, errors.Join(err, segmentErr))
+						}
+						input = append(input, Message{Role: "assistant", Content: out})
+					}
+					input = append(input, Message{Role: "user", Content: wrapSteer(steer)})
+					a.endSteerRound(task)
+					continue
+				}
+			}
+			// (d) 空响应：上游正常结束但既无正文也无工具调用（长工具链后模型“直接闭嘴”）。
+			// 盲重试只会原样重放空结果；改为注入明确提示后让模型再收尾，最多自动兜底 2 次。
+			if isEmptyCompletionErr(err) {
+				emptyFallback++
+				if emptyFallback <= 2 && round+1 < maxRounds {
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "模型本轮没有返回正文，正在自动续接…", Round: round})
+					input = append(input, Message{Role: "user", Content: emptyNudgePrompt(emptyFallback)})
+					saveCheckpoint()
+					continue
+				}
+				a.mu.Lock()
+				files := len(task.Files)
+				a.mu.Unlock()
+				if files > 0 {
+					return fmt.Sprintf("模型未返回最终说明，已生成 %d 项文件提案，可在审批区查看。", files), input, nil
+				}
+				return partialResult(round, out, input, fmt.Errorf("%w：连续 %d 次请求没有返回正文或工具调用。可从检查点继续。%w", errDeliveryIncomplete, emptyFallback, err))
+			}
+			if strings.TrimSpace(out) != "" {
+				return partialResult(round, out, input, err)
+			}
+			// A recovery request has already spent its one automatic attempt.
+			// A different upstream error must not turn that into another blind
+			// retry or clear the otherwise usable checkpoint.
+			if lengthRetryUsed {
+				a.endSteerRound(task)
+				input = outputLimitInstruction(input)
+				a.mu.Lock()
+				task.OutputLimitRecovery = outputLimitPaused
+				task.OutputLimitReads = collectOutputLimitReadEvidence(task)
+				a.mu.Unlock()
+				if checkpointErr := a.checkpointExecution(task, stepName, input, "model_output_limit_recovery_error", nil, ""); checkpointErr != nil {
+					return partialResult(round, out, input, errors.Join(err, checkpointErr))
+				}
+				return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err))
+			}
+			// (c) 真·上游/网络错误（HTTP 5xx、断连、超时）：盲重试一次应对抖动，
+			// 仍失败则把真实错误连同对话链返回，前端显示具体原因而非笼统“未返回回答”。
+			if checkpointErr := a.checkpointExecution(task, stepName, input, "model_retry", nil, ""); checkpointErr != nil {
+				return "", input, checkpointErr
+			}
+			requestStarted = time.Now()
+			out, calls, usage, finish, err = requestModel()
+			flushReasoning(true)
+			prose, unissuedTools = markSnapshotComplete(requestStarted, time.Now(), usage, finish, err, out, calls)
+			if err != nil {
+				a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
+			}
+			a.mu.Lock()
+			task.Usage = addUsage(task.Usage, usage)
+			a.mu.Unlock()
+			if retry, recoverErr := recoverLength(); recoverErr != nil {
+				return partialResult(round, out, input, recoverErr)
+			} else if retry {
+				continue
+			}
+			if err != nil {
+				if ctx.Err() != nil {
+					return partialResult(round, out, input, ctx.Err())
+				}
+				return partialResult(round, out, input, err)
+			}
+		}
+		a.endSteerRound(task)
+		emptyFallback = 0 // 成功拿到正文或工具调用，重置空响应计数
+		a.mu.Lock()
+		system := ""
+		if len(input) > 0 && input[0].Role == "system" {
+			system = input[0].Content
+		}
+		scope := ""
+		for _, m := range input {
+			if m.Role == "system" && strings.HasPrefix(m.Content, "运行上下文摘要（") {
+				scope = "active_compact"
+				break
+			}
+		}
+		if hasParallelBriefing(input) {
+			scope = "parallel_merge"
+			if task.Parallel != nil && task.Parallel.MainContext != nil {
+				task.Parallel.MainContext.Usage = usage
+			}
+		}
+		compactedAt := ""
+		if session := a.approvalSessionLocked(task); session != nil {
+			compactedAt = session.CompactedAt
+		}
+		task.ContextAnchor = &ContextUsageAnchor{
+			ContextWindow: requestWindow,
+			Scope:         scope,
+			Usage:         usage, PromptEstimate: estimateProviderRequestPromptTokens(cfg, input, tools),
+			CompletionEstimate: contextMessageTokens(Message{Role: "assistant", Content: out, ToolCalls: calls}) + deepSeekReasoningTokens(usage.deepSeekReasoning),
+			HeaderFingerprint:  contextHeaderFingerprint(cfg, system, tools),
+			CompactedAt:        compactedAt,
+			SummaryFingerprint: contextSummaryFingerprint(input),
+		}
+		out = prose
+		lastOut = out
+		a.mu.Unlock()
+		// A provider response with an unnamed function is not an executable tool call,
+		// even when finish_reason=tool_calls and its arguments happen to be valid JSON.
+		// Drop the whole malformed response before it can contaminate checkpoint history
+		// with blank assistant tool calls and synthetic "disabled tool" receipts.
+		if unnamedToolCallIndex(calls) >= 0 {
+			if malformedToolCallCorrections > 0 || round+1 >= maxRounds {
+				return "", input, fmt.Errorf("%w：模型连续返回缺少工具名称的无效调用，已阻止执行并保留检查点", errDeliveryIncomplete)
+			}
+			malformedToolCallCorrections++
+			a.publishStream(task.ID, streamEvent{Event: "note", Text: "模型返回了缺少工具名称的无效调用，未执行；正在请求重新生成…", Round: round})
+			input = append(input, Message{Role: "user", Content: "【系统】上一次响应包含缺少工具名称的无效工具调用，Aide 未执行该调用，也没有产生对应工具结果。请忽略此前所有空工具名或残缺工具调用，不要重复它们；现在根据现有进度重新生成一个完整、有效且带明确工具名称的调用。若任务已完成，则直接返回正常正文。"})
+			saveCheckpoint()
+			continue
+		}
+		if err := a.saveOutputSegment(task, stepIndex, round, out); err != nil {
+			return out, input, err
+		}
+		// ── finish_reason=length 续接（DXF 长脚本被单次输出上限截断的根因）──
+		// 先判断最后一次 assistant 输出是否含“未闭合的 tool_call”（arguments JSON 不完整）：
+		//   是 → 自动续写补全 arguments，闭合解析后再执行；绝不执行半成品工具调用。
+		//   否（纯正文被截断）→ 保留已流式输出的正文，注入续写提示让模型接着写。
+		// 这两种情况都不再误报“基于工具结果总结”（此时往往 0 次工具已执行）。
+		if finish == "length" {
+			if idx := incompleteToolCallIndex(calls); idx >= 0 {
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "工具调用参数被输出上限截断，正在自动续写补全…", Round: round})
+				patched, perr := a.patchTruncatedCall(ctx, cfg, input, out, calls, idx, params, rec, onReasoning, task, round)
+				if perr != nil {
+					a.mu.Lock()
+					nTools := len(task.ToolUses)
+					a.mu.Unlock()
+					if nTools == 0 {
+						return "⚠️ 连续多次触及输出上限仍未写完工具调用参数，已停止自动重试。请在「设置 → 模型参数 → 模型与参数 → 参数配置」中调大当前 Profile 的「最大 Tokens」，或让我把脚本拆成多段写入（先 cat > 第一段、再 cat >> 追加）后再执行。", input, nil
+					}
+					input = append(input, Message{Role: "user", Content: "【系统】刚才那次工具调用因输出上限被截断、参数 JSON 不完整而未执行。请重新发起一次完整的工具调用：参数 JSON 必须闭合；若内容很长，先把脚本分块写入文件再执行，不要一次性内联超长内容。"})
+					continue
+				}
+				calls = patched
+			} else if strings.TrimSpace(out) != "" {
+				// 纯正文 length：保留已流式输出内容，让模型接着写（不回退既有流式保留修复）。
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "回答被输出上限截断，正在自动续写…", Round: round})
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+				input = append(input, Message{Role: "user", Content: "【系统】你上一段输出因达到单次输出上限被截断。请直接接着上面未完成的内容继续输出，不要重复已写过的部分、不要重新开头。"})
+				saveCheckpoint()
+				continue
+			}
+			// 正文和工具调用均为空的 length 已在前面保存检查点。
+		}
+		// Cosmetic feedback is carried by the existing completion, never another
+		// background classifier. Keep ordinary tool calls paired with their results.
+		if avatarEnabled && !unissuedTools {
+			var cue *AvatarCue
+			out, calls, cue = consumeAvatarCues(out, calls, true, &avatarCuesUsed)
+			if cue != nil {
+				a.mu.Lock()
+				task.AvatarCue = cue
+				task.AvatarCuesUsed = avatarCuesUsed
+				a.mu.Unlock()
+				a.publishStream(task.ID, streamEvent{Event: "avatar", AvatarCue: cue})
+			}
+			if avatarCuesUsed >= avatarCueBudget {
+				tools = withoutAvatarCueTool(tools)
+			}
+			if strings.TrimSpace(out) == "" && len(calls) == 0 {
+				// A malformed cue-only answer is not a successful task result.
+				avatarEnabled = false
+				tools = withoutAvatarCueTool(tools)
+				input = append(input, Message{Role: "user", Content: "Please answer the user normally; avatar feedback is optional and no longer needed."})
+				continue
+			}
+		}
+		if requestRecoveryAttempt > 0 && len(tools) > 0 && len(calls) == 0 && finish != "length" {
+			// A short fallback response is not delivery for an interrupted
+			// tool task. Return to the ordinary model/tool round without
+			// resetting the consecutive no-progress allowance.
+			if strings.TrimSpace(out) != "" {
+				input = append(input, Message{Role: "assistant", Content: out})
+			}
+			input = outputLimitInstruction(input)
+			if round+1 >= maxRounds {
+				a.mu.Lock()
+				task.OutputLimitRecovery = outputLimitPaused
+				task.OutputLimitReads = collectOutputLimitReadEvidence(task)
+				a.mu.Unlock()
+				if err := a.checkpointExecution(task, stepName, input, "model_empty_output_limit", nil, ""); err != nil {
+					return out, input, err
+				}
+				return out, input, errors.Join(errDeliveryIncomplete, errors.New(outputLimitPauseMessage))
+			}
+			saveCheckpoint()
+			continue
+		}
+		if len(calls) == 0 {
+			select {
+			case steer := <-task.Steer:
+				// out 为空时不追加空 assistant 消息，避免上下文里出现空白轮次
+				if strings.TrimSpace(out) != "" {
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+				}
+				a.mu.Lock()
+				if (requiredDeliveryKind(steer) != "" || mediaStopInstruction(steer) || strings.HasPrefix(strings.TrimSpace(steer), "不要生成")) && task.MediaGeneration == nil {
+					task.MediaPrompt = steer
+				}
+				a.mu.Unlock()
+				input = append(input, Message{Role: "user", Content: wrapSteer(steer)})
+				continue
+			default:
+			}
+			a.mu.Lock()
+			if len(task.Queue) > 0 {
+				queued := task.Queue[0]
+				task.Queue = task.Queue[1:]
+				a.mu.Unlock()
+				if strings.TrimSpace(out) != "" {
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+				}
+				a.mu.Lock()
+				if (requiredDeliveryKind(queued) != "" || mediaStopInstruction(queued) || strings.HasPrefix(strings.TrimSpace(queued), "不要生成")) && task.MediaGeneration == nil {
+					task.MediaPrompt = queued
+				}
+				a.mu.Unlock()
+				input = append(input, Message{Role: "user", Content: wrapSteer(queued)})
+				continue
+			}
+			needsRead := needsWebReadAttempt(task.Prompt, task.Mode, tools, task.ToolUses)
+			a.mu.Unlock()
+			if unissuedTools {
+				if toolNoticeCorrected || round+1 >= maxRounds {
+					return out, input, fmt.Errorf("%w：模型没有发出结构化工具调用，预告中的工具未执行。已有进度已保留，可从检查点继续。", errDeliveryIncomplete)
+				}
+				toolNoticeCorrected = true
+				if strings.TrimSpace(out) != "" {
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+				}
+				input = append(input, Message{Role: "user", Content: unissuedToolCorrection})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "尚未收到工具调用，正在请求模型使用工具协议…", Round: round})
+				saveCheckpoint()
+				continue
+			}
+			if needsRead {
+				if webReadCorrections == 0 && round+1 < maxRounds {
+					webReadCorrections++
+					input = append(input, Message{Role: "user", Content: webReadCorrection})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "尚未实际读取网页，正在纠正工具选择…", Round: round})
+					saveCheckpoint()
+					continue
+				}
+				return webReadNotCompleted, input, nil
+			}
+			a.mu.Lock()
+			needsReview := (stepName == "chat" || stepName == "agent") && agentReviewNeededForOutput(task, out) && round+1 < maxRounds
+			if needsReview {
+				// Persist the reviewed progress with the checkpoint. A review that
+				// discovers more work is not the final review of that later work.
+				if task.AgentReviewDone && task.AgentReviewCount == 0 {
+					task.AgentReviewCount = 1 // Legacy checkpoint compatibility.
+				}
+				task.AgentReviewDone = true
+				task.AgentReviewCount++
+				task.AgentReviewToolCount = agentExecutionCount(task)
+			}
+			a.mu.Unlock()
+			if needsReview {
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: a.agentCompletionReview(task)})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在检查目标、计划与执行证据…", Round: round})
+				saveCheckpoint()
+				continue
+			}
+			if clarificationCorrections == 0 && round+1 < maxRounds && needsClarificationCard(out, tools) {
+				clarificationCorrections++
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: clarificationCardCorrection})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在将必要问题转为询问卡片…", Round: round})
+				saveCheckpoint()
+				continue
+			}
+			if needsResearchContinuation(out, tools) {
+				if researchContinuations >= correctionLimit || round+1 >= maxRounds {
+					return researchContinuationNotCompleted, input, nil
+				}
+				researchContinuations++
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: researchContinuationCorrection})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在执行已承诺的后续读取…", Round: round})
+				saveCheckpoint()
+				continue
+			}
+			a.mu.Lock()
+			coverageWrong := sourceCoverageCorrection(out, task.ToolUses)
+			a.mu.Unlock()
+			if coverageWrong {
+				if coverageCorrections >= correctionLimit || round+1 >= maxRounds {
+					return "资料覆盖声明未通过工具证据检查；本轮不支持全篇已读或官方渠道已查尽的结论。实际范围：" + a.researchStatus(task), input, nil
+				}
+				coverageCorrections++
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: "【来源覆盖纠正】回复的全篇/查尽结论超出真实工具覆盖。根据以下真实账本补读相关缺页或缩小结论，不需为无关章节凑全篇：" + a.researchStatus(task)})
+				saveCheckpoint()
+				continue
+			}
+
+			if pending := a.pendingSubagents(task); len(pending) > 0 {
+				ids := make([]string, 0, len(pending))
+				for _, ref := range pending {
+					ids = append(ids, ref.SessionID)
+				}
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: fmt.Sprintf("Runtime receipt: foreground subagents have not been collected: %q. Call collect_subagent with wait=true for each, reconcile their actual outputs, then complete the parent task. Do not claim their work as completed before collection.", ids)})
+				continue
+			}
+			if environmentPool != nil {
+				if ids := environmentPool.uncollected(); len(ids) > 0 {
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: fmt.Sprintf("Runtime receipt: these environment jobs are not yet collected: %q. Call environment_collect with wait=true for each, reconcile results, then complete the user task. Do not claim they completed until collected.", ids)})
+					continue
+				}
+			}
+			if (stepName == "chat" || stepName == "agent") && deliveryPromisedOnly(task.Prompt, out) {
+				return out, input, fmt.Errorf("%w：本轮尚未完成用户要求的产出，模型只返回执行承诺。已有阶段结果保留，可从检查点继续。", errDeliveryIncomplete)
+			}
+			if stepName == "chat" || stepName == "agent" {
+				if err := a.checkTaskDelivery(task, out); err != nil {
+					return out, input, err
+				}
+			}
+			stopDirectives, stopErr := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookStop, HarnessHookInput{Result: out})
+			if stopErr != nil {
+				var blocked *HarnessHookBlockError
+				if !errors.As(stopErr, &blocked) {
+					return out, input, stopErr
+				}
+				if stopHookContinues >= 2 || round+1 >= maxRounds {
+					return out, input, fmt.Errorf("%w：Stop Hook 持续要求继续：%s", errDeliveryIncomplete, blocked.Error())
+				}
+				stopHookContinues++
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: "Stop Hook requires continued work: " + blocked.Error()})
+				saveCheckpoint()
+				continue
+			}
+			if len(stopDirectives.Context) > 0 {
+				if stopHookContinues >= 2 || round+1 >= maxRounds {
+					return out, input, fmt.Errorf("%w：Stop Hook 持续补充工作上下文", errDeliveryIncomplete)
+				}
+				stopHookContinues++
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+				input = appendHarnessHookContext(input, stopDirectives)
+				saveCheckpoint()
+				continue
+			}
+			if usage.deepSeekReasoning != nil {
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+			}
+			return out, input, nil
+		}
+		input = append(input, providerAssistantMessage(cfg, out, calls, usage))
+		if ctx.Err() != nil {
+			for _, call := range calls {
+				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
+			}
+			saveCheckpoint()
+			return "", input, ctx.Err()
+		}
+		batchCost := 0
+		for _, call := range calls {
+			batchCost += pluginPlanDispatchCost(call)
+		}
+		nestedCost := 0
+		if environmentPool != nil {
+			environmentPool.mergeMu.Lock()
+			nestedCost = environmentPool.mergedCalls
+			environmentPool.mergeMu.Unlock()
+		}
+		if toolCallsUsed+batchCost+nestedCost > maxToolCalls {
+			msg := fmt.Sprintf("本步骤工具调用预算已达 %d 次（依据工具调用最大轮次 %d 推导），后续调用未执行。%s", maxToolCalls, maxRounds, toolRoundLimitGuidance)
+			for _, call := range calls {
+				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：" + msg})
+			}
+			a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+			return msg, input, nil
+		}
+		imageSink := &pluginImageSink{}
+		parallelReadBatch := len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
+		var readBatchResults []ToolResult
+		beforeToolBlocks := make(map[string]*HarnessHookBlockError)
+		heartbeatStops := make([]chan struct{}, len(calls))
+		startHeartbeat := func(call ToolCall) chan struct{} {
+			hbStop := make(chan struct{})
+			go func(callID, toolName string) {
+				tk := time.NewTicker(15 * time.Second)
+				defer tk.Stop()
+				for {
+					select {
+					case <-tk.C:
+						a.publishStream(task.ID, streamEvent{Event: "heartbeat", Tool: toolName, CallID: callID})
+					case <-hbStop:
+						return
+					}
+				}
+			}(call.ID, call.Function.Name)
+			return hbStop
+		}
+		if parallelReadBatch {
+			for _, call := range calls {
+				if ctx.Err() != nil {
+					for _, stop := range heartbeatStops {
+						if stop != nil {
+							close(stop)
+						}
+					}
+					for _, pending := range calls {
+						input = append(input, Message{Role: "tool", ToolCallID: pending.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
+					}
+					saveCheckpoint()
+					return "", input, ctx.Err()
+				}
+				var args map[string]any
+				if json.Unmarshal([]byte(call.Function.Arguments), &args) == nil {
+					if err := a.recoveryOperationError(task, call.Function.Name, args, nil); err != nil {
+						return "", input, err
+					}
+				}
+				hookDirectives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookBeforeTool, HarnessHookInput{CallID: call.ID, Tool: call.Function.Name, ToolArgs: json.RawMessage(call.Function.Arguments)})
+				if err != nil {
+					var blocked *HarnessHookBlockError
+					if !errors.As(err, &blocked) {
+						return "", input, err
+					}
+					beforeToolBlocks[call.ID] = blocked
+				}
+				input = appendHarnessHookContext(input, hookDirectives)
+				if err := a.checkpointExecution(task, stepName, input, "tool_dispatch", &call, ""); err != nil {
+					return "", input, err
+				}
+				a.publishStream(task.ID, streamEvent{Event: "intent", Tool: call.Function.Name, Args: summarizeToolArgs(call.Function.Arguments), CallID: call.ID, Round: round})
+			}
+			for i, call := range calls {
+				heartbeatStops[i] = startHeartbeat(call)
+			}
+			batchCtx := context.WithValue(ctx, semanticSearchBatchCacheKey{}, &semanticSearchBatchCache{})
+			readBatchResults = executeIndexedToolResultBatch(batchCtx, calls, func(readCtx context.Context, call ToolCall) ToolResult {
+				if blocked := beforeToolBlocks[call.ID]; blocked != nil {
+					return hookBlockedToolResult(call, blocked)
+				}
+				return a.executeToolResult(context.WithValue(readCtx, pluginImageKey{}, &pluginImageSink{}), call, task, nil)
+			})
+			for _, stop := range heartbeatStops {
+				if stop != nil {
+					close(stop)
+				}
+			}
+		}
+		if reason, bad := invalidToolCallReason(calls, tools); bad {
+			task.invalidToolCallStreak++
+			if task.invalidToolCallStreak >= invalidToolCallStreakLimit {
+				_ = a.checkpointExecution(task, stepName, input, "invalid_tool_call_breaker", nil, "")
+				return "", input, fmt.Errorf("%w：模型连续 %d 轮返回无效工具调用（%s），已停止执行并保留检查点", errDeliveryIncomplete, task.invalidToolCallStreak, reason)
+			}
+			a.publishStream(task.ID, streamEvent{Event: "note", Text: "模型返回了无法执行的工具调用（" + reason + "），未执行；正在请求重新生成…", Round: round})
+			input = append(input, Message{Role: "user", Content: "【系统】上一轮工具调用无法执行（" + reason + "）。该调用没有运行，也没有产生结果。请只用本次声明列表中的工具名，参数必须是完整合法的 JSON 对象；不要重复无效调用。若任务已完成，直接返回正常正文。"})
+			saveCheckpoint()
+			continue
+		}
+		task.invalidToolCallStreak = 0
+		for callIndex, call := range calls {
+			toolCallsUsed += pluginPlanDispatchCost(call)
+			if len(checkpointEffects) > 0 && !outputLimitAlwaysFreshRead(call.Function.Name, call.Function.Arguments) {
+				if previous, ok := checkpointEffects[outputLimitCallKey(call.Function.Name, call.Function.Arguments)]; ok {
+					result := outputLimitReuseResult(previous)
+					input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: result})
+					if err := a.checkpointExecution(task, stepName, input, "tool_receipt_reused", &call, result); err != nil {
+						return "", input, err
+					}
+					continue
+				}
+			}
+			var hbStop chan struct{}
+			beforeToolBlock := beforeToolBlocks[call.ID]
+			reflectionBlocked := !reflectionDiverged && reflectionAvoidKey != "" && toolReflectionCallKey(call.Function.Name, call.Function.Arguments) == reflectionAvoidKey
+			if !reflectionDiverged && reflectionAvoidKey != "" && !reflectionBlocked {
+				reflectionDiverged = true
+				reflectionAvoidKey = ""
+				a.markToolReflectionDiverged(task)
+			}
+			if !parallelReadBatch && !reflectionBlocked {
+				if call.Function.Name != "run_plugin_plan" {
+					var args map[string]any
+					if json.Unmarshal([]byte(call.Function.Arguments), &args) == nil {
+						if err := a.recoveryOperationError(task, call.Function.Name, args, nil); err != nil {
+							return "", input, err
+						}
+					}
+				}
+				hookDirectives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookBeforeTool, HarnessHookInput{CallID: call.ID, Tool: call.Function.Name, ToolArgs: json.RawMessage(call.Function.Arguments)})
+				if err != nil {
+					if !errors.As(err, &beforeToolBlock) {
+						return "", input, err
+					}
+				}
+				input = appendHarnessHookContext(input, hookDirectives)
+				if err := a.checkpointExecution(task, stepName, input, "tool_dispatch", &call, ""); err != nil {
+					return "", input, err
+				}
+				// 行动意图透明：执行前先推送「准备调用什么工具 + 具体参数/命令」
+				a.publishStream(task.ID, streamEvent{Event: "intent", Tool: call.Function.Name, Args: summarizeToolArgs(call.Function.Arguments), CallID: call.ID, Round: round})
+				hbStop = startHeartbeat(call)
+			}
+			execution := ToolResult{}
+			if reflectionBlocked {
+				execution = ToolResult{OK: false, Content: "【反思约束】此调用与刚才重复 3 次的工具及参数完全相同，本次未执行。请按照刚生成的结构化反思选择不同的信息来源、执行动作或交付路径；不要仅改变措辞后重试。若没有新的可证伪假设，交付已有结果或报告具体阻塞。"}
+			} else if beforeToolBlock != nil {
+				execution = hookBlockedToolResult(call, beforeToolBlock)
+				if hbStop != nil {
+					close(hbStop)
+				}
+			} else if parallelReadBatch {
+				execution = readBatchResults[callIndex]
+			} else {
+				toolCtx := context.WithValue(ctx, pluginImageKey{}, imageSink)
+				if call.Function.Name == "submit_file_proposals" && len(calls) == 1 && stepName == "chat" {
+					toolCtx = context.WithValue(toolCtx, proposalStageKey{}, true)
+				}
+				execution = a.executeToolResult(toolCtx, call, task, versions)
+				close(hbStop)
+			}
+			result := execution.Content
+			repeats := repeatCounts.observe(call, result)
+			if repeats >= 3 && repeatCounts.emptyCollections > 0 {
+				result += "\n\n[系统提示] 连续收取没有就绪的 worker。如果只需等待正在运行的任务，请用 environment_collect_ready(wait=true) 等待下一项结果；如果没有未完成的任务，请继续主任务。"
+			} else if repeats >= 3 {
+				result += fmt.Sprintf("\n\n[系统提示] 相同工具、参数和结果已出现 %d 次；请停止原样重试，复用当前结果，换一种排查方法或向用户说明阻碍。", repeats)
+			}
+			// 失败反馈只消费工具执行状态，不把普通输出中的错误词当成失败。
+			isErr := !execution.OK
+			if isErr {
+				consecutiveFail[call.Function.Name]++
+				a.mu.Lock()
+				task.Failures++
+				a.mu.Unlock()
+				if consecutiveFail[call.Function.Name] >= 3 {
+					result += "\n\n[系统提示] 该工具（" + call.Function.Name + "）已连续失败3次，建议换一种方式或请求用户协助。"
+				}
+			} else {
+				consecutiveFail[call.Function.Name] = 0
+			}
+			// MM-05：插件工具调用结果沉淀为使用经验（此处不持锁；插件归属实时解析）
+			if pid := a.pluginOwnerOf(call.Function.Name); pid != "" {
+				a.recordPluginExperience(call.Function.Name, pid, !isErr, result)
+			}
+			display := result
+			if len(display) > 2000 {
+				display = display[:2000] + "…（结果已截断）"
+			}
+			a.mu.Lock()
+			// Result 保留完整原始结果（计量/验收依据）；Preview 供界面展示
+			// #45：子任务记录的工具调用归属到对应子 Agent（带会话编号/标题），
+			// 主任务自身调用（含 spawn_subagent）归主 Agent。
+			tu := ToolUse{Tool: call.Function.Name, Args: call.Function.Arguments, Result: result, Preview: display, CallID: call.ID, CompletedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+			if task.ParentSessionID != "" {
+				tu.Who = "sub"
+				tu.ChildSessionID = task.ChildSessionID
+				tu.ChildNumber = task.ChildNumber
+				tu.ChildTitle = task.ChildTitle
+			} else {
+				tu.Who = "main"
+			}
+			task.ToolUses = append(task.ToolUses, tu)
+			recordID := len(task.ToolUses)
+			a.mu.Unlock()
+			if checkpointEffects != nil && !outputLimitAlwaysFreshRead(tu.Tool, tu.Args) {
+				checkpointEffects[outputLimitCallKey(tu.Tool, tu.Args)] = tu
+			}
+			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, result)})
+			input = append(input, execution.ContextMessages...)
+			if err := a.checkpointExecution(task, stepName, input, "tool_result", &call, result); err != nil {
+				return "", input, err
+			}
+			if beforeToolBlock == nil && !reflectionBlocked {
+				afterDirectives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookAfterTool, HarnessHookInput{CallID: call.ID, Tool: call.Function.Name, ToolArgs: json.RawMessage(call.Function.Arguments), Result: result, OK: &execution.OK})
+				if err != nil {
+					return "", input, err
+				}
+				input = appendHarnessHookContext(input, afterDirectives)
+			}
+			saveCheckpoint()
+			a.publishStream(task.ID, streamEvent{Event: "tool", Tool: call.Function.Name, Preview: display, CallID: call.ID, OK: !isErr})
+			if lengthRetryUsed && !isErr && repeats == 1 && repeatCounts.emptyCollections == 0 {
+				// Allow a new recovery after fresh tool progress. Reused
+				// receipts and identical or failed calls cannot re-arm it.
+				lengthRecoveryAttempts = 0
+			}
+			if ctx.Err() != nil && !parallelReadBatch {
+				for _, skipped := range calls[callIndex+1:] {
+					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
+				}
+				saveCheckpoint()
+				return "", input, ctx.Err()
+			}
+			if call.Function.Name == "submit_file_proposals" && result == proposalStageReceipt && len(task.Steer) == 0 {
+				if err := a.checkTaskDelivery(task, result); err != nil {
+					return result, input, err
+				}
+				return result, input, nil
+			}
+			if a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
+				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, repeats)
+				a.mu.Lock()
+				task.Usage = addUsage(task.Usage, reflectionUsage)
+				a.mu.Unlock()
+				reflectionAvoidKey = toolReflectionCallKey(call.Function.Name, call.Function.Arguments)
+				reflectionDiverged = false
+				input = append(input, Message{Role: "user", Content: reflection.instruction()})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "已生成结构化反思并锁定原样重试；下一假设：" + reflection.RevisedHypothesis + "；下一步：" + reflection.NextAction, Round: round})
+				progressReviewBaseline = len(task.ToolUses)
+				saveCheckpoint()
+				if ctx.Err() != nil {
+					return "", input, ctx.Err()
+				}
+			} else if a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
+				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, 0)
+				a.mu.Lock()
+				task.Usage = addUsage(task.Usage, reflectionUsage)
+				a.mu.Unlock()
+				progressReviewBaseline = len(task.ToolUses)
+				input = append(input, Message{Role: "user", Content: reflection.instruction()})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "已生成可继续当前策略的进度提醒；建议：" + reflection.NextAction, Round: round})
+				saveCheckpoint()
+				if ctx.Err() != nil {
+					return "", input, ctx.Err()
+				}
+			}
+			if repeats >= 8 && !parallelReadBatch {
+				msg := "同一工具调用的参数与结果已重复 8 次，本步骤已暂停重复探测；请点击「继续」换一种方法，或核查远端路径与命令。"
+				if repeatCounts.emptyCollections > 0 {
+					msg = "连续 8 次收取均无就绪的工作环境，本步骤已暂停空轮询。继续后请检查队列；有未结束任务时，用 environment_collect_ready(wait=true) 等待。"
+				}
+				for _, skipped := range calls[callIndex+1:] {
+					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
+				}
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+				return msg, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+			}
+		}
+		if parallelReadBatch && ctx.Err() != nil {
+			return "", input, ctx.Err()
+		}
+		input = appendPluginImages(input, imageSink)
+		a.mu.Lock()
+		task.Steps[stepIndex].Content = toolNoticePrefix + strings.Join(toolCallNames(calls), ", ")
+		a.mu.Unlock()
+	}
+	if strings.TrimSpace(lastOut) == "" {
+		a.mu.Lock()
+		nTools := len(task.ToolUses)
+		a.mu.Unlock()
+		msg := fmt.Sprintf("⚠️ 工具调用轮次已达上限（%d 轮），模型在最后一轮没有生成正文。已完成 %d 次工具调用，结果见上方记录。%s", maxRounds, nTools, toolRoundLimitGuidance)
+		return msg, input, nil
+	}
+	return fmt.Sprintf("%s\n\n---\n> ⚠️ 工具调用轮次达到上限（%d 轮），回答被截断。已有内容如上。%s", lastOut, maxRounds, toolRoundLimitGuidance), input, nil
+}
