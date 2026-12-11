@@ -909,7 +909,9 @@ func (a *App) save(s *Session) error {
 		return errors.New("session history is not loaded; refusing partial overwrite")
 	}
 	path := SessionPath(a.dataPath, s.ID, sessionBucketFor(s))
-	b, err := json.MarshalIndent(s, "", "  ")
+	// 会话文件是机器自有数据（常见 300–500 KiB）：紧凑编码比缩进少约 3 ms
+	// 与 1 MiB 临时分配，单轮任务内 save 会被调用多次。需要人工排查时用 jq。
+	b, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
