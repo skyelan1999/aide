@@ -52,11 +52,12 @@ async function checkTerminal(status, includeStatusEvent = true) {
 
 async function checkActualSpeech() {
   const signals=[]; let audio;
-  const context={window:{aideAvatarSignal:(...v)=>signals.push(v)},ttsPlayer:{},
-    Audio:class {constructor(){audio=this;}play(){return Promise.resolve();}pause(){}},
+  const context={window:{aideAvatarSignal:(...v)=>signals.push(v)},ttsPlayer:{},state:{config:null},t:(s)=>s,ttsPlaybackStatus:()=>{},
+    ttsAudioElement:()=>{if(!audio)audio=new context.Audio();return audio;},
+    Audio:class {constructor(){audio=this;}play(){return Promise.resolve();}pause(){}removeAttribute(){}},
     URL:{revokeObjectURL(){}},setInterval:()=>1,clearInterval(){},Promise};
   vm.createContext(context);
-  const start=app.indexOf('function ttsPlayOne(url) {');
+  const start=app.indexOf('function ttsPlayOne(');
   const end=app.indexOf('// 朗读入口：',start);
   vm.runInContext(app.slice(start,end),context);
   const played=context.ttsPlayOne('blob:test');

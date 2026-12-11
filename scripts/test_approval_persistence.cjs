@@ -147,7 +147,9 @@ function client() {
   });
   vm.runInContext('let approvalRulesDialog=null;\n'+extract('openApprovalRules'),c);
   const nodes=(root=doc.body)=>[root,...root.children.flatMap(child=>nodes(child))];
-  const tick=async()=>{assert.equal(timers.size,1,'Open authorization dialog must reconcile expiry');await [...timers.values()][0]();};
+  // 后台刷新是即发即忘的：等回调触发的异步读取落盘后再断言。
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const tick=async()=>{assert.equal(timers.size,1,'Open authorization dialog must reconcile expiry');await [...timers.values()][0]();await settle();await settle();};
   await vm.runInContext('openApprovalRules()',c);
   assert.ok(nodes().some(n=>n.textContent.startsWith?.('有效 ·')));
   serverRules.rules[0].active=false;

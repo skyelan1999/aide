@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync('internal/server/web/app.js', 'utf8');
+// 密码弹窗随页面拆分移入 app-runtime.ts，测试按产物 app-runtime.js 取源码。
+const source = fs.readFileSync('internal/server/web/app-runtime.js', 'utf8');
 const start = source.indexOf('function passwordPrompt(title) {');
 const end = source.indexOf('// requestMasterAuth(', start);
 assert.ok(start >= 0 && end > start, 'password prompt exists');

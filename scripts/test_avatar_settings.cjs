@@ -8,7 +8,7 @@ const STORAGE_KEY = 'aide.virtual-avatars.v2';
 const LEGACY_STORAGE_KEY = 'aide.virtual-avatars.v1';
 const app = fs.readFileSync(path.join(__dirname, '../internal/server/web/app.js'), 'utf8');
 const moduleStart = app.indexOf('(() => {', app.indexOf('// 虚拟形象：'));
-const moduleEnd = app.indexOf("\n$('save-file')", moduleStart);
+const moduleEnd = app.indexOf('\n})();', moduleStart) + 6;
 assert.ok(moduleStart >= 0 && moduleEnd > moduleStart);
 const avatarModule = app.slice(moduleStart, moduleEnd);
 // A character-wide overlay must never reserve a full-width band above the composer.
