@@ -109,7 +109,15 @@
     /* ── 后端权威状态 ── */
     function authToken() {
         try {
-            return localStorage.getItem('aide-token') || '';
+            const stored = localStorage.getItem('aide-token');
+            if (stored)
+                return stored;
+        }
+        catch (_) { }
+        // This deferred script runs before app-core persists the desktop URL credential.
+        // The first lock-state read must not issue an unauthenticated request during that window.
+        try {
+            return new URLSearchParams(location.hash.slice(1)).get('token') || '';
         }
         catch (_) {
             return '';

@@ -7,7 +7,7 @@ const vm = require('node:vm'), fs = require('node:fs'), assert = require('node:a
 const source = fs.readFileSync(process.argv[2] || 'internal/server/web/lock-cluster.js', 'utf8');
 function environment() {
     let now = 0, seq = 0, tabSeq = 0, timers = new Map(), channels = [];
-    const server = { locked: false, gen: 0, failPut: false, failGet: false, delayGet: 0 };
+    const server = { locked: false, gen: 0, failPut: false, failGet: false, delayGet: 0, authorization: [] };
     function schedule(fn, ms, interval = 0, owner) { const id = ++seq; timers.set(id, { fn, time: now + ms, interval, owner }); return id; }
     async function flush() { for (let i = 0; i < 20; i++)
         await Promise.resolve(); }
@@ -26,18 +26,19 @@ function environment() {
         t.fn();
         await flush();
     } now = end; await flush(); }
-    function tab(path = '/') {
+    function tab(path = '/', startup = {}) {
         const id = 'tab-' + (++tabSeq), events = {}, docEvents = {}, stats = { asserts: 0 };
         const on = (store, name, fn) => (store[name] ??= []).push(fn);
         const w = { addEventListener: (name, fn) => on(events, name, fn) };
         const document = { hidden: false, addEventListener: (name, fn) => on(docEvents, name, fn) };
-        const context = { window: w, document, location: { pathname: path, hash: '' }, localStorage: { getItem: () => 'test-token' }, crypto: { randomUUID: () => id }, AbortController, console,
+        const context = { window: w, document, location: { pathname: path, hash: startup.hash || '' }, localStorage: { getItem: () => Object.hasOwn(startup, 'storedToken') ? startup.storedToken : 'test-token' }, crypto: { randomUUID: () => id }, AbortController, URLSearchParams, console,
             Date: class extends Date {
                 static now() { return now; }
             },
             setTimeout: (fn, ms) => schedule(fn, ms, 0, id), setInterval: (fn, ms) => schedule(fn, ms, ms, id),
             clearTimeout: x => timers.delete(x), clearInterval: x => timers.delete(x),
             fetch: async (url, options = {}) => {
+                server.authorization.push(options.headers?.Authorization || '');
                 if (options.method !== 'PUT' && server.failGet)
                     return { ok: false, status: 503, json: async () => ({}) };
                 if (options.method === 'PUT') {
@@ -71,6 +72,15 @@ function environment() {
     return { server, tab, advance, flush };
 }
 async function main() {
+    // The desktop URL credential must authenticate the first request even before app-core persists it.
+    const startupAuth = environment();
+    startupAuth.tab('/', { storedToken: '', hash: '#token=desktop-token' });
+    await startupAuth.flush();
+    assert.equal(startupAuth.server.authorization[0], 'Bearer desktop-token');
+    const storedAuth = environment();
+    storedAuth.tab('/');
+    await storedAuth.flush();
+    assert.equal(storedAuth.server.authorization[0], 'Bearer test-token');
     const e = environment(), file = e.tab('/starmap.html');
     await e.advance(1800);
     assert(file.lc.isMaster());

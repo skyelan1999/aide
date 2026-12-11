@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const {environment}=require('./lock-cluster-state.test.js');
 const {readAppSource,sourceIndex,sourceStatement}=require('./fixtures/app-source.cjs'),app=readAppSource();
 const timerCode=app.slice(sourceIndex(app,'const lockScreen ='),sourceIndex(app,'function refreshLockStatus()'));
-const inputCode=app.slice(sourceIndex(app,'const lockActivityEvents ='),sourceIndex(app,'setInterval(() => { if (lockScreen.locked) refreshLockStatus();'));
+const inputCode=app.slice(sourceIndex(app,'const lockActivityEvents ='),sourceIndex(app,'setInterval(() => { if (!document.hidden && lockScreen.locked) refreshLockStatus();'));
 const remoteHook=sourceStatement(app,'LockCluster.setRemoteActivityHook');
 function install(tab,seconds=2){
  const c=tab.context,handlers={},queued=[];let locks=0,leases=0;
