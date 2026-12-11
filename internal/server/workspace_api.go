@@ -7,6 +7,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"aide/internal/workspacefs"
 )
 
 // ===== 工作区配置接口与远端文件读写（自 workspace_config.go 拆出，内容与顺序不变）=====
@@ -396,8 +398,8 @@ func (a *App) workspaceStatExists(p string) bool {
 	if mode == "ssh" {
 		return a.sftpExists(pathJoinRemote(remoteBase, p))
 	}
-	_, err := root.Stat(p)
-	return err == nil
+	// 本地分支不加词法校验：越界由根句柄在系统调用层拒绝，与等待落值语义一致。
+	return workspacefs.Exists(root, p)
 }
 
 func (a *App) writeWorkspaceText(p string, b []byte) error {

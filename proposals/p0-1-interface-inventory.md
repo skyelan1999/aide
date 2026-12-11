@@ -388,3 +388,20 @@ awk -F'\t' 'NR>1 && $3=="approvalSessionLocked"{n++; if($2 ~ /Locked/) l++} END{
 - **成员集合是判断，不是客观事实**：`forgetLiveSessionLocked` 归实时桥接还是 SessionStore、`profileState` 是否算 Provider、`wsID` 是否算 Workspace，都能争论。每个切面文档都给了取舍理由与 `file:line`；本文第一节的 20.5% 并集随成员取舍在 ±2 个百分点内浮动。
 - **调研期间工作区有并行变更**：`git status` 显示 51 个测试文件处于删除状态（`internal/server/knowledge_*_test.go` 等），与本统计无关——统计已排除全部 `_test.go`，非测试文件无改动。
 - **并发与正确性风险来自读码**：锁序、fail-closed、grant 原子性等结论依据现有注释与调用链，未经并发压测验证。
+
+---
+
+## 实施记录：WorkspaceFS 第一片（2026-12-11）
+
+按第五节建议的顺序，先抽零新值类型的 `WorkspaceFS`，本轮只做**读路径**，默认行为不变、调用点签名零改动：
+
+- 新包 `internal/workspacefs`：452 行实现 + 352 行测试，只依赖标准库，不导入 `internal/server`，不接触 `*App` / `a.mu` / `a.settings` / `a.dataPath`。
+  - `paths.go`：`CleanRel`（原 `safePath` 等价）、`JoinWithin`（原 `resolveHostPath` 内闭包）、保留名表与两个哨兵错误。
+  - `roots.go`：`Kind`（workspace/context/local）、`ParseKind`、`Mode`、`IsRemote`。
+  - `text.go`：`ValidateTextContent` / `NormalizeJSONEncoding` / `ValidateTextFileContent`，UTF-16 处理与错误文案逐字保留。
+  - `local.go`：`Reader` 接口 + `FS`（`*os.Root` 只读视图），`ReadText` / `Stat` / `Exists` / `List` / `Entries`，2000 项目录上限与排序规则不变。
+  - `unix.go` + 平台分文件：`UnixMetadata`、`Permissions`、按平台实现的 `newUnixReader`（Linux 每响应缓存账号名，非 Linux 返回 nil）。
+- server 侧保留同名薄封装：`safePath`、`validateText*`、`readText*`、`root`、`workspaceStatExists`、`listLocalDir`、`localDirItems`、`fileUnixPermissions` 全部转调，`resolveHostPath` 只替换 `joinWithin`。`file_unix_metadata_linux.go` / `_other.go` 成死代码后删除。
+- 明确未迁：写路径（`writeWorkspaceText*`、`putText`、`files_edit.go`）、SSH/remote 语义（`workspaceMode`、`workspaceRemotePath*`、`pathJoinRemote`、`sftp*`）、`readTextLines*` / `readTextRange` / `streamTextWindow`（与 `streamedTextWindow`、hash 与行号统计耦合）、`resolveHostPath` 本体（依赖 6 个 App 字段）、`root()` 本体、`reportedFileUnixMetadata`、审批与 `wsID`/配置写。
+- 验证：`go build ./internal/...` 与 `-tags lean` 均通过；`go vet` 干净；`internal/workspacefs` 22 个顶层用例全过；`internal/server` 定向 18 例全过（读窗口分页、二进制拒绝、Unix 权限、文件列表/搜索/属性、工作区配置、上下文源持久化、远程命令目录）。全包结果见提交说明。
+- 净效果：`internal/server` 少 175 行，规则集中到 452 行纯逻辑；`WorkspaceFS` 的下一次迁移可直接接 `JoinWithin`，但 `resolveHostPath` 仍需先把 App 的根字段收成显式参数。

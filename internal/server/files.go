@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"aide/internal/workspacefs"
 )
 
 // These limits apply to external reference/plugin processing, not workspace
@@ -225,28 +226,15 @@ func readTextWindowWithOpener(p string, openFile func(string) (*os.File, error),
 	return window, nil
 }
 
-func safePath(p string) error {
-	if p == "" || strings.Contains(p, "\\") || strings.HasPrefix(p, "/") {
-		return errors.New("需要工作区内的相对路径")
-	}
-	for _, part := range strings.Split(p, "/") {
-		if part == ".." || part == ".git" || part == ".data" || part == ".aide-data" || part == ".env" || part == "docker-images" {
-			return errors.New("路径不可访问")
-		}
-	}
-	return nil
-}
+// safePath 保留原名与签名供本包调用点使用，规则本体在 internal/workspacefs。
+func safePath(p string) error { return workspacefs.CleanRel(p) }
+
 func hash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 // validateTextContent 统一文本内容策略（R03）：UTF-8、无 NUL。
 // 入参均为已落地的 []byte/string 缓冲（HTTP 已解码、文件已读入），此处做零拷贝校验，
-// 不再 string(b) 复制一份大缓冲。
-func validateTextContent(b []byte) error {
-	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
-		return errors.New("不支持二进制文件")
-	}
-	return nil
-}
+// 不再 string(b) 复制一份大缓冲。规则本体在 internal/workspacefs。
+func validateTextContent(b []byte) error { return workspacefs.ValidateTextContent(b) }
 
 // normalizeJSONEncoding accepts BOM-marked UTF-16 JSON as text. JSON is
 // ordinarily UTF-8, but Windows tools can emit UTF-16LE/BE; the NUL bytes in
@@ -254,81 +242,19 @@ func validateTextContent(b []byte) error {
 // UTF-8 bytes are the canonical editor representation (saving such a file
 // writes UTF-8, matching the rest of the text-file contract).
 func normalizeJSONEncoding(p string, b []byte) ([]byte, error) {
-	ext := strings.ToLower(path.Ext(p))
-	if ext != ".json" && ext != ".jsonl" && ext != ".jsonc" {
-		return b, nil
-	}
-	var order binary.ByteOrder
-	data := b
-	switch {
-	case bytes.HasPrefix(b, []byte{0xff, 0xfe}):
-		order, data = binary.LittleEndian, b[2:]
-	case bytes.HasPrefix(b, []byte{0xfe, 0xff}):
-		order, data = binary.BigEndian, b[2:]
-	default:
-		return b, nil
-	}
-	if len(data)%2 != 0 {
-		return nil, errors.New("JSON 文件的 UTF-16 编码不完整")
-	}
-	units := make([]uint16, len(data)/2)
-	for i := range units {
-		units[i] = order.Uint16(data[i*2 : i*2+2])
-	}
-	for i := 0; i < len(units); i++ {
-		u := units[i]
-		if u >= 0xd800 && u <= 0xdbff {
-			if i+1 >= len(units) || units[i+1] < 0xdc00 || units[i+1] > 0xdfff {
-				return nil, errors.New("JSON 文件包含无效的 UTF-16 字符")
-			}
-			i++
-		} else if u >= 0xdc00 && u <= 0xdfff {
-			return nil, errors.New("JSON 文件包含无效的 UTF-16 字符")
-		}
-	}
-	decoded := []byte(string(utf16.Decode(units)))
-	if !utf8.Valid(decoded) || bytes.IndexByte(decoded, 0) >= 0 {
-		return nil, errors.New("JSON 文件包含无效文本")
-	}
-	return decoded, nil
+	return workspacefs.NormalizeJSONEncoding(p, b)
 }
 
 func validateTextFileContent(p string, b []byte) ([]byte, error) {
-	b, err := normalizeJSONEncoding(p, b)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateTextContent(b); err != nil {
-		return nil, err
-	}
-	return b, nil
+	return workspacefs.ValidateTextFileContent(p, b)
 }
 
 func readText(root *os.Root, p string) ([]byte, error) {
-	return readTextWithOpener(p, root.Open)
+	return workspacefs.ReadText(root, p)
 }
 
 func readTextWithOpener(p string, openFile func(string) (*os.File, error)) ([]byte, error) {
-	if err := safePath(p); err != nil {
-		return nil, err
-	}
-	f, err := openFile(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("只支持普通文本文件")
-	}
-	b, err := io.ReadAll(f)
-	if err != nil {
-		return nil, err
-	}
-	return validateTextFileContent(p, b)
+	return workspacefs.ReadTextWith(p, openFile)
 }
 
 // readTextLines 按行流式读取（模型 read_file 工具的分段模式）。

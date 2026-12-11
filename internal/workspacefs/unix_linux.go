@@ -1,6 +1,6 @@
 //go:build linux
 
-package server
+package workspacefs
 
 import (
 	"os"
@@ -9,11 +9,11 @@ import (
 	"syscall"
 )
 
-// Names are resolved once per directory response, not once per file. The
-// numeric identity always remains available if this runtime lacks an account.
-func newFileUnixReader() func(os.DirEntry) *fileUnixMetadata {
+// newUnixReader 每个目录响应只解析一次账号名，而不是每个文件解析一次；
+// 运行时缺少账号库时退化为数字 ID。
+func newUnixReader() func(os.DirEntry) *UnixMetadata {
 	owners, groups := map[uint32]string{}, map[uint32]string{}
-	return func(entry os.DirEntry) *fileUnixMetadata {
+	return func(entry os.DirEntry) *UnixMetadata {
 		info, err := entry.Info()
 		if err != nil {
 			return nil
@@ -39,6 +39,6 @@ func newFileUnixReader() func(os.DirEntry) *fileUnixMetadata {
 			}
 			groups[stat.Gid] = group
 		}
-		return &fileUnixMetadata{Owner: owner, Group: group, Permissions: fileUnixPermissions(info.Mode()), UID: uid, GID: gid}
+		return &UnixMetadata{Owner: owner, Group: group, Permissions: Permissions(info.Mode()), UID: uid, GID: gid}
 	}
 }

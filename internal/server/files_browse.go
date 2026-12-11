@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -13,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"aide/internal/workspacefs"
 )
 
 // ===== 目录浏览、搜索与条目操作（自 files.go 拆出，内容与顺序不变）=====
@@ -21,16 +22,19 @@ func (a *App) root(which string) (*os.Root, error) {
 	if strings.HasPrefix(which, "mount:") {
 		return a.mountRoot(which)
 	}
-	if which == "" || which == "workspace" {
+	kind, err := workspacefs.ParseKind(which)
+	if err != nil {
+		return nil, err
+	}
+	switch kind {
+	case workspacefs.KindWorkspace:
 		return a.workspace, nil
-	}
-	if which == "context" {
+	case workspacefs.KindContext:
 		return a.reference, nil
-	}
-	if which == "local" {
+	case workspacefs.KindLocal:
 		return a.localRoot, nil
 	}
-	return nil, errors.New("未知根目录")
+	return nil, workspacefs.ErrUnknownRoot
 }
 func (a *App) listFiles(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
@@ -516,33 +520,24 @@ func (a *App) renameDirectory(w http.ResponseWriter, r *http.Request) {
 }
 
 // listLocalDir 列本地目录（目录优先、名称升序；≤2000 项）。
+// 打开与读取原语在 internal/workspacefs；此处只保留 Docker Desktop 的平台降级。
 func (a *App) listLocalDir(root *os.Root, p string) ([]map[string]any, error) {
-	f, err := root.Open(p)
-	if err != nil {
-		// Docker Desktop 的 Windows 盘符 bind mount 在 Go Root.Open(".") 上可能
-		// 返回 fstatat permission denied，即使该挂载中的子目录可正常访问。
-		// 根目录本身已在 os.OpenRoot 时固定；这里仅回退为读取该根，不扩展可访问范围。
-		if p == "." && root == a.localRoot {
-			// os.ReadDir("/local") 在同一种 drvfs 上也会走 Go 的 fstatat，仍会失败。
-			// GNU find 直接读取目录流可用；仅在已固定的 /local 根目录降级使用，
-			// 不接收任何用户提供的命令或路径，因此不扩大访问范围。
-			if items, readErr := listDockerDesktopLocalRoot(); readErr == nil {
-				return items, nil
-			}
-		}
-		return nil, err
+	entries, err := workspacefs.List(root, p)
+	if err == nil {
+		return dirItems(entries), nil
 	}
-	defer f.Close()
-	entries, err := f.ReadDir(2000)
-	if err != nil && err != io.EOF {
-		if p == "." && root == a.localRoot {
-			if items, readErr := listDockerDesktopLocalRoot(); readErr == nil {
-				return items, nil
-			}
+	// Docker Desktop 的 Windows 盘符 bind mount 在 Go Root.Open(".") 上可能
+	// 返回 fstatat permission denied，即使该挂载中的子目录可正常访问。
+	// 根目录本身已在 os.OpenRoot 时固定；这里仅回退为读取该根，不扩展可访问范围。
+	// os.ReadDir("/local") 在同一种 drvfs 上也会走 Go 的 fstatat，仍会失败；
+	// GNU find 直接读取目录流可用，仅在已固定的 /local 根目录降级使用，
+	// 不接收任何用户提供的命令或路径，因此不扩大访问范围。
+	if p == "." && root == a.localRoot {
+		if items, readErr := listDockerDesktopLocalRoot(); readErr == nil {
+			return items, nil
 		}
-		return nil, err
 	}
-	return localDirItems(entries, p), nil
+	return nil, err
 }
 
 // listDockerDesktopLocalRoot 是 Windows Docker Desktop drvfs 根目录的兼容降级。
@@ -566,28 +561,20 @@ func listDockerDesktopLocalRoot() ([]map[string]any, error) {
 }
 
 // localDirItems 将目录项转换为前端可用、安全的列表。
+// 过滤与排序规则在 internal/workspacefs.Entries，这里只做 HTTP 形状转换。
 func localDirItems(entries []os.DirEntry, p string) []map[string]any {
-	items := []map[string]any{}
-	readUnix := newFileUnixReader()
+	return dirItems(workspacefs.Entries(entries, p))
+}
+
+// dirItems 把已筛选排序的条目渲染为前端/工具使用的 JSON 形状。
+func dirItems(entries []workspacefs.Entry) []map[string]any {
+	items := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		ep := path.Join(p, e.Name())
-		if safePath(ep) != nil || strings.HasPrefix(e.Name(), ".DS_Store") {
-			continue
-		}
-		if e.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-		item := map[string]any{"name": e.Name(), "path": ep, "dir": e.IsDir()}
-		if metadata := readUnix(e); metadata != nil {
-			item["unix"] = metadata
+		item := map[string]any{"name": e.Name, "path": e.Path, "dir": e.Dir}
+		if e.Unix != nil {
+			item["unix"] = &fileUnixMetadata{Owner: e.Unix.Owner, Group: e.Unix.Group, Permissions: e.Unix.Permissions, UID: e.Unix.UID, GID: e.Unix.GID}
 		}
 		items = append(items, item)
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i]["dir"] != items[j]["dir"] {
-			return items[i]["dir"].(bool)
-		}
-		return items[i]["name"].(string) < items[j]["name"].(string)
-	})
 	return items
 }

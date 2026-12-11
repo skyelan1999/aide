@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"aide/internal/workspacefs"
 )
 
 const (
@@ -202,15 +204,7 @@ func (a *App) resolveHostPath(p string) (string, string, error) {
 	}
 	// R03：容器虚拟路径必须带边界匹配（/workspaceXYZ 不算 /workspace），且 Join 后必须仍在根内
 	joinWithin := func(base, prefix string) (string, bool) {
-		if p != prefix && !strings.HasPrefix(p, prefix+"/") {
-			return "", false
-		}
-		joined := filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(p, prefix)))
-		rel, err := filepath.Rel(base, joined)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", false
-		}
-		return joined, true
+		return workspacefs.JoinWithin(base, prefix, p)
 	}
 	if strings.HasPrefix(p, "/workspace") {
 		if joined, ok := joinWithin(a.workPath, "/workspace"); ok {
