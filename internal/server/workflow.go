@@ -4360,7 +4360,7 @@ func (a *App) searchText(root *os.Root, query, requestedPath string) string {
 			if totalBytes > 64<<20 {
 				return errSearchTextBudget
 			}
-			if strings.Contains(strings.ToLower(text), wanted) {
+			if containsFold(text, wanted) {
 				fmt.Fprintf(&result, "%s:%d:%s\n", name, line, text)
 				results++
 				if results >= 50 {
