@@ -11313,7 +11313,9 @@ function startContextCompactionWatch(sessionID) {
         }
     };
     void refresh();
-    timer = setInterval(() => { void refresh(); }, 650);
+    // 事件流（compaction 事件）是主通道；轮询只做兜底，3s 足以覆盖断流与
+    // 打开页面时压缩已在进行的场景，避免 650ms 级空转请求。
+    timer = setInterval(() => { void refresh(); }, 3000);
     const stop = async () => {
         finish();
         if (inFlight)
