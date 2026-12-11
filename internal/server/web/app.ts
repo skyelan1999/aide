@@ -1814,8 +1814,9 @@ function renderRunStatus(runId?: any) {
   renderRunStatusInto(box, runId);
   if (typeof syncTaskActionHub === 'function') syncTaskActionHub(composerControlRun());
 }
-// 1s 心跳：刷新计时数字 + 看门狗超时检测
+// 1s 心跳：刷新计时数字 + 看门狗超时检测（后台标签页不跑，回到前台再补一次）
 setInterval(() => {
+  if (document.hidden) return;
   const now = Date.now();
   for (const runId in state.runPhase) {
     const ph = state.runPhase[runId];
@@ -7538,7 +7539,7 @@ async function openApprovalRules() {
   }
   reload.onclick=()=>{if(changing||loading||!valid())return;if(editing()&&!confirm(t('当前有效期尚未保存，重新读取将放弃输入。继续？')))return;return load();};
   await load();
-  if(valid())timer=setInterval(()=>load(true),3000);
+  if(valid())timer=setInterval(()=>{if(!document.hidden)load(true);},3000);
 }
 
 function strategyMenuOption(kind?: any, value?: any, name?: any, desc?: any, selected?: any, disabled: any = false) {
@@ -8505,6 +8506,7 @@ function renderContextRuntime(run: any) {
   compact.setAttribute('aria-label', node.title);
 }
 setInterval(() => {
+  if (document.hidden) return;
   const run = state.session?.runs?.at(-1);
   if (['running', 'awaiting_clarification', 'awaiting_approval', 'queued'].includes(run?.status)) renderContextRuntime(run);
 }, 1000);

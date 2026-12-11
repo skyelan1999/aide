@@ -2503,8 +2503,10 @@ function renderRunStatus(runId) {
     if (typeof syncTaskActionHub === 'function')
         syncTaskActionHub(composerControlRun());
 }
-// 1s 心跳：刷新计时数字 + 看门狗超时检测
+// 1s 心跳：刷新计时数字 + 看门狗超时检测（后台标签页不跑，回到前台再补一次）
 setInterval(() => {
+    if (document.hidden)
+        return;
     const now = Date.now();
     for (const runId in state.runPhase) {
         const ph = state.runPhase[runId];
@@ -10374,7 +10376,8 @@ async function openApprovalRules() {
         return; return load(); };
     await load();
     if (valid())
-        timer = setInterval(() => load(true), 3000);
+        timer = setInterval(() => { if (!document.hidden)
+            load(true); }, 3000);
 }
 function strategyMenuOption(kind, value, name, desc, selected, disabled = false) {
     const b = el('button', 'strategy-option' + (selected ? ' selected' : ''));
@@ -11549,6 +11552,8 @@ function renderContextRuntime(run) {
     compact.setAttribute('aria-label', node.title);
 }
 setInterval(() => {
+    if (document.hidden)
+        return;
     const run = state.session?.runs?.at(-1);
     if (['running', 'awaiting_clarification', 'awaiting_approval', 'queued'].includes(run?.status))
         renderContextRuntime(run);
