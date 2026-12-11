@@ -3,6 +3,7 @@
 package execsandbox
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,7 +52,10 @@ func commandRSS(root int) (uint64, []processMemory, error) {
 		}
 		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
 		if err != nil {
-			if pid == root && !os.IsNotExist(err) {
+			// The root process may exit between ReadDir and ReadFile: Linux
+			// reports ESRCH ("no such process") rather than ENOENT. That is a
+			// finished command, not a monitor failure.
+			if pid == root && !os.IsNotExist(err) && !errors.Is(err, syscall.ESRCH) {
 				return 0, nil, err
 			}
 			continue // Short-lived or other-user processes need not be inspectable.
