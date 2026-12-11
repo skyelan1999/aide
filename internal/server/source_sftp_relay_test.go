@@ -101,6 +101,7 @@ func sftpRelaySSHServer(t *testing.T, root string) (int, string, func()) {
 
 func startSFTPRelayTestAgent(t *testing.T, a *App, src Source) {
 	t.Helper()
+	requireRelayRuntime(t)
 	response := request(a, "GET", "/api/sources/"+src.ID+"/relay-script", nil)
 	requireStatus(t, response, 200)
 	if response.Header().Get("Cache-Control") != "no-store" {

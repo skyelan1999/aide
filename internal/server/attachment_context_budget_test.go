@@ -150,6 +150,7 @@ func TestAttachmentContextUnreadableDoesNotSilentlyOmit(t *testing.T) {
 }
 
 func TestAttachmentContextLargeDocumentsKeepTruncationNotice(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	useSourceOfficeScripts(t)
 	data, err := officeCreateBytes("docx", map[string]any{"blocks": []any{map[string]any{"type": "paragraph", "text": strings.Repeat("字", maxDocExtractChars+1) + "TAIL"}}})

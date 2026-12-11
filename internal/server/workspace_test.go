@@ -156,6 +156,7 @@ func TestLocalWorkspacePathAIReadFix(t *testing.T) {
 
 // 远程模式分发：mock ssh/sftp 替身。
 func TestRemoteWorkspaceDispatch(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	dir := t.TempDir()
 	remote := t.TempDir()

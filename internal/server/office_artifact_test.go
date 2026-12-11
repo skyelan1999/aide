@@ -10,6 +10,7 @@ import (
 )
 
 func TestOfficeCreateAndXlsxEdit(t *testing.T) {
+	requireOfficeRuntime(t)
 	for _, tc := range []struct{ path, want string }{
 		{"target.REQ-001.md.v0.10.bak", ".md"},
 		{"target.REQ-001.md.pre-d7.bak", ".md"},
@@ -83,6 +84,7 @@ func TestOfficeCreateAndXlsxEdit(t *testing.T) {
 }
 
 func TestOfficeCreateRejectsIgnoredContentWithoutWritingFile(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	for _, tc := range []struct {
 		kind    string
@@ -132,6 +134,7 @@ func TestReadFileRawStepMIME(t *testing.T) {
 }
 
 func TestOfficeXlsxReferencePermissions(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	b, err := officeCreateBytes("xlsx", map[string]any{"sheets": []any{map[string]any{"name": "引用", "rows": []any{[]any{"原值"}}}}})
 	if err != nil {
@@ -163,6 +166,7 @@ func TestOfficeXlsxReferencePermissions(t *testing.T) {
 }
 
 func TestOfficeXlsxViewSparseSecondSheet(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	b, err := officeCreateBytes("xlsx", map[string]any{"sheets": []any{
 		map[string]any{"name": "Overview", "rows": []any{[]any{"overview"}}},
@@ -200,6 +204,7 @@ func TestOfficeXlsxViewSparseSecondSheet(t *testing.T) {
 }
 
 func TestOfficeXlsxViewSkipsChartSheets(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	const fixture = `
 import sys

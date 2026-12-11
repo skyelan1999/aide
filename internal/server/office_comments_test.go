@@ -48,6 +48,7 @@ func officePart(t *testing.T, b []byte, part string) string {
 }
 
 func TestOfficeNativeCommentsRoundTrip(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	b := officeCommentFixture(t, a)
 	base := map[string]any{"path": "批注文档.docx", "hash": hash(b), "workspaceId": a.wsID()}
@@ -110,6 +111,7 @@ func TestOfficeNativeCommentsRoundTrip(t *testing.T) {
 }
 
 func TestOfficeNativeCommentsReferenceReadOnly(t *testing.T) {
+	requireOfficeRuntime(t)
 	a := testApp(t)
 	b, err := officeCreateBytes("docx", map[string]any{"blocks": []any{map[string]any{"type": "paragraph", "text": "引用原文"}}})
 	if err != nil {

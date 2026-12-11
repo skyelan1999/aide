@@ -19,6 +19,7 @@ import (
 )
 
 func TestOfficeDocumentReadEditChecksVersion(t *testing.T) {
+	requireOfficeRuntime(t)
 	scripts, _ := filepath.Abs("../../scripts/office")
 	t.Setenv("AIDE_OFFICE_SCRIPTS", scripts)
 	for _, kind := range []string{"docx", "xlsx", "pptx"} {
@@ -69,6 +70,7 @@ func TestOfficeDocumentReadEditChecksVersion(t *testing.T) {
 	}
 }
 func TestOfficeDocumentNativeToolDispatchAndSandbox(t *testing.T) {
+	requireOfficeRuntime(t)
 	useSourceOfficeScripts(t)
 	a := testApp(t)
 	b, e := officeCreateBytes("docx", map[string]any{"blocks": []any{map[string]any{"type": "paragraph", "text": "Native dispatch"}}})
@@ -95,6 +97,7 @@ func TestOfficeDocumentNativeToolDispatchAndSandbox(t *testing.T) {
 }
 
 func TestOfficeDocumentReadLargeArchiveAndPagination(t *testing.T) {
+	requireOfficeRuntime(t)
 	useSourceOfficeScripts(t)
 	a := testApp(t)
 	blocks := make([]any, 201)
@@ -215,6 +218,7 @@ func writeOfficeDocumentWithLargeMedia(t *testing.T, dir, name string, small []b
 }
 
 func TestOfficeDocumentReadChecksParsedXML(t *testing.T) {
+	requireOfficeRuntime(t)
 	useSourceOfficeScripts(t)
 	a := testApp(t)
 	large := issue77Archive(t, 129<<20)
@@ -334,6 +338,7 @@ pathlib.Path(sys.argv[-1]).write_text('{"blocks": [{"text": "test data"}]}')
 }
 
 func TestOfficeLegacyWorkbookReadOnly(t *testing.T) {
+	requireOfficeRuntime(t)
 	useSourceOfficeScripts(t)
 	a := testApp(t)
 	fixture, err := os.ReadFile("testdata/office/legacy.xls")
