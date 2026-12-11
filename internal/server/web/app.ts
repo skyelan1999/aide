@@ -16070,8 +16070,20 @@ function starMapComposerReference(node: {id:string; kind:string; path:string; li
 
 // Each star-map window has a scoped callback channel and an explicit destination.
 
+// lean 构建不嵌入星图页（assets_optional_lean.go 里 /starmap.html 直接 404）：
+// 入口按钮整体隐藏，点击路径也提前返回，保证不会弹出空白窗口或发出该请求。
+// 默认构建 /api/config 与首屏 meta 都不含 starmap，这里恒为可用。
+const starMapAvailable = !assetMissing('starmap');
+const openStarMapButton = $('open-starmap');
+if (!starMapAvailable) {
+  openStarMapButton.hidden = true;
+  openStarMapButton.classList.add('hidden');
+  openStarMapButton.setAttribute('aria-hidden', 'true');
+  openStarMapButton.title = t('星图（精简构建未包含）');
+}
+
 $('open-starmap').onclick = () => {
-  if (lockScreen.locked) return;
+  if (!starMapAvailable || lockScreen.locked) return;
   const nonce = crypto.randomUUID();
   const originalSession = state.session?.id || '';
   const bridge = new BroadcastChannel('aide-stars-' + nonce);

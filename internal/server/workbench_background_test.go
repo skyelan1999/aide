@@ -1,3 +1,7 @@
+//go:build !lean
+
+// 星图页与 backdrop CSP 只在完整构建存在；lean 用 starmap 旗标隐藏入口（见 starmap_assets_test.go）。
+
 package server
 
 import (

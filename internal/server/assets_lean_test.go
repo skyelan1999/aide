@@ -16,6 +16,10 @@ func TestLeanBuildServesExplicit404ForOptionalPrefixes(t *testing.T) {
 		"/vendor/drawio/index.html",
 		"/vendor/markdown-export/Courier.js",
 		"/avatars/xiaomi-enhanced/art-audit.json",
+		"/starmap.html",
+		"/starmap.css",
+		"/starmap-topics.js",
+		"/starmap-icon.svg",
 	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -23,8 +27,14 @@ func TestLeanBuildServesExplicit404ForOptionalPrefixes(t *testing.T) {
 			t.Errorf("%s: status %d, want 404", path, rec.Code)
 		}
 	}
-	if features := optionalAssetFeatures(); len(features) == 0 {
+	features := strings.Join(optionalAssetFeatures(), ",")
+	if features == "" {
 		t.Fatal("lean build must advertise missing assets")
+	}
+	for _, want := range []string{"starmap"} {
+		if !strings.Contains(features, want) {
+			t.Errorf("lean build must advertise missing asset %q, got %q", want, features)
+		}
 	}
 }
 
@@ -36,7 +46,7 @@ func TestLeanBuildInjectsFeatureMeta(t *testing.T) {
 		t.Fatal("lean build must intercept the HTML shell")
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`name="aide-build-features"`, "message-center", "mobile-capture", "drawio", "markdown-pdf", "avatar-packs"} {
+	for _, want := range []string{`name="aide-build-features"`, "message-center", "mobile-capture", "drawio", "markdown-pdf", "avatar-packs", "starmap"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("index shell missing %q", want)
 		}

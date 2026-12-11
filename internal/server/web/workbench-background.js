@@ -48,6 +48,22 @@
         return pageActive && !document.hidden &&
             !document.querySelector('#login-dialog[open],#lock-screen:not([hidden])');
     }
+    // lean 构建不嵌入星图页：后台星链（iframe 指向 /starmap.html?backdrop=1）不再挂载，
+    // 否则用户只会看到一张 404 说明页当背景。默认构建读不到该旗标，行为不变。
+    function starMapUnavailable() {
+        try {
+            if (typeof assetMissing === 'function' && assetMissing('starmap'))
+                return true;
+        }
+        catch (e) { /* app-core.js 尚未执行时忽略 */ }
+        try {
+            const meta = document.querySelector('meta[name="aide-build-features"]');
+            return !!(meta && String(meta.getAttribute('content') || '').split(',').includes('starmap'));
+        }
+        catch (e) {
+            return false;
+        }
+    }
     // PNG and WebP carry both still images and animation. Skip chunk payloads when
     // reading PNG metadata so a large color profile does not require decoding it.
     async function animatedImage(type, blob) {
@@ -281,7 +297,7 @@
             starWarmWorkspace = latest.workspace;
             void latest.warm().catch(() => { }); // Startup retries and errors never block the workbench.
         }
-        if (!pageAvailable() || forcedColors?.matches || !latest?.workspace) {
+        if (!pageAvailable() || forcedColors?.matches || !latest?.workspace || starMapUnavailable()) {
             removeStarFrame();
             return;
         }

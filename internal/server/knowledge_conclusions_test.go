@@ -1314,6 +1314,9 @@ func TestKnowledgeConclusionTopicsLiveBrowser(t *testing.T) {
 	if os.Getenv("AIDE_TOPIC_BROWSER_FIXTURE") != "1" {
 		t.Skip("opt-in local browser fixture")
 	}
+	if leanBuild {
+		t.Skip("lean 构建不嵌入星图页与 starmap-*.js（见 assets_optional_lean.go）")
+	}
 	fixture := knowledgeTopicFixture
 	if os.Getenv("AIDE_TOPIC_BODY_FIXTURE") == "1" {
 		fixture = knowledgeBodyFixture
@@ -1330,7 +1333,9 @@ func TestKnowledgeConclusionTopicsLiveBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	markup, err := assets.ReadFile("web/starmap.html")
+	// 星图页已移出核心 embed（见 assets_starmap.go），这里直接读仓库文件：
+	// 该用例只做临时 App 的真实浏览器验收，不验证嵌入，两种构建都能跑。
+	markup, err := os.ReadFile(filepath.Join("web", "starmap", "starmap.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1399,7 +1404,7 @@ func TestKnowledgeConclusionTopicsLiveBrowser(t *testing.T) {
 		w.Header().Set("Content-Type", "text/javascript")
 		_, _ = w.Write([]byte(client))
 	})
-	static := map[string]string{"/settings-init.js": "web/settings-init.js", "/themes/light/tokens.css": "web/themes/light/tokens.css", "/themes/dark/tokens.css": "web/themes/dark/tokens.css", "/starmap.css": "web/starmap.css", "/starmap-topics.js": "web/starmap-topics.js", "/starmap-timeline.js": "web/starmap-timeline.js"}
+	static := map[string]string{"/settings-init.js": "web/settings-init.js", "/themes/light/tokens.css": "web/themes/light/tokens.css", "/themes/dark/tokens.css": "web/themes/dark/tokens.css", "/starmap.css": "web/starmap/starmap.css", "/starmap-topics.js": "web/starmap/starmap-topics.js", "/starmap-timeline.js": "web/starmap/starmap-timeline.js"}
 	for route, name := range static {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			b, e := assets.ReadFile(name)

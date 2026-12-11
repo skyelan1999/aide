@@ -22,7 +22,8 @@
   },
   "include": [
     "*.ts",
-    "locales/*.ts"
+    "locales/*.ts",
+    "starmap/*.ts"
   ],
   "exclude": [
     "assistant-pcm-worklet.ts",

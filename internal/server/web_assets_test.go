@@ -14,6 +14,7 @@ func TestEmbeddedWebAssetsMatchRuntimeInventory(t *testing.T) {
 		for _, prefix := range []string{
 			"web/vendor/drawio/", "web/vendor/markdown-export/",
 			"web/avatars/xiaomi-enhanced/", "web/avatars/xiaomi-original/",
+			"web/starmap/",
 		} {
 			if strings.HasPrefix(path, prefix) {
 				return true
