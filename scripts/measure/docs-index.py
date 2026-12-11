@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -114,10 +116,56 @@ def render(groups: dict[str, list[tuple[str, str, str]]], total: int, titled: in
     return "\n".join(lines).rstrip() + "\n"
 
 
+def last_commit_dates(paths: list[str]) -> dict[str, str]:
+    """返回每个文件最后一次提交的日期（YYYY-MM-DD）。"""
+    dates: dict[str, str] = {}
+    for rel in paths:
+        try:
+            out = subprocess.run(
+                ["git", "log", "-1", "--format=%cs", "--", rel],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+        except OSError:
+            out = ""
+        if out:
+            dates[rel] = out
+    return dates
+
+
+def stale_report(days: int) -> int:
+    groups, total, _ = collect()
+    rels = [rel for items in groups.values() for rel, _, _ in items]
+    dates = last_commit_dates(rels)
+    cutoff = date.today().toordinal() - days
+    stale = []
+    for rel in rels:
+        raw = dates.get(rel)
+        if not raw:
+            continue
+        try:
+            when = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if when.toordinal() < cutoff:
+            stale.append((when, rel))
+    stale.sort()
+    print(f"{len(stale)}/{total} 篇文档超过 {days} 天未更新：")
+    for when, rel in stale:
+        print(f"{when.isoformat()}  {rel}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="只校验，不写文件；索引落后时退出码 1")
+    parser.add_argument("--stale", type=int, metavar="DAYS", help="列出超过 DAYS 天未提交更新的文档（不写索引）")
     args = parser.parse_args()
+
+    if args.stale is not None:
+        return stale_report(args.stale)
 
     groups, total, titled = collect()
     content = render(groups, total, titled)
