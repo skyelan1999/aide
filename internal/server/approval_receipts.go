@@ -1,7 +1,13 @@
 package server
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"path"
+	"strings"
 	"time"
 )
 
@@ -78,4 +84,167 @@ func (a *App) approveRememberedShell(task *Task, command string, purpose *approv
 		return false, err
 	}
 	return true, nil
+}
+
+// ── approval_reviewer.go：辅助审批回执 ──
+
+type approvalVerdict struct {
+	Decision        string `json:"decision"`
+	Risk            string `json:"risk"`
+	WithinWorkspace bool   `json:"withinWorkspace"`
+	Authorized      bool   `json:"authorized"`
+	Reason          string `json:"reason"`
+	Recovery        string `json:"recovery,omitempty"`
+}
+
+// Retry empty/format recovery once, never retry an explicit manual verdict
+// into approval. Both calls share the original review deadline and no tools.
+func reviewApproval(ctx context.Context, cfg Settings, messages []Message) (bool, string, TokenUsage) {
+	return reviewApprovalWithScope(ctx, cfg, messages, true)
+}
+
+func reviewApprovalWithScope(ctx context.Context, cfg Settings, messages []Message, requireWorkspace bool) (bool, string, TokenUsage) {
+	v, usage := requestApprovalVerdict(ctx, cfg, messages)
+	return v.approves(requireWorkspace), v.Reason, usage
+}
+
+func (v approvalVerdict) approves(requireWorkspace bool) bool {
+	return v.Decision == "approve" && strings.TrimSpace(v.Reason) != "" && (v.Risk == "low" || v.Risk == "medium") && (!requireWorkspace || v.WithinWorkspace) && v.Authorized
+}
+
+func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Message) (approvalVerdict, TokenUsage) {
+	var usage TokenUsage
+	reason := "审核响应无效，请手动确认"
+	initialBudget := 512
+	for _, message := range messages {
+		if len(message.Images) > 0 {
+			initialBudget = 1024
+			break
+		}
+	}
+	for attempt, budget := range []int{initialBudget, 2048} {
+		if ctx.Err() != nil {
+			return approvalVerdict{Reason: "审核已取消或超时，请手动确认"}, usage
+		}
+		out, calls, u, err := complete(ctx, cfg, messages, ProfileParams{MaxTokens: budget, Temperature: fp(0)}, nil, nil)
+		usage = addUsage(usage, u)
+		if ctx.Err() != nil {
+			return approvalVerdict{Reason: "审核已取消或超时，请手动确认"}, usage
+		}
+		if err != nil {
+			reason = "审核模型请求失败，请检查模型连接后重试或手动确认"
+			if isEmptyCompletionErr(err) {
+				reason = "审核模型未返回决定，可能耗尽输出预算，请手动确认"
+			} else {
+				return approvalVerdict{Reason: reason}, usage
+			}
+		} else {
+			if len(calls) > 0 {
+				return approvalVerdict{Reason: "审核模型返回了工具调用而非审批决定，请手动确认"}, usage
+			}
+			var v approvalVerdict
+			parsed := json.Unmarshal(approvalDecisionJSON(out), &v) == nil
+			if parsed && v.Decision != "" {
+				// A stated decision is final. Missing or invalid approval fields
+				// cannot be repaired by asking for a different verdict.
+				if strings.TrimSpace(v.Reason) == "" {
+					return approvalVerdict{Risk: v.Risk, Reason: "审核器未提供有效审批理由，请手动确认"}, usage
+				}
+				return v, usage
+			}
+			reason = "审核模型返回的审批格式无效，请手动确认"
+		}
+		if attempt == 0 {
+			messages = append(append([]Message(nil), messages...), Message{Role: "user", Content: "上一轮未返回有效审批JSON。本轮只返回策略要求的完整JSON对象；缺证据返回manual，不得因重试降低风险标准。"})
+		}
+	}
+	return approvalVerdict{Reason: reason}, usage
+}
+
+// ── approval_file_result.go：文件提案结果 ──
+
+// A pending proposal is not a failed disk write. Never return its proposed
+// contents as if read_file had read them from disk.
+func (a *App) pendingNewFileRead(task *Task, p string, sources ...string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	source := ""
+	if len(sources) > 0 {
+		source = sources[0]
+	}
+	for _, f := range task.Files {
+		if f.Source == source && f.Path == path.Clean(p) && !f.Applied && f.BaseHash == "" && f.Before == "" {
+			return "文件状态：待审批的新文件提案，尚未写入磁盘。审批在本轮模型结束后执行；这不是读取失败。不要重复读取或改用其他工具绕过审批，也不要断言最终写入失败。请结束本轮并说明待审批，最终应用结果由系统回执补充。"
+		}
+	}
+	return ""
+}
+
+// The model's final answer precedes independent review. Preserve that answer
+// and append a distinctly identified, verified system receipt after review.
+// Lock in writer order and pin the workspace before reading actual bytes.
+func (a *App) recordReviewedFileResult(task *Task) {
+	a.recordFileApplicationResult(task, false)
+}
+
+func (a *App) recordFileApplicationResult(task *Task, automatic bool) {
+	a.filesMu.Lock()
+	defer a.filesMu.Unlock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.approvalSessionLocked(task)
+	if s == nil || s.Deleted || (!task.AutoReview && !automatic) || len(task.Files) == 0 {
+		return
+	}
+	existing := -1
+	for i, step := range task.Steps {
+		if step.Name == "file_application_receipt" {
+			existing = i
+			break
+		}
+	}
+	if existing >= 0 && !task.Applied {
+		return
+	}
+	var lines []string
+	status := "completed"
+	if !task.Applied {
+		lines = append(lines, "文件提案尚未全部应用。需要人工确认或处理审批记录中的原因；本回执不证明写入成功。")
+	} else if task.WorkspaceID != a.wsID() || a.workspaceMode() == "ssh" {
+		lines = append(lines, "应用记录显示已写入；当前工作区已变化或为远程环境，未进行本地字节读回验证。")
+	} else {
+		for _, f := range task.Files {
+			b, err := a.readAppliedProposalLocked(task, f)
+			if err != nil {
+				lines = append(lines, fmt.Sprintf("- `%s`：应用后读回失败：%v。", proposalDisplayPath(f), err))
+				status = "failed"
+			} else if string(b) != f.Content {
+				lines = append(lines, fmt.Sprintf("- `%s`：应用后内容已变化，当前字节与提案不一致。", proposalDisplayPath(f)))
+				status = "failed"
+			} else {
+				lines = append(lines, fmt.Sprintf("- `%s`：已实际写入并读回一致，%d 字节，SHA-256 `%x`。", proposalDisplayPath(f), len(b), sha256.Sum256(b)))
+			}
+		}
+	}
+	if task.Applied && task.Delivery != nil && task.Delivery.State == "pending_execution" {
+		lines = append(lines, "\n前置文件已保存；目标制品尚未生成或核验。文件应用不等于制品交付，请继续实际执行与验收。")
+	}
+	content := "### 系统应用回执（模型回复后的实际状态）\n\n" + strings.Join(lines, "\n")
+	step := Step{Name: "file_application_receipt", Status: status, Content: content}
+	if existing >= 0 {
+		old := task.Steps[existing].Content
+		task.Steps[existing] = step
+		for i := len(s.Messages) - 1; i >= 0; i-- {
+			if s.Messages[i].Role == "assistant" && s.Messages[i].Content == old {
+				s.Messages[i].Content = content
+				break
+			}
+		}
+	} else {
+		task.Steps = append(task.Steps, step)
+		s.Messages = append(s.Messages, Message{Role: "assistant", Content: content, SourceRunID: task.ID})
+	}
+	if err := a.save(s); err != nil {
+		task.Error = "应用回执保存失败：" + err.Error()
+	}
 }
