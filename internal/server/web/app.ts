@@ -5579,7 +5579,7 @@ $('settings-form').onsubmit = action(async (event?: any) => {
   window.renderVirtualAvatarSettings=renderer;
   const observer=new MutationObserver(update);observer.observe(document.body,{attributes:true,attributeFilter:['class']});if($('lock-screen'))observer.observe($('lock-screen'),{attributes:true,attributeFilter:['hidden','class']});for(const control of [$('voice-btn'),$('voice-stop'),$('send')])if(control)observer.observe(control,{attributes:true,attributeFilter:['class']});
   window.addEventListener('storage',(event?: any)=>{if(event.key===key){const next=read(false),wasEnabled=p.enabled;Object.assign(p,next.avatar);data={...next,avatar:p};update({preserveSelection:true});refreshPreview?.();if(wasEnabled!==p.enabled)refreshContextBudget();}});
-  window.setInterval(update,800);update();
+  window.setInterval(()=>{if(!document.hidden)update();},800);update();
 })();
 function attachFileEntry(file?: any, target: any = {root:file.root,source:file.source || ''}) {
   if (target.source && state.sources.find((src?: any) => src.id === target.source)?.aiVisible === false) { toast(t('该来源对工作区 AI 不可见，请先开启可见性')); return false; }
@@ -8307,7 +8307,7 @@ function startContextCompactionWatch(sessionID?: any) {
   void refresh();
   // 事件流（compaction 事件）是主通道；轮询只做兜底，3s 足以覆盖断流与
   // 打开页面时压缩已在进行的场景，避免 650ms 级空转请求。
-  timer = setInterval(() => { void refresh(); }, 3000);
+  timer = setInterval(() => { if (!document.hidden) void refresh(); }, 3000);
   const stop = async () => {
     finish();
     if (inFlight) await inFlight;
@@ -15538,7 +15538,7 @@ lockActivityEvents.forEach((ev?: any) =>
     if (typeof LockCluster !== 'undefined') LockCluster.noteActivity();
     resetIdleTimer(true);
   }, { passive: true, capture: true }));
-setInterval(() => { if (lockScreen.locked) refreshLockStatus(); }, 1000);
+setInterval(() => { if (!document.hidden && lockScreen.locked) refreshLockStatus(); }, 1000);
 
 // 设置面板「账户」：用户名 / 锁屏密码 / 锁屏时间 / 立即锁屏
 function renderAccountControl() {

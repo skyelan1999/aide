@@ -7553,7 +7553,8 @@ $('settings-form').onsubmit = action(async (event) => {
         if (wasEnabled !== p.enabled)
             refreshContextBudget();
     } });
-    window.setInterval(update, 800);
+    window.setInterval(() => { if (!document.hidden)
+        update(); }, 800);
     update();
 })();
 function attachFileEntry(file, target = { root: file.root, source: file.source || '' }) {
@@ -11318,7 +11319,8 @@ function startContextCompactionWatch(sessionID) {
     void refresh();
     // 事件流（compaction 事件）是主通道；轮询只做兜底，3s 足以覆盖断流与
     // 打开页面时压缩已在进行的场景，避免 650ms 级空转请求。
-    timer = setInterval(() => { void refresh(); }, 3000);
+    timer = setInterval(() => { if (!document.hidden)
+        void refresh(); }, 3000);
     const stop = async () => {
         finish();
         if (inFlight)
@@ -20944,7 +20946,7 @@ lockActivityEvents.forEach((ev) => window.addEventListener(ev, () => {
         LockCluster.noteActivity();
     resetIdleTimer(true);
 }, { passive: true, capture: true }));
-setInterval(() => { if (lockScreen.locked)
+setInterval(() => { if (!document.hidden && lockScreen.locked)
     refreshLockStatus(); }, 1000);
 // 设置面板「账户」：用户名 / 锁屏密码 / 锁屏时间 / 立即锁屏
 function renderAccountControl() {
