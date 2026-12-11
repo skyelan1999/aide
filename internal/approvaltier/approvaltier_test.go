@@ -110,3 +110,25 @@ func TestAssistantZonePolicyWinsBeforeReadOnlyProof(t *testing.T) {
 		t.Fatalf("tier=%v, want read-only", tier)
 	}
 }
+
+func TestProtectedByRuleIsNarrowerThanClassify(t *testing.T) {
+	p := Policy{AssistantZone: func(command string) (string, bool) {
+		if strings.Contains(command, "/private-zone") {
+			return "测试私有区", true
+		}
+		return "", false
+	}}
+	for _, c := range []string{"rm -rf /tmp/x", "sudo ls", "echo /private-zone/file"} {
+		if reason, ok := p.ProtectedByRule(c); !ok || reason == "" {
+			t.Fatalf("ProtectedByRule(%q) = %q,%v; want protected with reason", c, reason, ok)
+		}
+		if tier, _ := p.Classify(c); tier != Protected {
+			t.Fatalf("Classify(%q) = %v; want Protected", c, tier)
+		}
+	}
+	for _, c := range []string{"", "ls", "cat notes.txt"} {
+		if _, ok := p.ProtectedByRule(c); ok {
+			t.Fatalf("ProtectedByRule(%q) = protected; want narrow guard to allow", c)
+		}
+	}
+}

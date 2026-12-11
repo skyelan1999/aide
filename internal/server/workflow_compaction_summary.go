@@ -411,7 +411,11 @@ func (a *App) buildCompactionSummaryMode(ctx context.Context, folded []Message, 
 
 func (a *App) compactionSummaryPipeline(ctx context.Context, folded []Message, cfg Settings, prevCompact, pinnedUserGoal string, progress ...compactionProgressFunc) (summary string, compactErr error) {
 	started := time.Now()
+	batches := 0
 	defer func() {
+		// Bounded diagnostic: batch count, input size and wall time only; no
+		// conversation content and no provider payload.
+		log.Printf("[compaction] batches=%d input=%d bytes=%d duration=%s error=%v", batches, len(folded), compactSummaryBytes(folded), time.Since(started).Round(time.Millisecond), compactErr != nil)
 		if compactErr != nil {
 			a.recordIncident(ctx, incident{Module: "context", Phase: "summary"}, compactErr, started)
 		}
@@ -439,6 +443,7 @@ func (a *App) compactionSummaryPipeline(ctx context.Context, folded []Message, c
 		bounded = append(bounded, compactSourceChunks(message)...)
 	}
 	groups := compactBatches(bounded, compactSummaryInputBudget)
+	batches = len(groups)
 	summarizeWithProgress := func(stage string, batch, batches int, messages []Message) (string, error) {
 		if len(progress) == 0 || progress[0] == nil {
 			return a.summarizeCompactionBatchWithGoal(ctx, cfg, messages, pinnedUserGoal)

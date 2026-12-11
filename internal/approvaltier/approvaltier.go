@@ -55,12 +55,7 @@ func (p Policy) Classify(command string) (Tier, string) {
 	if trimmed == "" {
 		return Review, "空命令"
 	}
-	if p.AssistantZone != nil {
-		if _, protected := p.AssistantZone(trimmed); protected {
-			return Protected, "触及助手私有目录"
-		}
-	}
-	if reason, blocked := DestructiveReason(trimmed); blocked {
+	if reason, protected := p.ProtectedByRule(trimmed); protected {
 		return Protected, reason
 	}
 	// Whole-command proof first: the literal lexer already handles pipelines.
@@ -88,6 +83,27 @@ func (p Policy) Classify(command string) (Tier, string) {
 		}
 	}
 	return Review, "可能写入、联网或无法静态判定"
+}
+
+// ProtectedByRule reports the product rules that forbid remembering or
+// auto-approving a command: the assistant private zone and destructive patterns.
+// Callers that only need this narrow guard (remembered approvals, receipts) use
+// it directly; Classify additionally promotes protected segments inside
+// pipelines, so Classify's Protected is a superset of this result.
+func (p Policy) ProtectedByRule(command string) (string, bool) {
+	trimmed := strings.TrimSpace(command)
+	if trimmed == "" {
+		return "", false
+	}
+	if p.AssistantZone != nil {
+		if _, protected := p.AssistantZone(trimmed); protected {
+			return "触及助手私有目录", true
+		}
+	}
+	if reason, blocked := DestructiveReason(trimmed); blocked {
+		return reason, true
+	}
+	return "", false
 }
 
 // ProvenReadOnly reports whether the analysis proves the command has no side

@@ -475,6 +475,17 @@ func compactSourceChunks(m Message) []Message {
 	return out
 }
 
+func compactSummaryBytes(messages []Message) int {
+	total := 0
+	for _, message := range messages {
+		total += len(message.Content)
+		for _, call := range message.ToolCalls {
+			total += len(call.Function.Arguments)
+		}
+	}
+	return total
+}
+
 func compactBatches(messages []Message, budget int) [][]Message {
 	var batches [][]Message
 	var batch []Message

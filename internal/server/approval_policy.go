@@ -282,9 +282,8 @@ func (a *App) rememberedShellApproval(task *Task, command string) bool {
 }
 
 func approvalCommandProtected(command string) bool {
-	_, blocked := shellBlocked(command)
-	_, private := shellTouchesAssistantZone(command)
-	return blocked || private
+	_, protected := shellApprovalPolicy.ProtectedByRule(command)
+	return protected
 }
 func (a *App) applyRememberedFiles(task *Task) bool {
 	a.mu.Lock()
