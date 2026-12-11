@@ -4070,82 +4070,6 @@ func (a *App) patchTruncatedCall(ctx context.Context, cfg Settings, input []Mess
 	return nil, errors.New("续写 3 轮后 arguments 仍未闭合")
 }
 
-// executeToolCall 执行一次工具调用并返回给模型的结果文本（FR-33 工具闭环）。
-// R02：工具绑定任务创建时的工作区——先解析任务身份对应的根/模式/远程路径；
-// 找不到对应根时回退当前工作区（重启后旧任务降级，不越界到其他工作区根）。
-// shellBlocked 判断命令是否命中破坏性操作黑名单（权限管理）。命中返回原因。
-func shellBlocked(command string) (string, bool) {
-	low := strings.ToLower(command)
-	patterns := []string{
-		"rm" + " -rf", "rm" + " -r/", "rm" + " --",
-		"su" + "do", "su" + " -c",
-		"git " + "push", "git " + "reset --hard", "git " + "clean -fdx",
-		"mk" + "fs", "dd " + "if=", "fd" + "isk",
-		"sh" + "utdown", "reb" + "oot", "hal" + "t", "pow" + "eroff",
-		"ki" + "llall", "ki" + "ll -9", "pki" + "ll",
-		"chm" + "od -R 777", "ch" + "own -R",
-		" > /dev/" + "sd", " > /dev/" + "hd",
-		" | " + "sh", " | " + "bas" + "h", " | " + "zsh",
-		":()", // fork bomb
-	}
-	for _, pat := range patterns {
-		if strings.Contains(low, pat) {
-			return "检测到破坏性操作模式（" + strings.TrimSpace(pat) + "）", true
-		}
-	}
-	// 新增：更精确的危险模式，命中时返回可解释的具体原因
-	if strings.Contains(low, "--no-preserve-root") {
-		return "检测到极端删除模式（--no-preserve-root，绕过根目录保护）", true
-	}
-	if hasShellWord(low, "eval") {
-		return "检测到 eval 动态执行（可能被注入任意命令）", true
-	}
-	if hasShellWord(low, "exec") {
-		return "检测到 exec 危险用法（替换当前 shell 进程）", true
-	}
-	// 远程脚本执行：curl/wget/fetch 下载内容直接管道给 shell
-	if strings.Contains(low, "curl") || strings.Contains(low, "wget") || strings.Contains(low, "fetch") {
-		for _, sh := range []string{"|bash", "| bash", "|sh", "| sh", "|zsh", "| zsh", "|ash", "| ash", "|ksh", "| ksh", "|fish", "| fish"} {
-			if strings.Contains(low, sh) {
-				return "检测到远程脚本执行模式（curl/wget 管道给 " + strings.TrimSpace(sh) + "，未经校验直接执行下载内容）", true
-			}
-		}
-	}
-	// 环境变量泄露：env/printenv 配合管道或网络外传
-	if (hasShellWord(low, "env") || hasShellWord(low, "printenv")) &&
-		(strings.Contains(low, "http://") || strings.Contains(low, "https://") ||
-			strings.Contains(low, "|curl") || strings.Contains(low, "| curl") ||
-			strings.Contains(low, "|wget") || strings.Contains(low, "| wget") ||
-			strings.Contains(low, "|nc") || strings.Contains(low, "| nc") ||
-			strings.Contains(low, "/dev/tcp/")) {
-		return "检测到环境变量泄露外传模式（env/printenv 经管道或网络输出）", true
-	}
-	return "", false
-}
-
-// hasShellWord 判断 low 中是否把 w 当作独立 shell 关键字出现（前后为非单词字符或串边界）。
-// 用于 eval/exec 等检测，避免误判 execute.py、evaluate 这类文件名。
-func hasShellWord(low, w string) bool {
-	n := len(w)
-	isWord := func(c byte) bool {
-		return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-	}
-	isJoinedHyphen := func(i int) bool {
-		return i > 0 && i+1 < len(low) && low[i] == '-' && isWord(low[i-1]) && isWord(low[i+1])
-	}
-	for i := 0; i+n <= len(low); i++ {
-		if low[i:i+n] != w {
-			continue
-		}
-		leftOK := i == 0 || (!isWord(low[i-1]) && !isJoinedHyphen(i-1))
-		rightOK := i+n >= len(low) || (!isWord(low[i+n]) && !isJoinedHyphen(i+n))
-		if leftOK && rightOK {
-			return true
-		}
-	}
-	return false
-}
-
 // spawnSubagent 创建一个子会话并启动 run，ParentID 指向当前会话。
 // 子会话完成后自动归档（在 execute() 末尾检查 ParentID）。
 func (a *App) spawnSubagent(parentTask *Task, subPrompt, profileID string, agentNames ...string) (string, string, error) {
@@ -4963,6 +4887,9 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	return b.String()
 }
 
+// executeToolCall 执行一次工具调用并返回给模型的结果文本（FR-33 工具闭环）。
+// R02：工具绑定任务创建时的工作区——先解析任务身份对应的根/模式/远程路径；
+// 找不到对应根时回退当前工作区（重启后旧任务降级，不越界到其他工作区根）。
 func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, versions map[string]Change) (toolResult string) {
 	started := time.Now()
 	defer func() {
