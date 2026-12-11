@@ -9939,6 +9939,10 @@ function sanitizeHtml(html?: any) {
 }
 /* draw.io embed 正确协议：等 init 事件后再 load，save 事件回写 */
 function setupDrawioFrame(container?: any, xml?: any, onSave?: any, handlerKey?: any) {
+  if (assetMissing('drawio')) {
+    if (container) container.innerHTML = '<div style="padding:24px;color:#666;font:14px/1.6 system-ui">此构建未包含 draw.io 编辑器（lean 构建）。原始 .drawio 文件仍可下载或作为文本查看。</div>';
+    return;
+  }
   // Older create_diagram wrapped even complete XML as if it were a list of
   // mxCell siblings. Recognize its exact envelope and repair only the preview;
   // do not rewrite an existing file until the user explicitly saves in draw.io.

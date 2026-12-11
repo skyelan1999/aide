@@ -398,3 +398,25 @@ WebP 实测（Chromium headless + canvas）脚本的要点：`--allow-file-acces
 - 只回答三组资产的引用面、lean 剔除方案、二进制收益与头像再压缩取舍；不含 drawio 内部按需加载（viewer-only）、字体子集化、pdfjs/mermaid 延迟加载（这些是 P2-1 的另一半，需各自单独量）。
 - 未运行 `go build`/`go test`/`node` 测试，未改动任何 `.go`/`.ts`/资产；文中所有代码片段是**方案示意**，不是已落地实现。
 - 体积为字节统计（`os.path.getsize` 求和），`du` 数字因 block 对齐略大，正文以字节为准。
+
+---
+
+## 实施记录（2026-12-11，已落地服务端部分）
+
+按 §4、§5 实施，默认构建行为不变，新增 `lean` 构建标签：
+
+- `internal/server/assets_core.go`：核心 `assets`（vendor 逐个子目录点名，避免 `web/vendor/*` 递归吃回 drawio）。
+- `internal/server/assets_optional.go`（`!lean`）：`drawioAssets` / `markdownExportAssets` / `avatarPackAssets` 三条独立 embed，`mountOptionalAssets` 按 URL 前缀各挂一个 `staticAssetServer`，不造 union FS。
+- `internal/server/assets_optional_lean.go`（`lean`）：同名函数注册显式 404；drawio 前缀额外返回一段说明 HTML，避免 iframe 里空白等待 ready 握手。
+- `server.go`：删除整块 embed，构造 mux 时调用 `mountOptionalAssets`；`/api/config` 改为先组装 map，仅当 `optionalAssetFeatures()` 非空才追加 `assetFeatures`（默认构建不出现该字段，响应逐字节不变）。
+- 测试：`web_assets_test.go` 跳过四条可选前缀；新增 `assets_optional_test.go`（默认构建验证三条 embed 非空、四个前缀实际可服务）与 `assets_lean_test.go`（lean 下三条前缀 404、旗标非空）。
+- 前端暂未消费 `assetFeatures`：lean 下按钮仍在，点击后由 drawio 说明页兜底；隐藏入口留待前端改造一并做。
+
+实测（`aide-test:go-node`，未 trimpath、未 `-s -w`）：
+
+| 构建 | 二进制 |
+| --- | --- |
+| 默认 | 315,489,707 B（300.9 MiB） |
+| `-tags lean` | 49,216,364 B（46.9 MiB） |
+
+差 **266.3 MB（−84.4%）**，与 §3 的嵌入载荷推算（−254.4 MB，按文件字节求和）相差 2.9 MB（约 1%），属链接期对齐与节区布局差异。仓库工作树与 `.git` 不变，lean 只减二进制/镜像。

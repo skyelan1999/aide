@@ -8,6 +8,19 @@ import (
 )
 
 func TestEmbeddedWebAssetsMatchRuntimeInventory(t *testing.T) {
+	// Optional trees are embedded only in the default build (assets_optional.go).
+	// They are covered by TestOptionalAssetsServeFromOwnPrefixes instead.
+	optional := func(path string) bool {
+		for _, prefix := range []string{
+			"web/vendor/drawio/", "web/vendor/markdown-export/",
+			"web/avatars/xiaomi-enhanced/", "web/avatars/xiaomi-original/",
+		} {
+			if strings.HasPrefix(path, prefix) {
+				return true
+			}
+		}
+		return false
+	}
 	buildOnly := func(path string) bool {
 		name := strings.TrimPrefix(path, "web/")
 		return strings.HasSuffix(path, ".ts") || path == "web/TYPESCRIPT.md" ||
@@ -25,6 +38,9 @@ func TestEmbeddedWebAssetsMatchRuntimeInventory(t *testing.T) {
 			return nil
 		}
 		path = filepath.ToSlash(path)
+		if optional(path) {
+			return nil
+		}
 		file, err := assets.Open(path)
 		if buildOnly(path) {
 			if err == nil {
