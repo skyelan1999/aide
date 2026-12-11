@@ -15,14 +15,11 @@ func isRetryableToolFailure(message string) bool {
 	return false
 }
 
+// readOnlyTool 报告工具是否只读。名单来自 toolExecutionProfiles
+// （tool_execution_profile.go），与只读并发判定共用同一张表，避免两处
+// 手写白名单漂移。未登记的工具有副作用未知，返回 false。
 func readOnlyTool(name string) bool {
-	switch name {
-	case "list_files", "read_file", "docx_structure", "semantic_search", "document_search", "list_sources", "search_sessions", "get_session",
-		"goal-status", "todo-list", "plan-review", "feedback-summary", "subagent-report", "workflow-status":
-		return true
-	default:
-		return false
-	}
+	return toolExecutionProfileOf(name).ReadOnly
 }
 
 // ToolResult is the internal contract between tool implementations and the

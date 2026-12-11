@@ -49,6 +49,13 @@ func TestParallelReadOnlyToolBatchEligibility(t *testing.T) {
 	if !parallelReadOnlyToolBatchEligible(task, textBatch) {
 		t.Fatal("independent local text searches should be eligible")
 	}
+	mixedBatch := []ToolCall{readBatch[0], textBatch[0], docxBatch[0], semanticBatch[0]}
+	if !parallelReadOnlyToolBatchEligible(task, mixedBatch) {
+		t.Fatal("a mixed batch of independent local reads should be eligible")
+	}
+	if parallelReadOnlyToolBatchEligible(&Task{WorkspaceMode: ""}, readBatch) {
+		t.Fatal("an unset workspace mode must stay serial")
+	}
 	for name, calls := range map[string][]ToolCall{
 		"single":               {readBatch[0]},
 		"mutation":             {readBatch[0], readToolCall("w", "write_file", `{}`)},
@@ -59,6 +66,7 @@ func TestParallelReadOnlyToolBatchEligibility(t *testing.T) {
 		"comment operation":    {docxBatch[0], readToolCall("comments", "docx_list_comments", `{"path":"docs/a.docx"}`)},
 		"empty semantic query": {semanticBatch[0], readToolCall("empty", "semantic_search", `{"query":" "}`)},
 		"unregistered read":    {readBatch[0], readToolCall("memory", "read_memory", `{}`)},
+		"read-only but serial": {readBatch[0], readToolCall("docs", "document_search", `{"query":"x"}`)},
 	} {
 		if parallelReadOnlyToolBatchEligible(task, calls) {
 			t.Fatalf("%s batch must stay serial", name)
@@ -186,6 +194,201 @@ func TestToolLoopParallelReadBatchKeepsResultAndAuditOrder(t *testing.T) {
 	}
 	if len(chain) < 3 || chain[1].Role != "assistant" || len(chain[1].ToolCalls) != 2 || chain[2].Role != "tool" || chain[2].ToolCallID != "read-a" {
 		t.Fatalf("model tool result order changed: %#v", chain)
+	}
+}
+
+func TestToolExecutionProfileTableDrivesReadOnlyClassification(t *testing.T) {
+	// 与改造前 readOnlyTool() 的名单逐项对齐：这次只把来源换成画像表，
+	// 副作用分类结果必须一模一样。
+	for _, name := range []string{
+		"list_files", "read_file", "docx_structure", "semantic_search", "document_search",
+		"list_sources", "search_sessions", "get_session", "goal-status", "todo-list",
+		"plan-review", "feedback-summary", "subagent-report", "workflow-status",
+	} {
+		if !readOnlyTool(name) {
+			t.Fatalf("%s must stay classified as read-only", name)
+		}
+		if toolResultSideEffect(name) != "read" {
+			t.Fatalf("%s must keep sideEffect=read, got %q", name, toolResultSideEffect(name))
+		}
+	}
+	// search_text 历史上不在只读名单里，本批只收敛并发、不改副作用分类。
+	for _, name := range []string{"search_text", "write_file", "run_shell", "read_memory", "native_edit", "unregistered_tool", ""} {
+		if readOnlyTool(name) {
+			t.Fatalf("%s must not be classified as read-only", name)
+		}
+		if toolResultSideEffect(name) == "read" {
+			t.Fatalf("%s must not report sideEffect=read", name)
+		}
+	}
+}
+
+func TestToolExecutionProfileParallelLimits(t *testing.T) {
+	wantCaps := map[string]int{
+		"read_file":       10,
+		"list_files":      10,
+		"semantic_search": 3,
+		"docx_structure":  4,
+		"search_text":     4,
+	}
+	for name, wantCap := range wantCaps {
+		profile := toolExecutionProfileOf(name)
+		if !profile.ParallelReadOnly {
+			t.Fatalf("%s must be registered as parallel-capable", name)
+		}
+		if profile.MaxParallel != wantCap {
+			t.Fatalf("%s parallel cap = %d; want %d", name, profile.MaxParallel, wantCap)
+		}
+		if profile.MaxParallel > maxParallelReadOnlyToolCalls {
+			t.Fatalf("%s per-tool cap %d exceeds the batch cap %d", name, profile.MaxParallel, maxParallelReadOnlyToolCalls)
+		}
+		if !profile.allowsWorkspaceMode("local") {
+			t.Fatalf("%s must allow the local workspace mode", name)
+		}
+		for _, mode := range []string{"ssh", ""} {
+			if profile.allowsWorkspaceMode(mode) {
+				t.Fatalf("%s must not allow the %q workspace mode", name, mode)
+			}
+		}
+	}
+	// 只读但串行 / 未登记的工具不能带并发画像。
+	for _, name := range []string{"document_search", "list_sources", "workflow-status", "write_file", "read_memory", ""} {
+		profile := toolExecutionProfileOf(name)
+		if profile.ParallelReadOnly || profile.MaxParallel > 0 || len(profile.AllowedWorkspaceModes) > 0 {
+			t.Fatalf("%s must stay off the concurrent surface: %#v", name, profile)
+		}
+	}
+}
+
+func TestToolBatchSemaphoresUsePerToolLimits(t *testing.T) {
+	calls := []ToolCall{
+		readToolCall("s1", "semantic_search", `{"query":"a"}`),
+		readToolCall("s2", "semantic_search", `{"query":"b"}`),
+		readToolCall("s3", "semantic_search", `{"query":"c"}`),
+		readToolCall("s4", "semantic_search", `{"query":"d"}`),
+		readToolCall("d1", "docx_structure", `{"path":"a.docx"}`),
+		readToolCall("d2", "docx_structure", `{"path":"b.docx"}`),
+		readToolCall("r1", "read_file", `{"path":"a.go"}`),
+		readToolCall("r2", "read_file", `{"path":"b.go"}`),
+		readToolCall("docs", "document_search", `{"query":"x"}`),
+	}
+	sems := toolBatchSemaphores(calls)
+	for name, want := range map[string]int{"semantic_search": 3, "docx_structure": 4, "read_file": 10} {
+		sem, ok := sems[name]
+		if !ok {
+			t.Fatalf("%s should get a batch semaphore", name)
+		}
+		if cap(sem) != want {
+			t.Fatalf("%s semaphore cap = %d; want %d", name, cap(sem), want)
+		}
+	}
+	if _, ok := sems["document_search"]; ok {
+		t.Fatal("read-only but serial tools must not get a concurrency slot")
+	}
+	// 单次调用不需要配额。
+	if single := toolBatchSemaphores(calls[:1]); len(single) != 0 {
+		t.Fatalf("a single call must not allocate capacity: %v", single)
+	}
+}
+
+func TestExecuteIndexedToolResultBatchEnforcesPerToolCapAndKeepsOrder(t *testing.T) {
+	const total = 7 // semantic_search 的上限是 3，超出部分必须排队
+	calls := make([]ToolCall, total)
+	for i := range calls {
+		calls[i] = readToolCall("sem-"+string(rune('a'+i)), "semantic_search", `{"query":"q"}`)
+	}
+	started := make(chan string, total)
+	release := make(chan struct{})
+	var active, maximum atomic.Int32
+	done := make(chan []ToolResult, 1)
+	go func() {
+		done <- executeIndexedToolResultBatch(context.Background(), calls, func(_ context.Context, call ToolCall) ToolResult {
+			current := active.Add(1)
+			for old := maximum.Load(); current > old && !maximum.CompareAndSwap(old, current); old = maximum.Load() {
+			}
+			started <- call.ID
+			<-release
+			active.Add(-1)
+			return ToolResult{CallID: call.ID, OK: true, Content: call.ID}
+		})
+	}()
+	for i := 0; i < 3; i++ {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatalf("only %d semantic searches started; want 3 concurrent slots", i)
+		}
+	}
+	select {
+	case id := <-started:
+		close(release)
+		t.Fatalf("semantic_search cap=3 exceeded: %s started while all slots were held", id)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case results := <-done:
+		if got := maximum.Load(); got != 3 {
+			t.Fatalf("peak semantic_search concurrency = %d; want 3", got)
+		}
+		if len(results) != total {
+			t.Fatalf("got %d results; want %d", len(results), total)
+		}
+		for i, result := range results {
+			if result.CallID != calls[i].ID || result.Content != calls[i].ID {
+				t.Fatalf("result %d out of order: %#v", i, result)
+			}
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("capped batch did not complete")
+	}
+}
+
+func TestExecuteIndexedToolResultBatchKeepsOrderAcrossToolCaps(t *testing.T) {
+	calls := []ToolCall{
+		readToolCall("read-a", "read_file", `{"path":"a.go"}`),
+		readToolCall("sem-1", "semantic_search", `{"query":"a"}`),
+		readToolCall("read-b", "read_file", `{"path":"b.go"}`),
+		readToolCall("sem-2", "semantic_search", `{"query":"b"}`),
+		readToolCall("docx-1", "docx_structure", `{"path":"a.docx"}`),
+	}
+	delay := map[string]time.Duration{
+		"read_file":       20 * time.Millisecond,
+		"semantic_search": time.Millisecond,
+		"docx_structure":  time.Millisecond,
+	}
+	results := executeIndexedToolResultBatch(context.Background(), calls, func(_ context.Context, call ToolCall) ToolResult {
+		time.Sleep(delay[call.Function.Name])
+		return ToolResult{CallID: call.ID, OK: true, Content: call.Function.Name}
+	})
+	for i, result := range results {
+		if result.CallID != calls[i].ID || result.Content != calls[i].Function.Name {
+			t.Fatalf("result %d out of order: %#v", i, result)
+		}
+	}
+}
+
+// TestRemoteWorkspaceReadsStaySerialInBatch 钉住“远程只读当前不进并发批次”。
+//
+// 画像表注释记录了放开条件：sftpBatch 传输失败会 resetSSHMasterIfUnchanged
+// 重建 master，正在读的兄弟调用会拿到 “SSH 连接配置已变化”/broken pipe；
+// 仓库内只有 ssh 命令 stub fixture，没有能覆盖“并发读 + master 重建”的
+// 集成夹具。等夹具到位、把这些路径的并发用例补上之后，才把远端工具的
+// AllowedWorkspaceModes 改成 {"local","ssh"}（配较低上限），并同步改这条用例。
+func TestRemoteWorkspaceReadsStaySerialInBatch(t *testing.T) {
+	for _, mode := range []string{"ssh", "remote", "sftp"} {
+		task := &Task{WorkspaceMode: mode}
+		for _, name := range []string{"read_file", "list_files", "search_text", "semantic_search"} {
+			call := readToolCall("r1", name, `{"path":"a.go","query":"a"}`)
+			batch := []ToolCall{call, readToolCall("r2", name, `{"path":"b.go","query":"b"}`)}
+			if parallelReadOnlyToolBatchEligible(task, batch) {
+				t.Fatalf("%s reads in %q mode must stay serial", name, mode)
+			}
+			if toolExecutionProfileOf(name).allowsWorkspaceMode(mode) {
+				t.Fatalf("%s must not allow %q mode until remote concurrency is proven", name, mode)
+			}
+		}
 	}
 }
 

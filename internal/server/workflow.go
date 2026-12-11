@@ -71,6 +71,7 @@ type ToolUse struct {
 // parallelReadOnlyToolBatchEligible keeps the concurrent execution surface
 // deliberately narrow. Tool output order remains the model's original call
 // order; shell, plugin, remote and stateful reads stay on the serial path.
+// 整批上限；单工具上限见 toolExecutionProfiles（只会更严，不会更宽）。
 const maxParallelReadOnlyToolCalls = 10
 
 type semanticSearchBatchCacheKey struct{}
@@ -97,35 +98,19 @@ func (c *semanticSearchBatchCache) search(a *App, query string, wsRoot *os.Root)
 	return rankSemanticSearch(query, "", c.sourceName, c.docs)
 }
 
-// parallelReadOnlyToolArgs lists the tools whose handlers only observe the
-// local workspace. A tool joins the concurrent surface by registering its
-// argument contract here; absence keeps a call on the serial path, so new
-// tools are serial until someone deliberately proves them side-effect free.
-var parallelReadOnlyToolArgs = map[string]func(map[string]any) bool{
-	"list_files":      func(map[string]any) bool { return true },
-	"read_file":       func(map[string]any) bool { return true },
-	"search_text":     func(map[string]any) bool { return true },
-	"docx_structure":  validParallelDocxPath,
-	"semantic_search": validParallelSemanticQuery,
-}
-
-func validParallelDocxPath(args map[string]any) bool {
-	p, _ := args["path"].(string)
-	return safePath(p) == nil && strings.EqualFold(path.Ext(p), ".docx")
-}
-
-func validParallelSemanticQuery(args map[string]any) bool {
-	query, _ := args["query"].(string)
-	return strings.TrimSpace(query) != ""
-}
-
+// parallelReadOnlyToolBatchEligible 判断这一批工具调用能否并发执行。
+//
+// 白名单不再写在这里：工具的可只读性、可并发性、并发上限、允许的工作区
+// 模式和参数校验都集中在 toolExecutionProfiles（tool_execution_profile.go）。
+// 本函数只负责批次级条件（长度、整批上限、环境标记）和逐调用校验。
 func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
-	if task == nil || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls || task.WorkspaceMode != "local" {
+	if task == nil || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls {
 		return false
 	}
+	mode := task.WorkspaceMode
 	for _, call := range calls {
-		validate, readOnly := parallelReadOnlyToolArgs[call.Function.Name]
-		if !readOnly {
+		profile := toolExecutionProfileOf(call.Function.Name)
+		if !profile.ParallelReadOnly {
 			return false
 		}
 		var args map[string]any
@@ -133,12 +118,19 @@ func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
 			return false
 		}
 		if source, _ := args["source"].(string); strings.TrimSpace(source) != "" {
+			// 引用来源（relay/sftp source）走的是另一套传输后端，不属于本地
+			// 工作区只读面，一律留在串行路径。
 			return false
 		}
-		if !validate(args) {
+		if !profile.parallelEligible(mode, args) {
 			return false
 		}
 	}
+	// 保守边界：before_tool/after_tool hook 存在时整批退回串行。
+	//
+	// hook 可以读写任务状态、等待审批、依赖前一次调用的结果，甚至改变后续
+	// 调用是否该执行；“只串行受影响的那一个调用”需要重排批次并重放 hook
+	// 语义，收益小于风险。所以在有用例把局部串行钉住之前，这里保持整批串行。
 	for _, hook := range taskHarnessConfig(task).Hooks {
 		event, _ := normalizeHarnessHookEvent(hook.Event)
 		if !hook.Enabled || event != HookBeforeTool && event != HookAfterTool {
@@ -154,26 +146,38 @@ func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
 }
 
 func executeIndexedToolBatch(ctx context.Context, calls []ToolCall, execute func(context.Context, ToolCall) string) []string {
-	results := make([]string, len(calls))
-	var wg sync.WaitGroup
-	for i, call := range calls {
-		wg.Add(1)
-		go func(index int, call ToolCall) {
-			defer wg.Done()
-			results[index] = execute(ctx, call)
-		}(i, call)
+	results := executeIndexedToolResultBatch(ctx, calls, func(ctx context.Context, call ToolCall) ToolResult {
+		return ToolResult{CallID: call.ID, Content: execute(ctx, call)}
+	})
+	out := make([]string, len(results))
+	for i, result := range results {
+		out[i] = result.Content
 	}
-	wg.Wait()
-	return results
+	return out
 }
 
+// executeIndexedToolResultBatch 并发执行一批工具调用，返回顺序与 calls 一致。
+//
+// 并发度受两层约束：整批上限由调用方判定（parallelReadOnlyToolBatchEligible），
+// 单工具上限来自 toolExecutionProfiles 的 MaxParallel，用信号量在这里落地。
+// 结果按下标写回，模型看到的工具结果顺序始终等于它原始调用顺序。
 func executeIndexedToolResultBatch(ctx context.Context, calls []ToolCall, execute func(context.Context, ToolCall) ToolResult) []ToolResult {
+	limits := toolBatchSemaphores(calls)
 	results := make([]ToolResult, len(calls))
 	var wg sync.WaitGroup
 	for i, call := range calls {
 		wg.Add(1)
 		go func(index int, call ToolCall) {
 			defer wg.Done()
+			if sem := limits[call.Function.Name]; sem != nil {
+				select {
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				case <-ctx.Done():
+					// 批次正在拆除（暂停/取消）：不再排队等配额，让调用自身
+					// 尽快返回取消错误，避免停机等待。
+				}
+			}
 			results[index] = execute(ctx, call)
 		}(i, call)
 	}
