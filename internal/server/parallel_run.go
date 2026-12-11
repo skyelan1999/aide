@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -46,7 +47,7 @@ func (a *App) parallelCall(ctx context.Context, task *Task, cfg Settings, input 
 	var calls []ToolCall
 	var usage TokenUsage
 	var err error
-	if isQwenRealtime(cfg.Model) {
+	if modelcaps.QwenRealtime(cfg.Model) {
 		out, calls, usage, _, err = completeQwenRealtime(ctx, cfg, input, nil, rec, nil)
 	} else {
 		out, calls, usage, _, err = completeStream(ctx, cfg, input, params, nil, rec, nil, nil)

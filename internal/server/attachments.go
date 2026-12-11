@@ -12,6 +12,7 @@ package server
 // 后端只提供提取与发送能力；附件 chip 的保留/删除由前端处理。
 
 import (
+	"aide/internal/modelcaps"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -97,7 +98,7 @@ func modelSupportsVision(modelID string, models []ModelRef) bool {
 			}
 		}
 	}
-	if qwenModernVision(modelID) {
+	if modelcaps.QwenModernVision(modelID) {
 		return true
 	}
 	low := strings.ToLower(modelID)

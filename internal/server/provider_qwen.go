@@ -14,21 +14,6 @@ func isBailianEndpoint(base string) bool {
 	return h == "dashscope.aliyuncs.com" || h == "dashscope-intl.aliyuncs.com" || h == "dashscope-us.aliyuncs.com" || strings.HasSuffix(h, ".maas.aliyuncs.com")
 }
 
-func isQwenRealtime(model string) bool {
-	m := strings.ToLower(model)
-	return (strings.HasPrefix(m, "qwen3.8-omni-") || strings.HasPrefix(m, "qwen3.5-omni-") || strings.HasPrefix(m, "qwen3-omni-")) && strings.Contains(m, "realtime")
-}
-
-func qwenModernVision(model string) bool {
-	m := strings.ToLower(model)
-	for _, prefix := range []string{"qwen3.8-max", "qwen3.8-flash", "qwen3.7-plus", "qwen3.7-flash", "qwen3.6-plus", "qwen3.6-flash", "qwen3.5-plus", "qwen3.5-flash", "qwen3.8-omni", "qwen3.5-omni", "qwen3-omni"} {
-		if m == prefix || strings.HasPrefix(m, prefix+"-") {
-			return true
-		}
-	}
-	return false
-}
-
 // Apply after routing adaptation, so an offline router profile cannot restore
 // another vendor's reasoning syntax. Third-party/self-hosted endpoints retain
 // their existing contract rather than inheriting DashScope-specific fields.

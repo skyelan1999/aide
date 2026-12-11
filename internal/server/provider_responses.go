@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"bufio"
 	"bytes"
 	"encoding/json"
@@ -61,7 +62,7 @@ func buildResponsesBody(cfg Settings, messages []Message, params ProfileParams, 
 		effort := cfg.ReasoningEffort
 		if effort == "off" {
 			effort = "none"
-			if openAIRequiresReasoning(cfg.Model) {
+			if modelcaps.OpenAIRequiresReasoning(cfg.Model) {
 				effort = "low"
 			}
 		}

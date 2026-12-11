@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"aide/internal/server/tts"
 	"errors"
 	"strings"
@@ -57,7 +58,7 @@ func (a *App) activeVoiceKeyLocked(provider ModelProvider) (string, error) {
 
 func legacyQwenRealtimeHost(host, model string) bool {
 	return !strings.HasPrefix(strings.ToLower(model), "qwen3.8-") &&
-		isQwenRealtime(model) && (host == "dashscope.aliyuncs.com" || host == "dashscope-intl.aliyuncs.com")
+		modelcaps.QwenRealtime(model) && (host == "dashscope.aliyuncs.com" || host == "dashscope-intl.aliyuncs.com")
 }
 
 // A discovered model can be selected without adding it to the workbench list.

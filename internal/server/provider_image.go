@@ -14,13 +14,6 @@ import (
 	"time"
 )
 
-// Qwen Image 3.0 uses the synchronous OpenAI Images API, not Chat Completions.
-// Keep the configured provider endpoint and key; never guess a different region.
-func isQwenImageModel(model string) bool {
-	model = strings.ToLower(strings.TrimSpace(model))
-	return model == "qwen-image-3.0" || strings.HasPrefix(model, "qwen-image-3.0-") || strings.HasPrefix(model, "qwen-image-2.1-")
-}
-
 func generateQwenImage(ctx context.Context, cfg Settings, prompt string, rec func([]byte)) (string, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return "", fmt.Errorf("请填写图片描述")

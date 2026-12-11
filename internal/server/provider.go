@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"context"
 	"errors"
 	"strings"
@@ -258,7 +259,7 @@ func buildChatBody(cfg Settings, messages []Message, params ProfileParams, tools
 	}
 	if isOpenAIEndpoint(cfg.BaseURL) {
 		wireFormat = "openai-compatible"
-		if isOpenAIReasoningModel(cfg.Model) || modelCapabilityStatus(cfg, "reasoning") == "supported" {
+		if modelcaps.OpenAIReasoningModel(cfg.Model) || modelCapabilityStatus(cfg, "reasoning") == "supported" {
 			wireFormat = "openai-reasoning"
 		}
 	}
@@ -278,7 +279,7 @@ func buildChatBody(cfg Settings, messages []Message, params ProfileParams, tools
 				}
 				body["reasoning_effort"] = offValue
 				// These models require reasoning; use their lowest supported effort.
-				if isOpenAIEndpoint(cfg.BaseURL) && openAIRequiresReasoning(cfg.Model) {
+				if isOpenAIEndpoint(cfg.BaseURL) && modelcaps.OpenAIRequiresReasoning(cfg.Model) {
 					body["reasoning_effort"] = "low"
 				}
 			} else if isOpenAIEndpoint(cfg.BaseURL) || providerUsesOpenAIReasoningEffort(cfg) {

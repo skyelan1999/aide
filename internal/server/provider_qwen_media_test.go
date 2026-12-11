@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func TestQwenMediaSelectionGate(t *testing.T) {
 			t.Fatalf("%s: %v", tc.model, err)
 		}
 	}
-	if isQwenRealtime("qwen-audio-3.1-realtime-plus") || isQwenRealtime("qwen3.8-livetranslate-flash-realtime") {
+	if modelcaps.QwenRealtime("qwen-audio-3.1-realtime-plus") || modelcaps.QwenRealtime("qwen3.8-livetranslate-flash-realtime") {
 		t.Fatal("specialized speech protocol must not use Omni bridge")
 	}
 }

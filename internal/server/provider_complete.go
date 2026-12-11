@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -25,14 +26,14 @@ func completeWithFinishReason(ctx context.Context, cfg Settings, messages []Mess
 	if err := gateMessageImages(cfg, messages); err != nil {
 		return "", nil, TokenUsage{}, err
 	}
-	if isBailianEndpoint(cfg.BaseURL) && !isQwenRealtime(cfg.Model) && (strings.HasPrefix(cfg.Model, "qwen3.5-omni-") || strings.HasPrefix(cfg.Model, "qwen3-omni-")) {
+	if isBailianEndpoint(cfg.BaseURL) && !modelcaps.QwenRealtime(cfg.Model) && (strings.HasPrefix(cfg.Model, "qwen3.5-omni-") || strings.HasPrefix(cfg.Model, "qwen3-omni-")) {
 		out, calls, usage, finish, err := completeStream(ctx, cfg, messages, params, tools, rec, nil, nil)
 		if finishReason != nil {
 			*finishReason = finish
 		}
 		return out, calls, usage, err
 	}
-	if isQwenRealtime(cfg.Model) {
+	if modelcaps.QwenRealtime(cfg.Model) {
 		out, calls, usage, finish, err := completeQwenRealtime(ctx, cfg, messages, tools, rec, nil)
 		if finishReason != nil {
 			*finishReason = finish
@@ -219,7 +220,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if err := gateMessageImages(cfg, messages); err != nil {
 		return "", nil, TokenUsage{}, "", err
 	}
-	if isQwenRealtime(cfg.Model) {
+	if modelcaps.QwenRealtime(cfg.Model) {
 		return completeQwenRealtime(ctx, cfg, messages, tools, rec, onDelta)
 	}
 	if generationModelOutput(cfg.Model) != "" {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -49,7 +50,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if cfg.generationError != "" {
 			return "", input, errors.New(cfg.generationError)
 		}
-		if isQwenImageModel(cfg.Model) {
+		if modelcaps.QwenImage(cfg.Model) {
 			out, chain, err := a.imageChat(ctx, cfg, input, task, stepIndex)
 			if err == nil {
 				err = a.checkTaskDelivery(task, out)
@@ -475,7 +476,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			continue
 		}
 		if err != nil {
-			if isQwenRealtime(cfg.Model) {
+			if modelcaps.QwenRealtime(cfg.Model) {
 				return partialResult(round, out, input, err)
 			}
 			// (a) 用户主动停止：保留已流式输出的部分内容与完整对话链

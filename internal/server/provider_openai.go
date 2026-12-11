@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"net/url"
 	"strings"
 )
@@ -9,26 +10,6 @@ import (
 func isOpenAIEndpoint(base string) bool {
 	u, err := url.Parse(strings.TrimSpace(base))
 	return err == nil && strings.EqualFold(u.Hostname(), "api.openai.com")
-}
-
-func isOpenAIReasoningModel(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	for _, family := range []string{"o1", "o3", "o4", "gpt-5", "gpt-6"} {
-		if m == family || strings.HasPrefix(m, family+"-") || strings.HasPrefix(m, family+".") {
-			return true
-		}
-	}
-	return false
-}
-
-func openAIRequiresReasoning(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	for _, family := range []string{"gpt-6.1-sol", "gpt-6-astra"} {
-		if m == family || strings.HasPrefix(m, family+"-") {
-			return true
-		}
-	}
-	return false
 }
 
 // providerUsesOpenAIReasoningEffort is an explicit opt-in for compatible
@@ -70,16 +51,13 @@ func modelReasoningEfforts(cfg Settings) []string {
 		return []string{"auto", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 	}
 	if isOpenAIEndpoint(cfg.BaseURL) {
-		if openAIRequiresReasoning(cfg.Model) {
+		if modelcaps.OpenAIRequiresReasoning(cfg.Model) {
 			return []string{"auto", "low", "medium", "high", "xhigh", "max"}
 		}
-		m := strings.ToLower(cfg.Model)
-		for _, family := range []string{"gpt-6-sol", "gpt-6-luna"} {
-			if m == family || strings.HasPrefix(m, family+"-") {
-				return []string{"auto", "off", "low", "medium", "high", "xhigh", "max"}
-			}
+		if efforts := modelcaps.OpenAIExtendedEfforts(cfg.Model); efforts != nil {
+			return efforts
 		}
-		if !isOpenAIReasoningModel(cfg.Model) && modelCapabilityStatus(cfg, "reasoning") != "supported" {
+		if !modelcaps.OpenAIReasoningModel(cfg.Model) && modelCapabilityStatus(cfg, "reasoning") != "supported" {
 			return []string{"auto"}
 		}
 	}

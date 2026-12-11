@@ -1,6 +1,7 @@
 package server
 
 import (
+	"aide/internal/modelcaps"
 	"fmt"
 	"regexp"
 	"sort"
@@ -46,7 +47,7 @@ func generationIntent(prompt string) string {
 }
 func generationModelOutput(model string) string {
 	name := strings.ToLower(strings.TrimSpace(model))
-	if isQwenImageModel(name) {
+	if modelcaps.QwenImage(name) {
 		return "image"
 	}
 	if name == "wan2.7-t2v" || name == "wan2.7-t2v-2026-06-12" {
