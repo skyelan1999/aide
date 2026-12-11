@@ -4715,64 +4715,6 @@ func (a *App) feedbackHandler(w http.ResponseWriter, r *http.Request) {
 // 返回收集到的 stdout+stderr（截断）和退出码；SSH 工作区复用已认证会话远程执行。
 // legacyReadOnlyAllowed 保留既有只读子命令集，由 literalShellCommands 先验证字面语法。
 // 用精确命令前缀匹配，避免 "go build" 被当成 "go" 放行。
-func legacyReadOnlyAllowed(command string) bool {
-	low := strings.TrimSpace(strings.ToLower(command))
-	// 任何可触发 shell 求值、链式执行、重定向、模式展开或后台运行的语法，
-	// 都不能靠命令名前缀证明只读（例如 cat $(touch x)）。保守地转入逐条确认。
-	if strings.ContainsAny(low, ">&|<>;$`(){}*?[]\\\n\r\"'") {
-		return false
-	}
-	// A read-only program name is insufficient: these options write files or
-	// execute helper programs. Ambiguous commands go through normal approval.
-	words := strings.Fields(low)
-	if len(words) == 0 {
-		return false
-	}
-	for _, word := range words[1:] {
-		option := strings.SplitN(word, "=", 2)[0]
-		if words[0] == "find" {
-			switch option {
-			case "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls":
-				return false
-			}
-		}
-		if words[0] == "rg" && option == "--pre" {
-			return false
-		}
-		if words[0] == "file" && (option == "-c" || option == "--compile") {
-			return false
-		}
-	}
-	if strings.HasPrefix(low, "git branch") {
-		return low == "git branch" || low == "git branch -a" || low == "git branch -r" || low == "git branch --list" || low == "git branch --show-current"
-	}
-	if strings.HasPrefix(low, "git remote") {
-		return low == "git remote" || low == "git remote -v" || low == "git remote --verbose"
-	}
-	if strings.HasPrefix(low, "go env") {
-		for _, word := range words[2:] {
-			if strings.HasPrefix(word, "-") && word != "-json" {
-				return false
-			}
-		}
-	}
-	allowed := []string{
-		"ls", "cat", "head", "tail", "wc", "stat", "file", "find", "grep", "rg",
-		"pwd", "echo", "which", "type", "true", "false", "test", "du", "df",
-		"git status", "git diff", "git log", "git show", "git blame", "git branch",
-		"git remote", "git config --get", "git rev-parse", "git ls-files",
-		"go env", "go version", "go list", "go doc",
-		"python3 --version", "python --version", "pip --version",
-		"node --version", "npm --version", "yarn --version",
-	}
-	for _, a := range allowed {
-		if low == a || strings.HasPrefix(low, a+" ") {
-			return true
-		}
-	}
-	return false
-}
-
 func (a *App) execShellCommand(parent context.Context, task *Task, command string) (output string, exit int, shellErr error) {
 	started := time.Now()
 	parent = withIncidentTask(parent, task)
