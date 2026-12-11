@@ -44,7 +44,74 @@ function sessionStatusPresentation(s, isSub = false) {
     return meta[status] || null;
 }
 const SESSION_LIST_WINDOW = 40;
-let sessionListRequest = 0, sessionListPaintKey = '', sessionListVisibleCount = SESSION_LIST_WINDOW, sessionListScope = '';
+let sessionListRequest = 0, sessionListPaintKey = '', sessionListScope = '';
+function newSessionListPatchState() {
+    return { visibleCount: SESSION_LIST_WINDOW, cache: new Map() };
+}
+let sessionListPatch = newSessionListPatchState();
+// 窗口化 + keyed 增量挂载：
+// - 只构建可见窗口内的行；滚动接近底部时扩窗，已存在的行原样保留；
+// - 行签名（标题/置顶/状态/选中态等）不变时复用原 DOM 节点与事件闭包，不重新 build；
+// - 只插入、移动、删除差异节点，绝不整棵 replaceChildren，因此滚动位置、焦点与
+//   行内展开状态在切换会话、运行状态刷新、置顶/归档时都不会跳。
+function patchSessionList(container, rows, patch, afterPaint) {
+    const renderedCount = Math.min(patch.visibleCount, rows.length);
+    const visible = rows.slice(0, renderedCount), cache = patch.cache, next = new Map();
+    // 先解析出每一行的目标节点：只有新行或签名变化的行才会真正 build。
+    const resolved = visible.map(row => {
+        let record = cache.get(row.key);
+        const previous = record && record.signature !== row.signature ? record.node : null;
+        if (!record || previous)
+            record = { signature: row.signature, node: row.build() };
+        next.set(row.key, record);
+        return { record, previous };
+    });
+    const wanted = new Set(resolved.map(entry => entry.record.node));
+    let cursor = container.firstChild;
+    for (const { record, previous } of resolved) {
+        const node = record.node;
+        if (previous && previous === cursor) {
+            // 同一行内容变化（状态、标题、选中态）：原位替换，后面的兄弟节点完全不动。
+            container.replaceChild(node, previous);
+            cursor = node.nextSibling;
+            continue;
+        }
+        // 游标停在已删除/被替换的旧节点上时先摘掉它，否则后面每一行都会被挪到它前面。
+        while (cursor && !wanted.has(cursor)) {
+            const stale = cursor;
+            cursor = cursor.nextSibling;
+            container.removeChild(stale);
+        }
+        if (node === cursor) {
+            cursor = cursor.nextSibling;
+            continue;
+        }
+        // 顺序变化只移动节点，不重建行内容。
+        container.insertBefore(node, cursor);
+    }
+    // 剩下的旧节点都不在目标序列里（被替换或已收起/移出窗口），统一清理。
+    while (cursor) {
+        const stale = cursor;
+        cursor = cursor.nextSibling;
+        container.removeChild(stale);
+    }
+    patch.cache = next;
+    container.dataset.sessionTotal = String(rows.length);
+    container.dataset.sessionRendered = String(renderedCount);
+    container.onscroll = renderedCount < rows.length ? () => {
+        if (container.scrollTop + container.clientHeight < container.scrollHeight - 240)
+            return;
+        if (patch.visibleCount >= rows.length) {
+            container.onscroll = null;
+            return;
+        }
+        patch.visibleCount = Math.min(rows.length, patch.visibleCount + SESSION_LIST_WINDOW);
+        patchSessionList(container, rows, patch, afterPaint);
+    } : null;
+    if (afterPaint)
+        afterPaint();
+    return renderedCount;
+}
 async function loadSessions() {
     const scope = recoveryScope(), token = state.token, sequence = ++sessionListRequest;
     const selectedId = state.session?.id, previousTitle = state.session?.title;
@@ -74,8 +141,10 @@ function renderSessionList(snapshot) {
     const paintKey = JSON.stringify([snapshot.scope, snapshot.token, document.documentElement.lang, state.pendingSessionId || state.session?.id, sessions, archived, subGroupState]);
     if (paintKey === sessionListPaintKey)
         return;
-    const list = document.createDocumentFragment();
+    const lang = document.documentElement.lang, activeId = state.pendingSessionId || state.session?.id;
     const rows = [];
+    // key 决定身份（同一个会话/折叠组跨刷新复用同一节点），signature 决定内容是否需要重建。
+    const pushRow = (key, signature, build) => rows.push({ key, signature: JSON.stringify(signature), build });
     // 层级：无 parentId 为主会话；有 parentId 为子会话。active 列表里的子会话=运行中（未归档），archived 列表里的=完成后自动归档。
     const childrenOf = {}, doneChildrenOf = {}, mains = [];
     sessions.forEach((s) => {
@@ -89,7 +158,7 @@ function renderSessionList(snapshot) {
     archived.forEach((s) => { if (s.parentId)
         (doneChildrenOf[s.parentId] = doneChildrenOf[s.parentId] || []).push(s); });
     if (!sessions.length)
-        rows.push(() => el('p', 'sessions-empty', t("还没有会话。\n从一个想法开始吧。")));
+        pushRow('empty', [lang], () => el('p', 'sessions-empty', t("还没有会话。\n从一个想法开始吧。")));
     // 单个会话条目（主/子共用）：主会话原样；子会话加 sub-session 缩进类与 ↳ 前缀
     const buildItem = (s, isSub) => {
         const isActive = (state.pendingSessionId || state.session?.id) === s.id;
@@ -228,16 +297,19 @@ function renderSessionList(snapshot) {
         item.append(more);
         return item;
     };
+    // 签名只覆盖 buildItem 真正消费的字段：标题/编号/置顶/状态/未读/预览/归档/选中与加载态/语言。
+    const sessionRow = (s, isSub) => pushRow('session:' + s.id, [s.id, isSub, s.title, s.number, s.pinned, s.status, s.checked, s.autoArchived, s.preview, s.archived,
+        activeId === s.id, state.pendingSessionId === s.id, lang], () => buildItem(s, isSub));
     const renderedMains = new Set(mains.map((m) => m.id));
     mains.forEach((m) => {
-        rows.push(() => buildItem(m, false));
+        sessionRow(m, false);
         // 运行中子会话（未归档）：直接缩进列出，运行灯复用 dot-running
-        (childrenOf[m.id] || []).forEach((c) => rows.push(() => buildItem(c, true)));
+        (childrenOf[m.id] || []).forEach((c) => sessionRow(c, true));
         // 完成后自动归档的子会话：折叠组，默认展开最近 3 个
         const done = doneChildrenOf[m.id] || [];
         if (done.length) {
             const st = subGroupState[m.id] = subGroupState[m.id] || { collapsed: false, expandAll: false };
-            rows.push(() => {
+            pushRow('group-toggle:' + m.id, [done.length, st.collapsed, lang], () => {
                 const toggle = el('button', 'sub-group-toggle');
                 toggle.type = 'button';
                 toggle.id = 'session-group-toggle-' + m.id;
@@ -251,9 +323,9 @@ function renderSessionList(snapshot) {
             });
             if (!st.collapsed) {
                 const shown = st.expandAll ? done : done.slice(0, 3);
-                shown.forEach((c) => rows.push(() => buildItem(c, true)));
+                shown.forEach((c) => sessionRow(c, true));
                 if (done.length > 3) {
-                    rows.push(() => {
+                    pushRow('group-more:' + m.id, [done.length, st.expandAll, lang], () => {
                         const more = el('button', 'sub-group-toggle sub-group-more');
                         more.type = 'button';
                         more.id = 'session-group-more-' + m.id;
@@ -269,40 +341,18 @@ function renderSessionList(snapshot) {
     // 父会话已归档而子会话仍在活动列表中的孤儿子会话：顶层兜底渲染，避免丢失
     Object.keys(childrenOf).forEach((pid) => {
         if (!renderedMains.has(pid))
-            childrenOf[pid].forEach((c) => rows.push(() => buildItem(c, true)));
+            childrenOf[pid].forEach((c) => sessionRow(c, true));
     });
     if (sessionListScope !== snapshot.scope) {
+        // 工作区切换才重置窗口与行缓存；同工作区的状态刷新、置顶、归档都复用现有 DOM。
         sessionListScope = snapshot.scope;
-        sessionListVisibleCount = SESSION_LIST_WINDOW;
+        sessionListPatch = newSessionListPatchState();
     }
     const sessionsNode = $('sessions');
     const focusedId = sessionsNode.contains(document.activeElement) ? document.activeElement?.id : '';
-    let renderedCount = Math.min(sessionListVisibleCount, rows.length);
-    for (let i = 0; i < renderedCount; i++)
-        list.append(rows[i]());
-    sessionsNode.replaceChildren(list);
-    sessionsNode.dataset.sessionTotal = String(rows.length);
-    sessionsNode.dataset.sessionRendered = String(renderedCount);
-    sessionsNode.onscroll = renderedCount < rows.length ? () => {
-        if (sessionsNode.scrollTop + sessionsNode.clientHeight < sessionsNode.scrollHeight - 240)
-            return;
-        const start = renderedCount;
-        renderedCount = Math.min(rows.length, renderedCount + SESSION_LIST_WINDOW);
-        if (renderedCount === start)
-            return;
-        sessionListVisibleCount = renderedCount;
-        const more = document.createDocumentFragment();
-        for (let i = start; i < renderedCount; i++)
-            more.append(rows[i]());
-        sessionsNode.append(more);
-        sessionsNode.dataset.sessionRendered = String(renderedCount);
-        renderSessionCompactionIndicators();
-        if (renderedCount === rows.length)
-            sessionsNode.onscroll = null;
-    } : null;
+    patchSessionList(sessionsNode, rows, sessionListPatch, renderSessionCompactionIndicators);
     if (focusedId)
         document.getElementById(focusedId)?.focus({ preventScroll: true });
-    renderSessionCompactionIndicators();
     sessionListPaintKey = paintKey;
 }
 // 全局 SSE（#60）：后端在会话创建/归档/置顶/状态变更时广播 sessions-changed，前端自动刷新侧栏。
@@ -17657,11 +17707,17 @@ function buildAideContextText() {
 }
 async function voiceFilterOne(sentence) {
     let result = { action: 'ignore', text: sentence, reason: '' };
-    try {
-        result = await api('/voice-filter', { method: 'POST', body: JSON.stringify({ text: sentence, context: buildAideContextText(), avatarFeedback: !!window.aideAvatarEnabled?.() }) });
+    if (assetMissing('voice')) {
+        // lean 未编入服务端甄别模型：语音识别文本直接作为指令发送，麦克风不会因为 404 而"说了没反应"。
+        result = { action: 'send', text: sentence, reason: '' };
     }
-    catch (_) {
-        result = { action: 'ignore', text: sentence, reason: t('甄别失败') };
+    else {
+        try {
+            result = await api('/voice-filter', { method: 'POST', body: JSON.stringify({ text: sentence, context: buildAideContextText(), avatarFeedback: !!window.aideAvatarEnabled?.() }) });
+        }
+        catch (_) {
+            result = { action: 'ignore', text: sentence, reason: t('甄别失败') };
+        }
     }
     if (result.avatarCue)
         window.aideAvatarCue?.(result.avatarCue);
@@ -17903,6 +17959,10 @@ function ttsPlaybackStatus(phase, detail = '', retry = null) {
 }
 function effectiveVoiceProvider() { return state.config?.voiceBinding?.provider || state.config?.ttsProvider || 'auto'; }
 function ttsWantsEdge(overrideProvider) {
+    // lean 构建未编入 /api/tts/synthesize：直接交给浏览器 Web Speech，不发后端合成请求。
+    // 默认构建读不到该缺失标记，下面分支与之前完全一致。
+    if (assetMissing('voice'))
+        return false;
     const p = overrideProvider != null ? overrideProvider : effectiveVoiceProvider();
     if (p === 'webspeech')
         return false;
@@ -18345,7 +18405,9 @@ function initAssistantLive() {
         void window.aideAssistantLive.start(false);
     else if (value.paused)
         window.aideAssistantLive.resume(); paint(); };
-    if (window.AideAssistantRealtime) {
+    // lean 未编入 assistant-call 实时通话：不创建 realtime socket，也不挂麦克风通话按钮，
+    // 小秘自身的浏览器语音输入（Web Speech + /assistant-message）不受影响。
+    if (window.AideAssistantRealtime && !assetMissing('assistant-realtime')) {
         window.aideAssistantRealtime = window.AideAssistantRealtime.create({
             valid: () => valid() && state.session?.kind === 'assistant' && document.visibilityState !== 'hidden',
             session: () => assistantEntrySession.id, token: () => state.token, device: () => state.config?.voiceInputDevice,
@@ -18359,7 +18421,7 @@ function initAssistantLive() {
                 void selectSession(id); }, error: (message) => toast(t(message))
         });
     }
-    if (window.AideAssistantCall) {
+    if (window.AideAssistantCall && !assetMissing('assistant-realtime')) {
         window.aideAssistantCall = window.AideAssistantCall.create({
             translate: t, valid: () => valid() && state.session?.kind === 'assistant',
             supported: () => !!(navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext) && window.AudioWorkletNode && window.WebSocket),
@@ -18817,13 +18879,15 @@ async function startNarration(scopeRunId) {
         return false;
     }
     let speaks = null;
-    try {
-        const r = await api('/voice-narrate', { method: 'POST', body: JSON.stringify({ steps: steps.map((st) => ({ kind: st.kind, path: st.path || '', text: st.text || '' })) }) });
-        speaks = r.speaks;
-    }
-    catch (_) {
-        speaks = null;
-    }
+    // lean 未编入 /api/voice-narrate：跳过服务端口语化，沿用现有 st.text 兜底文案（ttsSpeak 同步降级浏览器语音）。
+    if (!assetMissing('voice'))
+        try {
+            const r = await api('/voice-narrate', { method: 'POST', body: JSON.stringify({ steps: steps.map((st) => ({ kind: st.kind, path: st.path || '', text: st.text || '' })) }) });
+            speaks = r.speaks;
+        }
+        catch (_) {
+            speaks = null;
+        }
     steps = steps.map((st, i) => ({ ...st, speak: (speaks && speaks[i]) ? speaks[i] : (st.text || (t('我们先来看：') + (st.path || ''))) }));
     narration.active = true;
     Object.assign(narration, { steps, index: 0, paused: false, cancelled: false, jump: 0, userStopped: false });
@@ -19858,6 +19922,26 @@ function renderVoiceCloneControl() {
     return wrap;
 }
 controlRenderers['voice-clone'] = renderVoiceCloneControl;
+// lean 构建的语音/SIP 能力缺口：设置入口在渲染前就降级为一句说明，
+// 不创建表单、不触发 load/list/upload 请求（那些路由在 lean 下都是显式 404）。
+// 默认构建 assetMissing 对这些 feature 恒为 false，包装器原样调用原渲染器。
+function gateOptionalVoiceControl(name, features, note) {
+    const original = controlRenderers[name];
+    if (!original)
+        return;
+    controlRenderers[name] = (...args) => {
+        if (features.some(feature => assetMissing(feature))) {
+            const wrap = el('div', 'settings-control');
+            wrap.append(el('p', 'section-desc', t(note)));
+            return wrap;
+        }
+        return original(...args);
+    };
+}
+gateOptionalVoiceControl('sip-phone-guide', ['assistant-sip', 'voip'], '精简构建未包含话机联调与 SIP 回拨。需要该能力请改用完整构建。');
+gateOptionalVoiceControl('open-voip', ['voip'], '精简构建未包含 VoIP 话机设置。需要该能力请改用完整构建。');
+gateOptionalVoiceControl('voice-clone', ['voice'], '精简构建未包含声音克隆、语音样本与语音历史。需要该能力请改用完整构建。');
+gateOptionalVoiceControl('tts-engine', ['voice'], '精简构建未包含后端语音合成与音色管理；语音回复、自动朗读将使用浏览器 Web Speech。');
 // 设置 → 无障碍：输出完成后由小秘自动朗读讲解
 function renderAccessibilityControl() {
     const wrap = el('div', 'settings-control');
