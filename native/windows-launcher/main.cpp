@@ -169,8 +169,18 @@ std::string sha256(const fs::path& path){
 }
 bool digest(const std::string& s){return std::regex_match(s,std::regex("[a-f0-9]{64}"));}
 bool imageId(const std::string& s){return s.size()==71&&s.substr(0,7)=="sha256:"&&digest(s.substr(7));}
+bool desktopTokenValid(const std::string& token){
+ // Match the POSIX desktop session contract: never open an unauthenticated
+ // workbench when the per-installation token is missing, truncated or malformed.
+ return token.size()>=32&&token.size()<=4096&&std::all_of(token.begin(),token.end(),[](unsigned char c){return c>=0x21&&c<=0x7e;});
+}
+std::string sourceCommitIdentity(std::string commit,bool dirty,const std::string& source){
+ // Do not collapse different uncommitted trees onto one build identity.
+ if(dirty)commit+="-dirty."+source;
+ return commit;
+}
 std::string loginLink(const std::string& base,const std::string& token){
- if(token.size()<32||token.size()>4096||std::any_of(token.begin(),token.end(),[](unsigned char c){return c<32||c==127;}))return base;
+ if(!desktopTokenValid(token))return base;
  const char* hex="0123456789ABCDEF";std::string encoded;
  for(unsigned char c:token){if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c=='~')encoded+=char(c);else{encoded+='%';encoded+=hex[c>>4];encoded+=hex[c&15];}}
  return base+"#token="+encoded;
@@ -292,7 +302,11 @@ public:
   required(info,"Docker engine is not ready");auto data=parseJson(info.out);platform=data.value("OSType","")+"/"+data.value("Architecture","");
   if(platform=="linux/x86_64")platform="linux/amd64";if(platform=="linux/aarch64")platform="linux/arm64";
   if(platform!="linux/amd64"&&platform!="linux/arm64")throw std::runtime_error("Aide requires a Linux Docker engine (amd64/arm64)");
-  if(data.value("MemTotal",uint64_t(0))<uint64_t(4)*1024*1024*1024)throw std::runtime_error("Docker requires at least 4 GiB memory");
+  auto memory=data.value("MemTotal",uint64_t(0)),cpus=data.value("NCPU",uint64_t(0));
+  if(memory<uint64_t(4)*1024*1024*1024)throw std::runtime_error("Docker requires at least 4 GiB memory; 6 GiB is recommended with native CAD");
+  if(!cpus)throw std::runtime_error("Docker returned an invalid CPU resource report");
+  say("Docker budget: "+std::to_string(memory/1048576)+" MiB / "+std::to_string(cpus)+" CPUs; AIDE caps: app 6 GiB + CAD 4 GiB, 2 CPUs each; rotating logs 3 x 10 MiB per service.");
+  if(memory>uint64_t(8)*1024*1024*1024||cpus>4)say("AIDE: Docker global allocation is high. On a 16 GiB host use about 6 GiB / 4 CPUs; global settings were not changed.");
   if(compose({L"version"}).code){
    for(auto path:{fs::path(env(L"ProgramFiles"))/L"Docker/cli-plugins/docker-compose.exe",fs::path(env(L"USERPROFILE"))/L".docker/cli-plugins/docker-compose.exe",fs::path(env(L"ProgramData"))/L"Docker/cli-plugins/docker-compose.exe",findExe(L"docker-compose.exe")})if(!path.empty()&&fs::is_regular_file(path)&&!run(path,{L"version"}).code){composeExe=path;break;}
    if(composeExe.empty())throw std::runtime_error("Docker Compose is unavailable; install Docker Desktop with its Compose plugin");
@@ -547,7 +561,9 @@ public:
   auto loader=profile/(L"WebView2Loader-"+wide(embedded_webview_loader_sha256)+L".dll");realPath(loader);
   if(!fs::exists(loader))write(loader,std::string(reinterpret_cast<const char*>(aide_webview_loader_begin),size_t(aide_webview_loader_end-aide_webview_loader_begin)));
   if(sha256(loader)!=embedded_webview_loader_sha256)throw std::runtime_error("Desktop loader checksum mismatch");
-  auto origin="https://localhost:"+std::to_string(port);aide_desktop::Desktop desktop(wide(origin),wide(loginLink(origin+"/",desktopToken())),profile,wide(key),cert.out,computerBridgeToken(),stateRoot/L"desktop-status.json");return desktop.run(loader,desktopOwnership.valid());
+  auto origin="https://localhost:"+std::to_string(port);auto token=desktopToken();
+  if(!desktopTokenValid(token))throw std::runtime_error("Cannot read a valid access token for this installation; run start.bat after the runtime is healthy");
+  aide_desktop::Desktop desktop(wide(origin),wide(loginLink(origin+"/",token)),profile,wide(key),cert.out,computerBridgeToken(),stateRoot/L"desktop-status.json");return desktop.run(loader,desktopOwnership.valid());
  }
 
  void stopForBuiltActivation(){
@@ -602,6 +618,9 @@ struct DesktopRegistration{
 };
 int selfTest(){
  auto base=std::string("https://localhost:8098/");auto token=std::string(32,'a')+"+/=#";auto link=loginLink(base,token);if(link!=base+"#token="+std::string(32,'a')+"%2B%2F%3D%23"||loginLink(base,"short")!=base)throw std::runtime_error("Automatic sign-in URL encoding failed");
+ if(!desktopTokenValid(token)||desktopTokenValid("short")||desktopTokenValid(std::string(32,'a')+'\n')||desktopTokenValid(std::string(4097,'a')))throw std::runtime_error("Desktop access-token validation failed");
+ auto revision=std::string(40,'a'),sourceA=std::string(64,'b'),sourceB=std::string(64,'c');
+ if(sourceCommitIdentity(revision,false,sourceA)!=revision||sourceCommitIdentity(revision,true,sourceA)!=revision+"-dirty."+sourceA||sourceCommitIdentity(revision,true,sourceA)==sourceCommitIdentity(revision,true,sourceB))throw std::runtime_error("Dirty source identity validation failed");
  bool redacted=false;try{parseJson("{private-configuration-sentinel");}catch(const std::exception& e){redacted=std::string(e.what()).find("sentinel")==std::string::npos;}if(!redacted)throw std::runtime_error("JSON error redaction failed");
  std::vector<std::wstring> values={L"",L"simple",L"中文 路径",L"a\"b",L"C:\\directory with spaces\\",L"x&echo injected",L"$() ; `"};
  for(auto& value:values){auto line=L"test.exe "+quote(value);int count=0;auto parsed=CommandLineToArgvW(line.c_str(),&count);if(!parsed||count!=2||std::wstring(parsed[1])!=value)throw std::runtime_error("Windows argument roundtrip failed");LocalFree(parsed);}

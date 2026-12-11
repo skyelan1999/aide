@@ -29,8 +29,9 @@
  }
  fs::path buildSource(){
   requireSource();auto proxy=configureBuildProxy();say(aide_build_proxy::message(proxy));if(proxy.bypassWarning)say(aide_build_proxy::bypassMessage());disk(true);engine(allowDesktop);auto scope=buildScope();ensureBuilder(scope);auto builder="aide-"+scope,ref="aide:source-"+scope;
-  auto identity=versionIdentity();auto git=findExe(L"git.exe");if(git.empty())throw std::runtime_error("Git is required for a source build");auto revision=run(git,{L"-C",root.wstring(),L"rev-parse",L"HEAD"});required(revision,"Cannot identify source commit");auto commit=trim(revision.out);if(!std::regex_match(commit,std::regex("[a-f0-9]{40}")))throw std::runtime_error("Invalid source commit");auto dirty=run(git,{L"-C",root.wstring(),L"status",L"--porcelain"});required(dirty,"Cannot inspect source changes");if(!trim(dirty.out).empty())commit+="-dirty";
+  auto identity=versionIdentity();auto git=findExe(L"git.exe");if(git.empty())throw std::runtime_error("Git is required for a source build");auto revision=run(git,{L"-C",root.wstring(),L"rev-parse",L"HEAD"});required(revision,"Cannot identify source commit");auto commit=trim(revision.out);if(!std::regex_match(commit,std::regex("[a-f0-9]{40}")))throw std::runtime_error("Invalid source commit");auto dirty=run(git,{L"-C",root.wstring(),L"status",L"--porcelain"});required(dirty,"Cannot inspect source changes");bool sourceDirty=!trim(dirty.out).empty();
   auto fingerprint=stateRoot/L"source-input.txt";std::string hashes;for(const auto& name:aide_source::inputs(root,parseJson(embedded_source_manifest)))hashes+=sha256(root/fs::u8path(name))+"  "+name+"\n";write(fingerprint,hashes);auto source=sha256(fingerprint);
+  commit=sourceCommitIdentity(commit,sourceDirty,source);
   Args arguments={L"buildx",L"build",L"--builder",wide(builder),L"--load",L"--pull=false",L"--label",wide("aide.installation="+scope),L"--label",L"aide.build-role=runtime",L"--tag",wide(ref)};
   auto configuredBuild=config()["services"]["aide"]["build"];auto file=configuredBuild.value("dockerfile","Dockerfile");arguments.insert(arguments.end(),{L"--file",wide(file)});
   if(configuredBuild.contains("network"))arguments.insert(arguments.end(),{L"--network",wide(configuredBuild["network"].get<std::string>())});
@@ -124,7 +125,9 @@
    auto engine=d({L"info"},15000);result["checks"]["docker"]=engine.code?"unavailable":"pass";ok=ok&&!engine.code;auto composer=compose({L"version"});result["checks"]["compose"]=composer.code?"unavailable":"pass";ok=ok&&!composer.code;
    auto configured=compose({L"config",L"--quiet"});result["checks"]["configuration"]=configured.code?"invalid":"pass";ok=ok&&!configured.code;bool ready=!configured.code&&healthy();result["checks"]["runtime"]=ready?"pass":"not running or unhealthy";ok=ok&&ready;
    if(sourcePackage()){auto git=findExe(L"git.exe");bool hasGit=!git.empty()&&!run(git,{L"--version"}).code;result["checks"]["git"]=hasGit?"pass":"unavailable";auto buildx=d({L"buildx",L"version"});result["checks"]["buildx"]=buildx.code?"unavailable":"pass";ok=ok&&hasGit&&!buildx.code;}
-  }result["startupLog"]=".aide-data/native/launcher.log";std::cout<<result.dump(2)<<'\n';return ok?0:1;
+  }
+  result["buildRequired"]=result["package"]=="source"&&result["checks"].value("runtime","")!="pass";
+  result["startupLog"]=".aide-data/native/launcher.log";std::cout<<result.dump(2)<<'\n';return ok?0:1;
  }
  void release(){
   requireSource();auto identity=versionIdentity();auto git=findExe(L"git.exe"),gh=findExe(L"gh.exe");if(git.empty()||gh.empty())throw std::runtime_error("release requires native Git and GitHub CLI");
