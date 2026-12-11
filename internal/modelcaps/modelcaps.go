@@ -25,6 +25,19 @@ var qwenModernVisionFamilies = []string{
 // a "realtime" marker.
 var qwenRealtimeFamilies = []string{"qwen3.8-omni-", "qwen3.5-omni-", "qwen3-omni-"}
 
+// Qwen omni families (non-realtime) that stream audio input through Chat
+// Completions. Same set as qwenRealtimeFamilies, minus the realtime marker.
+var qwenOmniFamilies = []string{"qwen3.8-omni-", "qwen3.5-omni-", "qwen3-omni-"}
+
+// DeepSeek Chat API families keyed by model id (endpoint checks stay in the
+// provider adapter).
+var deepSeekChatFamilies = map[string]string{
+	"deepseek-flash":               "flash",
+	"deepseek-v4-flash":            "flash",
+	"deepseek-v4-flash-vision-exp": "flash",
+	"deepseek-v4-pro":              "pro",
+}
+
 // normalize lowercases and trims a model id once for every table lookup.
 func normalize(model string) string { return strings.ToLower(strings.TrimSpace(model)) }
 
@@ -79,6 +92,24 @@ func QwenRealtime(model string) bool {
 		}
 	}
 	return false
+}
+
+// QwenOmni reports whether a non-realtime Qwen omni model accepts audio/video
+// chat input through the streaming path.
+func QwenOmni(model string) bool {
+	m := normalize(model)
+	for _, family := range qwenOmniFamilies {
+		if strings.HasPrefix(m, family) {
+			return true
+		}
+	}
+	return false
+}
+
+// DeepSeekChatFamily returns "flash"/"pro" for DeepSeek Chat API model ids and
+// "" for anything else.
+func DeepSeekChatFamily(model string) string {
+	return deepSeekChatFamilies[normalize(model)]
 }
 
 // QwenImage reports whether the model is served by the synchronous Qwen Images

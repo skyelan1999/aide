@@ -3,6 +3,8 @@ package server
 import (
 	"net/url"
 	"strings"
+
+	"aide/internal/modelcaps"
 )
 
 // The pricing/credential plugin does not own the transport. Keep protocol
@@ -19,13 +21,7 @@ func deepSeekChatFamily(cfg Settings) string {
 	if p := strings.TrimRight(u.EscapedPath(), "/"); p != "" && p != "/v1" {
 		return ""
 	}
-	switch cfg.Model {
-	case "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp":
-		return "flash"
-	case "deepseek-v4-pro":
-		return "pro"
-	}
-	return ""
+	return modelcaps.DeepSeekChatFamily(cfg.Model)
 }
 
 type deepSeekReasoning struct {

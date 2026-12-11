@@ -171,7 +171,7 @@ func visionGateForConfig(cfg Settings, images []MessageImage) error {
 	for _, media := range images {
 		if strings.HasPrefix(media.MediaType, "audio/") {
 			m := strings.ToLower(cfg.Model)
-			if !isBailianEndpoint(cfg.BaseURL) || modelcaps.QwenRealtime(m) || !(strings.HasPrefix(m, "qwen3.8-omni-") || strings.HasPrefix(m, "qwen3.5-omni-") || strings.HasPrefix(m, "qwen3-omni-")) {
+			if !isBailianEndpoint(cfg.BaseURL) || modelcaps.QwenRealtime(m) || !modelcaps.QwenOmni(m) {
 				return fmt.Errorf("会话模型 %q 不支持此音频附件；请选择非 realtime 的千问 Omni 模型", cfg.Model)
 			}
 		} else if strings.HasPrefix(media.MediaType, "video/") {

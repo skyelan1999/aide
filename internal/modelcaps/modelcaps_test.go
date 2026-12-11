@@ -93,3 +93,36 @@ func TestQwenImage(t *testing.T) {
 		}
 	}
 }
+
+func TestQwenOmni(t *testing.T) {
+	yes := []string{"qwen3.8-omni-plus", "qwen3.5-omni-flash", "qwen3-omni-turbo", "QWEN3.5-OMNI-FLASH"}
+	no := []string{"", "qwen3.8-max", "qwen-omni-plus", "qwen3.8-omni"}
+	for _, m := range yes {
+		if !QwenOmni(m) {
+			t.Errorf("QwenOmni(%q) = false, want true", m)
+		}
+	}
+	for _, m := range no {
+		if QwenOmni(m) {
+			t.Errorf("QwenOmni(%q) = true, want false", m)
+		}
+	}
+}
+
+func TestDeepSeekChatFamily(t *testing.T) {
+	cases := map[string]string{
+		"deepseek-flash":               "flash",
+		"deepseek-v4-flash":            "flash",
+		"deepseek-v4-flash-vision-exp": "flash",
+		"deepseek-v4-pro":              "pro",
+		"DeepSeek-V4-Pro":              "pro",
+		"deepseek-chat":                "",
+		"deepseek-v4":                  "",
+		"":                             "",
+	}
+	for m, want := range cases {
+		if got := DeepSeekChatFamily(m); got != want {
+			t.Errorf("DeepSeekChatFamily(%q) = %q, want %q", m, got, want)
+		}
+	}
+}

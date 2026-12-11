@@ -26,7 +26,7 @@ func completeWithFinishReason(ctx context.Context, cfg Settings, messages []Mess
 	if err := gateMessageImages(cfg, messages); err != nil {
 		return "", nil, TokenUsage{}, err
 	}
-	if isBailianEndpoint(cfg.BaseURL) && !modelcaps.QwenRealtime(cfg.Model) && (strings.HasPrefix(cfg.Model, "qwen3.5-omni-") || strings.HasPrefix(cfg.Model, "qwen3-omni-")) {
+	if isBailianEndpoint(cfg.BaseURL) && !modelcaps.QwenRealtime(cfg.Model) && modelcaps.QwenOmni(cfg.Model) {
 		out, calls, usage, finish, err := completeStream(ctx, cfg, messages, params, tools, rec, nil, nil)
 		if finishReason != nil {
 			*finishReason = finish
