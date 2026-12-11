@@ -8,6 +8,7 @@ import (
 )
 
 func TestIssue149HistoryPasswordRequiresOldSecret(t *testing.T) {
+	requireVoiceFeature(t)
 	for _, old := range []string{"wrong-owned-secret", ""} {
 		t.Run(old, func(t *testing.T) {
 			a := testApp(t)

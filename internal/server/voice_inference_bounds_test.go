@@ -1,3 +1,8 @@
+//go:build !lean
+
+// 语音推断属于被裁的语音能力（lean 未注册对应路由），且本文件依赖
+// voice_samples_test.go 里的解锁辅助；与完整构建用例一起编译。
+
 package server
 
 import (

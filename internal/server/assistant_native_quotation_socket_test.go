@@ -12,6 +12,7 @@ import (
 )
 
 func TestMixSoulNativeQuotationLateASRRejectsShortenedAudioBeforePlayback(t *testing.T) {
+	requireAssistantRealtimeFeature(t)
 	for _, retryExact := range []bool{true, false} {
 		t.Run(map[bool]string{true: "exact-retry", false: "fail-closed"}[retryExact], func(t *testing.T) {
 			t.Setenv("AIDE_ASSISTANT_ENGINE", "mixsoul")

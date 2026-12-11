@@ -53,6 +53,7 @@ func TestIssue100UnlockedClearSurvivesLockAndRestart(t *testing.T) {
 }
 
 func TestIssue100FailedClearPreservesHistoryAndCachedCipher(t *testing.T) {
+	requireVoiceFeature(t)
 	a := testApp(t)
 	va := a.voiceAgent
 	va.recordFallback("owned-record", "fixture")
@@ -128,6 +129,7 @@ func TestIssue100FailedEncryptionTransitionKeepsPreviousState(t *testing.T) {
 }
 
 func TestIssue100LockedHistoryClearIsRejectedWithoutCipherChange(t *testing.T) {
+	requireVoiceFeature(t)
 	a := testApp(t)
 	va := newVoiceAgent(a.dataPath)
 	a.voiceAgent = va

@@ -213,6 +213,7 @@ func TestMixSoulRecallAfterRestartWithoutConversationHistory(t *testing.T) {
 }
 
 func TestMixSoulNativeTimeRefreshDoesNotGenerateResponses(t *testing.T) {
+	requireAssistantRealtimeFeature(t)
 	t.Setenv("AIDE_ASSISTANT_ENGINE", "mixsoul")
 	t.Setenv("AIDE_ASSISTANT_TIMEZONE", "Asia/Shanghai")
 	a := testApp(t)

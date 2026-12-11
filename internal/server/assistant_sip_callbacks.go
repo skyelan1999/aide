@@ -112,6 +112,10 @@ func (a *App) sipGatewayAuthorized(r *http.Request) bool {
 	return err == nil && hmac.Equal([]byte(supplied), []byte(strings.TrimSpace(string(value))))
 }
 func (a *App) sipCallbackSettings(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "assistant-sip") {
+		return
+	}
 	var in struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -150,6 +154,10 @@ func (a *App) sipCallbackSettings(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, map[string]any{"enabled": *in.Enabled})
 }
 func (a *App) sipCallControl(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "assistant-sip") {
+		return
+	}
 	if !a.sipGatewayAuthorized(r) {
 		fail(w, 403, errors.New("SIP host authentication required"))
 		return
@@ -429,6 +437,10 @@ func sipTaskReady(t *Task) bool {
 	return t != nil && !hasPendingApproval(t) && (t.Status == "failed" || t.Status == "completed" && (t.Delivery == nil || t.Delivery.State == "delivered"))
 }
 func (a *App) claimSIPCallback(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "assistant-sip") {
+		return
+	}
 	if !a.sipGatewayAuthorized(r) {
 		fail(w, 403, errors.New("SIP host authentication required"))
 		return
@@ -589,6 +601,11 @@ func (a *App) validSIPCallback(ctx context.Context) bool {
 	return false
 }
 func (a *App) sipCallbackTools(ctx context.Context) []any {
+	// 模型工具面也是能力宣告：lean 未编入 SIP，电话回拨工具不下发给模型。
+	// 调用点在 assistant_agent.go / assistant_mixsoul.go（核心文件，不改）。
+	if !optionalFeatureEnabled("assistant-sip") {
+		return nil
+	}
 	if sipContext(ctx).CallID == "" || sipReportOnly(ctx) || assistantReadOnlyCall(ctx) {
 		return nil
 	}
@@ -652,6 +669,10 @@ var sipCallbackUtterance = regexp.MustCompile(`回拨|回电|回电话|打.{0,3}
 // A ringing request has not been sent while a claim has no bound callback call.
 // Only this pre-dial reservation can be released when an inbound call wins.
 func (a *App) releaseSIPCallback(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "assistant-sip") {
+		return
+	}
 	if !a.sipGatewayAuthorized(r) {
 		fail(w, 403, errors.New("SIP host authentication required"))
 		return
@@ -712,6 +733,10 @@ func sipTaskDispatchTools(ctx context.Context, heard string, tools []any) []any 
 // The callback is a short report, not another model/tool conversation. The
 // existing selected speech engine reads trusted result text after phone answer.
 func (a *App) sipCallbackReport(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "assistant-sip") {
+		return
+	}
 	if !a.sipGatewayAuthorized(r) {
 		fail(w, 403, errors.New("SIP host authentication required"))
 		return

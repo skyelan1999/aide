@@ -99,6 +99,7 @@ func TestNativeApprovalFileProposalIsVersionBound(t *testing.T) {
 }
 
 func TestNativeApprovalWaitsForSameTurnTranscriptionAndOpensFromHistory(t *testing.T) {
+	requireAssistantRealtimeFeature(t)
 	a, session, run := issue108Pending(t, "shell", "confirm")
 	session.Number = 12
 	id := assistantSessionID(t, a)

@@ -27,6 +27,20 @@ func (a *App) startOptionalFeatureServices() {
 	a.startMessagesIfEnabled()
 }
 
+// registerVoiceOptionalRoutes 在默认构建下原样注册语音/SIP/话机联调路由，
+// 路由 pattern 与处理器和拆分前逐字一致（清单见 routes_voice.go）。
+func (a *App) registerVoiceOptionalRoutes(mux *http.ServeMux) {
+	for _, route := range voiceOptionalRoutes {
+		mux.HandleFunc(route.pattern, func(w http.ResponseWriter, r *http.Request) {
+			route.handler(a, w, r)
+		})
+	}
+}
+
+// voiceFeatureGate 是语音/SIP/话机联调入口的构建闸门。
+// 默认构建恒为 true：处理器行为与拆分前完全一致，连分支都不引入。
+func (a *App) voiceFeatureGate(w http.ResponseWriter, feature string) bool { return true }
+
 // optionalFeatureNames 返回当前构建缺失的可选能力，供 /api/config 以加法字段下发。
 // 默认构建返回 nil，/api/config 载荷保持逐字节不变。
 func optionalFeatureNames() []string { return nil }

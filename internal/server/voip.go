@@ -45,6 +45,10 @@ func (a *App) readVoIPSettings() (settings voipSettings, err error) {
 }
 
 func (a *App) voipSettingsAPI(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "voip") {
+		return
+	}
 	if lanAuthorized(r) {
 		if r.Method == http.MethodGet {
 			jsonOut(w, 200, struct {
@@ -92,6 +96,10 @@ func (a *App) voipSettingsAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) voipHostSocket(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "voip") {
+		return
+	}
 	if lanAuthorized(r) || r.Header.Get("Origin") != "" {
 		fail(w, 403, errors.New("此接口仅供本机语音组件使用"))
 		return
@@ -149,6 +157,10 @@ func (a *App) voipHostSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) voipCallSocket(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "voip") {
+		return
+	}
 	lock := a.readLockState()
 	if lanAuthorized(r) || lock.Locked {
 		fail(w, 403, errors.New("请在已解锁的本机使用 VoIP 接管"))

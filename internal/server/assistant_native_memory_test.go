@@ -12,6 +12,7 @@ import (
 )
 
 func TestMixSoulNativeLateASRHangupPersistsEvidence(t *testing.T) {
+	requireAssistantRealtimeFeature(t)
 	t.Setenv("AIDE_ASSISTANT_ENGINE", "mixsoul")
 	a := testApp(t)
 	unlockAssistantSessionForTest(t, a)

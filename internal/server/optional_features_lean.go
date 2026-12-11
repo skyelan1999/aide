@@ -42,8 +42,43 @@ func (a *App) registerOptionalFeatureRoutes(mux *http.ServeMux) {
 
 // startOptionalFeatureServices 在 lean 构建下不启动任何可选后台服务
 // （消息中心默认会监听局域网端口，这里保持静默）。
+//
+// 语音/SIP/话机联调没有开机后台服务：newVoiceAgent 只读历史/记忆文件、不起
+// goroutine，SIP 状态来自话机网关写的 host-status.json，realtime/VoIP 的
+// goroutine 与 ticker 都在各自 socket 连接建立后才创建。因此启动面不需要
+// 额外的停止调用——把路由与 realtime 入口掐掉，这些后台活动就不会发生。
 func (a *App) startOptionalFeatureServices() {}
 
-// optionalFeatureNames 返回当前构建缺失的可选能力，供 /api/config 以加法字段下发；
-// 前端据此隐藏消息中心入口与通知设置页，避免请求打到 404。
-func optionalFeatureNames() []string { return []string{"message-center", "mobile-capture"} }
+// registerVoiceOptionalRoutes 在 lean 构建下用显式 404 占住语音/SIP/话机联调入口。
+// 路由清单与默认构建共用 voiceOptionalRoutes，两条构建不会各写一份名单。
+func (a *App) registerVoiceOptionalRoutes(mux *http.ServeMux) {
+	for _, route := range voiceOptionalRoutes {
+		mux.HandleFunc(route.pattern, func(w http.ResponseWriter, r *http.Request) {
+			optionalFeatureMissing(w, route.feature)
+		})
+	}
+}
+
+// voiceFeatureGate 在 lean 构建下把语音入口统一打成显式 404。
+// 用于注册点不在 routes_voice.go 的入口（assistant-call 实时通话在
+// routes_sessions.go），以及作为 SIP/VoIP 处理器的第二道防线：
+// 必须在访问任何 App 状态之前调用。
+func (a *App) voiceFeatureGate(w http.ResponseWriter, feature string) bool {
+	optionalFeatureMissing(w, feature)
+	return false
+}
+
+// optionalFeatureNames 返回当前构建缺失的可选能力，供 /api/config 以加法字段下发，
+// 同时进入 assets_optional_lean.go 注入的 aide-build-features meta；
+// 前端据此隐藏消息中心、语音设置、助理通话与话机联调入口，避免请求打到 404。
+func optionalFeatureNames() []string {
+	names := []string{"message-center", "mobile-capture", "assistant-realtime"}
+	seen := map[string]bool{"message-center": true, "mobile-capture": true, "assistant-realtime": true}
+	for _, route := range voiceOptionalRoutes {
+		if !seen[route.feature] {
+			names = append(names, route.feature)
+			seen[route.feature] = true
+		}
+	}
+	return names
+}

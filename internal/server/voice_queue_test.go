@@ -196,6 +196,7 @@ func TestInterruptedOutputPreserved(t *testing.T) {
 // TestVoiceFilterSurfacesMode voiceFilter 把小秘 agentic 决策（dispatch_to_aide + urgent）
 // 的 mode=insert/stop 原样返回给前端（语音据此刻插队打断当前 run）。
 func TestVoiceFilterSurfacesMode(t *testing.T) {
+	requireVoiceFeature(t)
 	idx := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		i := idx

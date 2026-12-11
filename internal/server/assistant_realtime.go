@@ -126,6 +126,10 @@ func (a *App) realtimeCallValid(id, workspace string) bool {
 }
 
 func (a *App) assistantRealtimeStatus(w http.ResponseWriter, r *http.Request) {
+	// 该路由注册在 routes_sessions.go（非语音路由文件），lean 剔除只能靠入口闸门。
+	if !a.voiceFeatureGate(w, "assistant-realtime") {
+		return
+	}
 	id := r.PathValue("id")
 	a.mu.Lock()
 	workspace := a.wsID()
@@ -156,6 +160,11 @@ func (a *App) assistantRealtimeSocketWithDial(w http.ResponseWriter, r *http.Req
 }
 
 func (a *App) assistantRealtimeSocketWithWork(w http.ResponseWriter, r *http.Request, dial realtimeCallDial, work func(context.Context, string, string, string) string) {
+	// socket 与状态接口同在一个注册点外的地方，lean 下不得向上游拨号、
+	// 不得创建心跳/转发 goroutine；闸门先于一切状态访问与拨号。
+	if !a.voiceFeatureGate(w, "assistant-realtime") {
+		return
+	}
 	id := r.PathValue("id")
 	a.mu.Lock()
 	workspace := a.wsID()

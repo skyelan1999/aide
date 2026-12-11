@@ -1,3 +1,8 @@
+//go:build !lean
+
+// 这些用例断言完整构建的语音/SIP/话机联调行为；lean 构建下这些入口未注册
+// （见 optional_features_lean.go），纯内部逻辑的用例仍留在无 tag 的测试文件里。
+
 package server
 
 // #36 声音样本加密存储 / 删除 / 克隆创建 端到端单测。

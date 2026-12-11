@@ -13,6 +13,10 @@ import (
 // utterance. The selected dialogue model generates one tool-free line and the
 // host gateway reads it through the configured speech engine.
 func (a *App) sipIncomingOpening(w http.ResponseWriter, r *http.Request) {
+	// lean 构建下该能力未编入：路由层已 404，这里再挡一层，且必须先于任何状态访问。
+	if !a.voiceFeatureGate(w, "assistant-sip") {
+		return
+	}
 	if !a.sipGatewayAuthorized(r) {
 		fail(w, 403, errors.New("SIP host authentication required"))
 		return

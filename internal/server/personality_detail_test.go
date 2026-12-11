@@ -113,6 +113,7 @@ func TestAidePersonaDetailEndpointSendsOnlyCurrentPrompt(t *testing.T) {
 }
 
 func TestXiaomiPersonalityDetailNoHistoryOrImplicitCalls(t *testing.T) {
+	requireVoiceFeature(t)
 	a := testApp(t)
 	unlockAssistantSessionForTest(t, a)
 	const privateRecord = "private-synthetic-voice-history"

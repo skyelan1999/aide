@@ -1,3 +1,8 @@
+//go:build !lean
+
+// 这些用例断言完整构建的语音/SIP/话机联调行为；lean 构建下这些入口未注册
+// （见 optional_features_lean.go），纯内部逻辑的用例仍留在无 tag 的测试文件里。
+
 package server
 
 // #36 由声音推断性格 单测：WAV 时长解析、声学特征、采纳写回小秘性格、锚点校验。

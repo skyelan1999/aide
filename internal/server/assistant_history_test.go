@@ -111,6 +111,7 @@ func TestAssistantMessageRejectsNonAssistant(t *testing.T) {
 
 // Missing voice model configuration must not turn ambient speech into work.
 func TestVoiceFilterMissingModelDoesNotDispatch(t *testing.T) {
+	requireVoiceFeature(t)
 	a := testApp(t)
 	unlockAssistantSessionForTest(t, a)
 	before := len(a.sessions)
@@ -161,6 +162,7 @@ var _ = httptest.NewRecorder
 // A failed model decision grants no authority to dispatch, including explicit
 // work requests and read-only approval queries across text and call inputs.
 func TestAssistantMessageModelFailureDoesNotDispatch(t *testing.T) {
+	requireVoiceFeature(t)
 	for _, engine := range []string{"builtin", "mixsoul"} {
 		for _, source := range []string{"text", "call", "voice", "filter"} {
 			t.Run(engine+"/"+source, func(t *testing.T) {
@@ -235,6 +237,7 @@ func TestAssistantMessageGateLockedUnlockedClear(t *testing.T) {
 
 // TestVoiceFilterGateLocked #62：voice-filter 与文字同一把锁，未解锁返回 locked + 新文案。
 func TestVoiceFilterGateLocked(t *testing.T) {
+	requireVoiceFeature(t)
 	a := testApp(t)
 	a.mu.Lock()
 	a.settings.BaseURL = "http://127.0.0.1:1"

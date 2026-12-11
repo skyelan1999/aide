@@ -14,6 +14,7 @@ import (
 )
 
 func TestAssistantReadOnlyCallWithholdsFalseCompletionAudio(t *testing.T) {
+	requireAssistantRealtimeFeature(t)
 	a := testApp(t)
 	id := assistantSessionID(t, a)
 	unlockAssistantSessionForTest(t, a)
@@ -209,6 +210,7 @@ func TestAssistantReadOnlyCallToolScope(t *testing.T) {
 }
 
 func TestAssistantAutonomyNativeRequiresWorkTool(t *testing.T) {
+	requireAssistantRealtimeFeature(t)
 	forced := make(chan bool, 1)
 	a := testApp(t)
 	id := assistantSessionID(t, a)

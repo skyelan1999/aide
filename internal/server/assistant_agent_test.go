@@ -209,6 +209,7 @@ func TestAssistantAgenticDispatch(t *testing.T) {
 
 // TestAssistantAgenticSilent 背景声/与他人对话：小秘调用 be_silent，不派发、不追问。
 func TestAssistantAgenticSilent(t *testing.T) {
+	requireVoiceFeature(t)
 	srv := agenticScriptServer(t, [][2]any{
 		{"", []ToolCall{asstToolCall("be_silent", `{"reason":"电视里在放广告"}`)}},
 		{"", nil},

@@ -39,6 +39,7 @@ func TestQwenTTSSettings(t *testing.T) {
 }
 
 func TestQwenCatalogReadOnly(t *testing.T) {
+	requireVoiceFeature(t)
 	a := testApp(t)
 	r := request(a, "GET", "/api/tts/catalog", nil)
 	requireStatus(t, r, 200)

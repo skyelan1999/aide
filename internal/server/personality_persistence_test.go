@@ -11,6 +11,7 @@ import (
 )
 
 func TestIssue155PersonalityChangesRejectPersistenceFailure(t *testing.T) {
+	requireVoiceFeature(t)
 	for _, action := range []string{"save", "reset", "rollback", "evolve", "voice-adopt", "automatic"} {
 		for _, target := range []string{"settings", "state"} {
 			if action == "save" && target == "state" {
