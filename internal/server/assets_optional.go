@@ -30,6 +30,9 @@ func mountOptionalAssets(mux *http.ServeMux) {
 	mountOptionalTree(mux, "/avatars/xiaomi-original", avatarPackAssets, "web/avatars/xiaomi-original")
 }
 
+// serveFeatureBootstrap 在默认构建不介入 HTML，保持 index.html 原样。
+func serveFeatureBootstrap(w http.ResponseWriter, r *http.Request) bool { return false }
+
 func mountOptionalTree(mux *http.ServeMux, urlPrefix string, set embed.FS, fsPath string) {
 	sub, err := fs.Sub(set, fsPath)
 	if err != nil {

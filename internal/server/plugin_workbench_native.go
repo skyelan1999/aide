@@ -38,7 +38,7 @@ func (a *App) callWorkbenchNative(w http.ResponseWriter, r *http.Request, req wo
 	for _, p := range a.pluginRegistry.Plugins {
 		if p.ID == id && p.Workbench != nil {
 			if req.Method == "capture.network" {
-				allowed = p.Workbench.MobileCapture
+				allowed = p.Workbench.MobileCapture && optionalFeatureEnabled("mobile-capture")
 			} else {
 				for _, ext := range p.Workbench.FileExtensions {
 					if strings.EqualFold(ext, path.Ext(stringValue(req.Arguments["path"]))) {

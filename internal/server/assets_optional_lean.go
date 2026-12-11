@@ -2,7 +2,12 @@
 
 package server
 
-import "net/http"
+import (
+	"bytes"
+	"io/fs"
+	"net/http"
+	"strings"
+)
 
 // mountOptionalAssets keeps the historical optional URL prefixes resolvable but
 // empty: a lean build must return an explicit 404 instead of falling through to
@@ -24,6 +29,31 @@ func mountOptionalAssets(mux *http.ServeMux) {
 	mux.Handle("/vendor/markdown-export/", missing)
 	mux.Handle("/avatars/xiaomi-enhanced/", missing)
 	mux.Handle("/avatars/xiaomi-original/", missing)
+}
+
+// serveFeatureBootstrap 把缺失能力同步注入 HTML 的 meta：前端在首屏脚本执行时
+// 就能读到，而不必等异步的 /api/config。默认构建不注入，index.html 逐字节不变。
+func serveFeatureBootstrap(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if r.URL.Path != "/" {
+		return false
+	}
+	page, err := fs.ReadFile(assets, "web/index.html")
+	if err != nil {
+		return false
+	}
+	features := append(append([]string{}, optionalAssetFeatures()...), optionalFeatureNames()...)
+	meta := []byte(`<meta name="aide-build-features" content="` + strings.Join(features, ",") + `">`)
+	page = bytes.Replace(page, []byte("</head>"), append(meta, []byte("</head>")...), 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return true
+	}
+	_, _ = w.Write(page)
+	return true
 }
 
 // optionalAssetFeatures tells the frontend which capabilities this build does

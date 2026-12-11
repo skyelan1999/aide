@@ -1,3 +1,7 @@
+//go:build !lean
+
+// 这些用例断言完整构建的行为：消息中心/移动采集在 lean 构建下未注册路由（见 optional_features_lean.go）。
+
 package server
 
 import (

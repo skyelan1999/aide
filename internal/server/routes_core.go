@@ -11,7 +11,6 @@ import (
 func (a *App) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/remote-access", a.remoteAccessControl)
 	mux.HandleFunc("PUT /api/remote-access", a.remoteAccessControl)
-	mux.HandleFunc("POST /mobile-capture/api", a.mobileCapturePhone)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		a.confirmImageIntegrityUpgrade()
 		a.voip.mu.Lock()

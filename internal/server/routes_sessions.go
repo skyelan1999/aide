@@ -51,7 +51,6 @@ func (a *App) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/sessions/{id}/approval-mode", a.setSessionApprovalMode)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/answer", a.answerTask)
 	mux.HandleFunc("PUT /api/sessions/{id}/runs/{run}/approval-mode", a.setApprovalMode)
-	mux.HandleFunc("/api/messages/", a.messageAPI)
 	mux.HandleFunc("GET /api/reminders", a.listRemindersHandler)
 	mux.HandleFunc("GET /api/reminders/due", a.dueRemindersHandler)
 	mux.HandleFunc("POST /api/reminders", a.createReminderHandler)

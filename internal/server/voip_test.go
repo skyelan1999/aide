@@ -1,3 +1,7 @@
+//go:build !lean
+
+// LAN 语音与话机联调依赖消息中心的组网配置，lean 构建未注册该路由（见 optional_features_lean.go）。
+
 package server
 
 import (

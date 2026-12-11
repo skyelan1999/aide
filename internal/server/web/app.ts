@@ -1376,6 +1376,10 @@ async function stopRunById(runId?: any) {
 
   let filterArea = 'all', filterStatus = 'pending', editingID = '', searchTimer = 0, popupBusy = false;
   const center = $('reminder-center'), list = $('reminder-items'), form = $('reminder-form');
+  // lean 构建用 /api/config 的加法式 assetFeatures 声明缺失的设备通信；
+  // 默认构建没有该字段，messageCenterAvailable 恒为 true，行为不变。
+  const messageCenterAvailable = !(typeof assetMissing === 'function' && assetMissing('message-center'));
+  const reminderPopupsAllowed = () => center.messageUI ? !!center.messageUI.allowReminderPopup() : true;
   $('plugin-panel').after(center);
   const openCenter = async (force?: any) => {
     if (document.body.classList.contains('reminders-mode') && !force) { closeSidePanels(); return; }
@@ -1548,10 +1552,10 @@ async function stopRunById(runId?: any) {
     } catch (_: any) {}
   }
   async function checkDuePopups() {
-    if (popupBusy || $('reminder-alert').open || document.visibilityState === 'hidden' || !center.messageUI?.allowReminderPopup()) return;
+    if (popupBusy || $('reminder-alert').open || document.visibilityState === 'hidden' || !reminderPopupsAllowed()) return;
     popupBusy = true;
     try {
-      const due = await api('/reminders/due'); if (!due.length || (document.visibilityState as string) === 'hidden' || !center.messageUI?.allowReminderPopup()) {popupBusy=false;return;}
+      const due = await api('/reminders/due'); if (!due.length || (document.visibilityState as string) === 'hidden' || !reminderPopupsAllowed()) {popupBusy=false;return;}
       const host = $('reminder-alert-items'); host.replaceChildren();
       for (const item of due) {
         const row = el('div', 'reminder-alert-item'); row.append(el('strong', '', item.title));
@@ -1593,12 +1597,18 @@ async function stopRunById(runId?: any) {
   setInterval(() => { refreshBadge(); checkDuePopups(); if (document.body.classList.contains('reminders-mode') && !$('lock-screen')?.matches(':not([hidden])') && window.LockCluster?.snapshot()?.locked !== true && !form.classList.contains('open')) void loadList(); }, 30000);
   window.addEventListener('focus', checkDuePopups);
   window.addEventListener('aide:notification-policy',checkDuePopups);
-  const messageUI = window.AideMessageCenter?.mount({center, api, t, toast, token:()=>state.token,
+  const messageUI = messageCenterAvailable ? window.AideMessageCenter?.mount({center, api, t, toast, token:()=>state.token,
     openSettings: async (section?: any) => { settingsPanel.active=section; await openSettingsSheet(); },
     raw: (path?: any, options: any={}) => fetch('/api'+path,{...options,headers:{Authorization:'Bearer '+state.token,...options.headers}}),
     isLocked: () => !$('lock-screen')?.hidden || window.LockCluster?.snapshot()?.locked === true
-  });
+  }) : undefined;
   center.messageUI=messageUI;
+  if (!messageCenterAvailable) {
+    // 不挂载消息中心就不会启动 2s/15s 轮询，也不会请求 /api/messages/*；面板只剩提醒功能。
+    const label = (button as HTMLElement).querySelector('span:not(.reminder-count)') as HTMLElement | null;
+    if (label) { label.dataset.i18n='提醒'; label.textContent=t('提醒'); }
+    button.dataset.i18nAriaLabel='提醒'; button.setAttribute('aria-label', t('提醒'));
+  }
 
 })();
 function currentPauseRun() {
@@ -7083,6 +7093,15 @@ function renderSettingsSheet() {
   for(const save of settingsAutosaves)save.cleanup();
   const schema = window.aideI18n ? window.aideI18n.schema(settingsPanel.schema || {}) : (settingsPanel.schema || {});
   const model=window.AideSettingsNavigation!.build(schema);
+  // lean 构建没有设备通信：整页隐藏「消息」「通知与角标」，避免打开后请求 404。
+  // 默认构建 /api/config 不带该旗标，这里不会剔除任何页面。
+  if (typeof assetMissing === 'function' && assetMissing('message-center')) {
+    const hiddenPages = new Set(['messages', 'notifications']);
+    model.pages = model.pages.filter((page?: any) => !hiddenPages.has(page.id));
+    model.groups = model.groups
+      .map((group?: any) => ({...group, pages: group.pages.filter((page?: any) => !hiddenPages.has(page.id))}))
+      .filter((group?: any) => group.pages.length);
+  }
   const page=window.AideSettingsNavigation!.resolve(model,settingsPanel.active,settingsPanel.activeChild);
   if(!page)return;
   settingsPanel.active=page.sectionId;settingsPanel.activeChild=page.childId;

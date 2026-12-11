@@ -40,6 +40,13 @@ func TestOptionalAssetsServeFromOwnPrefixes(t *testing.T) {
 	}
 }
 
+func TestDefaultBuildDoesNotInjectFeatureMeta(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if serveFeatureBootstrap(rec, httptest.NewRequest(http.MethodGet, "/", nil)) {
+		t.Fatal("default build must serve index.html untouched")
+	}
+}
+
 func TestDefaultBuildHasNoAssetFeaturesFlag(t *testing.T) {
 	if features := optionalAssetFeatures(); len(features) != 0 {
 		t.Fatalf("default build must not advertise missing assets: %v", features)

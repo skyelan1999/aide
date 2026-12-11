@@ -782,7 +782,7 @@ func New(work, reference, data string) (*App, error) {
 	a.background(func() { a.assistantResultLoop(a.bgCtx) })
 	a.background(func() { a.pageBalanceLoop(a.bgCtx) })
 	a.background(func() { a.assistantAgentPulseLoop(a.bgCtx) })
-	a.startMessagesIfEnabled()
+	a.startOptionalFeatureServices()
 	stage("ready")
 	return a, nil
 }
@@ -1133,11 +1133,17 @@ func (a *App) buildHandler() {
 	a.registerUpdateRoutes(mux)
 	a.registerDebugRoutes(mux)
 	a.registerMiscRoutes(mux)
+	// 长尾可选能力（消息中心、移动采集）：默认构建注册真实路由，lean 构建注册显式 404。
+	a.registerOptionalFeatureRoutes(mux)
 	a.routes = mux
 	mountOptionalAssets(mux)
 	web, _ := fs.Sub(assets, "web")
 	fileServer := staticAssetServer(web)
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// lean 构建把缺失能力同步写进 index.html 的 meta，避免前端在 /api/config 返回前误判为完整构建。
+		if serveFeatureBootstrap(w, r) {
+			return
+		}
 		// ES 模块（pdf.js 的 .mjs）必须以 JS MIME 提供，否则动态 import() / module worker 被浏览器严格 MIME 检查拦截
 		if strings.HasSuffix(r.URL.Path, ".mjs") {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -1246,7 +1252,9 @@ func (a *App) config(w http.ResponseWriter, r *http.Request) {
 		accessibilityPort = 8097
 	}
 	out := map[string]any{"name": "aide", "version": a.version, "buildVersion": a.buildVersion, "buildCommit": a.buildCommit, "revision": a.buildCommit, "baseURL": a.settings.BaseURL, "model": a.settings.Model, "configured": a.settings.Model != "" && a.settings.BaseURL != "", "hasKey": a.hasModelAPIKey(), "vision": modelSupportsVision(a.settings.Model, a.settings.Models), "visionRecommend": recommendedVisionModels(), "models": a.modelConfigOut(), "professionalWorkflow": a.pwAvailableLocked(), "modelRouter": a.modelRouterStatusLocked(), "modelProviders": a.modelProvidersOut(), "activeModel": a.settings.ActiveModel, "workspace": a.statusWorkspaceLabelLocked(), "context": "/context", "hostLocal": a.hostLocal, "workspaceDisplay": a.workspaceDisplay, "workspaceId": a.wsID(), "knowledgeWorkspaceId": knowledgeID(a.wsID(), "scope", "", "."), "runtime": "Go · Python · Node.js · Git", "disabledTools": a.settings.DisabledTools, "skillLibrary": a.settings.SkillLibrary, "networkSaver": a.settings.NetworkSaver, "reasoningEffort": a.settings.ReasoningEffort, "voiceDefaultSendMode": a.settings.VoiceDefaultSendMode, "voiceInsertSensitivity": a.settings.VoiceInsertSensitivity, "voiceAssistantName": a.settings.VoiceAssistantName, "voiceReplyEnabled": a.settings.VoiceReplyEnabled, "assistantAutoReview": a.settings.AssistantAutoReview, "agentManagement": a.settings.AgentManagement, "voiceReplyGender": voiceReplyGender(a.settings.VoiceReplyGender), "voiceReplyVerbosity": a.settings.VoiceReplyVerbosity, "voiceInputDevice": a.settings.VoiceInputDevice, "accessibilityAutoRead": a.settings.AccessibilityAutoRead, "accessibilityHostPort": accessibilityPort, "computerControlEnabled": a.settings.ComputerControlEnabled, "computerControlAllowedApps": a.settings.ComputerControlAllowedApps, "debugAccessEnabled": a.settings.DebugAccessEnabled, "hasDebugToken": a.settings.DebugTokenHash != "", "debugAllowOrigins": a.settings.DebugAllowOrigins, "ttsModelRef": a.settings.TTSModelRef, "voiceModelProviderId": a.settings.VoiceModelProviderID, "ttsModelProviderId": a.settings.TTSModelProviderID, "ttsModelKeyId": a.settings.TTSModelKeyID, "ttsRoleStyle": a.settings.TTSRoleStyle, "mimoVoices": tts.MiMoVoices(), "assistantCallModelRef": a.settings.AssistantCallModelRef, "assistantCallVoice": a.settings.AssistantCallVoice, "voiceBinding": voiceBindingMetadata(a.settings), "ttsProvider": ttsProviderName(a.settings.TTSProvider), "openaiTTSMode": a.settings.OpenAITTSMode, "openaiTTSModel": a.settings.OpenAITTSModel, "openaiTTSVoice": a.settings.OpenAITTSVoice, "openaiTTSBaseURL": a.settings.OpenAITTSBaseURL, "hasOpenAITTSKey": a.settings.OpenAITTSAPIKey != "", "ttsVoice": a.settings.TTSVoice, "ttsRate": ttsRateVal(a.settings.TTSRate), "ttsExpressiveness": a.settings.TTSExpressiveness, "hasTTSKey": a.settings.TTSAPIKey != "", "ttsBrowserFallback": a.settings.TTSBrowserFallback, "qwenTTSCatalog": tts.DefaultQwenCatalog(), "ttsModel": a.settings.TTSModel, "ttsRegion": a.settings.TTSRegion, "ttsVoices": tts.ChineseVoices(), "edgeAvailable": edgeAvail, "edgeLastError": edgeErr, "azureConfigured": a.settings.TTSAzureKey != "", "cloneConfigured": a.settings.CloneTTSBaseURL != "", "cloneBaseURL": a.settings.CloneTTSBaseURL, "cloneVoiceID": a.settings.CloneVoiceID, "cloneBackend": cloneBackendName(a.settings.CloneTTSBackend), "hasCloneKey": a.settings.CloneTTSAPIKey != "", "sherpaAvailable": sherpaInstalled, "sherpaBinOK": sherpaBinOK, "sherpaVoices": sherpaVoices, "currentTTSEngine": a.ttsEngineSnapshot(), "assistantEngine": a.assistantEngine, "userName": a.settings.UserName, "lockTimeoutSec": a.settings.LockTimeoutSec, "remoteAccessEnabled": a.settings.RemoteAccessEnabled, "remoteSession": lanAuthorized(r), "toolMaxRounds": a.settings.ToolMaxRounds, "shellTimeout": a.settings.ShellTimeout, "sandboxMode": a.settings.SandboxMode, "sandbox": a.sandboxStatusLocked(), "hasPassword": a.settings.UserPasswordHash != "", "vaultUnlocked": a.vaultIsUnlocked(), "webAuthnReady": a.webAuthn.enabled(), "hasPlatformCredential": a.webAuthn.hasPlatformCredential(), "activePersona": a.activePersonaID(), "personas": a.personaListOut(), "workflow": []string{"plan", "propose", "review"}}
-	if features := optionalAssetFeatures(); len(features) > 0 {
+	// 能力旗标为加法字段：默认构建两项均返回空，载荷保持原样；lean 构建多出缺失项。
+	features := append(append([]string{}, optionalAssetFeatures()...), optionalFeatureNames()...)
+	if len(features) > 0 {
 		out["assetFeatures"] = features
 	}
 	jsonOut(w, 200, out)
