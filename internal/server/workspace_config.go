@@ -199,74 +199,15 @@ func (a *App) resolveHostPath(p string) (string, string, error) {
 	if resolved, matched, err := a.resolveSkillCachePath(p); matched {
 		return resolved, p, err
 	}
-	if strings.HasPrefix(p, "~/") {
-		p = strings.TrimRight(a.hostLocal, "/") + strings.TrimPrefix(p, "~")
-	}
-	// R03：容器虚拟路径必须带边界匹配（/workspaceXYZ 不算 /workspace），且 Join 后必须仍在根内
-	joinWithin := func(base, prefix string) (string, bool) {
-		return workspacefs.JoinWithin(base, prefix, p)
-	}
-	if strings.HasPrefix(p, "/workspace") {
-		if joined, ok := joinWithin(a.workPath, "/workspace"); ok {
-			return joined, p, nil
-		}
-		return "", "", fmt.Errorf("路径 %s 越出工作区根", p)
-	}
-	if strings.HasPrefix(p, "/context") {
-		if joined, ok := joinWithin(a.reference.Name(), "/context"); ok {
-			return joined, p, nil
-		}
-		return "", "", fmt.Errorf("路径 %s 越出参考根", p)
-	}
-	if strings.HasPrefix(p, "/local") {
-		if joined, ok := joinWithin(a.localRoot.Name(), "/local"); ok {
-			return joined, p, nil
-		}
-		return "", "", fmt.Errorf("路径 %s 越出本地根", p)
-	}
-	// 容器运行在 Linux，但 Windows Docker Desktop 会把 AIDE_HOST_LOCAL 传成
-	// C:\\Users\\name 这类宿主机路径。filepath 在 Linux 下会把它误判为相对路径，
-	// 造成工作区落到仓库内的字面量 "C:\\Users…" 目录。这里用 POSIX 词法路径
-	// 比较 Windows 盘符路径，再映射回已绑定的 /local。
-	isWindowsAbs := func(value string) bool {
-		return len(value) >= 3 && ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' && (value[2] == '\\' || value[2] == '/')
-	}
-	normalizeWindows := func(value string) string {
-		value = strings.ReplaceAll(value, "\\", "/")
-		for strings.Contains(value, "//") {
-			value = strings.ReplaceAll(value, "//", "/")
-		}
-		if len(value) == 2 && value[1] == ':' {
-			return value + "/"
-		}
-		return strings.TrimRight(value, "/")
-	}
-	if isWindowsAbs(p) {
-		base := normalizeWindows(a.hostLocal)
-		candidate := normalizeWindows(p)
-		basePrefix := strings.TrimRight(base, "/")
-		if strings.EqualFold(candidate, base) || strings.EqualFold(candidate, basePrefix) {
-			return "/local", p, nil
-		}
-		if !strings.HasPrefix(strings.ToLower(candidate), strings.ToLower(basePrefix)+"/") {
-			return "", "", fmt.Errorf("路径 %s 不在可访问范围内（本机目录根：%s）", p, a.hostLocal)
-		}
-		rel := candidate[len(basePrefix)+1:]
-		return filepath.Join("/local", filepath.FromSlash(rel)), p, nil
-	}
-	if !strings.HasPrefix(p, "/") {
-		joined := filepath.Join(a.workPath, filepath.FromSlash(p))
-		rel, err := filepath.Rel(a.workPath, joined)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", "", fmt.Errorf("相对路径 %s 越出工作区", p)
-		}
-		return joined, p, nil
-	}
-	rel, err := filepath.Rel(a.hostLocal, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", fmt.Errorf("路径 %s 不在可访问范围内（本机目录根：%s）", p, a.hostLocal)
-	}
-	return filepath.Join("/local", rel), p, nil
+	// 纯规则在 internal/workspacefs：根信息显式传入，避免在纯计算里回读 App 字段。
+	// LocalMount 仍固定为容器内的 /local：旧实现无论 localRoot 实际开在哪个宿主路径，
+	// 对外都返回 /local，不能让 os.Root.Name() 把宿主路径泄漏到展示/容器路径里。
+	return workspacefs.ResolveContainerPath(workspacefs.Roots{
+		HostLocal:    a.hostLocal,
+		WorkPath:     a.workPath,
+		LocalMount:   "/local",
+		ContextMount: a.reference.Name(),
+	}, p)
 }
 
 // defaultWorkspaceID 是「从未定制工作区」时的身份（local、空路径、空主机）。

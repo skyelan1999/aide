@@ -229,7 +229,8 @@ func readTextWindowWithOpener(p string, openFile func(string) (*os.File, error),
 // safePath 保留原名与签名供本包调用点使用，规则本体在 internal/workspacefs。
 func safePath(p string) error { return workspacefs.CleanRel(p) }
 
-func hash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+// hash 保留原名与签名供本包调用点使用，实现只有一个（internal/workspacefs）。
+func hash(b []byte) string { return workspacefs.Hash(b) }
 
 // validateTextContent 统一文本内容策略（R03）：UTF-8、无 NUL。
 // 入参均为已落地的 []byte/string 缓冲（HTTP 已解码、文件已读入），此处做零拷贝校验，

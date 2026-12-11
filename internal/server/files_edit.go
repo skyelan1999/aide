@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"aide/internal/workspacefs"
 )
 
 // ===== 读取原始内容、写入、重命名与版本校验（自 files.go 拆出，内容与顺序不变）=====
@@ -309,58 +311,18 @@ func isSFTPNotExistErr(err error) bool {
 }
 
 func checkVersion(root *os.Root, p, expected string) error {
-	b, err := readText(root, p)
-	return checkReadVersion(b, err, expected)
+	return workspacefs.CheckVersion(root, p, expected)
 }
 
 func checkReadVersion(b []byte, err error, expected string) error {
-	if errors.Is(err, os.ErrNotExist) {
-		if expected == "" {
-			return nil
-		}
-		return errors.New("文件已被删除，请重新打开")
-	}
-	if err != nil {
-		return err
-	}
-	if hash(b) != expected {
-		return errors.New("文件已改变或已存在，请重新打开后再保存")
-	}
-	return nil
+	return workspacefs.CheckReadVersion(b, err, expected)
 }
 func putText(root *os.Root, p string, b []byte) error {
-	if err := safePath(p); err != nil {
-		return err
-	}
-	if err := root.MkdirAll(path.Dir(p), 0755); err != nil {
-		return err
-	}
-	mode := os.FileMode(0644)
-	if st, err := root.Stat(p); err == nil {
-		mode = st.Mode().Perm()
-	}
-	return putAtomicFile(root, p, b, mode)
+	return workspacefs.WriteText(root, p, b)
 }
 
 func putAtomicFile(root *os.Root, p string, b []byte, mode os.FileMode) error {
-	tmp := path.Join(path.Dir(p), ".aide-write-"+newID())
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(tmp)
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return root.Rename(tmp, p)
+	return workspacefs.WriteAtomic(root, p, b, mode)
 }
 
 // renameFile 在同一目录内重命名文件/文件夹（不允许跨目录移动、不允许覆盖已存在目标）。

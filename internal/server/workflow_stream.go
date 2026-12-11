@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"aide/internal/events"
 )
 
 // subscribeStream 订阅某任务的实时事件；返回 channel 与取消函数。
@@ -31,16 +33,12 @@ func (a *App) subscribeStream(taskID string) (<-chan streamEvent, func()) {
 // publishStream 非阻塞广播事件。发送与 finishStream 的关闭都在 eventMu 内进行，
 // 保证不存在“向已关闭 channel 发送”的竞态；慢订阅者可能丢弃增量事件（缓冲 64），
 // 但终态通过 channel close 可靠送达，最终状态仍由会话轮询兜底。
+// 投递语义本身在 internal/events（与全局通道共用一份实现）。
 func (a *App) publishStream(taskID string, ev streamEvent) {
 	a.eventMu.Lock()
 	defer a.eventMu.Unlock()
-	ev = a.coreEvents.append(taskID, ev)
-	for ch := range a.eventSubs[taskID] {
-		select {
-		case ch <- ev:
-		default:
-		}
-	}
+	// 序号必须与投递在同一把锁内分配，否则订阅者看到的 seq 顺序会与到达顺序不符。
+	events.Fanout(a.eventSubs[taskID], a.coreEvents.append(taskID, ev))
 }
 
 // finishStream 任务终态：广播 status + done 后关闭并清理该任务的所有订阅。
@@ -53,17 +51,7 @@ func (a *App) finishStream(taskID, status, errMsg string) {
 	defer a.eventMu.Unlock()
 	statusEvent := a.coreEvents.append(taskID, streamEvent{Event: "status", Status: status, Error: errMsg})
 	doneEvent := a.coreEvents.append(taskID, streamEvent{Event: "done", Status: status})
-	for ch := range a.eventSubs[taskID] {
-		select {
-		case ch <- statusEvent:
-		default:
-		}
-		select {
-		case ch <- doneEvent:
-		default:
-		}
-		close(ch)
-	}
+	events.CloseAll(a.eventSubs[taskID], statusEvent, doneEvent)
 	delete(a.eventSubs, taskID)
 }
 

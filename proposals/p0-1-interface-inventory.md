@@ -405,3 +405,14 @@ awk -F'\t' 'NR>1 && $3=="approvalSessionLocked"{n++; if($2 ~ /Locked/) l++} END{
 - 明确未迁：写路径（`writeWorkspaceText*`、`putText`、`files_edit.go`）、SSH/remote 语义（`workspaceMode`、`workspaceRemotePath*`、`pathJoinRemote`、`sftp*`）、`readTextLines*` / `readTextRange` / `streamTextWindow`（与 `streamedTextWindow`、hash 与行号统计耦合）、`resolveHostPath` 本体（依赖 6 个 App 字段）、`root()` 本体、`reportedFileUnixMetadata`、审批与 `wsID`/配置写。
 - 验证：`go build ./internal/...` 与 `-tags lean` 均通过；`go vet` 干净；`internal/workspacefs` 22 个顶层用例全过；`internal/server` 定向 18 例全过（读窗口分页、二进制拒绝、Unix 权限、文件列表/搜索/属性、工作区配置、上下文源持久化、远程命令目录）。全包结果见提交说明。
 - 净效果：`internal/server` 少 175 行，规则集中到 452 行纯逻辑；`WorkspaceFS` 的下一次迁移可直接接 `JoinWithin`，但 `resolveHostPath` 仍需先把 App 的根字段收成显式参数。
+
+---
+
+## 实施记录：WorkspaceFS 写路径 + Events 扇出 + resolveHostPath（2026-12-11）
+
+第二轮仍保持默认行为不变、调用点签名不变，三片各自可编译：
+
+- **WorkspaceFS 写路径**：新增 `internal/workspacefs/write.go`。`Hash` 成为读写共用的唯一指纹实现；`CheckVersion` / `CheckReadVersion` 接管保存前的乐观锁（文案与哨兵错误不变）；`WriteText` 负责 CleanRel→MkdirAll→保留既有权限；`WriteAtomic` 负责同目录临时文件、fsync、rename 与失败清理。server 侧 `hash`、`checkVersion`、`checkReadVersion`、`putText`、`putAtomicFile` 全部一行转调；`writeWorkspaceText*` 仍留 App（需要 wsID/历史/SSH 分派）。
+- **Events 扇出内核**：新增 `internal/events`（`Fanout` / `Count` / `PriorityPush` / `CloseAll` + 最小 `RunEvent` 值类型），刻意不持锁，订阅表仍归 App + `eventMu`。`publishStream`、`finishStream`、`broadcastSessionsChanged`、`broadcastFileApplyFollowup`、`broadcastApprovalPolicy`、`beginRuntimeShutdown` 六处手写循环收敛；`RunEvent` 保留旧 map 载荷的五个键（不用 omitempty），线形状不变。`events_contract.go` 拆成 `RunEvents` / `GlobalEvents` 两个接口并加编译期断言。通道元素仍是未导出的 `streamEvent`，锁内发布点只列清单未动。
+- **resolveHostPath 纯化**：新增 `internal/workspacefs/resolve.go` 的 `Roots` + `ResolveContainerPath`，把 `~/` 展开、`/workspace|/context|/local` 边界、Windows 盘符、相对/绝对宿主路径五段规则整段搬入；`resolveHostPath` 只剩 trim → `mount:` → `/mounts/` 拒绝 → 技能缓存 → 纯函数。`LocalMount` 固定传 `"/local"`，与旧实现对外返回的容器路径一致，不能用 `os.Root.Name()` 泄漏宿主路径。
+- 验证：`go build ./internal/...` 与 `-tags lean` 均通过；`go vet` 干净；`internal/workspacefs` + `internal/events` 36 个用例全过；`internal/server` 定向 30 例全过（文件读写/版本冲突/上传、工作区配置、审批与运行时事件、run 事件回放、输出速率、头像终态等）。全包结果见提交说明。

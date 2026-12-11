@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"aide/internal/events"
 )
 
 // ── 全局 SSE：会话列表变更广播（#60）─────────────────────────────────────────
@@ -19,28 +21,17 @@ import (
 func (a *App) broadcastSessionsChanged(sessionID string) {
 	a.eventMu.RLock()
 	defer a.eventMu.RUnlock()
-	if len(a.globalSubs) == 0 {
+	if events.Count(a.globalSubs) == 0 {
 		return
 	}
-	msg := "sessions:" + sessionID
-	for ch := range a.globalSubs {
-		select {
-		case ch <- msg:
-		default: // 慢订阅者丢弃（最终由轮询/下次事件兜底）
-		}
-	}
+	events.Fanout(a.globalSubs, "sessions:"+sessionID)
 }
 
 // A persisted linked run may appear after the source's stream has closed.
 func (a *App) broadcastFileApplyFollowup(sessionID string) {
 	a.eventMu.RLock()
 	defer a.eventMu.RUnlock()
-	for ch := range a.globalSubs {
-		select {
-		case ch <- "file-apply-followup:" + sessionID:
-		default:
-		}
-	}
+	events.Fanout(a.globalSubs, "file-apply-followup:"+sessionID)
 }
 
 // publishSessionOutputRate uses the active run stream while it exists. If a
@@ -50,26 +41,17 @@ func (a *App) broadcastFileApplyFollowup(sessionID string) {
 func (a *App) publishSessionOutputRate(sessionID, taskID string, ev streamEvent) {
 	a.eventMu.RLock()
 	defer a.eventMu.RUnlock()
-	runReceivers := 0
-	for ch := range a.eventSubs[taskID] {
-		runReceivers++
-		select {
-		case ch <- ev:
-		default:
-		}
-	}
-	if runReceivers > 0 {
+	// 是否走兜底取决于“是否存在 run 订阅者”，而不是本次投递是否成功：
+	// 缓冲满的订阅者仍然算在线，不能因此再补发一条会话级事件（会重复计数）。
+	if events.Count(a.eventSubs[taskID]) > 0 {
+		events.Fanout(a.eventSubs[taskID], ev)
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"event": ev.Event, "sessionId": sessionID, "runId": taskID, "streamId": ev.StreamID, "outputTokens": ev.OutputTokens,
+	// 线上格式由 events.RunEvent 的 JSON tag 冻结：event/sessionId/runId/streamId/outputTokens。
+	payload, _ := json.Marshal(events.RunEvent{
+		Event: ev.Event, SessionID: sessionID, RunID: taskID, StreamID: ev.StreamID, OutputTokens: ev.OutputTokens,
 	})
-	for ch := range a.globalSubs {
-		select {
-		case ch <- "output-rate:" + string(payload):
-		default:
-		}
-	}
+	events.Fanout(a.globalSubs, "output-rate:"+string(payload))
 }
 
 // beginRuntimeShutdown prioritizes the terminal privacy event over queued
@@ -80,25 +62,12 @@ func (a *App) beginRuntimeShutdown() {
 		return
 	}
 	a.eventMu.Lock()
-	for ch := range a.globalSubs {
-		select {
-		case ch <- "runtime-stopping:":
-		default:
-			select {
-			case <-ch:
-			default:
-			}
-			select {
-			case ch <- "runtime-stopping:":
-			default:
-			}
-		}
-	}
+	events.PriorityPush(a.globalSubs, "runtime-stopping:")
 	a.eventMu.Unlock()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		a.eventMu.Lock()
-		remaining := len(a.globalSubs)
+		remaining := events.Count(a.globalSubs)
 		a.eventMu.Unlock()
 		if remaining == 0 {
 			return

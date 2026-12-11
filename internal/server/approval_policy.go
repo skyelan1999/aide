@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"aide/internal/events"
 )
 
 // ApprovalPolicy belongs to this Aide instance, independent of sessions/models.
@@ -90,23 +92,10 @@ func (a *App) updateApprovalPolicy(w http.ResponseWriter, r *http.Request) {
 func (a *App) broadcastApprovalPolicy() {
 	a.eventMu.Lock()
 	defer a.eventMu.Unlock()
-	for ch := range a.globalSubs {
-		select {
-		case ch <- "approval:":
-		default:
-			// A policy change is more important than a stale session-list
-			// refresh. Replace the oldest queued event so every connected tab
-			// gets a chance to reread the authoritative approval revision.
-			select {
-			case <-ch:
-			default:
-			}
-			select {
-			case ch <- "approval:":
-			default:
-			}
-		}
-	}
+	// A policy change is more important than a stale session-list refresh.
+	// PriorityPush replaces the oldest queued event so every connected tab gets
+	// a chance to reread the authoritative approval revision.
+	events.PriorityPush(a.globalSubs, "approval:")
 }
 
 func reviewableApprovalKind(kind any) bool {
