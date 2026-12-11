@@ -73,6 +73,7 @@ type App struct {
 	localMCP       localMCPSetting
 	officePreviews officePreviewCache
 	storageScan    storageScanManager
+	semanticCorpus semanticCorpusCache
 	lan            lanAccess
 
 	incidents                 incidentJournal
