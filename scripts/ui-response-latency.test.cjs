@@ -13,9 +13,14 @@ function findNode(root,predicate){
  return null;
 }
 function node(tag='div',cls='',text=''){
- const classes=new Set(cls.split(' '));return {tag,children:[],dataset:{},attributes:{},style:{},textContent:text,classList:{contains:c=>classes.has(c),toggle(c,value){if(value===undefined)value=!classes.has(c);if(value)classes.add(c);else classes.delete(c);return value;}},
+ const classes=new Set(cls.split(' '));return {tag,children:[],parentNode:null,dataset:{},attributes:{},style:{},textContent:text,classList:{contains:c=>classes.has(c),toggle(c,value){if(value===undefined)value=!classes.has(c);if(value)classes.add(c);else classes.delete(c);return value;}},
+ get firstChild(){return this.children[0]||null;},get nextSibling(){if(!this.parentNode)return null;const siblings=this.parentNode.children,index=siblings.indexOf(this);return index>=0?siblings[index+1]||null:null;},
  contains(target){return !!target && !!findNode(this,child=>child===target);},
- append(...items){this.children.push(...items.flatMap(n=>n.tag==='fragment'?n.children:[n]));},addEventListener(){},replaceChildren(...items){this.paints=(this.paints||0)+1;this.children=items.flatMap(n=>n.tag==='fragment'?n.children:[n]);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){this.focused=true;}};
+ append(...items){for(const item of items){const children=item.tag==='fragment'?[...item.children]:[item];for(const child of children){if(child.parentNode)child.parentNode.removeChild(child);child.parentNode=this;this.children.push(child);}if(item.tag==='fragment')item.children=[];}},
+ insertBefore(item,reference){const children=item.tag==='fragment'?[...item.children]:[item];let index=reference?this.children.indexOf(reference):this.children.length;if(index<0)throw new Error('reference node is not a child');for(const child of children){if(child.parentNode){const previous=child.parentNode;const previousIndex=previous.children.indexOf(child);if(previousIndex>=0){previous.children.splice(previousIndex,1);if(previous===this&&previousIndex<index)index--;}}child.parentNode=this;this.children.splice(index++,0,child);}if(item.tag==='fragment')item.children=[];return item;},
+ removeChild(child){const index=this.children.indexOf(child);if(index<0)throw new Error('node is not a child');this.children.splice(index,1);child.parentNode=null;return child;},
+ replaceChild(replacement,old){const index=this.children.indexOf(old);if(index<0)throw new Error('node is not a child');if(replacement.parentNode)replacement.parentNode.removeChild(replacement);const current=this.children.indexOf(old);this.children[current]=replacement;replacement.parentNode=this;old.parentNode=null;return old;},
+ addEventListener(){},replaceChildren(...items){this.paints=(this.paints||0)+1;for(const child of this.children)child.parentNode=null;this.children=[];this.append(...items);},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},focus(){this.focused=true;}};
 }
 async function settings(){
  const nodes=Object.fromEntries(['settings-sheet','settings-backdrop','settings-sheet-close','settings-content','settings-nav'].map(k=>[k,node()]));let request=deferred(),requests=0,renders=0,frames=[];

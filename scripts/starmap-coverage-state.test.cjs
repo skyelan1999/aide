@@ -1,7 +1,7 @@
 const createUiContext=require('./fixtures/ui-i18n-context.cjs');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {sourceIndex,sourceIncludes,sourceMatch}=require('./fixtures/starmap-source.cjs');
-const source=fs.readFileSync('internal/server/web/starmap.js','utf8');
+const source=fs.readFileSync('internal/server/web/starmap/starmap.js','utf8');
 const context=createUiContext(vm, {sourceStateLabel:v=>({ready:'已索引',partial:'部分索引',unavailable:'暂不可用'})[v]});
 vm.runInContext(source.slice(sourceIndex(source,'function sourceCoverageState('),sourceIndex(source,'function sourceCoverageLabel(')),context);
 for(const [input,expected] of [

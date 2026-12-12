@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {sourceIndex}=require('./fixtures/starmap-source.cjs');
-const source=fs.readFileSync('internal/server/web/starmap.js','utf8');
+const source=fs.readFileSync('internal/server/web/starmap/starmap.js','utf8');
 function fixture(responses) {
  const calls=[], jobs=new Map();let id=0;
  const c=vm.createContext({

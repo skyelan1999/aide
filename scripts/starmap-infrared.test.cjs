@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 let pixels;
 const raster={createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:p=>pixels=p.data};
 const sandbox={window:{},document:{createElement:()=>({getContext:()=>raster})},performance:{now:()=>0},Float32Array,Math,Number};
-vm.createContext(sandbox);vm.runInContext(fs.readFileSync('internal/server/web/starmap-infrared.js','utf8'),sandbox);sandbox.AideInfrared=sandbox.window.AideInfrared;
+vm.createContext(sandbox);vm.runInContext(fs.readFileSync('internal/server/web/starmap/starmap-infrared.js','utf8'),sandbox);sandbox.AideInfrared=sandbox.window.AideInfrared;
 const model=sandbox.AideInfrared;
 assert(model.energy(32)>model.energy(1));assert(model.energy(0)>0);assert.equal(model.energy(8,2),model.energy(8,1)/4);
 assert(model.kernel(0,8)>model.kernel(8,8));assert(model.kernel(8,8)>model.kernel(16,8));

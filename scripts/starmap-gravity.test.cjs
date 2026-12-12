@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const sandbox = { window: {} };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync('internal/server/web/starmap-gravity.js', 'utf8'), sandbox);
+vm.runInContext(fs.readFileSync('internal/server/web/starmap/starmap-gravity.js', 'utf8'), sandbox);
 const analyze = sandbox.window.AideStarGravity.analyze;
 
 const nodes = Array.from({ length: 40 }, (_, index) => ({ id: `n${index}` }));

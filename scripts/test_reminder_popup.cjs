@@ -9,7 +9,7 @@ function fixture(options={}){
  const calls=[],seen=new Set(),failed=new Set(options.failed||[]),host={children:[],replaceChildren(){this.children=[];},append(row){this.children.push(row);}};
  const dialog={open:false,showModal(){if(options.showFailure)throw Error('owned-show-failure');this.open=true;}};
  let allowed=true;
- const context={popupBusy:false,encodeURIComponent,document:{visibilityState:'visible'},window:{aideAvatarFeedback(){if(options.feedbackFailure)throw Error('owned-avatar-failure');}},
+ const context={popupBusy:false,reminderPopupsAllowed:()=>allowed,encodeURIComponent,document:{visibilityState:'visible'},window:{aideAvatarFeedback(){if(options.feedbackFailure)throw Error('owned-avatar-failure');}},
   center:{messageUI:{allowReminderPopup:()=>allowed}},$:id=>id==='reminder-alert'?dialog:host,
   el:(tag,cls,text)=>({tag,cls,text,children:[],append(...items){this.children.push(...items);}}),t:(text,...args)=>text.replace(/\{(\d+)\}/g,(_,i)=>args[Number(i)]),fmt:value=>value,
   api:async path=>{

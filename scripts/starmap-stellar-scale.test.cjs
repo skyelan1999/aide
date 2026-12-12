@@ -1,7 +1,7 @@
 const createUiContext=require('./fixtures/ui-i18n-context.cjs');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {sourceIndex,sourceIncludes,sourceMatch}=require('./fixtures/starmap-source.cjs');
-const source=fs.readFileSync(process.argv[2]||'internal/server/web/starmap.js','utf8');
+const source=fs.readFileSync(process.argv[2]||'internal/server/web/starmap/starmap.js','utf8');
 const code=source.slice(sourceIndex(source,'const stellarBands='),sourceIndex(source,'function syncMapPalette('));
 const ctx={mapPalette:{light:false,highContrast:false},highlightedStarIDs:new Set(),codeView:false,glowSprite:()=>({}),window:{},graph:{nodes:[],edges:[]},nodeByID:new Map()};createUiContext(vm, ctx);vm.runInContext(code,ctx);
 const oldCapNodes=[64,128].map(connectionCount=>{const node={id:'cap'+connectionCount,connectionCount};ctx.applyStellarColor(node);return node;});

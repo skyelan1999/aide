@@ -70,6 +70,7 @@ const state = {
 };
 const context = {
   state,
+  assetMissing: () => false,
   voiceAssistantDisplayName: () => String(state.config?.voiceAssistantName || '小秘').trim() || '小秘',
   // voiceStart shares the production input guard with Xiaomi dictation.
   xiaomiDictation: { active: false, starting: false },

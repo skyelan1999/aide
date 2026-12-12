@@ -48,7 +48,7 @@ const api=context.window.AideContinuity;
   sourceMatch(source,/cancelPendingRecoveryWrites\(\);\s*lockScreen\.locked = true/);
   sourceMatch(source,/function lockScreenNow\(\)\s*\{[\s\S]*?cancelPendingRecoveryWrites\(\);/);
   sourceMatch(source,/function persistWorkspaceScene\(overrides=\{\}\)\{[\s\S]*?writeTab\(scope,'scene','workbench',scene,\{active\}\)/);
-  const map=fs.readFileSync('internal/server/web/starmap.js','utf8');
+  const map=fs.readFileSync('internal/server/web/starmap/starmap.js','utf8');
   sourceMatch(map,/function persistSkyView\(active=\(\)=>!locked\)/);
   sourceMatch(map,/writeTab\(scope,'scene','starmap',value,\{active:\(\)=>active\(\)&&!locked/);
   sourceMatch(map,/lockStateKnown=true;locked=value;if\(value\)AideContinuity\.abortPendingWrites\?\.\(\);/);

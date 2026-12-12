@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('internal/server/web/starmap.js', 'utf8');
+const source = fs.readFileSync('internal/server/web/starmap/starmap.js', 'utf8');
 function functions() {
   return source.slice(source.indexOf('function applyLiveUpdate('), source.indexOf('function syncMotion()'));
 }

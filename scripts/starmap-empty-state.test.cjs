@@ -1,7 +1,7 @@
 const createUiContext=require('./fixtures/ui-i18n-context.cjs');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {sourceIndex,sourceIncludes,sourceMatch,sourceRegex}=require('./fixtures/starmap-source.cjs');
-const source=fs.readFileSync('internal/server/web/starmap.js','utf8');
+const source=fs.readFileSync('internal/server/web/starmap/starmap.js','utf8');
 const helper=source.slice(sourceIndex(source,'function cosmicEmptyMessage('),sourceIndex(source,'function cosmicData('));
 const c=createUiContext(vm, {region:'source:test',sourceByRegion:new Map(),sourceCatalog:[],loading:false,graph:{nodes:[]}});vm.runInContext(helper,c);
 for(const [descriptor,pattern] of [[{state:'disabled'},/停用/],[{state:'unavailable',detached:true},/未报告/],[{state:'unavailable',coverage:{pending:8}},/暂不可用/],[{state:'partial',coverage:{pending:8}},/分批扫描/],[{state:'ready',coverage:{refreshProgress:true}},/分批扫描/],[{state:'ready'},/检查目录/]]){

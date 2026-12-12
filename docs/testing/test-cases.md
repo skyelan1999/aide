@@ -4,10 +4,10 @@
 
 | 类型 | 文件数 | 可静态识别的命名用例 |
 | --- | ---: | ---: |
-| go | 420 | 1824 |
-| python | 76 | 344 |
-| node | 196 | 220 |
-| browser | 110 | 0 |
+| go | 521 | 2561 |
+| python | 102 | 556 |
+| node | 234 | 295 |
+| browser | 134 | 0 |
 
 详见[Release 测试矩阵](release-validation.md)，包含基本/全量、平台、插件、人工与外部依赖的通过标准。
 
@@ -74,13 +74,76 @@
 
 </details>
 
-<details><summary>internal/execsandbox/sandbox_linux_test.go · go · 3 个命名用例</summary>
+<details><summary>cmd/run-audit/main_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../cmd/run-audit/main_test.go)
+
+- `TestClassifyAppliedCompletedRunPassesGate`
+- `TestClassifyFailedAndUnappliedRunsFailGate`
+- `TestClassifyNoEffectAndRunningRuns`
+- `TestClassifyCompletedWriteWithoutFilesPassesGate`
+
+</details>
+
+<details><summary>internal/approvaltier/approvaltier_test.go · go · 8 个命名用例</summary>
+
+[源码入口](../../internal/approvaltier/approvaltier_test.go)
+
+- `TestShellApprovalTierReadOnly`
+- `TestShellApprovalTierGitReadOnlyIsHardened`
+- `TestShellApprovalTierRejectsGitConfigInjection`
+- `TestShellApprovalTierProtected`
+- `TestShellApprovalTierReview`
+- `TestShellApprovalTierProtectionWinsInsidePipeline`
+- `TestAssistantZonePolicyWinsBeforeReadOnlyProof`
+- `TestProtectedByRuleIsNarrowerThanClassify`
+
+</details>
+
+<details><summary>internal/events/fanout_test.go · go · 8 个命名用例</summary>
+
+[源码入口](../../internal/events/fanout_test.go)
+
+- `TestFanoutDeliversToEverySubscriber`
+- `TestFanoutDropsWhenFull`
+- `TestFanoutWithoutSubscribers`
+- `TestPriorityPushReplacesOldest`
+- `TestPriorityPushOnEmptyBuffer`
+- `TestCloseAllSendsFinalsThenCloses`
+- `TestCloseAllOnUnknownKey`
+- `TestRunEventJSONShape`
+
+</details>
+
+<details><summary>internal/execsandbox/memory_linux_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/execsandbox/memory_linux_test.go)
+
+- `TestBoundedMemoryChild`
+- `TestRunBoundedTerminatesRegroupedDescendant`
+- `TestRunBoundedTerminatesMemoryHeavyCommand`
+- `TestRunBoundedReportsExitAndCancellation`
+- `TestRunBoundedAcceptsExplicitRaisedBudget`
+- `TestProcessMemoryStatWithParentheses`
+
+环境引用：`AIDE_MEMORY_TEST_CHILD`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/execsandbox/sandbox_linux_test.go · go · 8 个命名用例</summary>
 
 [源码入口](../../internal/execsandbox/sandbox_linux_test.go)
 
 - `TestSandboxFilesystemWrites`
 - `TestSandboxSymlinkAndScriptContainment`
+- `TestSandboxNetworkDefaultPolicyExecutionPoint`
+- `TestSandboxNetworkPolicyIsExplicitAndFailClosed`
 - `TestSandboxPrivateTemporaryDirectory`
+- `TestFakeOwnerFilesystemCompatibility`
+- `TestSandboxWorkspaceExecutable`
+- `TestFakeOwnerWorkspaceExecution`
+
+环境引用：`AIDE_FAKEOWNER_WORKSPACE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -173,6 +236,15 @@
 
 </details>
 
+<details><summary>internal/messaging/phone_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/messaging/phone_test.go)
+
+- `TestMemberDialNumberIsStableAndRejectsAmbiguity`
+- `TestMemberDialUsesExistingVoiceConsentAndSignals`
+
+</details>
+
 <details><summary>internal/messaging/relay_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/messaging/relay_test.go)
@@ -224,6 +296,54 @@
 
 </details>
 
+<details><summary>internal/modelcaps/modelcaps_test.go · go · 8 个命名用例</summary>
+
+[源码入口](../../internal/modelcaps/modelcaps_test.go)
+
+- `TestOpenAIReasoningModel`
+- `TestOpenAIRequiresReasoning`
+- `TestOpenAIExtendedEfforts`
+- `TestQwenModernVision`
+- `TestQwenRealtime`
+- `TestQwenImage`
+- `TestQwenOmni`
+- `TestDeepSeekChatFamily`
+
+</details>
+
+<details><summary>internal/searchrank/searchrank_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/searchrank/searchrank_test.go)
+
+- `TestTokenizeSplitsLatinAndHan`
+- `TestRankOrdersBySimilarityAndKeepsReportShape`
+- `TestRankEmptyAndUnmatchedMessages`
+- `TestRankMatchesChineseSubstringViaBigrams`
+
+</details>
+
+<details><summary>internal/server/active_usage_browser_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/active_usage_browser_test.go)
+
+- `TestActiveUsageBrowser`
+
+环境引用：`AIDE_ACTIVE_USAGE_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/agent_core_p0_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/agent_core_p0_test.go)
+
+- `TestToolLoopDoesNotInferFailureFromSuccessfulContent`
+- `TestPreToolUseBlockReturnsTypedFailureToModel`
+- `TestStructuredHarnessHookInputDecisionAndLegacyOutput`
+- `TestCollectSubagentReturnsTerminalOutputAndEnforcesOwnership`
+- `TestToolLoopRequiresForegroundSubagentCollection`
+
+</details>
+
 <details><summary>internal/server/apikey_vault_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/apikey_vault_test.go)
@@ -238,7 +358,17 @@
 
 </details>
 
-<details><summary>internal/server/approval_intent_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/apply_history_recovery_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/apply_history_recovery_test.go)
+
+- `TestApplyHistoryPostWriteRecovery`
+- `TestApplyHistoryRecoveryRejectsChangedState`
+- `TestApplyHistoryPreWriteFailureDoesNotRecordApplied`
+
+</details>
+
+<details><summary>internal/server/approval_intent_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/approval_intent_test.go)
 
@@ -247,10 +377,12 @@
 - `TestFileApprovalExecutionIntentMatchesPendingTargets`
 - `TestApprovalCommandNeedsManualUsesParsedExecutable`
 - `TestApprovalGitRmTargetIsSingleSafeRelativePath`
+- `TestApprovalPurposeForFileProposalAndReceipt`
+- `TestApprovalPurposeIsBoundedAndDoesNotInventLegacyText`
 
 </details>
 
-<details><summary>internal/server/approval_policy_test.go · go · 4 个命名用例</summary>
+<details><summary>internal/server/approval_policy_test.go · go · 8 个命名用例</summary>
 
 [源码入口](../../internal/server/approval_policy_test.go)
 
@@ -258,34 +390,42 @@
 - `TestRememberedApprovalDoesNotCrossSSHRoot`
 - `TestGlobalApprovalModeAssistedDoesNotMarkPausedTasksReviewing`
 - `TestApprovalPolicyBroadcastSurvivesFullGlobalEventQueue`
+- `TestApprovalRememberExpiryFromAnswer`
+- `TestApprovalRuleManagement`
+- `TestConcurrentApprovalExpiryAndRevocationUseRevisionGuard`
+- `TestFullAutoConfirmableKinds`
 
 </details>
 
-<details><summary>internal/server/approval_receipts_test.go · go · 1 个命名用例</summary>
+<details><summary>internal/server/approval_receipts_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/approval_receipts_test.go)
 
 - `TestRememberedApprovalReceiptAndOutcome`
-
-</details>
-
-<details><summary>internal/server/approval_reviewer_test.go · go · 3 个命名用例</summary>
-
-[源码入口](../../internal/server/approval_reviewer_test.go)
-
 - `TestApprovalReviewerBoundedRecovery`
 - `TestApprovalReviewerErrorsNeverApprove`
 - `TestAssistedBasicCommandRecoversAndExecutesOnce`
+- `TestAssistedExportScriptHandoff`
+- `TestAssistedAutoApprovesContinuationWithStaleFlag`
 
 </details>
 
-<details><summary>internal/server/approval_rules_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/archive_large_test.go · go · 4 个命名用例</summary>
 
-[源码入口](../../internal/server/approval_rules_test.go)
+[源码入口](../../internal/server/archive_large_test.go)
 
-- `TestApprovalRememberExpiryFromAnswer`
-- `TestApprovalRuleManagement`
-- `TestConcurrentApprovalExpiryAndRevocationUseRevisionGuard`
+- `TestArchiveLargeFileRoundTripFormats`
+- `TestArchiveContextCancellationDoesNotPublish`
+- `TestArchiveEntryCountAndDepthHaveNoFixedCaps`
+- `TestWorkspaceArchiveLargeFileAndNoOverwrite`
+
+</details>
+
+<details><summary>internal/server/archive_relay_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/archive_relay_test.go)
+
+- `TestReferenceRelayExtractTarGzip`
 
 </details>
 
@@ -305,6 +445,63 @@
 
 </details>
 
+<details><summary>internal/server/artifact_prepare_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/server/artifact_prepare_test.go)
+
+- `TestPrepareArtifactsPartialWorkspaceAndResumeEvidence`
+- `TestPrepareArtifactsOldFileAndTouchCannotClaimNewDelivery`
+- `TestPrepareArtifactsDoesNotOverrideKnownUnchangedOriginal`
+- `TestPrepareArtifactsPathScopeAndAllOrNothing`
+- `TestPrepareArtifactsSaveFailureCannotCreateEvidence`
+- `TestPrepareArtifactsDenyAndObservationLimits`
+- `TestPrepareArtifactsConcurrentObservationsKeepBothPaths`
+
+</details>
+
+<details><summary>internal/server/artifact_prerequisite_handoff_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/artifact_prerequisite_handoff_test.go)
+
+- `TestArtifactPrerequisiteNormalApplicationThenPendingExecution`
+- `TestArtifactPrerequisiteCannotFakeEvidenceOrMediaDelivery`
+- `TestArtifactPrerequisiteReceiptExplainsTargetNotDelivered`
+- `TestArtifactPrerequisiteMixedFilesOnlyTargetIsDelivered`
+- `TestAppliedTextProposalIsNotCompressedMusicXMLDelivery`
+
+</details>
+
+<details><summary>internal/server/assets_lean_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/assets_lean_test.go)
+
+- `TestLeanBuildServesExplicit404ForOptionalPrefixes`
+- `TestLeanBuildInjectsFeatureMeta`
+
+</details>
+
+<details><summary>internal/server/assets_optional_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/assets_optional_test.go)
+
+- `TestOptionalAssetsServeFromOwnPrefixes`
+- `TestDefaultBuildDoesNotInjectFeatureMeta`
+- `TestDefaultBuildHasNoAssetFeaturesFlag`
+
+</details>
+
+<details><summary>internal/server/assistant_agent_plugin_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_agent_plugin_test.go)
+
+- `TestAssistantAgentReplacementAndDisable`
+- `TestAssistantAgentLockDuplicateAndSecretIPC`
+- `TestAssistantAgentRejectsToolsAndCancelsDisable`
+- `TestAssistantAgentFailureDoesNotDispatchFallback`
+- `TestAssistantAgentWorkspaceAndSettingsInvalidate`
+
+</details>
+
 <details><summary>internal/server/assistant_agent_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/assistant_agent_test.go)
@@ -315,6 +512,30 @@
 - `TestAssistantAgenticSilent`
 - `TestAssistantAgenticSelfIdentity`
 - `TestAssistantRecentConversationRestoresShortTermContext`
+
+</details>
+
+<details><summary>internal/server/assistant_approval_tools_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_approval_tools_test.go)
+
+- `TestMixSoulApprovalToolsAcrossInputs`
+- `TestNativeApprovalSpokenSessionReferences`
+- `TestAssistantModelMetadataMatchesExecution`
+- `TestAssistantApprovalQueryRequiresFreshReceiptAndExactCount`
+- `TestAssistantApprovalQueryRejectsUnexpectedDispatch`
+- `TestAssistantApprovalReadOnlyRecoveryPreservesGuards`
+
+</details>
+
+<details><summary>internal/server/assistant_autonomy_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_autonomy_test.go)
+
+- `TestAssistantAutonomyWorkScope`
+- `TestAssistantAutonomyMissingToolRetriesWithoutRawDispatch`
+- `TestAssistantAutonomyModelDelegatesAfterRepair`
+- `TestAssistantAutonomyPreservePendingIsNotApprovalQuery`
 
 </details>
 
@@ -334,6 +555,15 @@
 - `TestIssue113LockedAssistantCompactionCannotReadOrSendHistory`
 - `TestIssue113AuthorizedAndOrdinarySessionCompactionRemainAvailable`
 - `TestIssue113RelockBeforeCompactionCommitPreservesHistory`
+
+</details>
+
+<details><summary>internal/server/assistant_components_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_components_test.go)
+
+- `TestAssistantComponentHumanApprovals`
+- `TestAssistantComponentControlsOnlyExplicitCurrentRun`
 
 </details>
 
@@ -368,11 +598,12 @@
 
 </details>
 
-<details><summary>internal/server/assistant_delivery_loop_test.go · go · 12 个命名用例</summary>
+<details><summary>internal/server/assistant_delivery_loop_test.go · go · 13 个命名用例</summary>
 
 [源码入口](../../internal/server/assistant_delivery_loop_test.go)
 
 - `TestAssistantDeliveryEvidenceGate`
+- `TestAssistantDeliveryWaitsForSourceProposalApproval`
 - `TestAssistantDeliveryPromiseReturnsIncomplete`
 - `TestAssistantMediaIntentContinuity`
 - `TestAssistantMediaFailureClassification`
@@ -401,12 +632,12 @@
 [源码入口](../../internal/server/assistant_history_test.go)
 
 - `TestContextToolsForAssistantOnly`
-- `TestAssistantMessageRecordsAndDispatches`
+- `TestAssistantMessageMissingModelDoesNotDispatch`
 - `TestAssistantMessageRejectsNonAssistant`
-- `TestVoiceFilterRecordsToAssistantSession`
+- `TestVoiceFilterMissingModelDoesNotDispatch`
 - `TestDispatchToAideLockedCreatesSession`
 - `TestStartDispatchedAssistantTaskStartsRun`
-- `TestAssistantMessageAgenticFailureDispatchesTypedRequest`
+- `TestAssistantMessageModelFailureDoesNotDispatch`
 - `TestAssistantMessageGateLockedUnlockedClear`
 - `TestVoiceFilterGateLocked`
 
@@ -434,6 +665,26 @@
 - `TestMixSoulEmotionHostDialogue`
 - `TestMixSoulOwnerManagementGatesAndNoModelCalls`
 - `TestMixSoulLocalEmbeddingOperatorConfigAndGates`
+
+</details>
+
+<details><summary>internal/server/assistant_native_approval_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_native_approval_test.go)
+
+- `TestNativeApprovalUsesOneCurrentSessionQuestion`
+- `TestNativeApprovalFileProposalIsVersionBound`
+- `TestNativeApprovalWaitsForSameTurnTranscriptionAndOpensFromHistory`
+
+</details>
+
+<details><summary>internal/server/assistant_native_hangup_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_native_hangup_test.go)
+
+- `TestNativePhoneHangupOnlyExplicitCurrentIntent`
+- `TestNativePhoneHangupBindsCurrentTurnAndCanBeRevoked`
+- `TestAssistantSIPUserHangupEmitsHostActionAndClosesPaidSocket`
 
 </details>
 
@@ -484,6 +735,39 @@
 
 </details>
 
+<details><summary>internal/server/assistant_native_work_context_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_native_work_context_test.go)
+
+- `TestNativeCallWorkKeepsOnlyCurrentCallUserReferences`
+- `TestNativeWeatherFactsRequireLiveForecastProof`
+- `TestAssistantSIPCatalogueSearchNeverLoadsColdHistories`
+- `TestNativeWeatherReadbackRejectsInventedFactsAndKeepsRealPluginResult`
+
+</details>
+
+<details><summary>internal/server/assistant_readonly_call_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_readonly_call_test.go)
+
+- `TestAssistantReadOnlyCallWithholdsFalseCompletionAudio`
+- `TestAssistantReadOnlyCallInstructionsAndClaims`
+- `TestAssistantReadOnlyCallApprovalReceipt`
+- `TestAssistantReadOnlyCallBlocksMutations`
+- `TestAssistantReadOnlyCallToolScope`
+- `TestAssistantAutonomyNativeRequiresWorkTool`
+
+</details>
+
+<details><summary>internal/server/assistant_realtime_lifecycle_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_realtime_lifecycle_test.go)
+
+- `TestAssistantRealtimeSlowToolBargeInDoesNotBlockOrPostStaleOutput`
+- `TestNativeExpiredCallRecoveryOnlyAcceptsExactLocallySentOutput`
+
+</details>
+
 <details><summary>internal/server/assistant_realtime_live_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/assistant_realtime_live_test.go)
@@ -504,13 +788,14 @@
 
 </details>
 
-<details><summary>internal/server/assistant_realtime_provider_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/assistant_realtime_provider_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/assistant_realtime_provider_test.go)
 
 - `TestAssistantOpenAINativeConfig`
 - `TestAssistantOpenAINativeSessionAndEvents`
 - `TestAssistantOpenAIRealtimeRelayAndLock`
+- `TestAssistantOpenAIRealtimeApprovalReminder`
 
 </details>
 
@@ -531,6 +816,41 @@
 - `TestAssistantResultTriggerLockAndDelivery`
 - `TestAssistantResultTriggerRealHTTP`
 - `TestAssistantResultTriggerFullRestart`
+
+</details>
+
+<details><summary>internal/server/assistant_sip_callbacks_test.go · go · 11 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_sip_callbacks_test.go)
+
+- `TestAssistantSIPCallbackWaitsForHangupAndActualCompletion`
+- `TestAssistantSIPCallbackRejectsOldTasksAndBrowser`
+- `TestAssistantSIPCallbackSingleConcurrentClaimAndRelease`
+- `TestAssistantSIPCallbackDisableCancelsWithoutTaskMutation`
+- `TestAssistantSIPCallbackPhoneMismatchAndPendingApproval`
+- `TestAssistantSIPCallbackGatesAndUnansweredNeverRetry`
+- `TestAssistantSIPCallbackNativeSocketHasNoToolsAndStartsReport`
+- `TestAssistantSIPCallbackDispatchBeforeCallbackManagement`
+- `TestAssistantSIPCallbackFollowsOnlySameTaskRecovery`
+- `TestAssistantSIPCallbackTrustedSpeechReportAndExplicitRetry`
+- `TestAssistantSIPCallbackLostClaimResponseIsIdempotent`
+
+</details>
+
+<details><summary>internal/server/assistant_sip_opening_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_sip_opening_test.go)
+
+- `TestAssistantSIPOpeningUsesHistoryWithoutToolsOrSelfIntroduction`
+- `TestAssistantSIPOpeningRequiresUnboundIncomingHostTicket`
+
+</details>
+
+<details><summary>internal/server/assistant_sip_status_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_sip_status_test.go)
+
+- `TestAssistantSIPStatusFreshnessAndAuth`
 
 </details>
 
@@ -557,7 +877,16 @@
 
 </details>
 
-<details><summary>internal/server/assisted_approval_files_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/assistant_weather_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/assistant_weather_test.go)
+
+- `TestAssistantWeatherCuratedAndDenied`
+- `TestAssistantWeatherModelQueriesWithoutDispatch`
+
+</details>
+
+<details><summary>internal/server/assisted_approval_files_test.go · go · 16 个命名用例</summary>
 
 [源码入口](../../internal/server/assisted_approval_files_test.go)
 
@@ -567,15 +896,26 @@
 - `TestReviewedFileResult`
 - `TestReviewedFileResultRefreshesAfterManualApplication`
 - `TestManualApplyRefreshesPendingDocumentReceipt`
+- `TestSessionFileReviewRecoversOnlyWithoutVerdict`
+- `TestAssistedAutoReviewsFileApplyFollowupProposal`
+- `TestFileApplyParentResumeRejectsBrokenHandoff`
+- `TestAssistedReviewRehydratesLargeWorkspacePreview`
+- `TestAssistedPreviewRequiresExactPrefixAndHash`
+- `TestAssistedFileReviewRetainsTextSizeLimit`
+- `TestFileReviewBatchesPreserveScopeAndRequireEveryVerdict`
+- `TestFileReviewBatchesShowDependencyInAnotherBatch`
+- `TestFileReviewBatchesSharedLinesPreserveBothVersions`
+- `TestAssistedAutoFilesApproveContinuationWithStaleFlag`
 
 </details>
 
-<details><summary>internal/server/assisted_approval_surface_test.go · go · 2 个命名用例</summary>
+<details><summary>internal/server/assisted_approval_surface_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/assisted_approval_surface_test.go)
 
 - `TestSurfaceReviewableIsLimitedToBoundedActions`
 - `TestAssistedBrowserSiteApprovalIsOneShot`
+- `TestAssistedAutoSurfaceApprovesContinuationWithStaleFlag`
 
 </details>
 
@@ -621,7 +961,7 @@
 
 </details>
 
-<details><summary>internal/server/attachments_test.go · go · 10 个命名用例</summary>
+<details><summary>internal/server/attachments_test.go · go · 12 个命名用例</summary>
 
 [源码入口](../../internal/server/attachments_test.go)
 
@@ -634,6 +974,8 @@
 - `TestAttachmentContextUnsupportedBinary`
 - `TestVisionGateLockedDoesNotFilterImagesByModel`
 - `TestReadLocalImageDataURL`
+- `TestReadLocalImageUsesContentMIME`
+- `TestAttachmentContextUnsupportedImageBecomesReference`
 - `TestAttachmentContextDirectory`
 
 </details>
@@ -742,6 +1084,21 @@
 
 </details>
 
+<details><summary>internal/server/business_flow_test.go · go · 8 个命名用例</summary>
+
+[源码入口](../../internal/server/business_flow_test.go)
+
+- `TestBusinessFlowStageHandoffAndTransitiveInvalidation`
+- `TestBusinessFlowRealPluginEvidenceAndVersionAdmission`
+- `TestBusinessFlowReadToolsBoundsAndProjectIsolation`
+- `TestBusinessFlowImportResetsIdentityReviewsAndRejectsCycles`
+- `TestBusinessFlowAdmissionCASAndFailedStagePreservesCompleted`
+- `TestBusinessFlowPausedResumeRetainsStageAndInputs`
+- `TestBusinessFlowStartSaveFailureLeavesNoRunningStage`
+- `TestBusinessFlowGoalSaveFailureDoesNotRetainReview`
+
+</details>
+
 <details><summary>internal/server/button_feedback_browser_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/button_feedback_browser_test.go)
@@ -752,7 +1109,7 @@
 
 </details>
 
-<details><summary>internal/server/cancelled_output_context_test.go · go · 8 个命名用例</summary>
+<details><summary>internal/server/cancelled_output_context_test.go · go · 9 个命名用例</summary>
 
 [源码入口](../../internal/server/cancelled_output_context_test.go)
 
@@ -764,6 +1121,7 @@
 - `TestCancelledOutputLegacyResumedLineage`
 - `TestCancelledOutputSuccessfulStagesReachHistory`
 - `TestCancelledOutputMaterializeBeforeCompaction`
+- `TestUnissuedToolNoticeInHistoryAndSummary`
 
 </details>
 
@@ -786,6 +1144,34 @@
 - `TestCapabilityModelMetadataAndConcurrentChange`
 - `TestCapabilityMCPDiscoveryDoesNotCallTools`
 - `TestCapabilityParserDependencyObservations`
+
+</details>
+
+<details><summary>internal/server/change_impact_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/change_impact_test.go)
+
+- `TestChangeImpactRelationsBoundsAndUncertainty`
+- `TestChangeImpactRevisionPreservesGraphAndIgnoresChatter`
+- `TestChangeImpactAPIPersistenceCASAndFreshness`
+
+</details>
+
+<details><summary>internal/server/colloquial_cache_key_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/colloquial_cache_key_test.go)
+
+- `TestColloquialCacheKeyFramesModelAndText`
+
+</details>
+
+<details><summary>internal/server/command_cwd_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/command_cwd_test.go)
+
+- `TestStandaloneCDParsing`
+- `TestCommandPanelPersistentWorkingDirectory`
+- `TestResolveRemoteCommandDir`
 
 </details>
 
@@ -835,6 +1221,27 @@
 
 </details>
 
+<details><summary>internal/server/compaction_circuit_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/compaction_circuit_test.go)
+
+- `TestAutoCompactionCircuitCooldownAndHalfOpenRecovery`
+- `TestCompactionCircuitBoundsAndExpiresState`
+- `TestAutoCompactionBackoffSurvivesHalfOpenProbes`
+
+</details>
+
+<details><summary>internal/server/compaction_fallback_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/compaction_fallback_test.go)
+
+- `TestDeterministicCompactLedgerKeepsRunAliveOnSummarizerFailure`
+- `TestDeterministicCompactLedgerUsesPinnedGoalAndRejectsEmptyHistory`
+- `TestLenientCompactionSummaryFallsBackInsteadOfFailing`
+- `TestStrictCompactionStillRejectsMalformedSummary`
+
+</details>
+
 <details><summary>internal/server/completion_delivery_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/completion_delivery_test.go)
@@ -845,6 +1252,15 @@
 - `TestDeliveryPromiseWithoutPlan`
 - `TestDeliveryPromiseLoopBounded`
 - `TestDeliveryPromiseDoesNotReplacePlanningStep`
+
+</details>
+
+<details><summary>internal/server/completion_proposal_handoff_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/completion_proposal_handoff_test.go)
+
+- `TestPendingProposalReviewYieldsWithoutLosingFutureWork`
+- `TestPendingProposalCompletionHandoffLoop`
 
 </details>
 
@@ -930,7 +1346,7 @@
 
 </details>
 
-<details><summary>internal/server/context_breakdown_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/context_breakdown_test.go · go · 8 个命名用例</summary>
 
 [源码入口](../../internal/server/context_breakdown_test.go)
 
@@ -938,7 +1354,10 @@
 - `TestContextPreviewBaselineAllowsEmptyPromptWithoutRequestBody`
 - `TestContextPreviewAccumulatesHistoryAndReflectsCompaction`
 - `TestSessionHistoryPageIncludesLifetimeUsageAcrossAllRuns`
+- `TestSessionHistoryMetadataOmitsProviderPayloadWithoutMutatingSession`
 - `TestContextParallelTransientAnchorDoesNotInflateBaseline`
+- `TestContextPreviewFitsOversizedOutputReserve`
+- `TestDraftBudgetIdentifiesRecoverableHistory`
 
 </details>
 
@@ -952,20 +1371,29 @@
 
 </details>
 
-<details><summary>internal/server/context_recovery_test.go · go · 18 个命名用例</summary>
+<details><summary>internal/server/context_recovery_test.go · go · 38 个命名用例</summary>
 
 [源码入口](../../internal/server/context_recovery_test.go)
 
 - `TestContextRecoveryRetainsUncompactedHistory`
 - `TestCompactionTransportRetryIsBoundedAndCancelable`
+- `TestCompactionTransportRetryPublishesBackoffAndHonorsCancellation`
+- `TestCompactionBatchRetryDoesNotReplayCompletedMap`
+- `TestCompactionRetryPolicyRejectsPermanentConfigurationErrors`
 - `TestContextRecoveryCompactionKeepsToolExchange`
 - `TestContextRecoverySummarySeesMiddleContent`
 - `TestContextRecoveryStreamEOFIsNotSuccess`
 - `TestContextRecoveryActiveBudgetPreservesScopeAndProtocol`
 - `TestContextRecoveryActiveFailurePreservesInput`
+- `TestContextRecoveryFinalToolGroupBoundary`
+- `TestContextRecoveryFitsRecentHistoryBesideRequiredRequest`
+- `TestContextRecoveryUnfinishedToolGroupStaysRaw`
 - `TestContextRecoveryOversizedLastMessageCanBeSummarized`
 - `TestContextRecoveryPrematureStreamKeepsResumableCheckpoint`
 - `TestContextRecoveryCompactionInvalidatesOldUsageAnchor`
+- `TestCompactionRequestsStructuredJSONWhenSupported`
+- `TestManualCompactionUsesProviderUsageCalibration`
+- `TestRequiredCompactionFoldsDespiteNominalHistoryBudget`
 - `TestContextRecoverySummaryNormalizesTextShapesOnly`
 - `TestContextRecoverySummaryExtractsWrappedJSON`
 - `TestContextRecoverySummaryRetriesAndSurvivesRepeatedRuns`
@@ -974,6 +1402,17 @@
 - `TestContextRecoveryActiveCompactionFailureRetainsPartial`
 - `TestContextRecoveryTruncatedToolCallNeverDispatches`
 - `TestLiveParallelNumberedHeadingCoverageIgnoresDecimals`
+- `TestCompactionEmptyLengthRecovery`
+- `TestCompactionSchemaRetryRecoversMissingGoal`
+- `TestContextRecoveryUnexpectedEOFResumesWithoutReplayingTools`
+- `TestContextRecoveryUnexpectedEOFAfterTerminalKeepsText`
+- `TestContextRecoveryActiveCompactionSuppliesOnlyMissingGoal`
+- `TestCompactionMissingGoalDoesNotAcceptInvalidLedger`
+- `TestCompactionResumesAfterSchemaErrorAndPartialLength`
+- `TestCompactionRejectsPartialEvenWhenItParses`
+- `TestContextRecoveryUsesPinnedGoalForIncompleteLedger`
+- `TestContextRecoveryLocalFallbackKeepsInstructionsAndRecentToolPair`
+- `TestContextRecoveryToolLoopContinuesWhenSummaryUnavailable`
 
 </details>
 
@@ -995,6 +1434,19 @@
 - `TestComputerControlCannotBeInstalledAsStandalonePlugin`
 - `TestControlPluginCanceledContext`
 - `TestControlStatusResultsReachModel`
+
+</details>
+
+<details><summary>internal/server/conversation_insights_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/conversation_insights_test.go)
+
+- `TestConversationInsightsRankAndScope`
+- `TestConversationInsightsDeferredAndBounds`
+- `TestConversationInsightsAuthAndLock`
+- `TestConversationInsightsBrowser`
+
+环境引用：`AIDE_CONVERSATION_INSIGHTS_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -1023,6 +1475,17 @@
 - `TestConversationParallelEndToEnd`
 - `TestConversationParallelBudgetAndResume`
 - `TestConversationParallelROS2Document`
+
+</details>
+
+<details><summary>internal/server/core_events_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/core_events_test.go)
+
+- `TestCoreEventJournalSequencesItemsAndReplaysAfterRestart`
+- `TestCoreEventReplayReportsTruncatedCursor`
+- `TestCoreEventSchemaAndTypeScriptCLI`
+- `TestCoreEventsAPIUsesCursor`
 
 </details>
 
@@ -1095,6 +1558,19 @@
 
 </details>
 
+<details><summary>internal/server/declarative_permissions_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/declarative_permissions_test.go)
+
+- `TestDeclarativePermissionDenyPriorityAndSources`
+- `TestDeclarativePermissionRejectsBroadAllow`
+- `TestDeclarativeDenyBlocksReadAsTypedToolFailure`
+- `TestDeclarativeShellAllowAndCompoundDowngrade`
+- `TestDeclarativeFileAllowUsesGuardedApply`
+- `TestDeclarativePermissionAPIRevisionAndExpiry`
+
+</details>
+
 <details><summary>internal/server/directory_picker_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/directory_picker_test.go)
@@ -1114,18 +1590,22 @@
 
 </details>
 
-<details><summary>internal/server/document_proposals_test.go · go · 8 个命名用例</summary>
+<details><summary>internal/server/document_proposals_test.go · go · 12 个命名用例</summary>
 
 [源码入口](../../internal/server/document_proposals_test.go)
 
 - `TestDocumentProposalBindingAndMixedPaths`
+- `TestDocumentProposalQualifiedConversationLink`
 - `TestDocumentProposalBindingChangeRejectsOldApproval`
 - `TestDocumentProposalExistingAttachmentAndVersion`
+- `TestDocumentProposalReadsExistingMarkdownFromSameSource`
+- `TestDocumentProposalToolsRejectStaleOrReboundRead`
 - `TestDocumentProposalRejectsUnavailableAndEscapedBinding`
 - `TestDocumentProposalIndependentReviewUsesBoundRoot`
 - `TestSourceProposalVisibilityAndWriteLocks`
 - `TestSourceProposalRejectsLockedCreation`
 - `TestSourceProposalIndependentSFTP`
+- `TestAppliedBoundSourceLeavesRequestedArtifactPendingExecution`
 
 </details>
 
@@ -1142,7 +1622,28 @@
 
 </details>
 
-<details><summary>internal/server/empty_completion_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/dwg_preview_test.go · go · 12 个命名用例</summary>
+
+[源码入口](../../internal/server/dwg_preview_test.go)
+
+- `TestDWGPreviewDarwinDoesNotStartUnboundedConverters`
+- `TestDWGPreviewLinuxAddressSpaceRemainsBounded`
+- `TestDWGPreviewReadonlyAndLimits`
+- `TestDWGPreviewRejectsSpecialAndStaleSources`
+- `TestDWGPreviewConverterFailureCancelAndOutputBounds`
+- `TestDWGPreviewExpandedOutputAndFileCap`
+- `TestDWGPreviewBusyAndAuthentication`
+- `TestDWGPreviewRealConverter`
+- `TestDWGPreviewReadonlyReferenceAndRevocation`
+- `TestDWGPreviewRealSVG`
+- `TestDWGPreviewSVGRejectsInvalidDXF`
+- `TestDWGPreviewSVGCancel`
+
+环境引用：`AIDE_DWG_TEST_FILE`, `AIDE_DWG_TEST_SVG`, `PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/empty_completion_test.go · go · 8 个命名用例</summary>
 
 [源码入口](../../internal/server/empty_completion_test.go)
 
@@ -1152,6 +1653,24 @@
 - `TestToolLoopEmptyFallbackExhausted`
 - `TestToolLoopUpstreamErrorPreservesChain`
 - `TestAnalyzeShellFailureDwgHint`
+- `TestStreamErrorAfterToolFragment`
+- `TestStreamFailureCheckpointResume`
+
+</details>
+
+<details><summary>internal/server/empty_length_recovery_test.go · go · 9 个命名用例</summary>
+
+[源码入口](../../internal/server/empty_length_recovery_test.go)
+
+- `TestQwenOutputLimitRecoveryDisablesThinkingWithoutBudgetChange`
+- `TestEmptyLengthCheckpointResumeRealEndpoint`
+- `TestEmptyLengthRestoredReadRequiresUnchangedFileAndRoot`
+- `TestEmptyLengthRecoveryDoesNotBlindRetryDifferentProviderError`
+- `TestFlashHighRecoveryOutputBudget`
+- `TestFlashHighRecoveryAccountsForReplayedReasoning`
+- `TestFlashHighEmptyLengthRetriesWithLargerBudget`
+- `TestQwenEmptyLengthContinuesToolsAcrossTwoStalls`
+- `TestBailianFlashRecoveryOutputBudget`
 
 </details>
 
@@ -1172,6 +1691,38 @@
 
 </details>
 
+<details><summary>internal/server/execution_context_evidence_test.go · go · 9 个命名用例</summary>
+
+[源码入口](../../internal/server/execution_context_evidence_test.go)
+
+- `TestExecutionEvidenceOptInAndCheckpointPersistence`
+- `TestExecutionEvidenceAttachmentUsesAssemblyDigest`
+- `TestExecutionEvidenceReadFilePartialAndNegative`
+- `TestExecutionEvidenceRequestFreezesDependencies`
+- `TestExecutionEvidenceBoundedReceiptsAndWireRoles`
+- `TestExecutionEvidenceSummaryAndSessionUnion`
+- `TestExecutionEvidenceDynamicContextIsOpaqueAndNotWireMetadata`
+- `TestExecutionEvidenceUnsupportedToolAndObservationBudget`
+- `TestExecutionEvidencePersistenceFailurePropagatesToNextTask`
+
+</details>
+
+<details><summary>internal/server/execution_contract_integration_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/execution_contract_integration_test.go)
+
+- `TestExecutionContractToolLoopFaultMatrix`
+
+</details>
+
+<details><summary>internal/server/execution_contract_start_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/execution_contract_start_test.go)
+
+- `TestExecutionContractStartTaskAttachmentBoundary`
+
+</details>
+
 <details><summary>internal/server/execution_environments_live_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/execution_environments_live_test.go)
@@ -1182,11 +1733,12 @@
 
 </details>
 
-<details><summary>internal/server/execution_environments_test.go · go · 10 个命名用例</summary>
+<details><summary>internal/server/execution_environments_test.go · go · 13 个命名用例</summary>
 
 [源码入口](../../internal/server/execution_environments_test.go)
 
 - `TestExecutionEnvironmentLazyCapacityAndExchange`
+- `TestExecutionEnvironmentCompactionProgressIsIndependent`
 - `TestExecutionEnvironmentScratchAndMergeConflicts`
 - `TestExecutionEnvironmentSnapshotDoesNotFollowLinks`
 - `TestExecutionEnvironmentWorkerToolLoopAndRelease`
@@ -1195,7 +1747,23 @@
 - `TestExecutionEnvironmentToolDisclosureAndRecovery`
 - `TestExecutionEnvironmentApprovalQueueUsesOriginalCWD`
 - `TestExecutionEnvironmentSingleCancelDoesNotCancelPool`
+- `TestExecutionEnvironmentRequestContextUsesLatestWorkerRequest`
 - `TestExecutionEnvironmentDaemonInstancesArePrivate`
+- `TestExecutionEnvironmentAssistedShellReview`
+
+</details>
+
+<details><summary>internal/server/execution_file_contract_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/server/execution_file_contract_test.go)
+
+- `TestExecutionFileContractHostBindingAndTamper`
+- `TestExecutionFileContractModelCannotSupplyContract`
+- `TestExecutionFileContractUnknownPersistsAndBlocksReplacement`
+- `TestExecutionFileContractMultipleFilesAndPartial`
+- `TestExecutionFileContractRejectsCurrentPermissionsAndWorkspace`
+- `TestExecutionFileContractRechecksAfterHistoryWait`
+- `TestExecutionFileContractUnsupportedSourceAndForgedMap`
 
 </details>
 
@@ -1203,7 +1771,7 @@
 
 [源码入口](../../internal/server/execution_queue_drain_test.go)
 
-- `TestExecutionQueueDrainAllTenSlotsWithoutManager`
+- `TestExecutionQueueDrainKeepsNineWorkerCeiling`
 - `TestExecutionQueueDrainCancelsAndJoinsBeforeResumingMain`
 - `TestExecutionQueueDrainValidationDependenciesAndConflict`
 - `TestExecutionQueueDrainRandomReadyRespectsDependencies`
@@ -1284,6 +1852,29 @@
 
 </details>
 
+<details><summary>internal/server/file_apply_followup_test.go · go · 16 个命名用例</summary>
+
+[源码入口](../../internal/server/file_apply_followup_test.go)
+
+- `TestFileApplyFollowupToolsIncludeScopedDependencyRecovery`
+- `TestFileApplyFollowupReadsSavedBytesAndAutoAppliesUnderFullAuto`
+- `TestFileApplyFollowupChainsWithoutLosingGoalOrProfile`
+- `TestFileApplyFollowupDoesNotRunForDeniedStaleFailedOrManualApply`
+- `TestFileApplyFollowupAssistedApprovalDoesNotCarryOverToTestCommand`
+- `TestFollowupPythonExecutesOnlyReviewedBytes`
+- `TestFollowupPythonUsesCompleteReadEvidence`
+- `TestFollowupPythonUsesCompleteReadEvidenceWithGlobalReview`
+- `TestFileApplyFollowupStillRequiresTheRequestedArtifact`
+- `TestFileApplyFollowupCanDeliverANewVerifiedArtifact`
+- `TestFileApplyFollowupBudgetFromExecutionPolicy`
+- `TestFileApplyFollowupBudgetPolicyAPICompatibility`
+- `TestFileApplyFollowupBudgetRefreshOnResume`
+- `TestFileApplyFollowupInheritsWorkflowTimeNotChatTime`
+- `TestFileApplyFollowupStartsAfterManualApply`
+- `TestFileApplyPreviousProgressRetainsSixteenRecentReceipts`
+
+</details>
+
 <details><summary>internal/server/file_git_browser_fixture_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/file_git_browser_fixture_test.go)
@@ -1345,9 +1936,9 @@
 - `TestBatchUploadTraversalRejectedPerFile`
 - `TestCleanBatchRelStrict`
 - `TestBatchUploadConflictDoesNotAbort`
-- `TestBatchUploadCountCap`
-- `TestBatchUploadTotalSizeCap`
-- `TestBatchUploadTruncatedNextPartHeaderIsReported`
+- `TestBatchUploadHasNoFileCountCap`
+- `TestBatchUploadHasNoTotalSizeCap`
+- `TestBatchUploadTruncatedNextPartIsReported`
 - `TestBatchUploadSourceRules`
 - `TestBatchUploadEmpty`
 
@@ -1359,6 +1950,17 @@
 
 - `TestFileUploadAndSafeHiddenListing`
 - `TestFileSearchSupportsRecursiveFuzzyAndExactMatching`
+
+</details>
+
+<details><summary>internal/server/filename_lookup_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/filename_lookup_test.go)
+
+- `TestFilenameLookupRealToolNoContentsOrWriteBaseline`
+- `TestFilenameLookupRejectsPathsAndArguments`
+- `TestFilenameLookupBudgetsAndCancellationAreExplicit`
+- `TestFilenameLookupReferenceVisibilityAndSSHDoNotFallback`
 
 </details>
 
@@ -1397,6 +1999,40 @@
 
 </details>
 
+<details><summary>internal/server/generated_asset_io_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/generated_asset_io_test.go)
+
+- `TestSpoolGeneratedAssetHasNoFormerVideoLimit`
+
+</details>
+
+<details><summary>internal/server/goal_acceptance_test.go · go · 10 个命名用例</summary>
+
+[源码入口](../../internal/server/goal_acceptance_test.go)
+
+- `TestGoalAcceptanceRequiresAllCriteriaAndCurrentEvidence`
+- `TestGoalAcceptanceRejectsUnappliedAndUnfinishedWork`
+- `TestGoalContractImportPersistenceContextAndRevision`
+- `TestGoalContractBoundsAndLegacyPlans`
+- `TestGoalFocusContextAndReadOnlyFeedback`
+- `TestGoalContractKeepsReviewHistoryAndRejectsStaleRead`
+- `TestGoalAcceptanceSurvivesRestartAndCannotMoveProjects`
+- `TestGoalApprovalAppliesFileThenAwaitsAcceptance`
+- `TestGoalCreateAndImportRejectStaleDestination`
+- `TestGoalAssistantLedgerSeparatesExecutionFromAcceptance`
+
+</details>
+
+<details><summary>internal/server/grouped_file_audit_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/grouped_file_audit_test.go)
+
+- `TestGroupedFileAuditDecisionsBlockEveryApplyUntilExplicitReview`
+- `TestGroupedFileAuditStalePreviewAndOriginalGuard`
+
+</details>
+
 <details><summary>internal/server/harness_integration_test.go · go · 13 个命名用例</summary>
 
 [源码入口](../../internal/server/harness_integration_test.go)
@@ -1417,6 +2053,48 @@
 
 </details>
 
+<details><summary>internal/server/headless_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/headless_test.go)
+
+- `TestHeadlessRunDriverUsesAgentLoopAndSchema`
+- `TestHeadlessTokenBudgetBoundsNextRound`
+- `TestStructuredOutputNumericEnumAndSingleValue`
+- `TestHeadlessCLIParsing`
+
+</details>
+
+<details><summary>internal/server/history_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/history_test.go)
+
+- `TestCoreHistoryPaginationAndExactTurnFork`
+- `TestCoreHistoryCheckpointFork`
+- `TestRunEventsReconnectReplaysOnlyMissingSequences`
+- `TestRunEventsSlowSubscriberCloseReplaysDroppedTail`
+- `TestRunEventsTruncatedReconnectReturnsExplicitError`
+- `TestRunEventsReconnectAfterRestartLoadsJournal`
+
+</details>
+
+<details><summary>internal/server/image_view_test.go · go · 9 个命名用例</summary>
+
+[源码入口](../../internal/server/image_view_test.go)
+
+- `TestImageViewCropAndFineLineReduction`
+- `TestImageViewRejectsInvalidCropAndParameters`
+- `TestImageViewActualBoundReadNoWriteBaselineOrPersistentPixels`
+- `TestImageViewWorkspacePathHashAndDenyBoundaries`
+- `TestImageViewEncodedFileBudgetAndUnavailableChannel`
+- `TestImageViewRejectsDecodeBombBeforePixelAllocation`
+- `TestImageViewActualToolLoopSendsPixelsToProvider`
+- `TestImageViewCancelledWhileWaitingForDecodeSlot`
+- `TestImageViewOperatorRasterFixtures`
+
+环境引用：`AIDE_IMAGE_VIEW_FIXTURES`, `AIDE_IMAGE_VIEW_FIXTURE_REPORT`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>internal/server/incidents_test.go · go · 8 个命名用例</summary>
 
 [源码入口](../../internal/server/incidents_test.go)
@@ -1432,19 +2110,41 @@
 
 </details>
 
-<details><summary>internal/server/integrity_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/initial_plan_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/initial_plan_test.go)
+
+- `TestComplexRequestCanActBeforePlanning`
+- `TestDirectActionBypassesInitialPlanGate`
+
+</details>
+
+<details><summary>internal/server/integrity_binary_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/integrity_binary_test.go)
+
+- `TestBinarySHA256FreshContent`
+- `TestStartupIntegrityReusesOnlySuppliedDigest`
+
+</details>
+
+<details><summary>internal/server/integrity_test.go · go · 9 个命名用例</summary>
 
 [源码入口](../../internal/server/integrity_test.go)
 
 - `TestIntegrityBaseline`
+- `TestIntegritySessionDigestReusesOnlyExactValidatedBytes`
 - `TestIntegrityMissingDir`
 - `TestIntegrityCorruptedFile`
 - `TestIntegrityTamperedBinary`
 - `TestIntegrityRecoveryLogIsWritten`
+- `TestIntegrityReadFailurePreservesValidOriginal`
+- `TestIntegrityStaleCorruptionReportPreservesReplacement`
+- `TestIntegrityUnchangedCorruptArchiveKeepsOriginalBytes`
 
 </details>
 
-<details><summary>internal/server/integrity_upgrade_test.go · go · 4 个命名用例</summary>
+<details><summary>internal/server/integrity_upgrade_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/integrity_upgrade_test.go)
 
@@ -1452,6 +2152,8 @@
 - `TestIntegrityUpgradeRejectsUnverifiedTransitions`
 - `TestIntegrityUpgradeRechecksAndPreservesOnFailure`
 - `TestIntegrityUpgradeRollbackAndSubsequentTampering`
+- `TestIntegritySourceBuildReadinessAndContentIdentity`
+- `TestIntegritySourceBuildRejectsUnverifiedImagesAndData`
 
 </details>
 
@@ -1490,60 +2192,9 @@
 
 </details>
 
-<details><summary>internal/server/knowledge_ai_updates_test.go · go · 1 个命名用例</summary>
+<details><summary>internal/server/knowledge_conclusions_test.go · go · 44 个命名用例</summary>
 
-[源码入口](../../internal/server/knowledge_ai_updates_test.go)
-
-- `TestIssue796AIUpdatesVisibilityAndCursorReset`
-
-</details>
-
-<details><summary>internal/server/knowledge_background_test.go · go · 9 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_background_test.go)
-
-- `TestKnowledgeBackgroundCompletesWithoutFurtherRequests`
-- `TestKnowledgeBackgroundOwnershipCancellation`
-- `TestKnowledgeBackgroundRequestCancellationIsIndependent`
-- `TestKnowledgeBackgroundCancelledFirstBatchResumes`
-- `TestKnowledgeBackgroundFreezesCompletedSources`
-- `TestKnowledgeBackgroundHardLimitDoesNotSpin`
-- `TestKnowledgeBackgroundFirstBusyRequestIsQueued`
-- `TestKnowledgeBackgroundStaleResponseContinues`
-- `TestKnowledgeBackgroundSlowResponseDoesNotHoldScanGate`
-
-</details>
-
-<details><summary>internal/server/knowledge_code_budget_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_code_budget_test.go)
-
-- `TestKnowledgeCodeBudgetExcludesCatalogueEdges`
-
-</details>
-
-<details><summary>internal/server/knowledge_code_shadow_test.go · go · 3 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_code_shadow_test.go)
-
-- `TestKnowledgeCodeLexicalBindings`
-- `TestKnowledgeCodeSameLineAndScopedImports`
-- `TestKnowledgeCodeScopedImports`
-
-</details>
-
-<details><summary>internal/server/knowledge_code_test.go · go · 2 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_code_test.go)
-
-- `TestKnowledgeCodeConfidenceAndUnresolved`
-- `TestKnowledgeCodeUnresolvedEvidenceBound`
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_ai_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_ai_test.go)
+[源码入口](../../internal/server/knowledge_conclusions_test.go)
 
 - `TestKnowledgeConclusionAICaptureAndAttribution`
 - `TestKnowledgeConclusionAIQuestionIsolation`
@@ -1551,51 +2202,21 @@
 - `TestKnowledgeConclusionAIHistoryBeyondGraphPrefix`
 - `TestKnowledgeConclusionAIUpgradePreservesEncryptedV1`
 - `TestKnowledgeConclusionAIBudgetsAndUnboundQuestions`
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_body_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_body_test.go)
-
 - `TestKnowledgeConclusionBodyIndexedHTTPAndSavedSelection`
 - `TestKnowledgeConclusionBodyCaptureAndTailSelection`
 - `TestKnowledgeConclusionBodyBudgetsIntegrityAndLegacy`
 - `TestKnowledgeConclusionBodyV2UpgradeAndEncryptedRoundTrip`
 - `TestKnowledgeConclusionBodyDocumentTailAndStableLegacyToken`
 - `TestKnowledgeConclusionBodyUpgradeFailurePreservesOriginal`
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_catalog_test.go · go · 3 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_catalog_test.go)
-
 - `TestKnowledgeConclusionCatalogNonMarkdownSavedText`
 - `TestKnowledgeConclusionCatalogLargeNodeFilterReachability`
 - `TestKnowledgeConclusionCatalogUnavailableTextRemainsUnknown`
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_evidence_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_evidence_test.go)
-
 - `TestKnowledgeConclusionEvidenceChangesWithoutQuoteChange`
 - `TestKnowledgeConclusionEvidenceReferencesAndUnknowns`
 - `TestKnowledgeConclusionEvidenceScopeAndSyntax`
 - `TestKnowledgeConclusionEvidenceAIExactQuestion`
 - `TestKnowledgeConclusionEvidenceActualIndexDiskHTTP`
 - `TestKnowledgeConclusionEvidenceCodeHashAndBudgets`
-
-环境引用：`AIDE_EXPORT_CONCLUSION_FIXTURE`。缺少配置时可能跳过；必须核对运行日志。
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_markdown_test.go · go · 10 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_markdown_test.go)
-
 - `TestKnowledgeConclusionMarkdownIndexedDiskHTTP`
 - `TestKnowledgeConclusionMarkdownReferenceDefinitions`
 - `TestKnowledgeConclusionMarkdownIndependentDefinitionChanges`
@@ -1606,34 +2227,11 @@
 - `TestKnowledgeConclusionMarkdownLegacySelectionDoesNotLoseCodeContext`
 - `TestKnowledgeConclusionMarkdownEmptyDestinationCannotBindLiteralUsageFile`
 - `TestKnowledgeConclusionMarkdownDefinitionPreservesOriginalCRLF`
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_topics_browser_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_topics_browser_test.go)
-
 - `TestKnowledgeConclusionTopicsLiveBrowser`
-
-环境引用：`AIDE_TOPIC_BODY_FIXTURE`, `AIDE_TOPIC_BROWSER_FIXTURE`, `AIDE_TOPIC_REFERENCE_FIXTURE`, `AIDE_TOPIC_TEXT_FIXTURE`。缺少配置时可能跳过；必须核对运行日志。
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusion_topics_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusion_topics_test.go)
-
 - `TestKnowledgeConclusionSelectionUTF16AndRetitles`
 - `TestKnowledgeConclusionTopicsHTTPPersistenceAndConflicts`
 - `TestKnowledgeConclusionTopicsLockCancelAndSymlinks`
 - `TestKnowledgeConclusionTopicsSelectedReplyExpiryAndCapacity`
-
-</details>
-
-<details><summary>internal/server/knowledge_conclusions_test.go · go · 8 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_conclusions_test.go)
-
 - `TestKnowledgeConclusionComparisonWire`
 - `TestKnowledgeConclusionExplicitCapture`
 - `TestKnowledgeConclusionChangesAreScoped`
@@ -1643,51 +2241,13 @@
 - `TestKnowledgeConclusionActualIndexHistory`
 - `TestKnowledgeConclusionNoMixedSessionAttribution`
 
-</details>
-
-<details><summary>internal/server/knowledge_context_dedup_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_context_dedup_test.go)
-
-- `TestKnowledgeBuiltinContextIndexedOnceWithReadCompatibility`
+环境引用：`AIDE_EXPORT_CONCLUSION_FIXTURE`, `AIDE_TOPIC_BODY_FIXTURE`, `AIDE_TOPIC_BROWSER_FIXTURE`, `AIDE_TOPIC_REFERENCE_FIXTURE`, `AIDE_TOPIC_TEXT_FIXTURE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
-<details><summary>internal/server/knowledge_coverage_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/knowledge_read_test.go · go · 75 个命名用例</summary>
 
-[源码入口](../../internal/server/knowledge_coverage_test.go)
-
-- `TestKnowledgeCoverageSmallLocal`
-- `TestKnowledgeCoverageFileBudget`
-- `TestKnowledgeCoverageDirectoryBeyondLegacyThousandEntryLimit`
-- `TestKnowledgeCoverageDirectoryBeyondDynamicEntryBudgetIsExplicit`
-- `TestKnowledgeCoverageDepthBudget`
-- `TestKnowledgeCoverageSessionLimit`
-
-</details>
-
-<details><summary>internal/server/knowledge_cursor_process_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_cursor_process_test.go)
-
-- `TestSSHKnowledgeCursorRestartHelper`
-
-环境引用：`AIDE_TEST_CURSOR_PROCESS`。缺少配置时可能跳过；必须核对运行日志。
-
-</details>
-
-<details><summary>internal/server/knowledge_cursor_store_test.go · go · 2 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_cursor_store_test.go)
-
-- `TestKnowledgeCursorRestart`
-- `TestKnowledgeCursorInvalidPaths`
-
-</details>
-
-<details><summary>internal/server/knowledge_discovery_test.go · go · 9 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_discovery_test.go)
+[源码入口](../../internal/server/knowledge_read_test.go)
 
 - `TestKnowledgeDiscoveryResumesLargeDirectory`
 - `TestKnowledgeDiscoveryExcludedAndCancel`
@@ -1698,199 +2258,16 @@
 - `TestKnowledgeDiscoveryDirectPriority`
 - `TestKnowledgeDiscoveryPriorityRejectsSymlinkAncestor`
 - `TestKnowledgeDiscoveryScopedDirectAddressing`
-
-</details>
-
-<details><summary>internal/server/knowledge_document_continuation_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_document_continuation_test.go)
-
 - `TestKnowledgeDocumentContinuation`
 - `TestKnowledgeDocumentContinuationKeepsAllOriginalMatches`
 - `TestKnowledgeDocumentContinuationResumesInsideChunkLimitedFile`
 - `TestKnowledgeDocumentLineLocations`
-
-</details>
-
-<details><summary>internal/server/knowledge_embedding_policy_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_embedding_policy_test.go)
-
-- `TestKnowledgeEmbeddingPolicyPersistence`
-- `TestKnowledgeEmbeddingRAGIntegration`
-- `TestKnowledgeEmbeddingRejectsChangedWorkspace`
-- `TestKnowledgeEmbeddingCacheReuseAndInvalidation`
-
-</details>
-
-<details><summary>internal/server/knowledge_embeddings_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_embeddings_test.go)
-
-- `TestKnowledgeEmbeddingsBatchOrder`
-- `TestKnowledgeEmbeddingsMalformed`
-- `TestKnowledgeEmbeddingsCancelAndRedirect`
-- `TestKnowledgeEmbeddingsDimensionAndDuplicateIndices`
-
-</details>
-
-<details><summary>internal/server/knowledge_ftp_live_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_ftp_live_test.go)
-
-- `TestKnowledgeFTPAndFTPSLiveAdapters`
-
-</details>
-
-<details><summary>internal/server/knowledge_ftp_progressive_test.go · go · 2 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_ftp_progressive_test.go)
-
-- `TestKnowledgeListingPreservesLargeDirectory`
-- `TestKnowledgeFTPProgressiveAdapter`
-
-</details>
-
-<details><summary>internal/server/knowledge_ftp_service_live_test.go · go · 0 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_ftp_service_live_test.go)
-
-- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
-
-</details>
-
-<details><summary>internal/server/knowledge_go_types_test.go · go · 8 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_go_types_test.go)
-
-- `TestKnowledgeGoTypesHostConstraintsAndExternalTests`
-- `TestKnowledgeGoTypesBuildTagsCannotReadProjectDisk`
-- `TestKnowledgeGoTypesBindings`
-- `TestKnowledgeGoTypesSingleMethodInterface`
-- `TestKnowledgeGoTypesResolvedDiagnosticsByColumn`
-- `TestKnowledgeGoTypesFailClosed`
-- `TestKnowledgeGoTypeHelperBounds`
-- `TestKnowledgeGoTypeProcessCancellationAndEnvironment`
-
-</details>
-
-<details><summary>internal/server/knowledge_hybrid_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_hybrid_test.go)
-
-- `TestKnowledgeHybridFusionPreservesEvidence`
-- `TestKnowledgeHybridVectorValidation`
-- `TestKnowledgeHybridRejectsStaleRankIndices`
-- `TestKnowledgeHybridKeywordRetrievalCompatibility`
-
-</details>
-
-<details><summary>internal/server/knowledge_index_policy_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_index_policy_test.go)
-
-- `TestKnowledgeIndexPolicyPersistenceAndConflict`
-- `TestKnowledgeIndexPriorityBudget`
-- `TestKnowledgeIndexScopePersistenceAndGraph`
-- `TestKnowledgeIndexLanguageServiceValidation`
-
-</details>
-
-<details><summary>internal/server/knowledge_local_failure_test.go · go · 8 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_local_failure_test.go)
-
-- `TestKnowledgeCloudPlaceholderReadMessage`
-- `TestKnowledgeLocalReadFailurePublishesPrefixAndOtherSources`
-- `TestKnowledgeUnreadableBodyDoesNotHideLaterFiles`
-- `TestKnowledgeLocalUnavailableRootRetainsSameOriginObservation`
-- `TestKnowledgeLocalFallbackRejectsChangedSourceIdentity`
-- `TestKnowledgeLocalFallbackDoesNotRestoreEvidenceForChangedText`
-- `TestKnowledgeClosedAppCannotPublishRetainedObservation`
-- `TestKnowledgeLocalFallbackBoundsNodesEdgesAndRetryMaterial`
-
-</details>
-
-<details><summary>internal/server/knowledge_local_store_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_local_store_test.go)
-
-- `TestKnowledgeLocalRestartAPI`
-- `TestKnowledgeLocalProcessHelper`
-- `TestKnowledgeLocalFreshProcess`
-- `TestKnowledgeLocalInvalidCheckpoint`
-- `TestKnowledgeLocalCursorCompressedLargeMaterialsAndLegacyRead`
-- `TestKnowledgeLocalRestartAcrossCycles`
-
-环境引用：`AIDE_TEST_LOCAL_CURSOR_PROCESS`。缺少配置时可能跳过；必须核对运行日志。
-
-</details>
-
-<details><summary>internal/server/knowledge_map_mentions_test.go · go · 2 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_map_mentions_test.go)
-
-- `TestKnowledgeMentionLocationUsesUTF8LineAndColumn`
-- `TestKnowledgeMentionLocationOmitsMissingToken`
-
-</details>
-
-<details><summary>internal/server/knowledge_material_queue_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_material_queue_test.go)
-
-- `TestKnowledgeMaterialTimeSliceLeavesExplicitPending`
-- `TestKnowledgeMaterialBatchBoundsAndFairness`
-- `TestKnowledgeMaterialQueueCheckpointAndClone`
-- `TestKnowledgeMaterialCycleWaitsForValidation`
-
-</details>
-
-<details><summary>internal/server/knowledge_material_reuse_test.go · go · 3 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_material_reuse_test.go)
-
-- `TestKnowledgeBatchMaterialAliasesReadEachBodyOnce`
-- `TestKnowledgeBatchMaterialRevalidatesStampAndLocation`
-- `TestKnowledgeBatchMaterialCodeUpgradeKeepsVerifiedText`
-
-</details>
-
-<details><summary>internal/server/knowledge_outline_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_outline_test.go)
-
 - `TestKnowledgeOutlineDeepHeadingAndBounds`
 - `TestKnowledgeOutlineDeclarationCandidates`
 - `TestKnowledgeOutlineCachePersistenceEditDelete`
 - `TestKnowledgeOutlineAIProjection`
 - `TestKnowledgeOutlineViewBudget`
 - `TestKnowledgeOutlinePartialDigestNotFullFile`
-
-</details>
-
-<details><summary>internal/server/knowledge_path_fingerprint_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_path_fingerprint_test.go)
-
-- `TestKnowledgePathIndexedTextFingerprint`
-
-</details>
-
-<details><summary>internal/server/knowledge_paths_test.go · go · 3 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_paths_test.go)
-
-- `TestKnowledgePathAPIRevisionIsolation`
-- `TestKnowledgePathEvidence`
-- `TestKnowledgePathLimitsAndCancellation`
-
-</details>
-
-<details><summary>internal/server/knowledge_progressive_test.go · go · 12 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_progressive_test.go)
-
 - `TestKnowledgeProgressiveGraphAccumulatesAndRemoves`
 - `TestKnowledgeProgressiveCatalogAccumulatesBeyondOneLargeDirectory`
 - `TestKnowledgeProgressiveCancelledCandidateDoesNotAdvance`
@@ -1903,46 +2280,7 @@
 - `TestKnowledgeRefreshProgressOverlayKeepsPublishedGraphImmutable`
 - `TestKnowledgeProgressiveRejectsReplacedAncestor`
 - `TestKnowledgeCancelledRefreshRetainsUnvisitedMaterial`
-
-</details>
-
-<details><summary>internal/server/knowledge_reference_progressive_test.go · go · 1 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_reference_progressive_test.go)
-
 - `TestKnowledgeReferenceRepositoryProgressive`
-
-环境引用：`AIDE_TEST_REFERENCE_REPOSITORY`, `AIDE_TEST_REFERENCE_SOURCE_PATH`。缺少配置时可能跳过；必须核对运行日志。
-
-</details>
-
-<details><summary>internal/server/knowledge_references_equivalence_test.go · go · 3 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_references_equivalence_test.go)
-
-- `TestKnowledgeReferenceIndexedEquivalence`
-- `TestKnowledgeReferenceLargeRepositoryWork`
-- `TestKnowledgeReferenceHierarchyDoesNotConsumeMentionBudget`
-
-</details>
-
-<details><summary>internal/server/knowledge_references_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_references_test.go)
-
-- `TestKnowledgeReferenceSpacedReportSourcePath`
-- `TestKnowledgeReferenceLocatorUsesMatchedOccurrence`
-- `TestKnowledgeReferenceNamespacedSuffixIsNotReference`
-- `TestKnowledgeReferenceEncodingsAndAreaBoundaries`
-- `TestKnowledgeReferenceExtractionBounds`
-- `TestKnowledgeReferenceIndexedReportPathAPI`
-
-</details>
-
-<details><summary>internal/server/knowledge_remote_progressive_test.go · go · 7 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_remote_progressive_test.go)
-
 - `TestKnowledgeRemoteProgressiveCursor`
 - `TestKnowledgeRemoteProgressiveCodeBudget`
 - `TestKnowledgeRemoteProgressiveCodeCount`
@@ -1950,15 +2288,44 @@
 - `TestKnowledgeRemoteProgressiveDirectoryMutation`
 - `TestKnowledgeRemoteProgressiveLimits`
 - `TestKnowledgeRemoteProgressiveYieldsAndResumes`
+- `TestKnowledgeFTPAndFTPSLiveAdapters`
+- `TestKnowledgeListingPreservesLargeDirectory`
+- `TestKnowledgeFTPProgressiveAdapter`
+- `TestKnowledgeWebParserTransport`
+- `TestKnowledgeWebHTMLParserTransport`
+- `TestKnowledgeWebGoRouteDeclarations`
+- `TestKnowledgeWebIndexedPathAPI`
+- `TestKnowledgeWebButtonServicePath`
+- `TestKnowledgeWebRouteAndPageIsolation`
+- `TestKnowledgeWebHelperPathIsolation`
+- `TestKnowledgeWebRootScriptAmbiguity`
+- `TestIssue801TypeScriptTSXSymbolsAndRelativeCalls`
+- `TestTypeScriptSourceOnlySyntaxFailureAndAmbiguity`
+- `TestTypeScriptNeverExecutesProjectSource`
+- `TestKnowledgeCoverageSmallLocal`
+- `TestKnowledgeCoverageFileBudget`
+- `TestKnowledgeCoverageDirectoryBeyondLegacyThousandEntryLimit`
+- `TestKnowledgeCoverageDirectoryBeyondDynamicEntryBudgetIsExplicit`
+- `TestKnowledgeCoverageDepthBudget`
+- `TestKnowledgeCoverageSessionLimit`
+- `TestKnowledgeBuiltinContextIndexedOnceWithReadCompatibility`
+- `TestKnowledgeCodeBudgetExcludesCatalogueEdges`
+- `TestKnowledgeCodeLexicalBindings`
+- `TestKnowledgeCodeSameLineAndScopedImports`
+- `TestKnowledgeCodeScopedImports`
+- `TestKnowledgeCodeConfidenceAndUnresolved`
+- `TestKnowledgeCodeUnresolvedEvidenceBound`
+- `TestKnowledgeReferenceIndexedEquivalence`
+- `TestKnowledgeReferenceLargeRepositoryWork`
+- `TestKnowledgeReferenceHierarchyDoesNotConsumeMentionBudget`
+- `TestKnowledgeReferenceSpacedReportSourcePath`
+- `TestKnowledgeReferenceLocatorUsesMatchedOccurrence`
+- `TestKnowledgeReferenceNamespacedSuffixIsNotReference`
+- `TestKnowledgeReferenceEncodingsAndAreaBoundaries`
+- `TestKnowledgeReferenceExtractionBounds`
+- `TestKnowledgeReferenceIndexedReportPathAPI`
 
-</details>
-
-<details><summary>internal/server/knowledge_shared_test.go · go · 2 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_shared_test.go)
-
-- `TestKnowledgeSharedSnapshotSearchAndUpdates`
-- `TestKnowledgeSharedCancellationAndConcurrency`
+环境引用：`AIDE_TEST_REFERENCE_REPOSITORY`, `AIDE_TEST_REFERENCE_SOURCE_PATH`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -1971,78 +2338,123 @@
 
 </details>
 
-<details><summary>internal/server/knowledge_startup_recovery_test.go · go · 1 个命名用例</summary>
+<details><summary>internal/server/knowledge_store_test.go · go · 44 个命名用例</summary>
 
-[源码入口](../../internal/server/knowledge_startup_recovery_test.go)
+[源码入口](../../internal/server/knowledge_store_test.go)
 
+- `TestIssue796AIUpdatesVisibilityAndCursorReset`
+- `TestKnowledgeBackgroundCompletesWithoutFurtherRequests`
+- `TestKnowledgeBackgroundOwnershipCancellation`
+- `TestKnowledgeBackgroundRequestCancellationIsIndependent`
+- `TestKnowledgeBackgroundCancelledFirstBatchResumes`
+- `TestKnowledgeBackgroundFreezesCompletedSources`
+- `TestKnowledgeBackgroundHardLimitDoesNotSpin`
+- `TestKnowledgeBackgroundFirstBusyRequestIsQueued`
+- `TestKnowledgeBackgroundStaleResponseContinues`
+- `TestKnowledgeBackgroundSlowResponseDoesNotHoldScanGate`
+- `TestKnowledgeBackdropPublishedOnlyDetached`
+- `TestSSHKnowledgeCursorRestartHelper`
+- `TestKnowledgeCursorRestart`
+- `TestKnowledgeCursorInvalidPaths`
+- `TestKnowledgeIndexPolicyPersistenceAndConflict`
+- `TestKnowledgeIndexPriorityBudget`
+- `TestKnowledgeIndexScopePersistenceAndGraph`
+- `TestKnowledgeIndexLanguageServiceValidation`
+- `TestKnowledgeCloudPlaceholderReadMessage`
+- `TestKnowledgeLocalReadFailurePublishesPrefixAndOtherSources`
+- `TestKnowledgeUnreadableBodyDoesNotHideLaterFiles`
+- `TestKnowledgeLocalUnavailableRootRetainsSameOriginObservation`
+- `TestKnowledgeLocalFallbackRejectsChangedSourceIdentity`
+- `TestKnowledgeLocalFallbackDoesNotRestoreEvidenceForChangedText`
+- `TestKnowledgeClosedAppCannotPublishRetainedObservation`
+- `TestKnowledgeLocalFallbackBoundsNodesEdgesAndRetryMaterial`
+- `TestKnowledgeLocalRestartAPI`
+- `TestKnowledgeLocalProcessHelper`
+- `TestKnowledgeLocalFreshProcess`
+- `TestKnowledgeLocalInvalidCheckpoint`
+- `TestKnowledgeLocalCursorCompressedLargeMaterialsAndLegacyRead`
+- `TestKnowledgeLocalRestartAcrossCycles`
+- `TestKnowledgeMaterialTimeSliceLeavesExplicitPending`
+- `TestKnowledgeMaterialBatchBoundsAndFairness`
+- `TestKnowledgeMaterialQueueCheckpointAndClone`
+- `TestKnowledgeMaterialCycleWaitsForValidation`
+- `TestKnowledgeBatchMaterialAliasesReadEachBodyOnce`
+- `TestKnowledgeBatchMaterialRevalidatesStampAndLocation`
+- `TestKnowledgeBatchMaterialCodeUpgradeKeepsVerifiedText`
+- `TestKnowledgePathIndexedTextFingerprint`
+- `TestKnowledgePathAPIRevisionIsolation`
+- `TestKnowledgePathEvidence`
+- `TestKnowledgePathLimitsAndCancellation`
 - `TestKnowledgeStartupUnavailableSourceDoesNotRetarget`
+
+环境引用：`AIDE_TEST_CURSOR_PROCESS`, `AIDE_TEST_LOCAL_CURSOR_PROCESS`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
-<details><summary>internal/server/knowledge_timeline_codec_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/knowledge_vectors_test.go · go · 38 个命名用例</summary>
 
-[源码入口](../../internal/server/knowledge_timeline_codec_test.go)
+[源码入口](../../internal/server/knowledge_vectors_test.go)
 
+- `TestKnowledgeEmbeddingPolicyPersistence`
+- `TestKnowledgeEmbeddingRAGIntegration`
+- `TestKnowledgeEmbeddingRejectsChangedWorkspace`
+- `TestKnowledgeEmbeddingCacheReuseAndInvalidation`
+- `TestKnowledgeEmbeddingsBatchOrder`
+- `TestKnowledgeEmbeddingsMalformed`
+- `TestKnowledgeEmbeddingsCancelAndRedirect`
+- `TestKnowledgeEmbeddingsDimensionAndDuplicateIndices`
+- `TestKnowledgeHybridFusionPreservesEvidence`
+- `TestKnowledgeHybridVectorValidation`
+- `TestKnowledgeHybridRejectsStaleRankIndices`
+- `TestKnowledgeHybridKeywordRetrievalCompatibility`
+- `TestKnowledgeVectorCachePersistenceAndIsolation`
+- `TestKnowledgeVectorChunkKeyTracksContent`
+- `TestKnowledgeVectorCacheBoundsAndCorruption`
+- `TestKnowledgeVectorCacheConcurrent`
 - `TestKnowledgeTimelineLargeCompressedRetention`
 - `TestKnowledgeTimelineLegacyCompressionMigration`
 - `TestKnowledgeTimelineCompressionRejectsCorruptionAndBomb`
 - `TestKnowledgeTimelineIndependentCapacityBounds`
 - `TestKnowledgeTimelineExistingV2ReaderCompatibility`
-
-</details>
-
-<details><summary>internal/server/knowledge_timeline_test.go · go · 5 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_timeline_test.go)
-
 - `TestKnowledgeTimelinePersistenceEvidence`
 - `TestKnowledgeTimelineRetentionAndCorruption`
 - `TestKnowledgeTimelineHandlerIsolation`
 - `TestKnowledgeTimelineCanonicalAndCapacity`
 - `TestKnowledgeTimelineUpdatesRestartAndEpoch`
+- `TestKnowledgeMentionLocationUsesUTF8LineAndColumn`
+- `TestKnowledgeMentionLocationOmitsMissingToken`
+- `TestKnowledgeSharedSnapshotSearchAndUpdates`
+- `TestKnowledgeSharedCancellationAndConcurrency`
+- `TestKnowledgeGoTypesHostConstraintsAndExternalTests`
+- `TestKnowledgeGoTypesBuildTagsCannotReadProjectDisk`
+- `TestKnowledgeGoTypesBindings`
+- `TestKnowledgeGoTypesSingleMethodInterface`
+- `TestKnowledgeGoTypesResolvedDiagnosticsByColumn`
+- `TestKnowledgeGoTypesFailClosed`
+- `TestKnowledgeGoTypeHelperBounds`
+- `TestKnowledgeGoTypeProcessCancellationAndEnvironment`
 
 </details>
 
-<details><summary>internal/server/knowledge_typescript_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/kv_cache_test.go · go · 15 个命名用例</summary>
 
-[源码入口](../../internal/server/knowledge_typescript_test.go)
+[源码入口](../../internal/server/kv_cache_test.go)
 
-- `TestIssue801TypeScriptTSXSymbolsAndRelativeCalls`
-- `TestTypeScriptSourceOnlySyntaxFailureAndAmbiguity`
-- `TestTypeScriptNeverExecutesProjectSource`
-
-</details>
-
-<details><summary>internal/server/knowledge_vector_cache_test.go · go · 4 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_vector_cache_test.go)
-
-- `TestKnowledgeVectorCachePersistenceAndIsolation`
-- `TestKnowledgeVectorChunkKeyTracksContent`
-- `TestKnowledgeVectorCacheBoundsAndCorruption`
-- `TestKnowledgeVectorCacheConcurrent`
-
-</details>
-
-<details><summary>internal/server/knowledge_web_helpers_test.go · go · 2 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_web_helpers_test.go)
-
-- `TestKnowledgeWebHelperPathIsolation`
-- `TestKnowledgeWebRootScriptAmbiguity`
-
-</details>
-
-<details><summary>internal/server/knowledge_web_test.go · go · 6 个命名用例</summary>
-
-[源码入口](../../internal/server/knowledge_web_test.go)
-
-- `TestKnowledgeWebParserTransport`
-- `TestKnowledgeWebHTMLParserTransport`
-- `TestKnowledgeWebGoRouteDeclarations`
-- `TestKnowledgeWebIndexedPathAPI`
-- `TestKnowledgeWebButtonServicePath`
-- `TestKnowledgeWebRouteAndPageIsolation`
+- `TestKVCacheCloudPrefixOptInAndStableKey`
+- `TestKVCacheDisabledAndProviderOffLeaveBodyUntouched`
+- `TestKVCacheLlamaDiskRestoreAndPrefixChain`
+- `TestKVCacheLlamaTopicSummaryDoesNotEvictConversation`
+- `TestKVCacheLlamaOverflowRollsBackWithoutFailingAnswer`
+- `TestKVCacheLlamaSlotSerializesConcurrentCalls`
+- `TestKVCacheReclaimExpiresEntryAndDeletesOwnedFile`
+- `TestLMCacheConfigUsesFixedBudgetAndSafeDefaults`
+- `TestKVCacheSplitsOneFixedBudgetAcrossRealEngines`
+- `TestKVCacheCancelledLeaseDoesNotRetainSlot`
+- `TestKVCacheSlotLimitFallsBackToNormalRequest`
+- `TestKVCacheAdapterSignatureTracksOnlyAdapterChanges`
+- `TestKVCacheLRUEvictsIdleEntryWithinSharedBudget`
+- `TestKVCacheCloseCancelsAndJoinsActiveSave`
+- `TestKVCacheClearRequiresStoppedVLLMAndRemovesOwnedDisk`
 
 </details>
 
@@ -2069,14 +2481,60 @@
 
 </details>
 
-<details><summary>internal/server/length_continue_test.go · go · 4 个命名用例</summary>
+<details><summary>internal/server/lazy_sessions_test.go · go · 11 个命名用例</summary>
+
+[源码入口](../../internal/server/lazy_sessions_test.go)
+
+- `TestLazySessionListDoesNotHydrateAndSaveRefusesPartialHistory`
+- `TestLazySessionGETAndMutationPreserveFullHistory`
+- `TestLazySessionConcurrentLoadsDoNotBlockListing`
+- `TestLazySessionSameStampCorruptionFailsClosed`
+- `TestLazySessionCatalogueTamperingAndStaleStampFallBack`
+- `TestLazySessionRecoveryIsPersistedWhenOpened`
+- `TestLazySessionExportSearchAndCrossSessionAccessLoadBodies`
+- `TestLazySessionCancelledLoadDoesNotPublishPartialState`
+- `TestLazySessionNumberRepairLoadsBeforeWriting`
+- `TestLazySessionRecoverySaveFailureKeepsDeferredOriginal`
+- `TestLazySessionPassiveStatusDoesNotLoadOldHistories`
+
+</details>
+
+<details><summary>internal/server/length_continue_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/length_continue_test.go)
 
 - `TestIncompleteToolCallIndex`
 - `TestStripCodeFence`
 - `TestToolLoopLengthTruncatedToolCallAutoPatches`
+- `TestToolLoopUnnamedToolCallIsRegeneratedNotExecuted`
+- `TestToolLoopResumeFiltersMalformedHistoryFromModelInput`
 - `TestToolLoopLengthPureTextContinues`
+
+</details>
+
+<details><summary>internal/server/local_mcp_project_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/local_mcp_project_test.go)
+
+- `TestLocalMCPProjectCapabilities`
+
+</details>
+
+<details><summary>internal/server/local_mcp_state_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/local_mcp_state_test.go)
+
+- `TestLocalMCPPersistSettingsAndAuditWithoutGrant`
+
+</details>
+
+<details><summary>internal/server/local_mcp_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/local_mcp_test.go)
+
+- `TestLocalMCPDefaultAndIndependentPolicy`
+- `TestLocalMCPVerifiedPluginWire`
+- `TestLocalMCPReadWriteRequiresManualNoteApproval`
 
 </details>
 
@@ -2099,7 +2557,7 @@
 
 - `TestLockBrowserFixture`
 
-环境引用：`AIDE_LOCK_BROWSER_FIXTURE`。缺少配置时可能跳过；必须核对运行日志。
+环境引用：`AIDE_DWG_TEST_FILE`, `AIDE_LOCK_BROWSER_FIXTURE`, `AIDE_LOCK_BROWSER_IDLE_SECONDS`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -2127,7 +2585,7 @@
 
 </details>
 
-<details><summary>internal/server/management_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/management_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/management_test.go)
 
@@ -2137,6 +2595,7 @@
 - `TestManagementRevocationAndStaleState`
 - `TestManagementReferenceLocksAndOrdinaryAccess`
 - `TestAuthoringRejectsInvalidCodeAndPaths`
+- `TestManagementProposalListPreservesAndReportsCorruptQueue`
 
 </details>
 
@@ -2157,6 +2616,14 @@
 
 - `TestMarkdownBackupCompleteAndVerified`
 - `TestMarkdownBackupBudget`
+
+</details>
+
+<details><summary>internal/server/markdown_comments_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/markdown_comments_test.go)
+
+- `TestMarkdownCommentsBindFileVersionAndSource`
 
 </details>
 
@@ -2253,7 +2720,7 @@
 
 </details>
 
-<details><summary>internal/server/message_center_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/message_center_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/message_center_test.go)
 
@@ -2263,6 +2730,7 @@
 - `TestMessageCenterFailedNetworkConfigRestoresTurnCredential`
 - `TestMessageCenterAccountNameAndAssistantPermission`
 - `TestMessageCenterDockerBridgeIsLauncherOwned`
+- `TestMessageCenterCorruptConfigIsReadableAndRepairable`
 
 </details>
 
@@ -2433,7 +2901,7 @@
 
 </details>
 
-<details><summary>internal/server/mixsoul/system.test.cjs · node · 25 个命名用例</summary>
+<details><summary>internal/server/mixsoul/system.test.cjs · node · 27 个命名用例</summary>
 
 [源码入口](../../internal/server/mixsoul/system.test.cjs)
 
@@ -2462,6 +2930,8 @@
 - `management page stays within host IPC budget and correction fetches full original text, never its snippet`
 - `optional runtime embeddings reach text/native prompts, persist vectors, and idle pulse stays zero-call`
 - `assistant dialogue is encrypted provenance evidence, never a user fact or independent emotional proof`
+- `approval status and session control remain available through dialogue and tool-result rounds`
+- `emotion management list only returns existing emotional records, paginated without mention rules`
 
 </details>
 
@@ -2522,6 +2992,28 @@
 
 </details>
 
+<details><summary>internal/server/musicxml_delivery_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/musicxml_delivery_test.go)
+
+- `TestCompressedMusicXMLDelivery`
+
+</details>
+
+<details><summary>internal/server/native_capabilities_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/server/native_capabilities_test.go)
+
+- `TestNativeGoalTodoPlanAndFeedback`
+- `TestNativeEnvironmentGuideNeedsNoPlugin`
+- `TestNativeCapabilityMigrationAndRetiredBoundaries`
+- `TestNativeWorkflowCreatesIndependentRun`
+- `TestNativeSubagentCompatibilityUsesRealRuntime`
+- `TestNativeToolSurfaceDoesNotRequirePluginBundles`
+- `TestNativeSettingsValidation`
+
+</details>
+
 <details><summary>internal/server/native_editor_readonly_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/native_editor_readonly_test.go)
@@ -2562,15 +3054,41 @@
 
 </details>
 
-<details><summary>internal/server/office_artifact_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/network_saver_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/network_saver_test.go)
+
+- `TestNetworkSaverSettingsPatchPersistsWithoutModelChanges`
+- `TestNetworkSaverSessionResponseOmitsReasoningButPreservesStoredContinuation`
+- `TestNetworkSaverRunEventsSuppressOnlyReasoning`
+- `TestNetworkSaverDoesNotChangeOpenAIRequest`
+
+</details>
+
+<details><summary>internal/server/network_usage_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/network_usage_test.go)
+
+- `TestNetworkUsageHandlerUsesInterfaceMeasurements`
+- `TestNetworkUsageStorePersistsDailyAndInterfaceTotals`
+- `TestNetworkUsageStoreDoesNotOverwriteCorruptLedger`
+- `TestNetworkUsageMonitorAccumulatesAndRebasesResetCounters`
+- `TestNetworkUsageMonitorExcludesWorkbenchHTTPBytes`
+- `TestNetworkUsageStoreSeparatesLegacyMixedTraffic`
+
+</details>
+
+<details><summary>internal/server/office_artifact_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/office_artifact_test.go)
 
 - `TestOfficeCreateAndXlsxEdit`
+- `TestOfficeCreateRejectsIgnoredContentWithoutWritingFile`
 - `TestReadFileRawBackupUsesUnderlyingMIME`
 - `TestReadFileRawStepMIME`
 - `TestOfficeXlsxReferencePermissions`
 - `TestOfficeXlsxViewSparseSecondSheet`
+- `TestOfficeXlsxViewSkipsChartSheets`
 
 </details>
 
@@ -2580,6 +3098,8 @@
 
 - `TestIssue77LegacyOfficeAdmission`
 - `TestIssue77OfficeParserMemoryLimit`
+
+环境引用：`OPENBLAS_NUM_THREADS`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -2592,6 +3112,47 @@
 
 </details>
 
+<details><summary>internal/server/office_document_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/office_document_test.go)
+
+- `TestOfficeDocumentReadEditChecksVersion`
+- `TestOfficeDocumentNativeToolDispatchAndSandbox`
+- `TestOfficeDocumentReadLargeArchiveAndPagination`
+- `TestOfficeDocumentReadChecksParsedXML`
+- `TestOfficeDocumentReadAdmissionWhileParsing`
+- `TestOfficeLegacyWorkbookReadOnly`
+
+</details>
+
+<details><summary>internal/server/office_preview_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/office_preview_test.go)
+
+- `TestOfficePreviewStreamsSnapshotAndRechecksSource`
+- `TestOfficePreviewLimitsAndCancellation`
+- `TestOfficePreviewRealRenderer`
+
+环境引用：`AIDE_OFFICE_PREVIEW_REAL`, `PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/office_retirement_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/office_retirement_test.go)
+
+- `TestRetiredOfficePluginLeavesInstalledDataAndNativeTools`
+
+</details>
+
+<details><summary>internal/server/office_runtime_test.go · go · 0 个命名用例</summary>
+
+[源码入口](../../internal/server/office_runtime_test.go)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>internal/server/openai_tts_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/openai_tts_test.go)
@@ -2599,6 +3160,28 @@
 - `TestOpenAITTSSettingsAndIsolation`
 - `TestOpenAITTSSynthesisUsesSeparateConfig`
 - `TestOpenAITTSPersistenceAndImport`
+
+</details>
+
+<details><summary>internal/server/optional_features_lean_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/optional_features_lean_test.go)
+
+- `TestLeanBuildRejectsOptionalFeatureRoutes`
+- `TestLeanBuildSkipsOptionalServices`
+- `TestLeanBuildAdvertisesMissingVoiceFeatures`
+- `TestLeanBuildRejectsAssistantRealtimeEntrypoints`
+- `TestLeanBuildRejectsSIPAndVoIPHandlers`
+- `TestLeanBuildDropsSIPCallbackTools`
+
+</details>
+
+<details><summary>internal/server/optional_features_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/optional_features_test.go)
+
+- `TestDefaultBuildRegistersOptionalFeatureRoutes`
+- `TestDefaultBuildKeepsVoiceFeaturesEnabled`
 
 </details>
 
@@ -2623,6 +3206,21 @@
 - `TestOutcomeStageSnapshotDetachedAndRejectsStalePages`
 - `TestOutcomeStagePreviewBudgetStillBindsHiddenText`
 - `TestOutcomeStagesDoNotPromoteNonChatOrSystemText`
+
+</details>
+
+<details><summary>internal/server/output_rate_test.go · go · 8 个命名用例</summary>
+
+[源码入口](../../internal/server/output_rate_test.go)
+
+- `TestOutputTokenMeterIsChunkInvariant`
+- `TestParallelCallStreamsOnlyOutputRate`
+- `TestSessionOutputRateReconcilesAllGeneratedOutput`
+- `TestSessionOutputRateCombinesConcurrentNonStreamRequests`
+- `TestSessionOutputRateFallsBackToSessionEventsAfterRunCloses`
+- `TestSessionOutputRateBatchesAndFlushes`
+- `TestProviderRequestTimingComputesTTFTAndTPOT`
+- `TestToolLoopBatchesReasoningWithoutLosingContent`
 
 </details>
 
@@ -2671,12 +3269,45 @@
 
 </details>
 
+<details><summary>internal/server/pdf_preview_test.go · go · 8 个命名用例</summary>
+
+[源码入口](../../internal/server/pdf_preview_test.go)
+
+- `TestPDFFontListPreservesMultiwordAndLongNames`
+- `TestPDFFontInspectionRequiresActualFamilyAndPreservesInput`
+- `TestPDFFontInspectionBoundsAndCancellation`
+- `TestPDFFontConfigUsesEscapedPrivateDirectory`
+- `TestPDFOriginalFontRuntime`
+- `TestPDFPreviewAuthorizationBoundsAndReadonly`
+- `TestPDFPreviewCancellationAndMalformedOutput`
+- `TestPDFPreviewSourceRevokedDuringRaster`
+
+环境引用：`AIDE_PDF_FONT_TEST_FILE`, `PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>internal/server/personality_bounds_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/personality_bounds_test.go)
 
 - `TestIssue80PersonalityAdmissionDoesNotMutateOnFailure`
 - `TestIssue80PersonalityUnicodeBoundary`
+
+</details>
+
+<details><summary>internal/server/personality_detail_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/server/personality_detail_test.go)
+
+- `TestAidePersonaDetailKeepsOriginalFormatting`
+- `TestAidePersonaDetailRejectsInvalidAndOversized`
+- `TestAidePersonaDetailEndpointSendsOnlyCurrentPrompt`
+- `TestXiaomiPersonalityDetailNoHistoryOrImplicitCalls`
+- `TestAidePersonaDetailBrowser`
+- `TestPersonalityDetailExplainsProviderFailuresWithoutEchoingResponse`
+- `TestPersonalityDetailUsesSupportedGemini38ThinkingForBothPersonas`
+
+环境引用：`AIDE_PERSONA_DETAIL_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -2726,12 +3357,31 @@
 
 </details>
 
-<details><summary>internal/server/plan_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/pinned_python_runtime_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/pinned_python_runtime_test.go)
+
+- `TestPinnedPythonRuntimeIdentity`
+
+</details>
+
+<details><summary>internal/server/pjplan_naming_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/pjplan_naming_test.go)
+
+- `TestBuildPjplanFilename`
+- `TestPjplanValidationSkippedWhenDisabled`
+- `TestRequirementsIndexIncludesPjplanNamedDocuments`
+
+</details>
+
+<details><summary>internal/server/plan_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/plan_test.go)
 
 - `TestPlanTaskLifecycleDependenciesAndExport`
 - `TestPlanMirrorsAgentStepsAndClosesOutcome`
+- `TestPlanIgnoresOrdinaryAgentPlanning`
 - `TestPlanContextCarriesOpenTasksAndApprovals`
 - `TestRecommendationAutoAppliesAfterWindow`
 - `TestStaleRecommendationIsNotApplied`
@@ -2761,7 +3411,7 @@
 
 </details>
 
-<details><summary>internal/server/plugin_daemon_test.go · go · 12 个命名用例</summary>
+<details><summary>internal/server/plugin_daemon_test.go · go · 14 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_daemon_test.go)
 
@@ -2771,12 +3421,23 @@
 - `TestDaemonEventReporting`
 - `TestNonDaemonUnchanged`
 - `TestDaemonDisabledByDefault`
+- `TestPluginAutoStartPreferenceAndPersistence`
+- `TestDaemonRestoreHonorsAutoStartPreference`
 - `TestDaemonStartOutsideGlobalLock`
 - `TestDaemonStopOutsideGlobalLock`
 - `TestDaemonConcurrentStartStopConsistency`
 - `TestDaemonConcurrentStartsShareSupervisor`
 - `TestDaemonTimeoutStopsHandlerBeforeReturning`
 - `TestDaemonTimeoutDoesNotStopReplacementGeneration`
+
+</details>
+
+<details><summary>internal/server/plugin_device_info_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/plugin_device_info_test.go)
+
+- `TestPluginDeviceInfoExistingIdentityOnly`
+- `TestPluginDeviceInfoThroughRealNodeHost`
 
 </details>
 
@@ -2847,6 +3508,15 @@
 
 </details>
 
+<details><summary>internal/server/plugin_guide_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/plugin_guide_test.go)
+
+- `TestPluginGuideInstalledDocumentationAndCapabilities`
+- `TestPluginGuideBoundsAndConfinedReadme`
+
+</details>
+
 <details><summary>internal/server/plugin_host_component_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_host_component_test.go)
@@ -2883,35 +3553,41 @@
 
 </details>
 
-<details><summary>internal/server/plugin_map_document_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/plugin_map_document_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_map_document_test.go)
 
+- `TestLegacyMapDocumentReadonlyAndVersionGuard`
 - `TestMapWorkbenchSourceArgumentScope`
 - `TestMapDocumentBindSaveVersionAndPendingDraft`
 - `TestMapDocumentReadonlyAndInvalidSelection`
 
 </details>
 
-<details><summary>internal/server/plugin_market_refresh_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/plugin_market_refresh_test.go · go · 10 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_market_refresh_test.go)
 
 - `TestPluginMarketRefreshFailureVisibleWithoutLosingCache`
 - `TestPluginMarketInvalidRefreshDisclosesValidationFailure`
+- `TestPluginMarketOversizedReadmeExplainsBytesAndRecovers`
+- `TestPluginMarketValidationDoesNotEchoInvalidIdentifier`
 - `TestPluginMarketExternalCatalogMetadata`
 - `TestPluginMarketScreenshotRepositoryBoundary`
 - `TestPluginMarketRefreshBrowserHost`
 - `TestPluginMarketChangelogHistoryBudget`
+- `TestPluginMarketGitMainRef`
+- `TestPluginMarketRateLimitedRefreshRevalidatesPinnedCatalogAndZip`
 
-环境引用：`AIDE_MARKET_BROWSER_EVIDENCE`, `AIDE_TEST_PUBLIC_MARKET_CATALOG`, `AIDE_TEST_PUBLIC_MARKET_REVISION`。缺少配置时可能跳过；必须核对运行日志。
+环境引用：`AIDE_MARKET_BROWSER_EVIDENCE`, `AIDE_TEST_PUBLIC_MARKET_CATALOG`, `AIDE_TEST_PUBLIC_MARKET_GIT_REF`, `AIDE_TEST_PUBLIC_MARKET_REVISION`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
-<details><summary>internal/server/plugin_market_source_compat_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/plugin_market_source_compat_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_market_source_compat_test.go)
 
+- `TestMarketRequiresHostCapabilityAndVersion`
 - `TestMarketSourceCompatibilityKeepsReleaseFloor`
 - `TestMarketSourceCompatibilityCatalogBrowseAndInstall`
 - `TestMarketSourceCompatibilityMetadataBounds`
@@ -2922,15 +3598,17 @@
 
 </details>
 
-<details><summary>internal/server/plugin_market_test.go · go · 8 个命名用例</summary>
+<details><summary>internal/server/plugin_market_test.go · go · 10 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_market_test.go)
 
+- `TestOfficialMarketEnvironmentProxyScope`
 - `TestPluginMarketInstallUpdateAndDownload`
 - `TestPluginMarketRejectsUnreviewedOrRevokedInstall`
 - `TestPluginMarketCatalogIntegrityAndOfflineFallback`
 - `TestPluginMarketNumericVersionCompatibility`
-- `TestPluginMarketRefreshPinsCatalogAndBoundsCache`
+- `TestPluginMarketRefreshKeepsReviewedDownloadWhenPackageUnchanged`
+- `TestPluginMarketFullCacheStillDownloadsWithoutRetainingPackage`
 - `TestPluginMarketPublishedPackages`
 - `TestPluginMarketInstalledUpgradeHonorsRevocation`
 - `TestPluginMarketTerminalWorkbenchCapability`
@@ -3000,7 +3678,7 @@
 
 </details>
 
-<details><summary>internal/server/plugin_routing_test.go · go · 10 个命名用例</summary>
+<details><summary>internal/server/plugin_routing_test.go · go · 11 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_routing_test.go)
 
@@ -3014,8 +3692,18 @@
 - `TestPluginRoutingModelRoundLoadsDiscoveredTools`
 - `TestPluginRoutingCachedSearchDuringNetworkRefresh`
 - `TestPluginRoutingBrowser`
+- `TestStarLinkDiscoveryIsSelectiveAndRespectsToolAccess`
 
 环境引用：`AIDE_PLUGIN_ROUTING_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/plugin_schema_budget_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/plugin_schema_budget_test.go)
+
+- `TestPluginSchemaBudgetUsesWholeCapabilityPacks`
+- `TestExecutionEnvironmentPluginSchemasRespectBudget`
 
 </details>
 
@@ -3097,11 +3785,14 @@
 
 </details>
 
-<details><summary>internal/server/plugin_upgrade_test.go · go · 14 个命名用例</summary>
+<details><summary>internal/server/plugin_upgrade_test.go · go · 17 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_upgrade_test.go)
 
+- `TestPluginUpgradeFileCopyIsBufferedAndBounded`
 - `TestPluginUpgradePreservesStateAndRunsNewResources`
+- `TestPluginSourceSyncChecksWithoutInstalling`
+- `TestPluginSourceSyncReusesFreshMarketCatalog`
 - `TestPluginUpgradePreservesDisabledState`
 - `TestPluginUpgradeRejectsWithoutChangingOriginal`
 - `TestPluginUpgradeWaitsAndRejectsQueuedOldCode`
@@ -3120,12 +3811,26 @@
 
 </details>
 
-<details><summary>internal/server/plugin_viewer_test.go · go · 2 个命名用例</summary>
+<details><summary>internal/server/plugin_viewer_test.go · go · 5 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_viewer_test.go)
 
 - `TestWorkbenchViewerCSPStaysScopedToHostOrigin`
 - `TestWorkbenchViewerTicketRequiresDeclaredCapability`
+- `TestTerminalViewerDetachedRouteAndRevocation`
+- `TestTerminalViewerWindowAssetMustBePackaged`
+- `TestTerminalViewerWindowBrowserFixture`
+
+环境引用：`AIDE_TERMINAL_WINDOW_BROWSER_FIXTURE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/plugin_window_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/plugin_window_test.go)
+
+- `TestPluginWorkbenchStaticWindowIsScopedAndSingleUse`
+- `TestTerminalWorkbenchWindowUsesExistingViewerAdapter`
 
 </details>
 
@@ -3168,11 +3873,12 @@
 
 </details>
 
-<details><summary>internal/server/plugin_workbench_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/plugin_workbench_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/plugin_workbench_test.go)
 
 - `TestWorkbenchReadRetryOnlyForIOErrors`
+- `TestTerminalWorkbenchDigestChecksCurrentBytesAndFilePolicy`
 - `TestPluginWorkbenchAuthSandboxAndOneUse`
 - `TestPluginWorkbenchRevocationChangeAndBound`
 - `TestPluginWorkbenchPackageAndPathValidation`
@@ -3190,11 +3896,13 @@
 
 </details>
 
-<details><summary>internal/server/plugins_bundle_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/plugins_bundle_test.go · go · 5 个命名用例</summary>
 
 [源码入口](../../internal/server/plugins_bundle_test.go)
 
 - `TestPluginBundleInstallsAndRunsPythonTool`
+- `TestPluginBundleValidatesCompletePackageAtDeclaredEntry`
+- `TestPluginBundleMissingDependencyLeavesNoPartialInstall`
 - `TestPluginBundleRejectsTraversalWithoutPartialInstall`
 - `TestPluginSettingsCanBeSavedForBundle`
 
@@ -3318,6 +4026,45 @@
 
 </details>
 
+<details><summary>internal/server/project_instructions_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/project_instructions_test.go)
+
+- `TestProjectInstructionsLayerImportsAndDedup`
+- `TestProjectInstructionsRejectCyclesTraversalAndOversize`
+- `TestProjectInstructionMissingFile`
+- `TestProjectInstructionRootSnapshotAndDirectoryInjection`
+
+</details>
+
+<details><summary>internal/server/project_knowledge_test.go · go · 10 个命名用例</summary>
+
+[源码入口](../../internal/server/project_knowledge_test.go)
+
+- `TestProjectKnowledgeMissingEvidenceNamesFieldAndPreservesStore`
+- `TestProjectKnowledgeConfirmationConflictsAndExplicitReplacement`
+- `TestProjectKnowledgeCrossSessionAndLegacyMemoryPreserved`
+- `TestProjectKnowledgeCASConcurrencyAndWorkspaceIsolation`
+- `TestProjectKnowledgeModelCanOnlyProposeWithBoundWorkspace`
+- `TestProjectKnowledgeCorruptionBoundsAndNoSilentOverwrite`
+- `TestProjectKnowledgeReturnedSnapshotCanBeUsedWithoutRefresh`
+- `TestProjectKnowledgeIsInjectedIntoNewSessionContext`
+- `TestProjectKnowledgeRemoteFailureAndLockRejectWithoutMutation`
+- `TestProjectKnowledgeToolPaginationIsBoundedAndRejectsChangedSnapshot`
+
+</details>
+
+<details><summary>internal/server/project_records_browser_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/project_records_browser_test.go)
+
+- `TestProjectRecordsBrowser`
+- `TestProjectWorkflowsBrowser`
+
+环境引用：`AIDE_PROJECT_BROWSER`, `AIDE_PROJECT_BROWSER_ADDRESS`, `AIDE_PROJECT_BROWSER_STOP`, `AIDE_PROJECT_WORKFLOWS_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>internal/server/project_reference_bounds_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/project_reference_bounds_test.go)
@@ -3327,26 +4074,132 @@
 
 </details>
 
-<details><summary>internal/server/provider_balance_test.go · go · 8 个命名用例</summary>
+<details><summary>internal/server/proposal_patch_test.go · go · 12 个命名用例</summary>
+
+[源码入口](../../internal/server/proposal_patch_test.go)
+
+- `TestContentFromReadProducesReviewedCandidate`
+- `TestProposalPatchFullyReadDiskCreatesCandidate`
+- `TestProposalPatchDiskRejectsStaleAndUnreadSources`
+- `TestProposalPatchHistoricalCandidatePreservesBaselineAndDisk`
+- `TestProposalPatchAtomicFailureAndExactUniqueness`
+- `TestProposalPatchScopeAndSavedCandidates`
+- `TestProposalPatchConcurrentCurrentCAS`
+- `TestProposalPatchUsesNormalToolPolicyAndLegacyContent`
+- `TestProposalPatchNormalApplyRetainsStaleDiskProtection`
+- `TestProposalPatchCarryUnchangedDeclinedFile`
+- `TestProposalPatchCarriesCancelledCandidateWithoutReprinting`
+- `TestProposalPatchAfterRestartRequiresMatchingRootAndBaseline`
+
+</details>
+
+<details><summary>internal/server/proposal_read_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/proposal_read_test.go)
+
+- `TestReadProposalOwnPriorDraftWithoutApplying`
+- `TestReadProposalUTF8PagingAndStaleHash`
+- `TestReadProposalScopeAndPaging`
+- `TestReadProposalReviewTimingTracksReturnedCurrentCandidates`
+- `TestReadProposalDeclineReasonBoundToReviewedGroup`
+
+</details>
+
+<details><summary>internal/server/proposal_stage_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/proposal_stage_test.go)
+
+- `TestProposalStageReturnsToReviewerWithoutApplying`
+
+</details>
+
+<details><summary>internal/server/proposal_withdraw_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/server/proposal_withdraw_test.go)
+
+- `TestProposalWithdrawalPreservesArchiveToolHistoryBaselineAndDisk`
+- `TestProposalWithdrawalRejectsScopeStaleSavedAndMalformedWithoutMutation`
+- `TestProposalWithdrawalRemainingFilesStillRequireNormalApprovalAndDiskVersion`
+- `TestProposalWithdrawalConcurrentExactHashOnlyOneSucceeds`
+- `TestProposalWithdrawalToolDispatchKeepsWritePolicy`
+- `TestProposalWithdrawalChangesExactApprovalFingerprint`
+- `TestProposalWithdrawalClosesOnlyEmptyHistoricalApprovalBatch`
+
+</details>
+
+<details><summary>internal/server/provider_balance_test.go · go · 10 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_balance_test.go)
 
 - `TestProviderBalanceNoPluginNeverRequestsNetwork`
 - `TestProviderBalanceSelectedKeyAndSanitizedAccount`
 - `TestProviderBillingCredentialsSeparateVaultAndClear`
+- `TestProviderBalanceExplainsUnmatchedBailianEndpoints`
 - `TestProviderBillingKeySnapshotSurvivesGlobalSelectionChange`
 - `TestProviderBillingIsolatedAssistantDoesNotInheritGlobalKey`
 - `TestProviderBillingManualPriceRequiresExplicitPair`
 - `TestProviderBillingCredentialsRejectLockedAndUnauthorized`
 - `TestProviderBillingCredentialsAreBoundToSelectedAPIKey`
+- `TestProviderBalanceGeminiOfficialConsoleNeverQueriesOrInventsAmount`
 
 </details>
 
-<details><summary>internal/server/provider_error_test.go · go · 1 个命名用例</summary>
+<details><summary>internal/server/provider_deepseek_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/provider_deepseek_test.go)
+
+- `TestDeepSeekChatThinkingParameters`
+- `TestDeepSeekNativeStreamToolContinuation`
+- `TestDeepSeekWorkflowPersistsAndReplaysFinalReasoning`
+
+</details>
+
+<details><summary>internal/server/provider_error_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_error_test.go)
 
 - `TestCompleteIncludesSafeProviderErrorDetail`
+- `TestMiMoUnauthorizedGuidance`
+- `TestBailianTokenPlanAuthenticationGuidance`
+
+</details>
+
+<details><summary>internal/server/provider_events_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/provider_events_test.go)
+
+- `TestOpenAIProviderEventStreamNormalizesOutput`
+- `TestRealtimeProviderEventStreamNormalizesDone`
+
+</details>
+
+<details><summary>internal/server/provider_gemini_compat_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/provider_gemini_compat_test.go)
+
+- `TestGeminiCompatibleModelDiscoveryAndTextStream`
+- `TestGeminiPresetBrowser`
+
+环境引用：`AIDE_GEMINI_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/provider_gemini_test.go · go · 12 个命名用例</summary>
+
+[源码入口](../../internal/server/provider_gemini_test.go)
+
+- `TestBuildGeminiBodyNativeMessagesToolsAndState`
+- `TestNetworkSaverGeminiOmitsThoughtSummaryWithoutLoweringReasoning`
+- `TestBuildGeminiBodyTextProfileDoesNotForceJSON`
+- `TestBuildGeminiBodyGroupsParallelToolResults`
+- `TestGeminiCompleteNormalizesNativeResponseAndUsage`
+- `TestGeminiStreamNormalizesTextReasoningParallelCallsAndState`
+- `TestGeminiListModelsUsesNativeCatalogWithRetryAndPagination`
+- `TestGeminiListModelsDoesNotRetryAuthenticationFailure`
+- `TestNormalizeModelProvidersAcceptsGeminiAndDefaultsLegacyProtocol`
+- `TestGeminiProtocolFollowsSelectedModelProvider`
+- `TestGeminiProtocolIsExplicitAndPromptBlockIsExplained`
+- `TestGeminiStreamPromptBlockIsExplained`
 
 </details>
 
@@ -3361,7 +4214,7 @@
 
 </details>
 
-<details><summary>internal/server/provider_media_generation_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/provider_media_generation_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_media_generation_test.go)
 
@@ -3370,6 +4223,7 @@
 - `TestNativeMediaCancellationAndPersistenceFailure`
 - `TestAutoMediaRouteOutputWeights`
 - `TestTTSToolsPreserveAssistantSettings`
+- `TestNativeMediaSaveFirstVideoInFreshWorkspace`
 - `TestGeneratedMediaRawMIMEAndRange`
 
 </details>
@@ -3389,10 +4243,11 @@
 
 </details>
 
-<details><summary>internal/server/provider_page_balance_test.go · go · 7 个命名用例</summary>
+<details><summary>internal/server/provider_page_balance_test.go · go · 8 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_page_balance_test.go)
 
+- `TestPageBalanceOpensOnlyPreparedSourceInSafari`
 - `TestPageBalanceConfirmationIsolationPersistenceAndExpiry`
 - `TestPageBalanceIdentityChangeAndInflightDisable`
 - `TestPageBalanceRejectsUnsafeDeclarations`
@@ -3402,6 +4257,16 @@
 - `TestPageBalanceKeyRotationInvalidatesBackgroundConsent`
 
 环境引用：`AIDE_PAGE_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/provider_platform_accounts_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/provider_platform_accounts_test.go)
+
+- `TestPlatformAccountOfficialRequestsAndResults`
+- `TestPlatformAccountRejectsUnsupportedOriginsAndBrowserOverride`
+- `TestPlatformAccountRejectsMalformedRepliesWithoutReflectingUpstream`
 
 </details>
 
@@ -3438,7 +4303,7 @@
 
 </details>
 
-<details><summary>internal/server/provider_qwen_test.go · go · 4 个命名用例</summary>
+<details><summary>internal/server/provider_qwen_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_qwen_test.go)
 
@@ -3446,6 +4311,8 @@
 - `TestQwenRealtimeTextToolBridge`
 - `TestQwenRealtimeRequiresWorkspace`
 - `TestQwenRealtimeCancellation`
+- `TestQwen4MaxThinkingWire`
+- `TestQwen4MaxHighThinkingReservesAnswerBudget`
 
 </details>
 
@@ -3458,7 +4325,17 @@
 
 </details>
 
-<details><summary>internal/server/provider_stream_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/provider_responses_tools_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/provider_responses_tools_test.go)
+
+- `TestOpenAIResponsesFullToolArgumentsWithoutDeltas`
+- `TestOpenAIResponsesRejectsIncompleteOrConflictingToolArguments`
+- `TestOpenAIResponsesMultipleCallsKeepIdentityAndOrder`
+
+</details>
+
+<details><summary>internal/server/provider_stream_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_stream_test.go)
 
@@ -3468,13 +4345,15 @@
 - `TestCompleteStreamNonSSEFallback`
 - `TestCompleteStreamHTTPError`
 - `TestCompleteStreamStopsAfterIdleTimeout`
+- `TestChatStreamWireAndOutputLimits`
 
 </details>
 
-<details><summary>internal/server/provider_support_test.go · go · 17 个命名用例</summary>
+<details><summary>internal/server/provider_support_test.go · go · 18 个命名用例</summary>
 
 [源码入口](../../internal/server/provider_support_test.go)
 
+- `TestProviderSupportBailianWorkspaceExcludesPlanEndpoint`
 - `TestProviderSupportActualPackagesEnabledDisabledRemoved`
 - `TestProviderSupportRecoversMissingRegistryMetadataFromMatchingManifest`
 - `TestProviderSupportExactHostPathAndModel`
@@ -3494,6 +4373,34 @@
 - `TestProviderSupportPluginPriorityAndManualFallback`
 
 环境引用：`AIDE_SUPPORTER_ZIP_DIR`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/python_dependencies_test.go · go · 19 个命名用例</summary>
+
+[源码入口](../../internal/server/python_dependencies_test.go)
+
+- `TestPythonDependencyToolExposed`
+- `TestModelLedDependencySelfRecoveryInstruction`
+- `TestPythonPackageSpecValidation`
+- `TestPythonDependencyTargetValidation`
+- `TestPythonLocalArchiveValidation`
+- `TestPythonVenvTargetAndVersion`
+- `TestPythonVenvCreateCommandUsesManagedRuntime`
+- `TestTaskPythonShellPrefix`
+- `TestPythonDependencyPolicyCommandDoesNotRelaxOrdinaryShell`
+- `TestPythonDependencyUploadedArchiveStaging`
+- `TestPythonDependencyFailureGuidesOfflineUpload`
+- `TestPythonDependencyEnvironmentAndScopedNetwork`
+- `TestPythonDependencyOfflineUsesExistingApproval`
+- `TestPythonDependencyAssistedReviewContext`
+- `TestPythonDependencyRejectsUnsupportedModesAndArguments`
+- `TestPythonDependencyRealOnlineInstall`
+- `TestPythonDependencyRealOnlineVenvInstall`
+- `TestPythonDependencyRealManagedVersionInstall`
+- `TestPythonDependencyRealOfflineInstall`
+
+环境引用：`AIDE_TEST_REAL_PIP`, `AIDE_TEST_REAL_UV`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -3545,13 +4452,25 @@
 
 </details>
 
+<details><summary>internal/server/reflection_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/reflection_test.go)
+
+- `TestRepeatedToolTriggersStructuredReflectionAndDivergence`
+- `TestReflectionBlocksImmediateIdenticalRetry`
+- `TestReflectionFallbackAndBudget`
+- `TestCompletionReviewIncludesFileAndValidationLedger`
+- `TestDirectActionProgressReviewInterruptsDistinctProbes`
+
+</details>
+
 <details><summary>internal/server/release_browser_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/release_browser_test.go)
 
 - `TestReleaseBrowserMatrix`
 
-环境引用：`AIDE_EVIDENCE_DIR`, `AIDE_RELEASE_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+环境引用：`AIDE_BROWSER_DEBUG_ENGINE`, `AIDE_EVIDENCE_DIR`, `AIDE_RELEASE_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -3563,18 +4482,19 @@
 
 </details>
 
-<details><summary>internal/server/release_public_dependencies_test.go · go · 0 个命名用例</summary>
+<details><summary>internal/server/release_public_dependencies_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/release_public_dependencies_test.go)
 
-- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+- `TestNativeSpeechWritesIntoFreshWorkspace`
 
 </details>
 
-<details><summary>internal/server/release_public_plugins_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/release_public_plugins_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/release_public_plugins_test.go)
 
+- `TestReleasePublicPluginEvidenceHandoff`
 - `TestReleasePublicPackageFunctions`
 - `TestMapCanvasInstalledCandidate`
 - `TestReleaseMigratedComputerControlFunction`
@@ -3689,6 +4609,19 @@
 
 </details>
 
+<details><summary>internal/server/request_snapshot_memory_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/request_snapshot_memory_test.go)
+
+- `TestRequestSnapshotBodyMemoryRoundTrip`
+- `TestRequestSnapshotCompressedImageCapacity`
+- `TestRequestSnapshotBlockSharingAndEviction`
+- `TestRequestSnapshotConcurrentBlockInterning`
+- `TestRequestSnapshotShiftedInlineImageSharing`
+- `TestRequestSnapshotSmallAndDamagedBodies`
+
+</details>
+
 <details><summary>internal/server/research_log_scope_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/research_log_scope_test.go)
@@ -3717,6 +4650,14 @@
 - `TestRetryConversationLegacyOccurrences`
 - `TestRetryConversationCompactedOriginalSnapshot`
 - `TestRetryMissingHistoryRejectsWithoutAddingTask`
+
+</details>
+
+<details><summary>internal/server/routes_voice_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/routes_voice_test.go)
+
+- `TestVoiceRoutesMatchBuildVariant`
 
 </details>
 
@@ -3757,6 +4698,15 @@
 
 </details>
 
+<details><summary>internal/server/search_fold_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/search_fold_test.go)
+
+- `TestContainsFoldMatchesToLowerSemantics`
+- `TestContainsFoldAgreesWithToLowerOnSamples`
+
+</details>
+
 <details><summary>internal/server/secret_vault_test.go · go · 10 个命名用例</summary>
 
 [源码入口](../../internal/server/secret_vault_test.go)
@@ -3771,6 +4721,18 @@
 - `TestPathValidationReject`
 - `TestFingerprint`
 - `TestTempDirCleanup`
+
+</details>
+
+<details><summary>internal/server/semantic_search_cache_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/semantic_search_cache_test.go)
+
+- `TestSemanticSearchCorpusCacheReusesUnchangedFiles`
+- `TestSemanticSearchCorpusCacheSeesEditedFile`
+- `TestSemanticSearchCorpusCacheDropsDeletedFiles`
+- `TestSemanticSearchReferenceSourceBypassesLocalCache`
+- `TestSemanticSearchCorpusCacheSpeed`
 
 </details>
 
@@ -3799,6 +4761,35 @@
 
 </details>
 
+<details><summary>internal/server/session_approval_rejection_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/session_approval_rejection_test.go)
+
+- `TestSessionRejectionModeAPIAndOverrides`
+- `TestSessionRejectionReviewerAndOperations`
+- `TestSessionRejectionDeniesStaleHumanAnswerButKeepsClarification`
+- `TestSessionRejectionExistingPendingRequiresConsent`
+
+</details>
+
+<details><summary>internal/server/session_approval_test.go · go · 11 个命名用例</summary>
+
+[源码入口](../../internal/server/session_approval_test.go)
+
+- `TestSessionApprovalModeRequiresBoundSingleUseGrant`
+- `TestSessionApprovalRejectsPasswordlessMasterAuth`
+- `TestSessionFullAutoPersistsReceiptBeforeConfirmation`
+- `TestSessionFullAutoDoesNotAffectOtherSession`
+- `TestSessionAssistedAutoDeclinesWithoutHuman`
+- `TestSessionFullAutoFilesUseNormalApplyPath`
+- `TestSessionFullAutoFilesApplyOnContinuationRun`
+- `TestApprovalAuditRestartAndTamperDetection`
+- `TestSessionFullAutoAlreadySavedProposalIsNotReapplied`
+- `TestFullAutoAnswersContinuationShellApproval`
+- `TestSessionApprovalAutoReviewFollowsMode`
+
+</details>
+
 <details><summary>internal/server/session_bucket_migration_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/session_bucket_migration_test.go)
@@ -3813,10 +4804,45 @@
 
 </details>
 
-<details><summary>internal/server/session_manage_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/session_candidate_memory_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/session_candidate_memory_test.go)
+
+- `TestSessionCandidateKeepsMetadataAndRechecksBytes`
+
+</details>
+
+<details><summary>internal/server/session_derivation_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/session_derivation_test.go)
+
+- `TestDeriveSessionCopiesContextWithoutSharingRuns`
+- `TestDeriveSubagentDepthLimitAndRunningSource`
+
+</details>
+
+<details><summary>internal/server/session_display_status_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/session_display_status_test.go)
+
+- `TestSessionDisplayStatusPrioritizesActiveRuns`
+
+</details>
+
+<details><summary>internal/server/session_list_preview_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/session_list_preview_test.go)
+
+- `TestSessionListPreviewUsesLatestUserInput`
+- `TestSessionListPreviewDoesNotExposeAssistantPrivateMessages`
+
+</details>
+
+<details><summary>internal/server/session_manage_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/session_manage_test.go)
 
+- `TestSessionListDoesNotHoldAppLockDuringResponseWrite`
 - `TestSessionPinArchiveListAndPersistence`
 - `TestSessionDeleteRemovesFileAndCancelsRun`
 - `TestExportSessions`
@@ -3825,7 +4851,7 @@
 
 </details>
 
-<details><summary>internal/server/session_model_selection_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/session_model_selection_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/session_model_selection_test.go)
 
@@ -3835,10 +4861,11 @@
 - `TestSessionModelSelectionLateConfiguration`
 - `TestSessionModelSelectionLegacyProviderRoute`
 - `TestSessionModelSelectionSteerKeepsOriginalTask`
+- `TestManualCompactionUsesSessionProviderAndPersistsReceipt`
 
 </details>
 
-<details><summary>internal/server/session_number_test.go · go · 17 个命名用例</summary>
+<details><summary>internal/server/session_number_test.go · go · 19 个命名用例</summary>
 
 [源码入口](../../internal/server/session_number_test.go)
 
@@ -3851,6 +4878,8 @@
 - `TestAssistantSessionTitleSync`
 - `TestAssistantSessionPasswordGate`
 - `TestSearchSessions`
+- `TestGlobalSearchBySessionNumber`
+- `TestGlobalSearchMetadataSkipsDeferredHistory`
 - `TestGetSessionByNumber`
 - `TestGetSessionByID`
 - `TestFollowSession`
@@ -3862,11 +4891,58 @@
 
 </details>
 
+<details><summary>internal/server/session_quotes_browser_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/session_quotes_browser_test.go)
+
+- `TestSessionQuotesBrowser`
+
+环境引用：`AIDE_SESSION_QUOTES_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>internal/server/session_running_history_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/session_running_history_test.go)
 
 - `TestSessionHistoryRunningMetadataAcrossPages`
+
+</details>
+
+<details><summary>internal/server/session_save_bench_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/session_save_bench_test.go)
+
+- `TestSyntheticSessionSize`
+
+</details>
+
+<details><summary>internal/server/session_save_format_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/session_save_format_test.go)
+
+- `TestSaveWritesCompactSingleLineSessionJSON`
+
+</details>
+
+<details><summary>internal/server/session_sync_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/session_sync_test.go)
+
+- `TestSessionRunRevisionCoversVisibleSameLengthMutations`
+- `TestSessionSyncManifestAndRunDelta`
+- `TestGetSessionSyncDeltaAndNetworkWriteOutsideLock`
+
+</details>
+
+<details><summary>internal/server/session_topic_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/session_topic_test.go)
+
+- `TestSessionTopicLocalProjection`
+- `TestSessionTopicListDetailsAndSearchShareTitle`
+- `TestSessionTopicSummarizationLifecycle`
+- `TestSessionTopicLateReplyPreservesManualOrNewerTitle`
 
 </details>
 
@@ -3888,12 +4964,14 @@
 
 </details>
 
-<details><summary>internal/server/sftp_bounds_test.go · go · 4 个命名用例</summary>
+<details><summary>internal/server/sftp_bounds_test.go · go · 6 个命名用例</summary>
 
 [源码入口](../../internal/server/sftp_bounds_test.go)
 
 - `TestIssue79SFTPReadBoundsAndBinaryControl`
-- `TestIssue79SFTPReadLimitCatchesStaleOrFalseStat`
+- `TestIssue79SFTPStreamWriteLarge`
+- `TestIssue79SFTPRawPreviewStreamsLargeRange`
+- `TestIssue79SFTPReadHandlesStaleStatWithoutTruncation`
 - `TestIssue79BatchOutputProcess`
 - `TestIssue79SFTPBatchOutputBoundedDuringCapture`
 
@@ -3943,12 +5021,22 @@
 
 </details>
 
-<details><summary>internal/server/shell_cancel_test.go · go · 2 个命名用例</summary>
+<details><summary>internal/server/shell_cancel_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/shell_cancel_test.go)
 
 - `TestExecShellCommandCancellable`
+- `TestExecShellCommandHonorsTimeoutOverride`
 - `TestExecShellCommandStillHonorsTimeout`
+
+</details>
+
+<details><summary>internal/server/shell_failure_diagnostics_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/shell_failure_diagnostics_test.go)
+
+- `TestShellFailureDWGMetadataUsesActualError`
+- `TestShellFailureDWGConverterDoesNotInventCapabilityFailure`
 
 </details>
 
@@ -3961,14 +5049,24 @@
 
 </details>
 
-<details><summary>internal/server/shell_readonly_test.go · go · 4 个命名用例</summary>
+<details><summary>internal/server/shell_readonly_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/shell_readonly_test.go)
 
-- `TestBasicReadOnlyShellClassification`
-- `TestReadOnlyShellCommandLengthBoundsWithoutCommandCountCap`
 - `TestBasicReadOnlyShellExecutesWithoutReviewer`
 - `TestGitRepositoryHelpersRequireApproval`
+- `TestPostApplyReadOnlyDoesNotGrantWritesWithoutFullAuto`
+
+</details>
+
+<details><summary>internal/server/shell_resources_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/shell_resources_test.go)
+
+- `TestShellMemoryBudgetValidation`
+- `TestShellTimeoutValidation`
+- `TestRunShellToolAdvertisesRaisedMemoryBudget`
+- `TestShellMemoryFailureReturnsRepairGuidance`
 
 </details>
 
@@ -3978,11 +5076,11 @@
 
 - `TestSkillLibrarySearchCachePrepareConfirmReadAndLocks`
 - `TestSkillLibraryRolesReadonlyDisabledAndCancellation`
-- `TestSkillLibraryProposalRevocationTamperAndPluginChange`
+- `TestSkillLibraryProposalRevocationAndTamper`
 - `TestSkillLibraryRejectsUntrustedDownloadsAndVirtualTraversal`
 - `TestSkillMetadataAndRanking`
 - `TestSkillLibraryLivePublicCatalog`
-- `TestSkillLibraryBundleImportAndNativeOwner`
+- `TestSkillLibraryNativeRegistrationAndRetiredPlugin`
 - `TestSkillLibraryCancelsInflightAndRechecksGeneration`
 
 环境引用：`AIDE_TEST_LIVE_SKILLS`。缺少配置时可能跳过；必须核对运行日志。
@@ -4246,6 +5344,37 @@
 
 </details>
 
+<details><summary>internal/server/starmap_assets_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/starmap_assets_test.go)
+
+- `TestStarMapAssetListMatchesDisk`
+- `TestStarMapAssetsStayOutOfCoreTree`
+- `TestStarMapRoutesServeFromOptionalTree`
+
+</details>
+
+<details><summary>internal/server/startup_sessions_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/startup_sessions_test.go)
+
+- `TestStartupSessionCacheRechecksCurrentBytesAndTypedFields`
+- `TestStartupUnchangedSessionPreservesBytesAndModificationTime`
+- `TestStartupInterruptedSessionRecoveryIsStillPersisted`
+- `TestStartupCacheReleasedAtFirstReadyHealth`
+- `TestLoadStartupSessionsBatchesPreserveOrderAndReuse`
+
+</details>
+
+<details><summary>internal/server/static_assets_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/static_assets_test.go)
+
+- `TestStaticAssetServerGzipNegotiationAndValidators`
+- `TestStaticAcceptsGzip`
+
+</details>
+
 <details><summary>internal/server/static_audit_benchmark_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/static_audit_benchmark_test.go)
@@ -4282,9 +5411,31 @@
 
 - `TestStepLargeStreamingAndRange`
 - `TestStepStreamingSourceAndIdentity`
-- `TestStepStreamingLimitsAndPathSafety`
+- `TestStepStreamingPathSafety`
 - `TestStepRemoteConcurrencyBound`
 - `TestStepNamedPipeRejectedBeforeOpen`
+
+</details>
+
+<details><summary>internal/server/storage_usage_browser_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/storage_usage_browser_test.go)
+
+- `TestStorageUsageBrowser`
+
+环境引用：`AIDE_STORAGE_USAGE_BROWSER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/storage_usage_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/storage_usage_test.go)
+
+- `TestScanStorageUsageGroupsDataAndSkipsSymlinks`
+- `TestStorageUsageStartIsAuthenticatedAndSameOrigin`
+- `TestStorageUsageHandlerSnapshotsPersistAndReadNeverScans`
+- `TestStorageUsageProgressAndFailureKeepSnapshot`
+- `TestStorageUsageHandlerExcludesSSHWorkspaceAndScopesSnapshot`
 
 </details>
 
@@ -4315,6 +5466,18 @@
 
 </details>
 
+<details><summary>internal/server/stream_coalescer_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/stream_coalescer_test.go)
+
+- `TestStreamDeltaCoalescerPreservesContentAndOrder`
+- `TestStreamDeltaCoalescerTimerFlushesWithoutAnotherChunk`
+- `TestStreamDeltaCoalescerFirstChunkIsImmediate`
+- `TestLowTrafficCoalescerPreservesTextWithFewerEvents`
+- `TestNetworkSaverCoalescerSuppressesReasoningOnly`
+
+</details>
+
 <details><summary>internal/server/stream_events_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/stream_events_test.go)
@@ -4326,6 +5489,17 @@
 - `TestStreamHubCloseIsTerminal`
 - `TestCompleteStreamRetryWithoutStreamOptions`
 - `TestCompleteStreamCancelMidStream`
+
+</details>
+
+<details><summary>internal/server/stream_throughput_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/stream_throughput_test.go)
+
+- `TestRunEventsHighThroughputCoalescingPreservesText`
+- `TestStreamThroughputProfile`
+
+环境引用：`AIDE_STREAM_PROFILE`, `AIDE_STREAM_PROFILE_LABEL`, `AIDE_STREAM_PROFILE_OUT`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -4382,11 +5556,12 @@
 
 </details>
 
-<details><summary>internal/server/task_release_receipts_test.go · go · 1 个命名用例</summary>
+<details><summary>internal/server/task_release_receipts_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/task_release_receipts_test.go)
 
 - `TestOutcomeReleaseAcceptsItsReadSnapshot`
+- `TestOutcomeReleaseAcceptsLargerValidJSONEnvelope`
 
 </details>
 
@@ -4398,6 +5573,15 @@
 - `TestTaskRunBudgetNestedPauseWaitsForEveryResume`
 - `TestTaskRunBudgetParentCancellationSurvivesPause`
 - `TestAwaitUserAnswerPausesTaskRunBudget`
+
+</details>
+
+<details><summary>internal/server/task_spec_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/task_spec_test.go)
+
+- `TestTaskSpecFreezesProjectAndSubagentExecution`
+- `TestTaskNetworkPolicyDefaultsAndExplicitEnable`
 
 </details>
 
@@ -4416,6 +5600,15 @@
 
 - `TestIssue82StaleRemoteTaskCannotDispatchOrApprove`
 - `TestIssue82MatchingRemoteTaskSkillAndApproval`
+
+</details>
+
+<details><summary>internal/server/terminal_output_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/terminal_output_test.go)
+
+- `TestTerminalOutputStreamScopeAndCancellation`
+- `TestTerminalOutputRejectsUnrelatedOrInvalidFrames`
 
 </details>
 
@@ -4440,6 +5633,18 @@
 
 </details>
 
+<details><summary>internal/server/terminal_state_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/terminal_state_test.go)
+
+- `TestTerminalStateRealDaemonRestartAcrossMappings`
+- `TestTerminalStateSurvivesRebuildAndLocalMappingChanges`
+- `TestTerminalStateWorkspaceAndRemoteAccountIsolation`
+- `TestTerminalStateConcurrentFirstAccessKeepsOneDirectory`
+- `TestTerminalStateRejectsUnsafeLocatorAndLegacyDirectory`
+
+</details>
+
 <details><summary>internal/server/terminal_workbench_test.go · go · 1 个命名用例</summary>
 
 [源码入口](../../internal/server/terminal_workbench_test.go)
@@ -4447,6 +5652,16 @@
 - `TestTerminalWorkbenchBundleInstallsStartsAndRetainsLegacyTools`
 
 环境引用：`AIDE_TERMINAL_BUNDLE_PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/testenv_test.go · go · 0 个命名用例</summary>
+
+[源码入口](../../internal/server/testenv_test.go)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_OFFICE_SCRIPTS`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -4472,6 +5687,15 @@
 
 </details>
 
+<details><summary>internal/server/tool_call_breaker_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/tool_call_breaker_test.go)
+
+- `TestInvalidToolCallReasonClassifiesProtocolFailures`
+- `TestDeclaredToolNamesReadsProviderShape`
+
+</details>
+
 <details><summary>internal/server/tool_calls_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/tool_calls_test.go)
@@ -4486,7 +5710,16 @@
 
 </details>
 
-<details><summary>internal/server/tools_test.go · go · 8 个命名用例</summary>
+<details><summary>internal/server/tool_notice_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/tool_notice_test.go)
+
+- `TestToolNoticeUsesOnlyUnquotedTrailingWorkbenchLabel`
+- `TestToolLoopRepairsUnissuedToolNotice`
+
+</details>
+
+<details><summary>internal/server/tools_test.go · go · 9 个命名用例</summary>
 
 [源码入口](../../internal/server/tools_test.go)
 
@@ -4495,6 +5728,7 @@
 - `TestPluginToolExecution`
 - `TestToolLoopWriteUnattachedRejected`
 - `TestTokenStats`
+- `TestTokenStatsPersistsStreamingLatencyWithoutInventingNonStreamingValues`
 - `TestSearchAndCompaction`
 - `TestShellBlocked`
 - `TestReadOnlyAllowed`
@@ -4536,6 +5770,26 @@
 
 </details>
 
+<details><summary>internal/server/transfer_rename_fallback_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/transfer_rename_fallback_test.go)
+
+- `TestTransferRenameExclusiveFallbackPublishesFile`
+- `TestTransferRenameExclusiveFallbackNeverReplacesTarget`
+- `TestTransferRenameExclusiveFallbackPublishesDirectory`
+
+</details>
+
+<details><summary>internal/server/transfer_rename_linux_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/server/transfer_rename_linux_test.go)
+
+- `TestTransferRenameNoReplaceUnsupported`
+- `TestTransferRenameExclusiveResultFallsBackFromInvalidArgument`
+- `TestTransferRenameExclusiveResultDoesNotMaskConflict`
+
+</details>
+
 <details><summary>internal/server/transfer_sftp_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/transfer_sftp_test.go)
@@ -4544,6 +5798,14 @@
 - `TestLargeTransferSFTPRandomAccessAndResume`
 
 环境引用：`AIDE_SFTP_WRITE_ENTERED`, `AIDE_SFTP_WRITE_LOG`, `AIDE_SFTP_WRITE_RELEASE`, `AIDE_TRANSFER_SFTP_HELPER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/transfer_space_unix_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/transfer_space_unix_test.go)
+
+- `TestAvailableBytesUsesFilesystemFragmentSize`
 
 </details>
 
@@ -4609,6 +5871,15 @@
 
 </details>
 
+<details><summary>internal/server/tts/encoding_range_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/tts/encoding_range_test.go)
+
+- `TestClientFrameLengthEncoding`
+- `TestRealtimeWAVLengthRange`
+
+</details>
+
 <details><summary>internal/server/tts/openai_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/tts/openai_test.go)
@@ -4633,13 +5904,14 @@
 
 </details>
 
-<details><summary>internal/server/tts/qwen_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/tts/qwen_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/tts/qwen_test.go)
 
 - `TestQwenNativeAPI`
 - `TestQwenRejectsUnsafeAudio`
 - `TestQwenErrorsAndCancel`
+- `TestQwenExplicitChineseLanguage`
 
 </details>
 
@@ -4654,6 +5926,19 @@
 - `TestChainSynthAutoSkipsNoModelSherpa`
 
 环境引用：`SHERPA_TTS_DIR`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/server/turn_undo_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/server/turn_undo_test.go)
+
+- `TestTurnUndoUsesSnapshotsRecordedByRealApplyRoute`
+- `TestTurnUndoRestoresExistingAndCreatedFiles`
+- `TestTurnUndoConflictDoesNotWriteAnyFile`
+- `TestTurnUndoRejectsDifferentWorkspace`
+- `TestCompositeCommandSegmentsAndConservativeBoundaries`
+- `TestExtendedLifecycleHooksAndPermissionBlock`
 
 </details>
 
@@ -4681,6 +5966,16 @@
 - `TestUploadUpdatePackageAcceptsExtractedFolder`
 - `TestUploadUpdatePackageAcceptsZip`
 - `TestUploadUpdatePackageAcceptsFullRuntimeZip`
+
+</details>
+
+<details><summary>internal/server/usability_browser_fixture_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/usability_browser_fixture_test.go)
+
+- `TestUsabilityBrowserFixture`
+
+环境引用：`AIDE_COMMON_WORKFLOW_FIXTURE`, `AIDE_USABILITY_ADDRESS`, `AIDE_USABILITY_FIXTURE`, `AIDE_USABILITY_PACKAGES`, `AIDE_USABILITY_STOP`, `AIDE_USABILITY_TLS_ADDRESS`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -4717,7 +6012,7 @@
 [源码入口](../../internal/server/voice_fallback_gate_test.go)
 
 - `TestIssue106LockedAssistantCannotUseUnconfiguredVoiceFallback`
-- `TestIssue106UnlockedAssistantKeepsNoModelFallback`
+- `TestIssue106UnlockedAssistantMissingModelCannotSend`
 
 </details>
 
@@ -4762,15 +6057,19 @@
 
 </details>
 
-<details><summary>internal/server/voice_model_bindings_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/voice_model_bindings_test.go · go · 9 个命名用例</summary>
 
 [源码入口](../../internal/server/voice_model_bindings_test.go)
 
 - `TestVoiceModelBindingsIsolationAndPersistence`
+- `TestVoiceModelBindingUsesSelectedProviderKeyAndKeepsMiMoSeparate`
 - `TestVoiceModelBindingsSynthesisUsesVault`
 - `TestVoiceModelBindingsQwenProtocols`
 - `TestVoiceModelBindingsUnavailableKey`
 - `TestSettingsAutoSavePermissionsPersistence`
+- `TestVoiceProviderCatalogAndSharedBinding`
+- `TestVoiceProviderRoutesMiMoTokenPlan`
+- `TestVoiceProviderExcludesRealtimeTaskModels`
 
 </details>
 
@@ -4855,6 +6154,23 @@
 
 </details>
 
+<details><summary>internal/server/voip_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/voip_test.go)
+
+- `TestVoIPRoutesRequireConsentAndReleaseOnLock`
+- `TestVoIPSettingsDoNotExposeHostThroughLAN`
+
+</details>
+
+<details><summary>internal/server/web_assets_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/web_assets_test.go)
+
+- `TestEmbeddedWebAssetsMatchRuntimeInventory`
+
+</details>
+
 <details><summary>internal/server/web_research_test.go · go · 5 个命名用例</summary>
 
 [源码入口](../../internal/server/web_research_test.go)
@@ -4878,11 +6194,12 @@
 
 </details>
 
-<details><summary>internal/server/workbench_background_test.go · go · 1 个命名用例</summary>
+<details><summary>internal/server/workbench_background_test.go · go · 2 个命名用例</summary>
 
 [源码入口](../../internal/server/workbench_background_test.go)
 
 - `TestWorkbenchBackgroundAssetPolicy`
+- `TestStarMapBackdropOnlyAllowsSameOriginFrame`
 
 </details>
 
@@ -4907,13 +6224,19 @@
 
 </details>
 
-<details><summary>internal/server/workflow_budget_test.go · go · 3 个命名用例</summary>
+<details><summary>internal/server/workflow_budget_test.go · go · 9 个命名用例</summary>
 
 [源码入口](../../internal/server/workflow_budget_test.go)
 
 - `TestToolLoopAllowsMoreThan24Calls`
 - `TestToolLoopStopsIdenticalRemoteProbesWithExplanation`
+- `TestRepeatedReadResumeRetainsWorkspaceBaseline`
 - `TestToolCallBudgetFollowsConfiguredRounds`
+- `TestToolRoundLimitAllowsTenThousand`
+- `TestExecutionPolicyHandlersUseHTTP200`
+- `TestToolRoundLimitGuidanceMatchesSettings`
+- `TestEmptyWorkerCollectionsCountConsecutivePolls`
+- `TestRepeatedReadPausePreservesAcceptedSteerForResume`
 
 </details>
 
@@ -4928,7 +6251,19 @@
 
 </details>
 
-<details><summary>internal/server/workflow_parallel_read_test.go · go · 5 个命名用例</summary>
+<details><summary>internal/server/workflow_compaction_trigger_test.go · go · 5 个命名用例</summary>
+
+[源码入口](../../internal/server/workflow_compaction_trigger_test.go)
+
+- `TestCompactionTriggerDecision`
+- `TestCompactionBudgetLeavesSmallSessionsAlone`
+- `TestAutoCompactionFiresBeforeWindowIsExhausted`
+- `TestAutoCompactionMergesTriggersWithinOneRun`
+- `TestAutoCompactionBacksOffOnlyAfterRealFailure`
+
+</details>
+
+<details><summary>internal/server/workflow_parallel_read_test.go · go · 11 个命名用例</summary>
 
 [源码入口](../../internal/server/workflow_parallel_read_test.go)
 
@@ -4936,11 +6271,17 @@
 - `TestSemanticSearchBatchCacheLoadsCorpusOnceConcurrently`
 - `TestExecuteIndexedToolBatchRunsConcurrentlyAndKeepsCallOrder`
 - `TestToolLoopParallelReadBatchKeepsResultAndAuditOrder`
+- `TestToolExecutionProfileTableDrivesReadOnlyClassification`
+- `TestToolExecutionProfileParallelLimits`
+- `TestToolBatchSemaphoresUsePerToolLimits`
+- `TestExecuteIndexedToolResultBatchEnforcesPerToolCapAndKeepsOrder`
+- `TestExecuteIndexedToolResultBatchKeepsOrderAcrossToolCaps`
+- `TestRemoteWorkspaceReadsStaySerialInBatch`
 - `TestToolLoopBatchesLocalSemanticSearches`
 
 </details>
 
-<details><summary>internal/server/workflow_pause_test.go · go · 6 个命名用例</summary>
+<details><summary>internal/server/workflow_pause_test.go · go · 7 个命名用例</summary>
 
 [源码入口](../../internal/server/workflow_pause_test.go)
 
@@ -4950,6 +6291,7 @@
 - `TestPauseEndpointCancelsRunAndPersistsRequest`
 - `TestPauseEndpointDoesNotBlockOtherSessions`
 - `TestPauseSessionIsolationLiveRuns`
+- `TestRuntimeShutdownRetainsPendingApprovalCheckpoint`
 
 </details>
 
@@ -4961,12 +6303,22 @@
 
 </details>
 
-<details><summary>internal/server/workflow_search_test.go · go · 2 个命名用例</summary>
+<details><summary>internal/server/workflow_search_test.go · go · 4 个命名用例</summary>
 
 [源码入口](../../internal/server/workflow_search_test.go)
 
 - `TestSearchTextStaysInsideCapturedWorkspace`
 - `TestTaskMemoryRejectsDifferentWorkspace`
+- `TestSearchTextCoversSourceAndConfigFiles`
+- `TestSearchTextRejectsNonTextFileTarget`
+
+</details>
+
+<details><summary>internal/server/workflow_search_unix_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/workflow_search_unix_test.go)
+
+- `TestSearchTextSkipsUnreadableFiles`
 
 </details>
 
@@ -4985,6 +6337,23 @@
 
 - `TestTaskExecutionBudgetDefaults`
 - `TestTaskResumeRefreshesOnlyModeBudget`
+
+</details>
+
+<details><summary>internal/server/workspace_diagram_test.go · go · 1 个命名用例</summary>
+
+[源码入口](../../internal/server/workspace_diagram_test.go)
+
+- `TestNormalizeWorkspaceDiagram`
+
+</details>
+
+<details><summary>internal/server/workspace_diff_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/server/workspace_diff_test.go)
+
+- `TestWorkspaceDiffIncludesHeadAndUntrackedFiles`
+- `TestWorkspaceDiffSupportsLinkedWorktreeGitDir`
 
 </details>
 
@@ -5030,16 +6399,129 @@
 
 </details>
 
-<details><summary>internal/server/xiaomi_model_selection_test.go · go · 2 个命名用例</summary>
+<details><summary>internal/server/workspace_trust_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/server/workspace_trust_test.go)
+
+- `TestWorkspaceTrustGatesOnlyProjectAllow`
+- `TestWorkspaceTrustPersistsAndChangesWithRemoteIdentity`
+- `TestWorkspaceTrustStoreRejectsInvalidState`
+- `TestWorkspaceTrustAPIReportsStableIdentity`
+
+</details>
+
+<details><summary>internal/server/xiaomi_model_selection_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../internal/server/xiaomi_model_selection_test.go)
 
 - `TestXiaomiConfiguredModelSelection`
 - `TestXiaomiModelSourceCompatibility`
+- `TestXiaomiLegacyAssistantASRUsesExistingChatModel`
 
 </details>
 
-<details><summary>scripts/account-balance-pool.test.cjs · node · 14 个命名用例</summary>
+<details><summary>internal/shellcmd/shellcmd_test.go · go · 4 个命名用例</summary>
+
+[源码入口](../../internal/shellcmd/shellcmd_test.go)
+
+- `TestBasicReadOnlyShellClassification`
+- `TestReadOnlyShellCommandLengthBoundsWithoutCommandCountCap`
+- `TestPostApplyReadOnlyDiscoveryWithStderrDiscard`
+- `TestLegacyReadOnlyAllowlistStaysConservative`
+
+</details>
+
+<details><summary>internal/voip/g711_range_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/voip/g711_range_test.go)
+
+- `TestG711FullPCMRange`
+- `TestG711EndpointCodewords`
+
+</details>
+
+<details><summary>internal/voip/phone_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/voip/phone_test.go)
+
+- `TestG711RoundTrip`
+- `TestBaresipDirectCall`
+
+环境引用：`AIDE_TEST_BARESIP`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>internal/workspacefs/local_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/workspacefs/local_test.go)
+
+- `TestReadText`
+- `TestReadTextRejections`
+- `TestReadTextWithOpenerSeam`
+- `TestStatAndExists`
+- `TestListFiltersAndOrdering`
+- `TestListNestedAndMissing`
+- `TestFSReaderParity`
+
+</details>
+
+<details><summary>internal/workspacefs/paths_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/workspacefs/paths_test.go)
+
+- `TestCleanRel`
+- `TestJoinWithin`
+- `TestJoinWithinContextRoot`
+
+</details>
+
+<details><summary>internal/workspacefs/resolve_test.go · go · 6 个命名用例</summary>
+
+[源码入口](../../internal/workspacefs/resolve_test.go)
+
+- `TestResolveContainerPathEmpty`
+- `TestResolveContainerPathVirtualRoots`
+- `TestResolveContainerPathRejectsEscapes`
+- `TestResolveContainerPathRelative`
+- `TestResolveContainerPathHostPaths`
+- `TestResolveContainerPathWindowsDrives`
+
+</details>
+
+<details><summary>internal/workspacefs/roots_test.go · go · 2 个命名用例</summary>
+
+[源码入口](../../internal/workspacefs/roots_test.go)
+
+- `TestParseKind`
+- `TestIsRemote`
+
+</details>
+
+<details><summary>internal/workspacefs/text_test.go · go · 3 个命名用例</summary>
+
+[源码入口](../../internal/workspacefs/text_test.go)
+
+- `TestValidateTextContent`
+- `TestNormalizeJSONEncoding`
+- `TestValidateTextFileContent`
+
+</details>
+
+<details><summary>internal/workspacefs/write_test.go · go · 7 个命名用例</summary>
+
+[源码入口](../../internal/workspacefs/write_test.go)
+
+- `TestHash`
+- `TestWriteTextCreatesParentsAndOverwrites`
+- `TestWriteTextLeavesNoTempFile`
+- `TestWriteTextRejectsUnsafePath`
+- `TestCheckVersion`
+- `TestCheckReadVersion`
+- `TestWriteThenReadRoundTrip`
+
+</details>
+
+<details><summary>scripts/account-balance-pool.test.cjs · node · 22 个命名用例</summary>
 
 [源码入口](../../scripts/account-balance-pool.test.cjs)
 
@@ -5047,6 +6529,8 @@
 - `alarm boundary, negative balances, scale clamping and persisted preference validation`
 - `website preview stays separate until explicit per-key confirmation and paused data is unavailable`
 - `website association opens only the declared source and performs no model call`
+- `a failed website launch allows manual navigation only to the prepared source`
+- `the installed Bailian supporter distinguishes address and plan support from missing plugins`
 - `all keys have separate cards and alarms; failures retain stale data without reflecting errors`
 - `RAM remains per-key and secrets are cleared before save; successful account stays editable`
 - `refresh concurrency is bounded; hidden or detached pool stops requests and aborts`
@@ -5057,6 +6541,12 @@
 - `pricing-only and unavailable quota are distinct and unknown never becomes zero`
 - `expired quota response cannot populate a current card`
 - `website help is collapsed by default, remembers expansion across refresh, and explains a closed source`
+- `MiMo plan credits and Kimi balance details remain distinct`
+- `Gemini shows the official Billing link, not a zero amount or an untrusted redirect`
+- `Linux OpenAI balance opens official billing and does not expose stale bridge results`
+- `Linux does not present an unrelated or credentialed website as OpenAI billing`
+- `Windows Edge/WebView2 and browsers without client hints offer the official link without Safari actions`
+- `macOS retains native Safari OpenAI association for the same official billing page`
 
 </details>
 
@@ -5108,9 +6598,25 @@
 
 </details>
 
+<details><summary>scripts/assistant-model-status.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/assistant-model-status.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/assistant-realtime.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/assistant-realtime.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/assisted-approval-display.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/assisted-approval-display.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -5140,6 +6646,15 @@
 
 </details>
 
+<details><summary>scripts/benchmarks/test-prepare-workspace-drill.py · python · 2 个命名用例</summary>
+
+[源码入口](../../scripts/benchmarks/test-prepare-workspace-drill.py)
+
+- `test_repeatable_corpus_and_sentinels`
+- `test_existing_root_and_bad_parameters_are_not_written`
+
+</details>
+
 <details><summary>scripts/benchmarks/test-stage-timing-analysis.py · python · 3 个命名用例</summary>
 
 [源码入口](../../scripts/benchmarks/test-stage-timing-analysis.py)
@@ -5147,6 +6662,17 @@
 - `test_nested_and_parallel_spans_do_not_double_count`
 - `test_compaction_outer_span_includes_api_once`
 - `test_nanosecond_time_and_worker_union`
+
+</details>
+
+<details><summary>scripts/benchmarks/test-starlink-retrieval.cjs · node · 2 个命名用例</summary>
+
+[源码入口](../../scripts/benchmarks/test-starlink-retrieval.cjs)
+
+- `evidence oracle rejects a correct filename with the wrong line, omissions and extra hits`
+- `released StarLink search plus rg fallback and direct-file control`
+
+环境引用：`AIDE_TEST_STARLINK_PACKAGE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5158,6 +6684,16 @@
 
 </details>
 
+<details><summary>scripts/browser-active-usage.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-active-usage.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_PLAYWRIGHT_MODULE`, `CHROMIUM_PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-assistant-call-review.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-assistant-call-review.cjs)
@@ -5165,6 +6701,16 @@
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 环境引用：`AIDE_CHROMIUM_EXECUTABLE`, `AIDE_COMPONENT_EVIDENCE_DIR`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-assistant-memory.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-assistant-memory.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5208,11 +6754,31 @@
 
 </details>
 
+<details><summary>scripts/browser-context-rings.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-context-rings.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`CHROMIUM_PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-control-check.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-control-check.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/browser-conversation-insights.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-conversation-insights.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5266,6 +6832,26 @@
 
 </details>
 
+<details><summary>scripts/browser-gemini-model-picker.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-gemini-model-picker.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_TEST_TOKEN`, `AIDE_TEST_URL`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-grouped-file-audit.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-grouped-file-audit.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-highlight-grammar-review.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-highlight-grammar-review.cjs)
@@ -5286,6 +6872,16 @@
 
 </details>
 
+<details><summary>scripts/browser-history-inline-diff.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-history-inline-diff.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_COMPONENT_EVIDENCE_DIR`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-html2canvas-scans.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-html2canvas-scans.cjs)
@@ -5296,6 +6892,16 @@
 
 </details>
 
+<details><summary>scripts/browser-kv-cache-settings.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-kv-cache-settings.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_COMPONENT_EVIDENCE_DIR`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-large-transfers.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-large-transfers.cjs)
@@ -5303,6 +6909,16 @@
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 环境引用：`AIDE_EVIDENCE_DIR`, `AIDE_TEST_DATA`, `AIDE_TEST_URL`, `AIDE_TRANSFER_INPUT`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-local-mcp.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-local-mcp.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`CHROMIUM_EXECUTABLE`, `PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5634,6 +7250,16 @@
 
 </details>
 
+<details><summary>scripts/browser-persona-detail.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-persona-detail.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_PLAYWRIGHT_MODULE`, `CHROMIUM_PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-plugin-context-menu.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-plugin-context-menu.cjs)
@@ -5684,6 +7310,36 @@
 
 </details>
 
+<details><summary>scripts/browser-project-records.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-project-records.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_EVIDENCE_DIR`, `AIDE_TEST_TOKEN`, `AIDE_TEST_URL`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-project-workflows.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-project-workflows.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_EVIDENCE_DIR`, `AIDE_TEST_TOKEN`, `AIDE_TEST_URL`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-reference-conversation-links.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-reference-conversation-links.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`, `AIDE_REFERENCE_TEST_BINARY`, `PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-release-matrix.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-release-matrix.cjs)
@@ -5691,6 +7347,16 @@
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 环境引用：`AIDE_BROWSER_DEBUG_ENGINE`, `AIDE_EVIDENCE_DIR`, `AIDE_TEST_COMMIT`, `AIDE_TEST_TOKEN`, `AIDE_TEST_URL`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-reminder-calendar-attachments.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-reminder-calendar-attachments.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5714,6 +7380,16 @@
 
 </details>
 
+<details><summary>scripts/browser-session-quotes.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-session-quotes.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`, `AIDE_TEST_TOKEN`, `AIDE_TEST_URL`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-settings-autosave.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-settings-autosave.cjs)
@@ -5724,6 +7400,16 @@
 
 </details>
 
+<details><summary>scripts/browser-starmap-backdrop-empty.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-starmap-backdrop-empty.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_BACKDROP_BUSY_DOCUMENTS`, `AIDE_BACKDROP_DETACHED`, `AIDE_BACKDROP_FIXTURE_JS`, `AIDE_CHROMIUM_EXECUTABLE`, `AIDE_PLAYWRIGHT_MODULE`, `AIDE_STARMAP_FIXTURE_JS`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/browser-starmap-identity-race.cjs · browser · 0 个命名用例</summary>
 
 [源码入口](../../scripts/browser-starmap-identity-race.cjs)
@@ -5731,6 +7417,56 @@
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 环境引用：`AIDE_COMPONENT_EVIDENCE_DIR`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-starmap-language.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-starmap-language.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-starmap-reference-cards.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-starmap-reference-cards.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-startup-progress.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-startup-progress.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-storage-snapshot.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-storage-snapshot.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_PLAYWRIGHT_MODULE`, `CHROMIUM_PATH`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-task-system-receipt.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-task-system-receipt.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM_PATH`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5777,6 +7513,36 @@
 [源码入口](../../scripts/browser-url-policy.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/browser-usability-audit.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-usability-audit.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_EVIDENCE_DIR`, `AIDE_TEST_TOKEN`, `AIDE_TEST_URL`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-workbench-stability.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-workbench-stability.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`CHROMIUM_EXECUTABLE`, `PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/browser-workspace-diagram-links.cjs · browser · 0 个命名用例</summary>
+
+[源码入口](../../scripts/browser-workspace-diagram-links.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_CHROMIUM`, `AIDE_COMPONENT_EVIDENCE_DIR`, `AIDE_PLAYWRIGHT_MODULE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -5829,29 +7595,41 @@
 
 </details>
 
-<details><summary>scripts/ci/test_ci_policy.py · python · 5 个命名用例</summary>
+<details><summary>scripts/ci/test_ci_policy.py · python · 7 个命名用例</summary>
 
 [源码入口](../../scripts/ci/test_ci_policy.py)
 
 - `test_daily_keeps_gate_without_heavy_builds`
+- `test_typescript_dependencies_and_generated_assets_are_release_gates`
 - `test_delivery_is_explicit_and_every_gate_is_required`
+- `test_rc6_rehearsal_verifies_assets_without_release_access`
 - `test_release_browser_has_real_entrypoint_and_receipt_gate`
 - `test_host_plan_retains_both_powershells_and_temporary_bridge`
 - `test_host_go_requires_actual_assertions_not_only_package_or_skips`
 
+环境引用：`AIDE_BROWSER_DEBUG_ENGINE`。缺少配置时可能跳过；必须核对运行日志。
+
 </details>
 
-<details><summary>scripts/ci/test_delivery_gate.py · python · 13 个命名用例</summary>
+<details><summary>scripts/ci/test_delivery_gate.py · python · 21 个命名用例</summary>
 
 [源码入口](../../scripts/ci/test_delivery_gate.py)
 
+- `test_backlog_accepts_only_empty_issue_and_pull_pages`
+- `test_backlog_blocks_draft_prs_and_open_issues_without_double_counting`
+- `test_rc3_official_scope_is_bounded_and_expiring`
+- `test_rc3_backlog_retains_open_items_but_blocks_unlisted_items`
+- `test_backlog_rejects_malformed_api_payload`
 - `test_branch_candidate_is_read_only_and_cannot_publish`
+- `test_rc6_full_rehearsal_checks_current_release_inputs_but_cannot_publish`
 - `test_both_architectures_required_and_digest_tampering_rejected`
 - `test_crossed_or_incomplete_candidate_fails_closed`
 - `test_runtime_and_reimport_require_actual_xauth_smoke`
 - `test_sdk_is_required_and_tampering_rejected`
 - `test_malicious_release_ref_rejected_before_remote_operations`
 - `test_remote_draft_uses_id_and_rejects_wrong_identity_or_digest`
+- `test_market_gate_rejects_changed_head`
+- `test_tagged_source_stops_before_exporting_outputs_when_market_is_stale`
 - `test_weekly_cadence_counts_rcs_ignores_drafts_and_has_exact_boundary`
 - `test_one_off_cadence_exception_requires_a_manual_dispatch_and_a_reason`
 - `test_cadence_exception_cannot_be_supplied_for_candidate_only`
@@ -5869,14 +7647,16 @@
 
 </details>
 
-<details><summary>scripts/ci/test_public_plugins.py · python · 4 个命名用例</summary>
+<details><summary>scripts/ci/test_public_plugins.py · python · 6 个命名用例</summary>
 
 [源码入口](../../scripts/ci/test_public_plugins.py)
 
+- `test_docker_build_stage_can_import_release_evidence_runner`
 - `test_shipped_offline_catalog_matches_the_public_lock`
 - `test_frozen_packages_must_match_current_catalog_identity`
 - `test_only_exact_complete_success_is_accepted`
 - `test_installation_does_not_substitute_for_function_or_coverage`
+- `test_rc6_requires_exact_scoped_evidence_and_unaffected_fresh_checks`
 
 </details>
 
@@ -5890,7 +7670,7 @@
 
 </details>
 
-<details><summary>scripts/ci/test_snapshot_environment.py · python · 5 个命名用例</summary>
+<details><summary>scripts/ci/test_snapshot_environment.py · python · 6 个命名用例</summary>
 
 [源码入口](../../scripts/ci/test_snapshot_environment.py)
 
@@ -5898,6 +7678,7 @@
 - `test_host_deadline_allows_suite_and_cleanup`
 - `test_invalid_parallel_resource_request_never_runs_docker`
 - `test_build_stage_full_suite_has_explicit_package_deadline`
+- `test_release_runtime_cannot_inherit_source_go_sdk`
 - `test_both_helper_families_are_complete_and_tampering_is_rejected`
 
 环境引用：`AIDE_REQUIRE_LAN_BRIDGE`。缺少配置时可能跳过；必须核对运行日志。
@@ -5920,7 +7701,7 @@
 
 </details>
 
-<details><summary>scripts/codex-host-control.test.cjs · node · 4 个命名用例</summary>
+<details><summary>scripts/codex-host-control.test.cjs · node · 5 个命名用例</summary>
 
 [源码入口](../../scripts/codex-host-control.test.cjs)
 
@@ -5928,6 +7709,25 @@
 - `checksum rejects absent and changed binary`
 - `rejects symlink state without modifying destination`
 - `arbitrary commands and incomplete launch arguments rejected`
+- `manager control preserves the approved authority and refuses denial`
+
+</details>
+
+<details><summary>scripts/composer-attachment.test.cjs · node · 11 个命名用例</summary>
+
+[源码入口](../../scripts/composer-attachment.test.cjs)
+
+- `ordinary and image files paste once via the browser FileList`
+- `clipboard and drop both accept browser file items with an empty FileList`
+- `plain text is untouched and unavailable pasted or dropped files report an error`
+- `long pasted text retains its original content when upload fails`
+- `an over-budget manual draft converts to a complete Markdown attachment and short reference`
+- `automatic attachment failure preserves a manually entered oversized draft`
+- `automatic attachment never overwrites edits made during upload`
+- `clipboard image formats retain their real extension instead of defaulting to PNG`
+- `browser-decodable TIFF is converted to a real PNG before upload`
+- `mixed rich text and image paste preserves text and the 20000-byte attachment rule`
+- `switching `
 
 </details>
 
@@ -5958,6 +7758,14 @@
 <details><summary>scripts/continuity-retention.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/continuity-retention.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/conversation-scroll.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/conversation-scroll.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -6369,6 +8177,14 @@
 
 </details>
 
+<details><summary>scripts/file-click-open-window.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/file-click-open-window.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/file-diff.test.cjs · node · 6 个命名用例</summary>
 
 [源码入口](../../scripts/file-diff.test.cjs)
@@ -6379,6 +8195,14 @@
 - `keeps the whole file when nothing changed`
 - `degrades to delete-all plus add-all for oversized middles`
 - `caps rendered rows but reports the real counts`
+
+</details>
+
+<details><summary>scripts/file-extract-feedback.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/file-extract-feedback.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 </details>
 
@@ -6438,6 +8262,14 @@
 
 </details>
 
+<details><summary>scripts/global-search.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/global-search.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/goldmark-review/main_test.go · go · 3 个命名用例</summary>
 
 [源码入口](../../scripts/goldmark-review/main_test.go)
@@ -6445,6 +8277,22 @@
 - `TestEmphasisReferenceSemantics`
 - `TestReferenceCompaction`
 - `TestParseBoundedInput`
+
+</details>
+
+<details><summary>scripts/history-inline-diff.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/history-inline-diff.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/i18n-lazy.test.cjs · node · 1 个命名用例</summary>
+
+[源码入口](../../scripts/i18n-lazy.test.cjs)
+
+- `English catalog loads only when needed and shares one request`
 
 </details>
 
@@ -6469,6 +8317,17 @@
 [源码入口](../../scripts/knowledge-web-parser.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/lean-voice-degradation.test.cjs · node · 4 个命名用例</summary>
+
+[源码入口](../../scripts/lean-voice-degradation.test.cjs)
+
+- `ttsWantsEdge refuses backend synthesis in lean and keeps the default decision tree`
+- `voiceFilterOne sends the transcript locally in lean without calling /voice-filter`
+- `gateOptionalVoiceControl renders an explanation instead of issuing list/upload requests`
+- `lean gates are wired at every realtime, narration, filter and settings entry`
 
 </details>
 
@@ -6499,6 +8358,14 @@
 <details><summary>scripts/lock-entry.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/lock-entry.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/lock-idle-activity.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/lock-idle-activity.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -6565,6 +8432,17 @@
 [源码入口](../../scripts/markdown-inline-image.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/markdown-lazy-languages.test.cjs · node · 4 个命名用例</summary>
+
+[源码入口](../../scripts/markdown-lazy-languages.test.cjs)
+
+- `rare grammars share one request and still produce exact highlighted text`
+- `initial HTML defers grammars and heavy document libraries`
+- `CSV and unknown code fences do not request nonexistent assets`
+- `lazy grammar allowlist exactly matches shipped assets`
 
 </details>
 
@@ -6663,11 +8541,41 @@
 
 </details>
 
+<details><summary>scripts/network-saver.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/network-saver.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/office/test_docx_comments.py · python · 1 个命名用例</summary>
 
 [源码入口](../../scripts/office/test_docx_comments.py)
 
 - `test_formatted_run_boundary_and_table`
+
+</details>
+
+<details><summary>scripts/office/test_office_document.py · python · 5 个命名用例</summary>
+
+[源码入口](../../scripts/office/test_office_document.py)
+
+- `test_multiple_edits_preserve_opaque_parts_and_run_properties`
+- `test_invalid_batch_never_writes_partial_output`
+- `test_complex_field_is_readable_but_not_editable`
+- `test_pagination_and_oversized_block_advance`
+- `test_collabora_nested_presentation_formatting_is_editable`
+
+</details>
+
+<details><summary>scripts/office/test_xlsx_patch.py · python · 3 个命名用例</summary>
+
+[源码入口](../../scripts/office/test_xlsx_patch.py)
+
+- `test_values_styles_and_opaque_parts_are_preserved`
+- `test_invalid_batch_cannot_publish_partial_changes`
+- `test_shared_formula_anchor_edit_keeps_other_formulas`
 
 </details>
 
@@ -6703,6 +8611,14 @@
 
 </details>
 
+<details><summary>scripts/output-rate.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/output-rate.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/parallel-chat.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/parallel-chat.test.cjs)
@@ -6716,6 +8632,14 @@
 [源码入口](../../scripts/pause-session-isolation.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/pdf-jp2-valid-container.test.cjs · node · 1 个命名用例</summary>
+
+[源码入口](../../scripts/pdf-jp2-valid-container.test.cjs)
+
+- `standards-conforming JP2 and raw J2K retain matching RGB pixels`
 
 </details>
 
@@ -6740,6 +8664,14 @@
 [源码入口](../../scripts/pdf-jpx-colors.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/pdf-jpx-empty-packet-tail.test.cjs · node · 1 个命名用例</summary>
+
+[源码入口](../../scripts/pdf-jpx-empty-packet-tail.test.cjs)
+
+- `whole trailing empty packets do not change JPEG 2000 pixels`
 
 </details>
 
@@ -6790,11 +8722,12 @@
 
 </details>
 
-<details><summary>scripts/plugin-file-preview.test.cjs · node · 4 个命名用例</summary>
+<details><summary>scripts/plugin-file-preview.test.cjs · node · 5 个命名用例</summary>
 
 [源码入口](../../scripts/plugin-file-preview.test.cjs)
 
 - `no installed matching handler preserves native path, stale lookups do not launch UI`
+- `PNG opens natively without querying or launching an installed raster handler`
 - `selected file capability is fixed and disabling active handler restores native`
 - `workspace/lock changes close preview without opening an unauthorized native file`
 - `transient watch failure retains draft, launch errors and explicit close permit native fallback`
@@ -6834,7 +8767,7 @@
 
 </details>
 
-<details><summary>scripts/plugin-workbench-client.test.cjs · node · 6 个命名用例</summary>
+<details><summary>scripts/plugin-workbench-client.test.cjs · node · 7 个命名用例</summary>
 
 [源码入口](../../scripts/plugin-workbench-client.test.cjs)
 
@@ -6844,6 +8777,15 @@
 - `throwing event listeners cannot prevent scope revocation`
 - `capture SDK uses the existing authenticated MessagePort without credentials or a new HTTP client`
 - `manual file selector uses the same bounded port and exposes no commit or credentials`
+- `window SDK asks the host to open a declared view over the existing port`
+
+</details>
+
+<details><summary>scripts/plugin-workbench-launcher.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/plugin-workbench-launcher.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 </details>
 
@@ -6862,14 +8804,22 @@
 
 </details>
 
-<details><summary>scripts/plugin-workbench.test.cjs · node · 23 个命名用例</summary>
+<details><summary>scripts/plugin-workbench.test.cjs · node · 36 个命名用例</summary>
 
 [源码入口](../../scripts/plugin-workbench.test.cjs)
 
 - `workbench uses sandbox without same-origin or credentials and close unloads the frame`
 - `lock, scope changes, disabled plugins and Escape close the active workbench`
+- `Escape dismissing a native help dialog cannot unload its workbench`
 - `workbench refuses arbitrary routes returned by a broken API`
+- `declared static views open in an owned browser popup only after user activation`
+- `native detached viewer accepts only the scoped route and closes with the workbench`
+- `Terminal windows with the same view name are isolated by port, and returned handles close only their own window`
+- `a busy Terminal with a late native bridge reserves a one-use gesture, bound to view and port`
 - `local speech needs both declarations and a trusted host click before recording`
+- `Windows native starting state keeps polling until recording, then stops explicitly`
+- `native speech failure never constructs the browser recognizer`
+- `closing during native authorization stops a late successful session`
 - `MessagePort only connects to the active frame and never carries parent instance/auth`
 - `closing a workbench drops late tool replies and proposal approval is absent from the port`
 - `workbench export requires actual active frame and a separate parent save click; cleanup revokes data`
@@ -6879,8 +8829,11 @@
 - `daemon detach closes the view immediately and drains one dispatched call; revocation still aborts`
 - `page exit revokes its own bridge and unloads the sandbox`
 - `workbench stays embedded without new-tab controller`
+- `preload stays hidden, opens no page and the next click reveals the same sandbox`
+- `preload never replaces a visible workbench or reveals a different plugin`
 - `file selection hints contain only validated source paths and no credentials`
 - `file bridge rejects iframe commit; only trusted parent Save publishes and emits saved`
+- `map binding accepts only known map plugins and retains parent-only commit`
 - `leaving a dirty file viewer can be cancelled before removing the frame`
 - `mobile collection is opt-in and cannot invoke undeclared methods or disclose parent credentials`
 - `employee and location capabilities require an explicit compatible capture protocol`
@@ -6889,6 +8842,8 @@
 - `Codex host capability requires both the exact plugin and parent grant`
 - `launching another workbench delegates to a fresh page without closing the current document or creating a bridge`
 - `manual source selection requires the host grant and keeps commit on trusted parent Save`
+- `Terminal output reaches the frame while the regular input call is pending`
+- `Terminal output resumes at the forwarded offset when the previous reader ends during renewal`
 
 </details>
 
@@ -6934,6 +8889,66 @@
 
 </details>
 
+<details><summary>scripts/research/execution_contracts/tests/test_adapters.py · python · 18 个命名用例</summary>
+
+[源码入口](../../scripts/research/execution_contracts/tests/test_adapters.py)
+
+- `test_real_file_dependency_and_receipt`
+- `test_dependency_changed_after_preflight`
+- `test_managed_aba_and_negative_dependency`
+- `test_listing_and_unrelated_changes`
+- `test_listing_managed_aba`
+- `test_exact_grant_and_new_action_same_payload`
+- `test_revoke_rebind_and_tool_version`
+- `test_file_pending_does_not_become_verified_after_restart`
+- `test_file_write_failure_is_uncertain_and_no_blind_retry`
+- `test_file_rename_before_sqlite_commit_boundary`
+- `test_traversal_and_symlinks_rejected`
+- `test_concurrent_same_action_is_idempotent`
+- `test_plugin_subprocess_returns_candidate_then_host_writes`
+- `test_transactional_dependencies_and_lost_receipt`
+- `test_api_negative_listing_grant_and_revocation`
+- `test_postcommit_rejection_is_uncertain_not_false_no_effect`
+- `test_two_different_actions_for_same_version_only_one_commits`
+- `test_api_does_not_allow_remote_hosts`
+
+</details>
+
+<details><summary>scripts/research/execution_contracts/tests/test_fault_matrix.py · python · 3 个命名用例</summary>
+
+[源码入口](../../scripts/research/execution_contracts/tests/test_fault_matrix.py)
+
+- `test_all_adapter_scenario_pairs`
+- `test_report_has_reproducibility_and_boundary_metadata`
+- `test_cli_writes_json_and_rejects_invalid_case`
+
+</details>
+
+<details><summary>scripts/research/execution_contracts/tests/test_runtime.py · python · 18 个命名用例</summary>
+
+[源码入口](../../scripts/research/execution_contracts/tests/test_runtime.py)
+
+- `test_unapproved_cannot_execute`
+- `test_runtime_exclusive_ownership`
+- `test_contract_strict_version_types`
+- `test_cross_owner_rejected`
+- `test_conflicting_versions_cannot_derive`
+- `test_capture_detects_read_race`
+- `test_graph_persists_and_refreshes_after_restart`
+- `test_late_result_cannot_derive_from_invalid_inputs`
+- `test_managed_aba_not_hidden_by_equal_content`
+- `test_wrong_receipt_remains_unknown_and_can_reconcile`
+- `test_query_unavailable_does_not_authorize_retry`
+- `test_before_dispatch_exit_leaves_approved`
+- `test_new_action_id_cannot_bypass_unknown`
+- `test_post_effect_rejection_is_not_reported_as_no_effect`
+- `test_missing_declared_input_is_an_explicit_negative_control`
+- `test_caller_intent_persistence_failure_prevents_dispatch`
+- `test_caller_receipt_persistence_failure_recovers_by_query`
+- `test_actual_process_exit_reconciles_once`
+
+</details>
+
 <details><summary>scripts/run-activity-cards.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/run-activity-cards.test.cjs)
@@ -6958,11 +8973,81 @@
 
 </details>
 
+<details><summary>scripts/session-approval.test.cjs · node · 10 个命名用例</summary>
+
+[源码入口](../../scripts/session-approval.test.cjs)
+
+- `approval state is isolated to the current session`
+- `high-risk menu requires explicit risk confirmation and bound master authorization`
+- `risk dialog explains both automatic rejection and unconditional full-auto behavior`
+- `restrictive session menu explicitly consents to pending refusals`
+- `verification after apply explains the full-auto exception at both approval entry points`
+- `first-send approval creates an empty session, saves its model and binds authorization before unblocking send`
+- `first-send restrictive approval uses no elevated grant`
+- `risk cancellation does not create a session; credential cancellation leaves normal mode on empty session`
+- `changing session during risk authorization or creation never applies the mode to another session`
+- `failed persistence is not shown as selected`
+
+</details>
+
+<details><summary>scripts/session-derivation.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/session-derivation.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-history-window.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/session-history-window.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-incremental-sync.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/session-incremental-sync.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-list-reconcile.test.cjs · node · 3 个命名用例</summary>
+
+[源码入口](../../scripts/session-list-reconcile.test.cjs)
+
+- `1000 sessions render only the visible window, then grow without rebuilding rows`
+- `collapsing the visible set removes stale nodes and a later expansion rebuilds only what is missing`
+- `renderSessionList is wired to the keyed patcher and signs every visual input`
+
+</details>
+
 <details><summary>scripts/session-model-selection.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/session-model-selection.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-plan.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/session-plan.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-quotes.test.cjs · node · 4 个命名用例</summary>
+
+[源码入口](../../scripts/session-quotes.test.cjs)
+
+- `prompt, steer and stage anchors preserve same-session scopes`
+- `quotes persist as plain-text excerpts and nested lookalike headers do not become navigable`
+- `Unicode output is clipped on a character boundary and line breaks are retained`
+- `Star Map context preserves provenance and full excerpts without a message jump`
 
 </details>
 
@@ -6974,15 +9059,16 @@
 
 </details>
 
-<details><summary>scripts/session-review.test.cjs · node · 6 个命名用例</summary>
+<details><summary>scripts/session-review.test.cjs · node · 7 个命名用例</summary>
 
 [源码入口](../../scripts/session-review.test.cjs)
 
 - `uses recorded orchestration timing and preserves the task status`
 - `older request snapshots contribute only metadata, not sensitive bodies`
 - `empty and running sessions do not acquire fabricated timing`
-- `trajectory loads the review module before app.js and exposes the tab`
+- `trajectory loads the review module, exposes tabs and keeps raw history Markdown-only`
 - `execution journal provides dispatch and result order for older calls`
+- `approval records form their own timed flow category without inventing timestamps`
 - `review displays complete flow with search and collapsible turns`
 
 </details>
@@ -6990,6 +9076,30 @@
 <details><summary>scripts/session-run-controls.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/session-run-controls.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-sidebar-status.test.cjs · node · 1 个命名用例</summary>
+
+[源码入口](../../scripts/session-sidebar-status.test.cjs)
+
+- `an independently received terminal run snapshot schedules a sidebar reconciliation`
+
+</details>
+
+<details><summary>scripts/session-status.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/session-status.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/session-summary-rail.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/session-summary-rail.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -7009,18 +9119,27 @@
 
 </details>
 
-<details><summary>scripts/settings-navigation.test.cjs · node · 8 个命名用例</summary>
+<details><summary>scripts/settings-navigation.test.cjs · node · 9 个命名用例</summary>
 
 [源码入口](../../scripts/settings-navigation.test.cjs)
 
-- `all settings remain reachable exactly once in seven ordered groups`
+- `all settings remain reachable exactly once in eight ordered groups`
 - `search finds pages by title and control while retaining group mapping`
 - `every schema control has a renderer and key API routes exist`
 - `new sections and unknown legacy links have a safe reachable destination`
 - `advanced controls initialize once only after expansion and keep original renderer`
 - `appearance uses independent palette and mode with unchanged stored values`
 - `modern palette persists and immediately changes the document theme attribute`
+- `motion profile adapts to device capacity and Save-Data without overriding reduced motion`
 - `opening voice settings never requests microphone permission; explicit refresh stops its temporary track`
+
+</details>
+
+<details><summary>scripts/sip-callback-settings.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/sip-callback-settings.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 </details>
 
@@ -7051,6 +9170,14 @@
 <details><summary>scripts/starmap-ai-exploration.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/starmap-ai-exploration.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/starmap-backdrop-empty.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/starmap-backdrop-empty.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -7232,11 +9359,30 @@
 
 </details>
 
+<details><summary>scripts/storage-usage-snapshot.test.cjs · node · 1 个命名用例</summary>
+
+[源码入口](../../scripts/storage-usage-snapshot.test.cjs)
+
+- `storage snapshot remains visible throughout live progress and failed rescan`
+
+</details>
+
 <details><summary>scripts/task-action-hub.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/task-action-hub.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/task-system-receipt.test.cjs · node · 4 个命名用例</summary>
+
+[源码入口](../../scripts/task-system-receipt.test.cjs)
+
+- `ordinary model claims produce no system receipt`
+- `pending, per-file application, history, and report state stay separate`
+- `command result is distinct from test verdict; delivery requires artifact record`
+- `historical read-back failures stay separate and evidence navigation stays scoped by the caller`
 
 </details>
 
@@ -7293,6 +9439,41 @@
 - `test_unmatched_request_falls_back_to_coordinator`
 - `test_command_prints_primary_skill_and_does_not_spawn_agents`
 - `test_prompt_request_keeps_client_entry_and_adds_routing`
+
+</details>
+
+<details><summary>scripts/test_aide_sip_members.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_aide_sip_members.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_aide_sip_phone.py · python · 11 个命名用例</summary>
+
+[源码入口](../../scripts/test_aide_sip_phone.py)
+
+- `test_only_assistant_extension_can_open_a_call`
+- `test_member_digits_are_only_routed_by_normal_gateway`
+- `test_playback_gain_boosts_quiet_voice_without_clipping`
+- `test_resampler_rejects_aliases_and_preserves_chunks`
+- `test_rtp_extensions_and_padding`
+- `test_sdp_only_selected_phone_and_g711`
+- `test_unknown_peer_cannot_register_or_supply_media`
+- `test_chinese_speech_decoder_preserves_pcm_and_rejects_wrong_format`
+- `test_close_diagnostic_reports_codes_without_private_reason`
+- `test_farewell_drains_matching_response_and_handles_late_asr`
+- `test_no_response_times_out_duplicate_does_not_extend_and_new_turn_revokes`
+
+</details>
+
+<details><summary>scripts/test_aide_sip_service.py · python · 2 个命名用例</summary>
+
+[源码入口](../../scripts/test_aide_sip_service.py)
+
+- `test_reconfigure_preserves_custom_ports_and_rejects_bad_target_atomically`
+- `test_legacy_host_configuration_defaults`
 
 </details>
 
@@ -7368,6 +9549,78 @@
 
 </details>
 
+<details><summary>scripts/test_build_cn_sources.py · python · 15 个命名用例</summary>
+
+[源码入口](../../scripts/test_build_cn_sources.py)
+
+- `test_python_and_real_native_planner_agree`
+- `test_windows_public_index_rejects_inline_credentials`
+- `test_streamed_diagnostics_and_timeout`
+- `test_failed_retry_keeps_configuration_and_never_starts`
+- `test_independent_base_failures_each_switch_once`
+- `test_pip_network_failure_switches_index_and_preserves_pins`
+- `test_pip_two_mirrors_then_exit_original_status`
+- `test_pip_offline_private_extra_index_and_optout_never_switch`
+- `test_pip_package_error_does_not_switch`
+- `test_deb822_mirror_preserves_suites_keys_and_package_pins`
+- `test_apt_permanent_failure_is_bounded`
+- `test_preselected_china_is_used_by_first_apt_request`
+- `test_apt_custom_source_package_error_and_optout_never_switch`
+- `test_gnu_download_fallback_retains_checksum_and_rejects_corruption`
+- `test_china_build_selects_tuna_gnu_mirror_before_official_source`
+
+</details>
+
+<details><summary>scripts/test_build_network.py · python · 13 个命名用例</summary>
+
+[源码入口](../../scripts/test_build_network.py)
+
+- `test_standard_wins_when_reachable`
+- `test_materially_slower_standard_switches_to_china`
+- `test_small_latency_jitter_keeps_standard`
+- `test_disabled_fallback_keeps_slow_standard`
+- `test_container_failures_override_host_package_results`
+- `test_no_network_is_recorded_without_claiming_a_working_source`
+- `test_explicit_profiles_and_disabled_fallback`
+- `test_repository_body_is_validated`
+- `test_preflight_precedes_fingerprint_and_builder`
+- `test_implicit_pip_index_is_launcher_only_and_validated`
+- `test_inline_login_and_signed_query_are_rejected_without_echoing`
+- `test_secret_file_is_outside_build_context_and_stays_off_argv`
+- `test_private_index_offline_and_custom_image_are_preserved`
+
+</details>
+
+<details><summary>scripts/test_cad_curve_projection.py · python · 8 个命名用例</summary>
+
+[源码入口](../../scripts/test_cad_curve_projection.py)
+
+- `test_invalid_budgets_before_kernel_import`
+- `test_plane_circle_returns_usable_curve`
+- `test_periodic_cylinder_circle`
+- `test_explicit_higher_budget_preserves_original_accuracy`
+- `test_off_grid_samples_reject_aliased_zero_kernel_maximum`
+- `test_bspline_supporting_surface`
+- `test_insufficient_node_budget_rejected`
+- `test_off_surface_geometry_rejected`
+
+</details>
+
+<details><summary>scripts/test_cad_dxf_dimensions.py · python · 8 个命名用例</summary>
+
+[源码入口](../../scripts/test_cad_dxf_dimensions.py)
+
+- `test_raw_override_render_and_measurement_stay_distinct`
+- `test_failed_measurement_is_not_zero`
+- `test_missing_render_or_handles_are_explicit`
+- `test_dimension_budget_is_incomplete`
+- `test_render_block_budget_is_incomplete`
+- `test_nonfinite_witness_and_measurement_are_errors`
+- `test_output_budget_does_not_return_false_complete`
+- `test_cli_hash_mismatch_or_existing_output_writes_nothing`
+
+</details>
+
 <details><summary>scripts/test_cad_light_aggregate.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/test_cad_light_aggregate.cjs)
@@ -7375,6 +9628,42 @@
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 环境引用：`AIDE_URDF_REVIEW_BASELINE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/test_cad_measure.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_cad_measure.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_cad_sdk_python.py · python · 7 个命名用例</summary>
+
+[源码入口](../../scripts/test_cad_sdk_python.py)
+
+- `test_sdk_sibling_import_from_other_script_directory`
+- `test_project_and_external_modules_remain_available`
+- `test_sdk_precedes_conflicting_external_module`
+- `test_flags_and_arguments_are_forwarded_exactly`
+- `test_missing_engine_prevents_target_execution`
+- `test_no_argument_shows_usage`
+- `test_environment_input_is_not_mutated`
+
+</details>
+
+<details><summary>scripts/test_cad_step_curve_check.py · python · 7 个命名用例</summary>
+
+[源码入口](../../scripts/test_cad_step_curve_check.py)
+
+- `test_valid_numeric_result_and_failed_kernel_are_distinct`
+- `test_nonfinite_negative_and_outside_range_are_errors`
+- `test_kernel_maximum_must_not_underestimate_observed_sample`
+- `test_sha_guard_prevents_sdk_import_and_source_mutation`
+- `test_symlink_non_step_and_oversized_inputs_are_refused`
+- `test_invalid_pair_budgets_are_rejected_before_loading_cad`
+- `test_existing_report_is_preserved_without_native_inspection`
 
 </details>
 
@@ -7398,14 +9687,15 @@
 
 </details>
 
-<details><summary>scripts/test_codex_host_source.py · python · 8 个命名用例</summary>
+<details><summary>scripts/test_codex_host_source.py · python · 9 个命名用例</summary>
 
 [源码入口](../../scripts/test_codex_host_source.py)
 
 - `test_cache_reuse_is_offline_and_every_use_is_verified`
 - `test_transient_http_retries_then_commits_one_verified_archive`
 - `test_retry_exhaustion_is_bounded_and_retains_no_partial_archive`
-- `test_permanent_http_and_bad_checksum_are_not_retried`
+- `test_codeload_rejection_falls_back_to_official_github_archive`
+- `test_permanent_http_and_bad_checksum_are_bounded`
 - `test_corrupt_download_cache_is_repaired_only_by_verified_download`
 - `test_size_limit_explicit_archive_and_symlink_boundaries`
 - `test_prepare_only_works_without_go_or_node_and_creates_no_binaries`
@@ -7439,13 +9729,14 @@
 
 </details>
 
-<details><summary>scripts/test_development_toolbox.py · python · 3 个命名用例</summary>
+<details><summary>scripts/test_development_toolbox.py · python · 4 个命名用例</summary>
 
 [源码入口](../../scripts/test_development_toolbox.py)
 
 - `test_explicit_argv_workspace_only_and_network_opt_in`
 - `test_export_preserves_existing_files`
 - `test_default_release_has_fresh_base_and_toolbox_is_separate`
+- `test_retired_office_engine_is_not_a_build_dependency`
 
 </details>
 
@@ -7628,6 +9919,51 @@
 
 </details>
 
+<details><summary>scripts/test_dwg_converter.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_dwg_converter.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_DWG_CONVERTER`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/test_dwg_svg.py · python · 28 个命名用例</summary>
+
+[源码入口](../../scripts/test_dwg_svg.py)
+
+- `test_cad_entities_attributes_text_dimensions_and_nurbs`
+- `test_model_units_do_not_make_strokes_invisible`
+- `test_transparent_records_do_not_inflate_fit_bounds`
+- `test_model_transform_units_and_world_snaps`
+- `test_missing_and_astronomical_splines_are_reported`
+- `test_invalid_hatch_scale_recovers_boundaries_without_fabricating_fill`
+- `test_null_dictionary_entries_preserve_named_references_and_geometry`
+- `test_cycles_geometry_and_text_stay_bounded`
+- `test_invalid_proxy_is_dropped_as_a_record_without_repairing_geometry`
+- `test_invalid_redraw_dictionary_does_not_hide_model_geometry`
+- `test_tiny_metadata_text_keeps_original_height`
+- `test_fixed_single_column_font_metrics_do_not_drop_label`
+- `test_zero_width_formatting_only_mtext_has_no_missing_glyphs`
+- `test_acis_topology_cycles_and_open_loops_reject`
+- `test_sab_region_preserves_curves_and_block_transform`
+- `test_declared_outline_font_and_width_are_preserved`
+- `test_platform_family_alias_uses_original_outline_and_keeps_direct_match`
+- `test_mixed_stroke_and_chinese_use_same_advances_for_drawing_and_measurement`
+- `test_original_style_and_bigfont_declaration_are_not_rewritten`
+- `test_font_profile_bounds_restore_global_font_state`
+- `test_unavailable_glyph_is_reported`
+- `test_fragmented_utf8_text_is_recovered_without_changing_original`
+- `test_dxf_unicode_escapes_are_decoded_before_text_layout`
+- `test_bigfont_codepage_native_advance_and_inherited_height`
+- `test_bigfont_pair_layout_draw_and_style_isolation`
+- `test_bigfont_loading_is_demanded_and_invalid_font_stays_explicit`
+- `test_bigfont_zero_padded_legacy_records`
+- `test_bigfont_corrupt_directory_cycles_and_extended_rejected`
+
+</details>
+
 <details><summary>scripts/test_dxf_preview_bounds.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/test_dxf_preview_bounds.cjs)
@@ -7664,10 +10000,11 @@
 
 </details>
 
-<details><summary>scripts/test_go_test_shards.py · python · 4 个命名用例</summary>
+<details><summary>scripts/test_go_test_shards.py · python · 5 个命名用例</summary>
 
 [源码入口](../../scripts/test_go_test_shards.py)
 
+- `test_launcher_delegates_without_runtime_mounts_or_legacy_timeout`
 - `test_receipts_keep_skips_separate_and_missing_execution_fails`
 - `test_inventory_preserves_examples_and_fuzz_seeds`
 - `test_default_workers_do_not_overlap`
@@ -7762,14 +10099,17 @@
 
 </details>
 
-<details><summary>scripts/test_launcher_contract.py · python · 35 个命名用例</summary>
+<details><summary>scripts/test_launcher_contract.py · python · 41 个命名用例</summary>
 
 [源码入口](../../scripts/test_launcher_contract.py)
 
 - `test_slow_fingerprint_shows_progress_without_polluting_digest`
 - `test_fingerprint_timeout_kills_pipeline_descendants`
 - `test_build_is_explicit_scoped_and_starts_verified_source`
+- `test_dirty_source_build_keeps_drafts_and_binds_identity_to_full_content`
 - `test_mac_host_build_precedes_configuration_and_start`
+- `test_linux_desktop_exit_refusal_blocks_configuration_and_start`
+- `test_built_runtime_checks_owner_and_confirms_exit`
 - `test_mac_host_failure_keeps_previous_startup_configuration`
 - `test_host_source_is_prepared_before_docker_without_changing_scope`
 - `test_low_disk_attempts_scoped_recovery_then_rechecks_before_compiling`
@@ -7778,6 +10118,7 @@
 - `test_build_executes_real_disk_child_without_inherited_project_dir`
 - `test_failed_build_cannot_switch_image_or_start_release`
 - `test_wrong_build_identity_retains_previous_configuration`
+- `test_source_build_rejects_release_and_toolbox_profiles`
 - `test_other_builder_is_never_adopted`
 - `test_separate_checkouts_get_separate_image_and_cache_identity`
 - `test_release_package_rejects_source_commands_before_docker`
@@ -7791,6 +10132,8 @@
 - `test_release_refuses_dirty_main_or_wrong_tag_without_dispatch`
 - `test_release_uses_existing_notes_and_current_gate`
 - `test_healthy_source_start_ignores_legacy_compile_switches`
+- `test_initializing_owned_instance_is_automatically_opened_without_recreation`
+- `test_slow_owned_runtime_is_preserved_without_selecting_old_image`
 - `test_missing_runtime_refuses_instead_of_compiling`
 - `test_stale_bundle_marker_cannot_select_release_or_trigger_import`
 - `test_build_completion_cannot_reopen_previous_healthy_image`
@@ -7804,7 +10147,7 @@
 
 </details>
 
-<details><summary>scripts/test_launcher_data.py · python · 42 个命名用例</summary>
+<details><summary>scripts/test_launcher_data.py · python · 45 个命名用例</summary>
 
 [源码入口](../../scripts/test_launcher_data.py)
 
@@ -7848,8 +10191,11 @@
 - `test_source_checkout_is_not_hidden_by_stale_bundle_marker`
 - `test_source_selection_respects_checkout_and_explicit_override`
 - `test_running_instance_requires_local_service_health`
+- `test_owned_running_instance_is_preserved_during_slow_start`
 - `test_only_explicit_a_b_activation_bypasses_healthy_reuse`
+- `test_non_start_modes_skip_startup_only_reuse_probe`
 - `test_installed_runtime_requires_platform_and_complete_metadata`
+- `test_source_profile_requires_a_source_checkout`
 
 环境引用：`FIX_LOAD_EXIT`, `FIX_RELEASE_RECEIPT`, `FIX_STATE`。缺少配置时可能跳过；必须核对运行日志。
 
@@ -7870,6 +10216,52 @@
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 环境引用：`AIDE_EXPECT_REVIEW_FAILURES`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/test_libredwg_strings.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_libredwg_strings.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_license_component_control.py · python · 2 个命名用例</summary>
+
+[源码入口](../../scripts/test_license_component_control.py)
+
+- `test_installed_service_reopens_without_forcing_replacement`
+- `test_private_bridge_is_mounted_readonly_without_device_state`
+
+</details>
+
+<details><summary>scripts/test_linux_desktop.py · python · 12 个命名用例</summary>
+
+[源码入口](../../scripts/test_linux_desktop.py)
+
+- `test_update_requests_only_owned_cooperative_desktop_exit`
+- `test_only_exact_loopback_https_origin_stays_embedded`
+- `test_external_navigation_does_not_export_local_credentials`
+- `test_tls_fingerprint_is_exact`
+- `test_private_preference_roundtrip_drops_credentials_and_unknown_fields`
+- `test_downloads_require_exact_source_and_safe_suggested_name`
+- `test_native_capture_refuses_remote_and_wayland_displays`
+- `test_capture_preferences_are_opt_in_and_sanitized`
+- `test_modifier_double_tap_requires_two_isolated_short_presses`
+- `test_ignored_keys_are_not_retained_by_the_gesture`
+- `test_x11_capture_never_reads_an_overlapping_window_or_the_desktop`
+- `test_help_runs_without_gtk_or_docker`
+
+环境引用：`AIDE_TEST_ISOLATED_X11`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
+<details><summary>scripts/test_linux_desktop_native.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_linux_desktop_native.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
 </details>
 
@@ -7901,7 +10293,7 @@
 
 </details>
 
-<details><summary>scripts/test_macos_desktop.py · python · 14 个命名用例</summary>
+<details><summary>scripts/test_macos_desktop.py · python · 16 个命名用例</summary>
 
 [源码入口](../../scripts/test_macos_desktop.py)
 
@@ -7909,12 +10301,14 @@
 - `test_sealed_touchid_store_and_hardware_acl`
 - `test_double_modifier_gesture`
 - `test_verified_session_uses_the_current_installation_and_cert`
+- `test_sip_gateway_failure_keeps_the_verified_session`
 - `test_foreign_owner_and_identity_mismatch_never_read_token`
 - `test_invalid_certificate_link_and_token_are_rejected`
 - `test_ports_require_one_valid_mapping`
 - `test_system_curl_keeps_tls_and_proxy_redirect_boundaries`
 - `test_failed_start_is_redacted_and_does_not_query_credentials`
 - `test_app_identity_is_scoped_and_foreign_install_is_preserved`
+- `test_reusing_installed_digest_still_requires_confirmed_exit`
 - `test_open_existing_never_compiles_or_installs`
 - `test_recycle_preserves_running_current_foreign_and_unknown_files`
 - `test_installed_app_survives_cache_eviction_and_failed_install_keeps_receipt`
@@ -8044,6 +10438,16 @@
 
 </details>
 
+<details><summary>scripts/test_office_preview.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_office_preview.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_TEST_IMAGE`。缺少配置时可能跳过；必须核对运行日志。
+
+</details>
+
 <details><summary>scripts/test_offline_bundle.py · python · 15 个命名用例</summary>
 
 [源码入口](../../scripts/test_offline_bundle.py)
@@ -8104,10 +10508,11 @@
 
 </details>
 
-<details><summary>scripts/test_pip_install_retry.py · python · 3 个命名用例</summary>
+<details><summary>scripts/test_pip_install_retry.py · python · 4 个命名用例</summary>
 
 [源码入口](../../scripts/test_pip_install_retry.py)
 
+- `test_private_output_cache_and_index_are_isolated_on_success_and_failure`
 - `test_first_success_is_not_repeated`
 - `test_partial_download_failure_retries_whole_install_without_changing_index_or_pins`
 - `test_permanent_failure_is_bounded_and_preserves_exit_status`
@@ -8168,6 +10573,28 @@
 [源码入口](../../scripts/test_prompt_shortcut.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_python_static_check.py · python · 15 个命名用例</summary>
+
+[源码入口](../../scripts/test_python_static_check.py)
+
+- `test_detects_module_and_deferred_globals`
+- `test_comprehension_variable_does_not_leak`
+- `test_comprehension_scopes_in_functions_and_nested_containers`
+- `test_comprehension_outer_iterable_and_walrus_binding`
+- `test_comprehension_diagnostics_keep_original_occurrence_lines`
+- `test_valid_closures_imports_builtins_and_module_names`
+- `test_syntax_error_reports_location_without_source`
+- `test_dynamic_and_wildcard_names_are_not_proof`
+- `test_input_limit_does_not_claim_full_hash`
+- `test_invalid_utf8_is_not_checked`
+- `test_cli_never_executes_input`
+- `test_isolated_cli_ignores_project_and_pythonpath_hooks`
+- `test_cli_refuses_nonisolated_invocation`
+- `test_refusal_happens_before_shadowable_imports`
+- `test_cli_file_and_stdin_hash_same_bytes`
 
 </details>
 
@@ -8247,12 +10674,30 @@
 
 </details>
 
+<details><summary>scripts/test_session_hover_prefetch.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_session_hover_prefetch.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/test_sherpa_build_integrity.py · python · 2 个命名用例</summary>
 
 [源码入口](../../scripts/test_sherpa_build_integrity.py)
 
 - `test_good_modified_unknown_and_missing_pin`
 - `test_both_platforms_pinned_and_verified_before_extract`
+
+</details>
+
+<details><summary>scripts/test_software_update_identity.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_software_update_identity.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+环境引用：`AIDE_TEST_CHROME`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -8272,6 +10717,22 @@
 [源码入口](../../scripts/test_starmap_identity_race.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_startup_readiness.py · python · 7 个命名用例</summary>
+
+[源码入口](../../scripts/test_startup_readiness.py)
+
+- `test_slow_container_recovers_after_old_sixty_second_limit`
+- `test_host_tls_can_become_ready_later_without_manual_retry`
+- `test_container_and_host_share_the_same_deadline`
+- `test_permanent_failure_is_bounded_and_does_not_mutate_container`
+- `test_exited_container_fails_promptly`
+- `test_wrong_host_identity_is_never_accepted`
+- `test_invalid_budget_is_rejected_before_probing`
+
+环境引用：`CONTAINER_FAILS`, `EXIT_AFTER_PROBE`, `HOST_FAILS`, `HOST_INSTANCE`。缺少配置时可能跳过；必须核对运行日志。
 
 </details>
 
@@ -8370,6 +10831,14 @@
 <details><summary>scripts/test_windows_build_proxy.py · python · 0 个命名用例</summary>
 
 [源码入口](../../scripts/test_windows_build_proxy.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_windows_computer_uia.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_windows_computer_uia.py)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -8484,6 +10953,14 @@
 <details><summary>scripts/test_windows_prebuilt_import.py · python · 0 个命名用例</summary>
 
 [源码入口](../../scripts/test_windows_prebuilt_import.py)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/test_windows_speech_bridge.py · python · 0 个命名用例</summary>
+
+[源码入口](../../scripts/test_windows_speech_bridge.py)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 
@@ -8626,9 +11103,33 @@
 
 </details>
 
+<details><summary>scripts/usage-analytics.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/usage-analytics.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/volcano-ark-model-preset.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/volcano-ark-model-preset.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
 <details><summary>scripts/workbench-background.test.cjs · node · 0 个命名用例</summary>
 
 [源码入口](../../scripts/workbench-background.test.cjs)
+
+- 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
+
+</details>
+
+<details><summary>scripts/workspace-diff.test.cjs · node · 0 个命名用例</summary>
+
+[源码入口](../../scripts/workspace-diff.test.cjs)
 
 - 未静态识别命名用例；可能是文件级断言、浏览器入口或测试辅助工具，需看实际执行回执。
 

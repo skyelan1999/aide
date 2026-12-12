@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const {sourceIndex,sourceMatch}=require('./fixtures/starmap-source.cjs');
 const context = { window: {} };
-vm.runInNewContext(fs.readFileSync('internal/server/web/starmap-physics.js', 'utf8'), context);
+vm.runInNewContext(fs.readFileSync('internal/server/web/starmap/starmap-physics.js', 'utf8'), context);
 const physics = context.window.AideCosmicPhysics;
-const starmap = fs.readFileSync('internal/server/web/starmap.js', 'utf8');
+const starmap = fs.readFileSync('internal/server/web/starmap/starmap.js', 'utf8');
 const blackHoleRenderer = starmap.slice(sourceIndex(starmap,'function drawBlackHole('),sourceIndex(starmap,'function drawBlackHoleLensOverlay('));
 assert.ok(blackHoleRenderer, 'black-hole renderer exists');
 sourceMatch(blackHoleRenderer, /ctx\.scale\(1,view\)[\s\S]*?ctx\.restore\(\);ctx\.save\(\);ctx\.translate\(p\.x,p\.y\)/,
@@ -66,7 +66,7 @@ assert.ok(diskPeak.temperature > diskOuter.temperature, 'thin-disk temperature p
 assert.ok(physics.accretionEmission(2, 8, .8).intensity > physics.accretionEmission(2, 8, -.8).intensity, 'approaching disk material is Doppler boosted');
 assert.ok(physics.accretionEmission(2, 8, .8).observedTemperature > physics.accretionEmission(2, 8, -.8).observedTemperature, 'Doppler shift changes observed color temperature');
 assert.match(physics.temperatureColor(1.3), /^#[0-9a-f]{6}$/);
-vm.runInNewContext(fs.readFileSync('internal/server/web/starmap-lensing.js', 'utf8'), context);
+vm.runInNewContext(fs.readFileSync('internal/server/web/starmap/starmap-lensing.js', 'utf8'), context);
 const lens = context.window.AideStarLensing;
 
 assert.equal(lens.pointMassImages(0, 0, 3).length, 0);
@@ -132,7 +132,7 @@ assert.ok(Math.abs(strongImages[0].x - weakImages[0].x) < .1 && Math.abs(strongI
  'geodesic images converge continuously to the familiar point-mass result in the weak-field regime');
 assert.equal(lens.visibleSchwarzschildImages(2, 0, .1, 1000, 2000, 1000, 100, 120).length, 0,
  'the exact optical image is clipped by the shadow and lens-field boundaries');
-vm.runInNewContext(fs.readFileSync('internal/server/web/starmap-optics.js', 'utf8'), context);
+vm.runInNewContext(fs.readFileSync('internal/server/web/starmap/starmap-optics.js', 'utf8'), context);
 const optics = context.window.AideStarOptics;
 const nearBright = optics.apparentIntensity(16, 1);
 const farBright = optics.apparentIntensity(16, 2);

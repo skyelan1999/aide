@@ -5,7 +5,7 @@ const nodes = new Map();
 function element() { return {textContent:'', dataset:{}, children:[], removeAttribute(name){if(name==='datetime')delete this.dateTime;}, append(...children){this.children.push(...children);},replaceChildren(...children){this.children=[...children];}}; }
 const root = {getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);},createElement:element};
 const sandbox = {window:{},document:root}; vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync('internal/server/web/starmap-logbook.js','utf8'),sandbox);
+vm.runInContext(fs.readFileSync('internal/server/web/starmap/starmap-logbook.js','utf8'),sandbox);
 let seconds=0;
 const journal = sandbox.window.AideStellarLogbook.create({root,now:()=>new Date(1700000000000+seconds++*1000)});
 const $ = root.getElementById;
@@ -23,7 +23,7 @@ journal.lock();assert.equal(entries().length,0);assert.equal($('logbook-stars').
 journal.observe({...graph,sources:[{state:'partial',coverage:{progressive:true,pending:2}}]});assert.equal($('logbook-state').dataset.state,'caution');
 journal.observe({...graph,sources:[{state:'ready',coverage:{progressive:true,pending:2}}]});assert.equal($('logbook-state').dataset.state,'scanning','pending coverage is not complete');
 journal.observe({...graph,sources:undefined});assert.equal($('logbook-sectors').textContent,'—','missing catalog is unknown, not zero');
-const html=fs.readFileSync('internal/server/web/starmap.html','utf8');
+const html=fs.readFileSync('internal/server/web/starmap/starmap.html','utf8');
 for(const id of ['limits','logbook-toggle','knowledge-timeline','timeline-form','timeline-before','timeline-after','timeline-compare','timeline-results','timeline-evidence','warnings','source-catalog'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id+' retained exactly once');
 assert.ok(html.indexOf('/starmap-logbook.js')<html.indexOf('/starmap.js'));
 assert.match(html,/档案世界/);assert.match(html,/铸码工坊/);assert.match(html,/回声港/);assert.match(html,/暗潮边界/);

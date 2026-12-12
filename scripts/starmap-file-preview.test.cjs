@@ -2,7 +2,7 @@ const createUiContext=require('./fixtures/ui-i18n-context.cjs');
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {sourceIndex,sourceIncludes,sourceMatch}=require('./fixtures/starmap-source.cjs');
-const c=createUiContext(vm, {window:{},URL,URLSearchParams});vm.runInContext(fs.readFileSync('internal/server/web/starmap-preview.js','utf8'),c);
+const c=createUiContext(vm, {window:{},URL,URLSearchParams});vm.runInContext(fs.readFileSync('internal/server/web/starmap/starmap-preview.js','utf8'),c);
 const spec={root:'context',source:'ssh-reference',path:'docs/guide.md',origin:'origin-1',readOnly:true,knowledgeWorkspace:'work-1',format:'.md',line:42,endLine:46,codeHash:'hash-1'};
 const href=spec=>'/#file='+encodeURIComponent(JSON.stringify(spec));let locked=false,workspace='work-1',opened=[],notes=[],blocked=false,pending=false;
 function makeWindow(url){let here=new URL(url);return {closed:false,opener:{},focuses:0,focus(){this.focuses++},close(){this.closed=true},get location(){const win=this;return {get href(){return here.href},get origin(){return here.origin},replace(url){here=new URL(url);win.navigations=(win.navigations||0)+1}}},navigate(url){here=new URL(url)}};}
@@ -17,7 +17,7 @@ owner.open(href(spec));opened[2].win.navigate(opened[2].url.replace(encodeURICom
 blocked=true;assert.equal(owner.open(href(spec)),false);assert.match(notes.at(-1),/允许/);blocked=false;
 for(const invalid of [href({...spec,readOnly:false}),href({...spec,origin:''}),href({...spec,knowledgeWorkspace:'other'}),'https://other.test/'+href(spec),'javascript:alert(1)'])assert.equal(owner.open(invalid),false);
 locked=true;assert.equal(owner.open(href(spec)),false);locked=false;workspace='other';assert.equal(owner.open(href(spec)),false);
-const source=fs.readFileSync('internal/server/web/starmap.js','utf8'),html=fs.readFileSync('internal/server/web/starmap.html','utf8');
+const source=fs.readFileSync('internal/server/web/starmap/starmap.js','utf8'),html=fs.readFileSync('internal/server/web/starmap/starmap.html','utf8');
 assert.match(html,/id="node-open" data-file-preview/);sourceMatch(source,/if\(ref\.hit\)selectDocument\(ref\.hit\);else select\(node\);openNodePreview\(ref\.hit\?/);sourceMatch(source,/if\(id==='ai-found'\)openNodePreview\(hit\.file\)/);
 // The actual locator builder must preserve origin, source, format and line data.
 const locator=createUiContext(vm, {graph:{workspace:'work-1'}});vm.runInContext(source.slice(sourceIndex(source,'function pathSourceLink('),sourceIndex(source,'function renderEvidencePath(')),locator);
