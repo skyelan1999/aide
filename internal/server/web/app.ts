@@ -7707,6 +7707,25 @@ function renderTokenStats(control?: any) {
   const head = el('div', 'token-head');
   head.append(el('span', 'token-title', t("Token 消耗")), el('span', 'control-value', ''));
   const chips = el('div', 'token-chips');
+  const latency = el('section', 'token-latency');
+  const latencyTitle = el('h3', '', t('TTFT / TPOT 趋势'));
+  const latencyNote = el('p', 'token-latency-note', t('仅统计保留的逐调用流式记录；TPOT 的输出 token 数可能为估算。'));
+  const latencyControls = el('div', 'token-latency-controls');
+  const periodLabel = el('label', '', t('时间范围'));
+  const periodSelect = el('select', '');
+  for (const [value, label] of [['7', t('近 7 天')], ['30', t('近 30 天')], ['90', t('近 90 天')], ['custom', t('自定义')]]) {
+    const option = el('option', '', label); option.value = value; periodSelect.append(option);
+  }
+  periodLabel.append(periodSelect);
+  const startDate = el('input', ''); startDate.type = 'date'; startDate.setAttribute('aria-label', t('开始日期'));
+  const endDate = el('input', ''); endDate.type = 'date'; endDate.setAttribute('aria-label', t('结束日期'));
+  const dateLabel = (label: string, input: any) => { const node = el('label', '', label); node.append(input); return node; };
+  const modelLabel = el('label', '', t('模型'));
+  const modelSelect = el('select', ''); modelSelect.multiple = true; modelSelect.setAttribute('aria-label', t('筛选模型'));
+  modelLabel.append(modelSelect);
+  latencyControls.append(periodLabel, dateLabel(t('从'), startDate), dateLabel(t('到'), endDate), modelLabel);
+  const latencyCharts = el('div', 'token-latency-charts');
+  latency.append(latencyTitle, latencyNote, latencyControls, latencyCharts);
   const grid = el('div', 'token-heatmap');
   const legend = el('div', 'token-legend');
   const tip = el('div', 'token-tip');
@@ -7725,7 +7744,7 @@ function renderTokenStats(control?: any) {
   const priceNote = el('small', 'token-price-note', '');
   const defaultTitle = el('div', 'token-title', t('默认计价标准'));
   const balanceHost = el('div', '');
-  wrap.append(head, chips, defaultTitle, priceRow, balanceHost, grid, legend, tip, detail);
+  wrap.append(head, chips, latency, defaultTitle, priceRow, balanceHost, grid, legend, tip, detail);
   const pieWrap = el('div', 'model-pie-wrap');
   wrap.append(pieWrap);
   const failBox = el('p', 'task-error', '');
@@ -7745,6 +7764,88 @@ function renderTokenStats(control?: any) {
     const money = (amount?: any, currency: any = 'CNY', digits = 2) => (currency === 'USD' ? '$' : '¥') + Number(amount || 0).toFixed(digits);
     const moneyTotals = (amounts?: any, digits = 2) => Object.entries(amounts || {}).filter(([, value]: any) => Number(value) !== 0).map(([currency, value]: any) => money(value, currency, digits)).join(' · ') || '—';
     const callRecords = data.callRecords || [];
+    const localDay = (date?: Date) => {
+      const d = date || new Date();
+      return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    };
+    if (!startDate.value) { const d = new Date(); d.setDate(d.getDate() - 29); startDate.value = localDay(d); }
+    if (!endDate.value) endDate.value = localDay();
+    const modelKeys = [...new Set(callRecords.filter((c?: any) => c.model).map((c?: any) => `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`))].sort();
+    const chosenModels = new Set([...modelSelect.selectedOptions].map((option?: any) => option.value));
+    modelSelect.replaceChildren();
+    for (const key of modelKeys) {
+      const [provider, model] = key.split('\u0000');
+      const option = el('option', '', `${provider} · ${model}`); option.value = key; option.selected = chosenModels.size === 0 || chosenModels.has(key); modelSelect.append(option);
+    }
+    const drawLatency = () => {
+      const start = startDate.value; const end = endDate.value;
+      const selected = new Set([...modelSelect.selectedOptions].map((option?: any) => option.value));
+      const fromMs = start ? new Date(`${start}T00:00:00`).getTime() : 0;
+      const toMs = end ? new Date(`${end}T23:59:59.999`).getTime() : Infinity;
+      const hourly = toMs - fromMs <= 2 * 86400000;
+      const samples = callRecords.filter((c?: any) => {
+        const time = Date.parse(c.time || '');
+        const key = `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`;
+        return Number.isFinite(time) && time >= fromMs && time <= toMs && selected.has(key);
+      });
+      latencyCharts.replaceChildren();
+      const chart = (field: string, title: string, unit: string) => {
+        const panel = el('div', 'token-latency-chart'); panel.append(el('h4', '', title));
+        const grouped: any = {};
+        for (const c of samples) {
+          const value = Number(c[field]); if (!Number.isFinite(value) || value <= 0) continue;
+          const dt = new Date(c.time); const bucket = hourly ? `${localDay(dt)} ${String(dt.getHours()).padStart(2, '0')}:00` : localDay(dt);
+          const series = `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`;
+          grouped[series] ||= {}; grouped[series][bucket] ||= []; grouped[series][bucket].push({ value, estimated: !!c.estimated });
+        }
+        const seriesKeys = Object.keys(grouped);
+        const buckets = [...new Set(seriesKeys.flatMap(key => Object.keys(grouped[key])))].sort();
+        if (!buckets.length) { panel.append(el('p', 'token-latency-empty', t('所选时段暂无 TTFT / TPOT 样本'))); latencyCharts.append(panel); return; }
+        const median = (values: number[]) => { values.sort((a, b) => a - b); const mid = Math.floor(values.length / 2); return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2; };
+        const dataBySeries: any = {};
+        let max = 0;
+        for (const key of seriesKeys) {
+          dataBySeries[key] = buckets.map(bucket => {
+            const entries = grouped[key][bucket] || []; if (!entries.length) return null;
+            const value = median(entries.map((item: any) => item.value)); max = Math.max(max, value);
+            return { value, count: entries.length, estimated: entries.some((item: any) => item.estimated) };
+          });
+        }
+        const svgNS = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('viewBox', `0 0 720 220`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', title);
+        const colors = ['#69b7ff', '#ff9f68', '#8ed081', '#d58bff', '#f0d264', '#ff7185', '#68d8cf', '#a9b0be'];
+        const x = (i: number) => 42 + (buckets.length < 2 ? 0 : i * 660 / (buckets.length - 1));
+        const y = (v: number) => 188 - v / max * 160;
+        for (let g = 0; g <= 4; g++) {
+          const yy = 188 - g * 40; const line = document.createElementNS(svgNS, 'line'); line.setAttribute('x1', '40'); line.setAttribute('x2', '710'); line.setAttribute('y1', String(yy)); line.setAttribute('y2', String(yy)); line.setAttribute('class', 'latency-gridline'); svg.append(line);
+          const label = document.createElementNS(svgNS, 'text'); label.setAttribute('x', '2'); label.setAttribute('y', String(yy + 4)); label.textContent = (max * g / 4).toFixed(max < 10 ? 1 : 0); label.setAttribute('class', 'latency-axis-label'); svg.append(label);
+        }
+        seriesKeys.forEach((key, seriesIndex) => {
+          const color = colors[seriesIndex % colors.length]; const points = dataBySeries[key]; let segment: string[] = [];
+          const flush = () => { if (segment.length > 1) { const path = document.createElementNS(svgNS, 'path'); path.setAttribute('d', segment.join(' ')); path.setAttribute('stroke', color); path.setAttribute('class', 'latency-line'); svg.append(path); } segment = []; };
+          points.forEach((point: any, i: number) => {
+            if (!point) { flush(); return; }
+            const cx = x(i), cy = y(point.value); segment.push(`${segment.length ? 'L' : 'M'} ${cx} ${cy}`);
+            const dot = document.createElementNS(svgNS, 'circle'); dot.setAttribute('cx', String(cx)); dot.setAttribute('cy', String(cy)); dot.setAttribute('r', '3.5'); dot.setAttribute('fill', color); dot.setAttribute('class', 'latency-dot'); dot.setAttribute('tabindex', '0');
+            dot.setAttribute('aria-label', `${key.split('\u0000').join(' · ')} · ${buckets[i]} · ${point.value.toFixed(1)} ${unit} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
+            const titleNode = document.createElementNS(svgNS, 'title'); titleNode.textContent = dot.getAttribute('aria-label') || ''; dot.append(titleNode); svg.append(dot);
+          }); flush();
+          const [provider, model] = key.split('\u0000'); const legendItem = el('span', 'token-latency-series', `${provider} · ${model}`); legendItem.style.setProperty('--series-color', color); panel.append(legendItem);
+        });
+        const axis = el('div', 'token-latency-axis'); axis.append(el('span', '', buckets[0]), el('span', '', hourly ? `${buckets[Math.floor(buckets.length / 2)]}` : ''), el('span', '', buckets[buckets.length - 1]));
+        panel.append(svg, axis); latencyCharts.append(panel);
+      };
+      chart('ttftMillis', t('TTFT（毫秒）'), 'ms'); chart('tpotMillis', t('TPOT（毫秒 / token）'), 'ms/token');
+    };
+    const syncRange = () => {
+      if (periodSelect.value !== 'custom') { const d = new Date(); d.setDate(d.getDate() - (Number(periodSelect.value || 30) - 1)); startDate.value = localDay(d); endDate.value = localDay(); }
+      drawLatency();
+    };
+    periodSelect.value = '30'; periodSelect.onchange = syncRange;
+    startDate.onchange = () => { periodSelect.value = 'custom'; drawLatency(); };
+    endDate.onchange = () => { periodSelect.value = 'custom'; drawLatency(); };
+    modelSelect.onchange = drawLatency;
+    syncRange();
     const dayCost: any = {};
     const dayEstimated: any = {};
     const dayCache: any = {};

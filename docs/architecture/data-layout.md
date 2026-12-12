@@ -47,6 +47,8 @@ aide 把数据分为三类边界：**程序（镜像只读）/ 项目（绑定�
 ├─ certs/                    TLS 证书与私钥（#29，0600）
 
 `stats/token-stats.json` 按调用保存用量和不可变费用快照，包括模型、提供商、币种、输入缓存命中/未命中数量、费率档位和费用。DeepSeek 官方模型按该次调用对应的费率及时段保存；OpenAI 插件可按 USD 标准费率保存。缺少缓存拆分时会标记为估算。历史记录没有币种字段时按 CNY 读取。API 的 `costByCurrency` 和相应明细按币种分别汇总；旧的 `cost` 字段只代表 CNY，避免混加美元与人民币。`stats/token-pricing.json` 保存可编辑的备用费率和币种，旧配置默认为 CNY。修改费率不会改写历史快照。
+
+逐调用记录可选保存流式响应的 `ttftMillis`、`tpotMillis` 和 `decodeTokensPerSecond`。TTFT 从请求开始到首个输出片段计时；TPOT 使用首末输出片段间隔除以其间输出 token 数（排除首 token）。只有流式调用有计时来源，旧记录和非流式调用不补造数据。统计界面按模型/提供商及用户选择的日期区间查看 TTFT、TPOT 中位数曲线；保留记录最多 5000 条，超出后较早的调用会被淘汰。若 completion token 数由本地估算，TPOT 样本会显式标记估算；TTFT 仍是时间测量值。
 │   ├─ cert.pem
 │   └─ key.pem
 ├─ .integrity/               完整性清单 / 基线 / 恢复日志

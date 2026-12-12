@@ -77,6 +77,7 @@ type TokenUsage struct {
 	deepSeekReasoning *deepSeekReasoning
 	firstOutputAt     time.Time
 	lastOutputAt      time.Time
+	requestStartedAt  time.Time
 	ProviderID        string `json:"providerId,omitempty"`
 	KeyID             string `json:"keyId,omitempty"`
 	KeyLabel          string `json:"keyLabel,omitempty"`
@@ -102,13 +103,28 @@ func applyProviderRequestTiming(snapshot *RequestSnapshot, started time.Time, us
 	if !first.Before(started) {
 		snapshot.TTFTMillis = first.Sub(started).Milliseconds()
 	}
+	_, snapshot.TPOTMillis, snapshot.DecodeTokensPerSecond = tokenUsageTiming(started, usage)
+}
+
+func tokenUsageTiming(started time.Time, usage TokenUsage) (ttftMillis int64, tpotMillis, decodeTokensPerSecond float64) {
+	first := usage.firstOutputAt
+	if started.IsZero() || first.IsZero() {
+		return 0, 0, 0
+	}
+	if !first.Before(started) {
+		ttftMillis = first.Sub(started).Milliseconds()
+	}
 	if usage.Completion <= 1 || !usage.lastOutputAt.After(first) {
-		return
+		return ttftMillis, 0, 0
 	}
 	seconds := usage.lastOutputAt.Sub(first).Seconds()
+	if seconds <= 0 {
+		return ttftMillis, 0, 0
+	}
 	tokens := float64(usage.Completion - 1)
-	snapshot.TPOTMillis = seconds * 1000 / tokens
-	snapshot.DecodeTokensPerSecond = tokens / seconds
+	tpotMillis = seconds * 1000 / tokens
+	decodeTokensPerSecond = tokens / seconds
+	return ttftMillis, tpotMillis, decodeTokensPerSecond
 }
 
 // providerUsage carries both DeepSeek's explicit cache counters and the

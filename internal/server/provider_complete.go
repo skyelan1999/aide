@@ -229,6 +229,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	if cfg.BaseURL == "" || cfg.Model == "" {
 		return "", nil, TokenUsage{}, "", errors.New("请先在模型设置中配置 API 地址和模型")
 	}
+	requestStartedAt := time.Now()
 	rateMeter := newSessionRequestOutputMeter(ctx)
 	var firstOutputAt, lastOutputAt time.Time
 	markOutput := func(delta string) {
@@ -503,7 +504,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	}
 	text := content.String()
 	emptyOutput := strings.TrimSpace(text) == "" && len(calls) == 0
-	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt}
+	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt, requestStartedAt: requestStartedAt}
 	if usage != nil {
 		tu.Prompt = usage.PromptTokens
 		tu.Completion = usage.CompletionTokens

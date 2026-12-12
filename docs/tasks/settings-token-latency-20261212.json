@@ -1,0 +1,70 @@
+{
+  "id": "settings-token-latency-20261212",
+  "request": "在设置，统计里面增加不同模型的某一时间段内的TTFT和TPOT的曲线统计",
+  "baseline": "165dea07a198e417d2c0a50dcf3c2008b463dd79",
+  "initial_status": "M docs/INDEX.md\n?? docs/reviews/2026-12-12-aide-dynamic-perf-fault/\n?? docs/tasks/aide-dynamic-perf-fault-20261212.json\n?? docs/tasks/update-build-20261212.json",
+  "acceptance": [
+    "在设置→消耗统计中，按选定日期区间展示每个模型（同名模型按提供商区分）的 TTFT 与 TPOT 时间曲线。",
+    "支持 7/30/90 天快捷范围和自定义起止日期；按小时或日聚合中位数，并可筛选模型。",
+    "后端把流式逐调用的 TTFT/TPOT 保存到现有 TokenCall 记录；旧调用无计时数据时不伪造。",
+    "TPOT 所用 completion token 为估算时，图表与明细明确标识估算；TTFT 保留实测时间含义。",
+    "前端 TypeScript、Go 代码通过项目要求的检查；实际浏览器检查设置页和曲线交互。",
+    "按用户明确授权，以 GitHub 账号 skyelan1999 提交并推送；跟踪该提交触发的 CI 到结束，汇报链接与结果。"
+  ],
+  "scope": [
+    "internal/server/provider.go",
+    "internal/server/provider_complete.go",
+    "internal/server/server.go",
+    "internal/server/web/app.ts",
+    "internal/server/web/style.css",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "docs/architecture/data-layout.md",
+    "docs/tasks/settings-token-latency-20261212.json",
+    "internal/server/tools_test.go"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求设置统计增加按模型及选定时间段的 TTFT/TPOT 曲线，并授权改完后提交、推送、跟踪 CI。",
+      "evidence": [
+        "用户原话：在设置，统计里面增加不同模型的某一时间段内的TTFT和TPOT的曲线统计；改完了提交推送，盯一下CI。"
+      ]
+    },
+    "design": {
+    "status": "pass",
+      "summary": "复用 TokenCallRec 逐调用历史及现有 /api/token-stats；流式记录持久化 TTFT/TPOT，前端按本地区间筛选，模型/提供商分组后按小时或日求中位数绘 SVG 曲线。可选字段兼容旧 token-stats.json。",
+      "evidence": [
+        "internal/server/provider.go RequestSnapshot timing 现有算法；internal/server/server.go TokenCallRec 与 /api/token-stats。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增逐调用流式 TTFT/TPOT 可选字段；统计页加入日期区间和模型过滤的双曲线视图。",
+      "evidence": ["internal/server/server.go TokenCallRec", "internal/server/web/app.ts renderTokenStats"]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Go 目标回归测试、go vet ./internal/server、go build -mod=vendor ./internal/... 已通过。受本机 npm 远程包禁用影响，TypeScript 构建及浏览器验收待 CI 生成文件后继续。",
+      "evidence": ["Docker Go 1.26: go test ./internal/server -run TestTokenStats...", "Docker Go 1.26: go vet -mod=vendor ./internal/server", "Docker Go 1.26: go build -mod=vendor ./internal/..."]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "在数据布局文档中说明计时来源、旧记录兼容、估算标记和 5000 条逐调用保留上限。",
+      "evidence": ["docs/architecture/data-layout.md"]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "用户授权提交推送；等待生成 JS、最终提交与 CI。未执行 Release。",
+      "evidence": ["用户原话：改完了提交推送，盯一下CI。"]
+    }
+  },
+  "release_authorization": "明确授权提交并推送本功能变更，提交作者/GitHub 操作者要求为 skyelan1999；允许跟踪本次 CI。未授权发布 Release。",
+  "rollback": "本次改动限于流式 TokenCall 计时、设置统计 UI 和说明；可通过单次 revert 回滚；新增 JSON 计时字段为可选，不需数据迁移。",
+  "handoff": "实现中。承接先前动态性能/token 报告及未跟踪本地记录；不得覆盖或提交 docs/tasks/update-build-20261212.json、docs/tasks/aide-dynamic-perf-fault-20261212.json、历史测试报告，除非其确属本任务需提交的本地文档。当前分支 main，基线 HEAD 165dea07。"
+}

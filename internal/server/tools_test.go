@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // toolProvider 返回带 tool_calls 的模型响应序列。
@@ -250,6 +251,33 @@ func TestTokenStats(t *testing.T) {
 	}
 	if !strings.Contains(body, `"estimated":true`) {
 		t.Fatalf("estimated flag missing: %s", body)
+	}
+}
+
+func TestTokenStatsPersistsStreamingLatencyWithoutInventingNonStreamingValues(t *testing.T) {
+	a := testApp(t)
+	started := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
+	a.recordTokenUsage(TokenUsage{Provider: "https://example.test", Model: "model-a", Prompt: 10, Completion: 5, Total: 15, Estimated: true, requestStartedAt: started, firstOutputAt: started.Add(250 * time.Millisecond), lastOutputAt: started.Add(2250 * time.Millisecond)})
+	a.recordTokenUsage(TokenUsage{Provider: "https://example.test", Model: "model-b", Prompt: 10, Completion: 5, Total: 15})
+	w := request(a, "GET", "/api/token-stats", nil)
+	requireStatus(t, w, 200)
+	body := w.Body.String()
+	if !strings.Contains(body, `"ttftMillis":250`) || !strings.Contains(body, `"tpotMillis":500`) || !strings.Contains(body, `"estimated":true`) {
+		t.Fatalf("stream timing or estimate marker missing: %s", body)
+	}
+	var result struct {
+		CallRecords []TokenCallRec `json:"callRecords"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.CallRecords) != 2 {
+		t.Fatalf("expected two call records, got %+v", result.CallRecords)
+	}
+	for _, rec := range result.CallRecords {
+		if rec.Model == "model-b" && (rec.TTFTMillis != 0 || rec.TPOTMillis != 0) {
+			t.Fatalf("non-stream call must not receive fabricated timing: %+v", rec)
+		}
 	}
 }
 
