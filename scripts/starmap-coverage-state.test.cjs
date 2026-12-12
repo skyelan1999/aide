@@ -16,7 +16,7 @@ for(const [input,expected] of [
  [{state:'partial',coverage:{progressive:true,materialPending:7}},'正文与目录分批复核中'],
  [{state:'unavailable',coverage:{pending:2}},'暂不可用']
 ])assert.equal(context.sourceCoverageState(input),expected);
-assert.match(fs.readFileSync('internal/server/web/starmap.css','utf8'),/\.chips \.source-chip-meta \{ display:block/);
+assert.match(fs.readFileSync('internal/server/web/starmap/starmap.css','utf8'),/\.chips \.source-chip-meta \{ display:block/);
 vm.runInContext(source.slice(sourceIndex(source,'function nodeDetailText('),sourceIndex(source,'function select(n,focus=true)')),context);
 assert.match(context.nodeDetailText({readState:'pending',text:'obsolete body'}),/等待分批复核/);
 assert.doesNotMatch(context.nodeDetailText({readState:'unavailable',text:'obsolete body'}),/obsolete/);
