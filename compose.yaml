@@ -40,7 +40,7 @@ services:
       AIDE_LAZY_SESSIONS: ${AIDE_LAZY_SESSIONS:-1}
       # Keep the Go heap below the cgroup cap so GC runs before the kernel OOM
       # killer takes the whole service down.
-      GOMEMLIMIT: 5200MiB
+      GOMEMLIMIT: ${AIDE_GOMEMLIMIT:-768MiB}
       AIDE_INSTALLATION_KIND: ${AIDE_INSTALLATION_KIND:-source}
       AIDE_LAN_ADDR: ":45842"
       AIDE_MESSAGE_LAN_BRIDGE: /data/messages/lan-bridge
