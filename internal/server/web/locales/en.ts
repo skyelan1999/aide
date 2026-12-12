@@ -5887,6 +5887,8 @@ window.aideEnglish = {
   "按模型查看逐调用每输出 Token 时延曲线。": "View per-call time-per-output-token trends by model.",
   "仅统计保留的逐调用流式 TTFT 记录；缺少首 Token 时间的调用不纳入。": "Shows retained per-call streaming TTFT records only; calls without first-token timing are excluded.",
   "仅统计保留的逐调用流式 TPOT 记录；输出 token 数可能为估算。": "Shows retained per-call streaming TPOT records only; output token counts may be estimated.",
+  "读取统计失败：{0}": "Could not load statistics: {0}",
+  "模型消耗与时延、使用时长、网络流量、存储占用与会话趋势": "Model usage and latency, active time, network traffic, storage, and conversation trends",
   "时间范围": "Time range",
   "近 90 天": "Last 90 days",
   "自定义": "Custom",
