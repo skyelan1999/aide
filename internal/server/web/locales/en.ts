@@ -5883,8 +5883,6 @@ window.aideEnglish = {
   "TTFT / TPOT 趋势": "TTFT / TPOT trends",
   "仅统计保留的逐调用流式记录；TPOT 的输出 token 数可能为估算。": "Shows retained per-call streaming records only; TPOT output token counts may be estimated.",
   "时间范围": "Time range",
-  "近 7 天": "Last 7 days",
-  "近 30 天": "Last 30 days",
   "近 90 天": "Last 90 days",
   "自定义": "Custom",
   "开始日期": "Start date",

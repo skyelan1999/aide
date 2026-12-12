@@ -7770,7 +7770,7 @@ function renderTokenStats(control?: any) {
     };
     if (!startDate.value) { const d = new Date(); d.setDate(d.getDate() - 29); startDate.value = localDay(d); }
     if (!endDate.value) endDate.value = localDay();
-    const modelKeys = [...new Set(callRecords.filter((c?: any) => c.model).map((c?: any) => `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`))].sort();
+    const modelKeys: string[] = [...new Set<string>((callRecords as any[]).filter((c?: any) => c.model).map((c?: any) => `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`))].sort();
     const chosenModels = new Set([...modelSelect.selectedOptions].map((option?: any) => option.value));
     modelSelect.replaceChildren();
     for (const key of modelKeys) {
