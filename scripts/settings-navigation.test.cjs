@@ -34,7 +34,8 @@ test('search finds pages by title and control while retaining group mapping',()=
 });
 test('every schema control has a renderer and key API routes exist',()=>{
  const app=require('./fixtures/app-source.cjs').readAppSource();
- const server=fs.readFileSync('internal/server/server.go','utf8')+'\n'+fs.readFileSync('internal/server/routes_core.go','utf8');
+ const routeSources=fs.readdirSync('internal/server').filter(name=>/^routes_.*\.go$/.test(name)).map(name=>fs.readFileSync(`internal/server/${name}`,'utf8')).join('\n');
+ const server=fs.readFileSync('internal/server/server.go','utf8')+'\n'+routeSources;
  for(const section of schema.sections)for(const page of section.children||[section])for(const control of page.controls||[]){
   const type=control.type;
   assert(type,`missing type: ${control.id}`);
