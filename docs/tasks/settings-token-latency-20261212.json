@@ -16,6 +16,7 @@
     "internal/server/provider_complete.go",
     "internal/server/server.go",
     "internal/server/web/app.ts",
+    "internal/server/web/app.js",
     "internal/server/web/style.css",
     "internal/server/web/locales/en.ts",
     "internal/server/web/locales/en.js",
