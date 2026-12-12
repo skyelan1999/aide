@@ -5871,6 +5871,7 @@ window.aideEnglish = {
     "内容较多，文件列表或补丁已截断。": "Large change set: the file list or patch has been truncated.",
     "差异读取失败": "Could not load the diff",
     "技能库": "Skill catalog",
+    "星图（精简构建未包含）": "Star map (not included in the minimal build)",
     "TTFT / TPOT 趋势": "TTFT / TPOT trends",
     "仅统计保留的逐调用流式记录；TPOT 的输出 token 数可能为估算。": "Shows retained per-call streaming records only; TPOT output token counts may be estimated.",
     "时间范围": "Time range",
