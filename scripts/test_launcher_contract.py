@@ -41,6 +41,16 @@ class BoundaryLauncher(module.Launcher):
         self.tagged = 'd' * 40
         self.gate = True
         self.recycle_calls = []
+        self.preflight = []
+
+    def ensure_macos_toolchain(self):
+        self.preflight.append('macOS toolchain')
+
+    def ensure_docker_engine(self):
+        self.preflight.append('Docker engine')
+
+    def compile_typescript(self, node_image=None):
+        self.preflight.append(('TypeScript', node_image))
 
     def select_build_sources(self, build, arguments):
         return arguments
@@ -140,6 +150,8 @@ class LauncherContractTests(unittest.TestCase):
     def test_build_is_explicit_scoped_and_starts_verified_source(self):
         self.launcher.build()
         calls = self.launcher.commands
+        self.assertEqual(self.launcher.preflight[:2], ['macOS toolchain', 'Docker engine'])
+        self.assertEqual(self.launcher.preflight[2], ('TypeScript', None))
         builds = [c for c in calls if c[1:3] == ['buildx', 'build']]
         self.assertEqual(len(builds), 1)
         self.assertIn(self.launcher.builder, builds[0])
@@ -449,6 +461,72 @@ class LauncherContractTests(unittest.TestCase):
                          '--repo', 'skyelan1999/aide', '--ref', 'main', '-f', 'release_tag=v0.1.17.6-RC1'])
 
 
+class TypeScriptBuildTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='aide-typescript-build-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        (self.root / 'Dockerfile').write_text('ARG NODE_BASE=node:24-bookworm-slim\n')
+
+    def test_missing_host_node_uses_docker_node_and_masks_local_secrets(self):
+        launcher = module.Launcher(self.root)
+        (self.root / '.env').write_text('API_KEY=local-secret\n')
+        (self.root / '.npmrc').write_text('//registry.example/:_authToken=local-secret\n')
+        calls = []
+
+        def run_docker(*args, **kwargs):
+            calls.append((args, kwargs))
+            mounts = [args[index + 1] for index, value in enumerate(args[:-1]) if value == '--mount']
+            for private_name in ('.env', '.npmrc'):
+                mount = next(value for value in mounts if value.endswith('/workspace/' + private_name + ',readonly'))
+                empty = Path(mount.split(',', 2)[1].removeprefix('src='))
+                self.assertEqual(empty.read_text(), '')
+            self.assertIn('/workspace/.aide-data:rw,noexec,nosuid,size=16m', args)
+            self.assertIn('/workspace/.agent-state:rw,noexec,nosuid,size=16m', args)
+            self.assertIn('NPM_CONFIG_USERCONFIG=/dev/null', args)
+            self.assertIn('NPM_CONFIG_GLOBALCONFIG=/tmp/aide-empty-global.npmrc', args)
+            self.assertEqual(args[-4], 'node:24-bookworm-slim')
+            self.assertIn('npm ci --ignore-scripts --no-audit --no-fund', args[-1])
+
+        with patch.object(module.shutil, 'which', return_value=None), \
+                patch.object(launcher, 'd', side_effect=run_docker):
+            launcher.compile_typescript()
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((self.root / '.env').read_text(), 'API_KEY=local-secret\n')
+        self.assertEqual((self.root / '.npmrc').read_text(), '//registry.example/:_authToken=local-secret\n')
+
+    def test_macos_docker_desktop_is_started_when_default_engine_is_stopped(self):
+        launcher = module.Launcher(self.root)
+        launcher.docker = '/missing/docker'
+        calls = []
+        initially_stopped = True
+
+        def docker(*args, **kwargs):
+            nonlocal initially_stopped
+            calls.append(args)
+            if args == ('info',) and initially_stopped:
+                initially_stopped = False
+                raise RuntimeError('engine stopped')
+            if args == ('context', 'show'):
+                return 'default'
+            return 'ready'
+
+        with patch.object(module.sys, 'platform', 'darwin'), \
+                patch.object(module.shutil, 'which', side_effect=lambda name: {
+                    'docker': '/usr/local/bin/docker', 'open': '/usr/bin/open'}.get(name)), \
+                patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)), \
+                patch.object(module.time, 'sleep') as pause, \
+                patch('builtins.print') as output:
+            launcher.d = docker
+            launcher.ensure_docker_engine()
+
+        self.assertIn(('context', 'show'), calls)
+        self.assertIn(('info',), calls)
+        pause.assert_not_called()
+        self.assertTrue(any(call.args[0] == 'AIDE: 正在启动 Docker Desktop…' for call in output.call_args_list))
+
+
 class ActualStartEntrypointTests(unittest.TestCase):
     def exercise(self, running, marker=False, action='start', ready=True, ready_after=0):
         with tempfile.TemporaryDirectory(prefix='aide-start-contract-') as temporary:
@@ -651,8 +729,11 @@ class RecycleLauncher(module.Launcher):
         self.commands.append(args)
         c = args[1:]
         output = ''
-        if c[:2] == ['compose', 'ps']:
-            output = CID
+        if c[:2] == ['ps', '-q']:
+            expected_filters = ('status=running',
+                                'label=com.docker.compose.project.working_dir=' + str(self.root),
+                                'label=com.docker.compose.service=aide')
+            output = CID if all(value in c for value in expected_filters) else ''
         elif c[0] == 'inspect':
             user = c[1]
             if user == CID and self.health_sequence:
