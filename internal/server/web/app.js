@@ -9499,7 +9499,7 @@ const controlRenderers = { keybindings: () => { const onCleanup = (unsub) => set
     "skill-library": renderSkillLibrarySettings,
     "capabilities": () => window.aideCapabilities.render({ api, t, blocked: () => lockScreen.locked || !state.token, active: () => settingsPanel.active === 'accessibility' && settingsPanel.activeChild === 'interface-tests' && $('settings-sheet').classList.contains('open') }),
     "markdown-history": renderMarkdownHistoryControl,
-    'workbench-background': () => window.AideBackground.renderSettings({ t }), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'active-usage': () => window.AideUsageAnalytics.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
+    'workbench-background': () => window.AideBackground.renderSettings({ t }), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'latency-stats': renderLatencyStats, 'active-usage': () => window.AideUsageAnalytics.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
 function renderSystemLogsControl() {
     const wrap = el('div', 'settings-control system-logs-control');
     const toolbar = el('div', 'system-logs-toolbar');
@@ -10579,29 +10579,24 @@ document.addEventListener('click', (event) => { if (!$('strategy-menu').classLis
     closeStrategyMenu(); });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('strategy-menu').classList.contains('hidden'))
     closeStrategyMenu(); });
-/* ── Token 消耗统计（FR-90）：git 提交热力图样式 ── */
-function fmtStatTokens(n) { return window.AideModelTokenChart.formatTokens(n); }
-function renderTokenStats(control) {
-    // R08：计价与费用是服务端事实源（/api/token-pricing + 逐调用快照），前端只展示
-    let pricing = { priceIn: 2, priceOut: 8 };
-    let scopeConfig = state.config || {};
-    let scopeRequest = 0;
-    const wrap = el('div', 'settings-control token-stats');
-    const head = el('div', 'token-head');
-    head.append(el('span', 'token-title', t("Token 消耗")), el('span', 'control-value', ''));
-    const chips = el('div', 'token-chips');
-    const latency = el('section', 'token-latency');
-    const latencyTitle = el('h3', '', t('TTFT / TPOT 趋势'));
-    const latencyNote = el('p', 'token-latency-note', t('仅统计保留的逐调用流式记录；TPOT 的输出 token 数可能为估算。'));
-    const latencyControls = el('div', 'token-latency-controls');
+function renderLatencyStats(control) {
+    const field = control?.metric === 'tpotMillis' ? 'tpotMillis' : 'ttftMillis';
+    const isTpot = field === 'tpotMillis';
+    const title = isTpot ? t('TPOT（毫秒 / token）') : t('TTFT（毫秒）');
+    const wrap = el('div', 'settings-control latency-stats');
+    const section = el('section', 'token-latency');
+    const note = el('p', 'token-latency-note', t(isTpot
+        ? '仅统计保留的逐调用流式 TPOT 记录；输出 token 数可能为估算。'
+        : '仅统计保留的逐调用流式 TTFT 记录；缺少首 Token 时间的调用不纳入。'));
+    const controls = el('div', 'token-latency-controls');
     const periodLabel = el('label', '', t('时间范围'));
-    const periodSelect = el('select', '');
+    const period = el('select', '');
     for (const [value, label] of [['7', t('近 7 天')], ['30', t('近 30 天')], ['90', t('近 90 天')], ['custom', t('自定义')]]) {
         const option = el('option', '', label);
         option.value = value;
-        periodSelect.append(option);
+        period.append(option);
     }
-    periodLabel.append(periodSelect);
+    periodLabel.append(period);
     const startDate = el('input', '');
     startDate.type = 'date';
     startDate.setAttribute('aria-label', t('开始日期'));
@@ -10614,9 +10609,181 @@ function renderTokenStats(control) {
     modelSelect.multiple = true;
     modelSelect.setAttribute('aria-label', t('筛选模型'));
     modelLabel.append(modelSelect);
-    latencyControls.append(periodLabel, dateLabel(t('从'), startDate), dateLabel(t('到'), endDate), modelLabel);
-    const latencyCharts = el('div', 'token-latency-charts');
-    latency.append(latencyTitle, latencyNote, latencyControls, latencyCharts);
+    controls.append(periodLabel, dateLabel(t('从'), startDate), dateLabel(t('到'), endDate), modelLabel);
+    const charts = el('div', 'token-latency-charts');
+    const failBox = el('p', 'task-error', '');
+    section.append(el('h3', '', title), note, controls, charts, failBox);
+    wrap.append(section);
+    const localDay = (date) => {
+        const d = date || new Date();
+        return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    };
+    let callRecords = [];
+    const draw = () => {
+        const selected = new Set([...modelSelect.selectedOptions].map((option) => option.value));
+        const fromMs = startDate.value ? new Date(`${startDate.value}T00:00:00`).getTime() : 0;
+        const toMs = endDate.value ? new Date(`${endDate.value}T23:59:59.999`).getTime() : Infinity;
+        const hourly = toMs - fromMs <= 2 * 86400000;
+        const samples = callRecords.filter((call) => {
+            const time = Date.parse(call.time || '');
+            const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
+            return Number.isFinite(time) && time >= fromMs && time <= toMs && selected.has(key);
+        });
+        charts.replaceChildren();
+        const panel = el('div', 'token-latency-chart');
+        panel.append(el('h4', '', title));
+        const grouped = {};
+        for (const call of samples) {
+            const value = Number(call[field]);
+            if (!Number.isFinite(value) || value <= 0)
+                continue;
+            const date = new Date(call.time);
+            const bucket = hourly ? `${localDay(date)} ${String(date.getHours()).padStart(2, '0')}:00` : localDay(date);
+            const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
+            grouped[key] ||= {};
+            grouped[key][bucket] ||= [];
+            grouped[key][bucket].push({ value, estimated: !!call.estimated });
+        }
+        const seriesKeys = Object.keys(grouped).sort();
+        const buckets = [...new Set(seriesKeys.flatMap((key) => Object.keys(grouped[key])))].sort();
+        if (!buckets.length) {
+            panel.append(el('p', 'token-latency-empty', t(isTpot ? '所选时段暂无 TPOT 样本' : '所选时段暂无 TTFT 样本')));
+            charts.append(panel);
+            return;
+        }
+        const median = (values) => {
+            values.sort((a, b) => a - b);
+            const mid = Math.floor(values.length / 2);
+            return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+        };
+        const dataBySeries = {};
+        let max = 0;
+        for (const key of seriesKeys) {
+            dataBySeries[key] = buckets.map((bucket) => {
+                const entries = grouped[key][bucket] || [];
+                if (!entries.length)
+                    return null;
+                const value = median(entries.map((item) => item.value));
+                max = Math.max(max, value);
+                return { value, count: entries.length, estimated: entries.some((item) => item.estimated) };
+            });
+        }
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('viewBox', '0 0 720 220');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', title);
+        const colors = ['#69b7ff', '#ff9f68', '#8ed081', '#d58bff', '#f0d264', '#ff7185', '#68d8cf', '#a9b0be'];
+        const x = (index) => 42 + (buckets.length < 2 ? 0 : index * 660 / (buckets.length - 1));
+        const y = (value) => 188 - value / max * 160;
+        for (let grid = 0; grid <= 4; grid++) {
+            const yy = 188 - grid * 40;
+            const line = document.createElementNS(svgNS, 'line');
+            line.setAttribute('x1', '40');
+            line.setAttribute('x2', '710');
+            line.setAttribute('y1', String(yy));
+            line.setAttribute('y2', String(yy));
+            line.setAttribute('class', 'latency-gridline');
+            svg.append(line);
+            const label = document.createElementNS(svgNS, 'text');
+            label.setAttribute('x', '2');
+            label.setAttribute('y', String(yy + 4));
+            label.textContent = (max * grid / 4).toFixed(max < 10 ? 1 : 0);
+            label.setAttribute('class', 'latency-axis-label');
+            svg.append(label);
+        }
+        seriesKeys.forEach((key, seriesIndex) => {
+            const color = colors[seriesIndex % colors.length];
+            const points = dataBySeries[key];
+            let segment = [];
+            const flush = () => { if (segment.length > 1) {
+                const path = document.createElementNS(svgNS, 'path');
+                path.setAttribute('d', segment.join(' '));
+                path.setAttribute('stroke', color);
+                path.setAttribute('class', 'latency-line');
+                svg.append(path);
+            } segment = []; };
+            points.forEach((point, index) => {
+                if (!point) {
+                    flush();
+                    return;
+                }
+                const cx = x(index), cy = y(point.value);
+                segment.push(`${segment.length ? 'L' : 'M'} ${cx} ${cy}`);
+                const dot = document.createElementNS(svgNS, 'circle');
+                dot.setAttribute('cx', String(cx));
+                dot.setAttribute('cy', String(cy));
+                dot.setAttribute('r', '3.5');
+                dot.setAttribute('fill', color);
+                dot.setAttribute('class', 'latency-dot');
+                dot.setAttribute('tabindex', '0');
+                dot.setAttribute('aria-label', `${key.split('\u0000').join(' · ')} · ${buckets[index]} · ${point.value.toFixed(1)} ${isTpot ? 'ms/token' : 'ms'} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
+                const titleNode = document.createElementNS(svgNS, 'title');
+                titleNode.textContent = dot.getAttribute('aria-label') || '';
+                dot.append(titleNode);
+                svg.append(dot);
+            });
+            flush();
+            const [provider, model] = key.split('\u0000');
+            const legend = el('span', 'token-latency-series', `${provider} · ${model}`);
+            legend.style.setProperty('--series-color', color);
+            panel.append(legend);
+        });
+        const axis = el('div', 'token-latency-axis');
+        axis.append(el('span', '', buckets[0]), el('span', '', hourly ? buckets[Math.floor(buckets.length / 2)] : ''), el('span', '', buckets[buckets.length - 1]));
+        panel.append(svg, axis);
+        charts.append(panel);
+    };
+    const refreshModels = () => {
+        const selected = new Set([...modelSelect.selectedOptions].map((option) => option.value));
+        const keys = [...new Set(callRecords.filter((call) => call.model).map((call) => `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`))].sort();
+        modelSelect.replaceChildren();
+        for (const key of keys) {
+            const [provider, model] = key.split('\u0000');
+            const option = el('option', '', `${provider} · ${model}`);
+            option.value = key;
+            option.selected = selected.size === 0 || selected.has(key);
+            modelSelect.append(option);
+        }
+    };
+    const syncRange = () => {
+        if (period.value !== 'custom') {
+            const date = new Date();
+            date.setDate(date.getDate() - (Number(period.value || 30) - 1));
+            startDate.value = localDay(date);
+            endDate.value = localDay();
+        }
+        draw();
+    };
+    period.value = '30';
+    period.onchange = syncRange;
+    startDate.onchange = () => { period.value = 'custom'; draw(); };
+    endDate.onchange = () => { period.value = 'custom'; draw(); };
+    modelSelect.onchange = draw;
+    action(async () => {
+        try {
+            const data = await api('/token-stats');
+            callRecords = data.callRecords || [];
+            refreshModels();
+            syncRange();
+        }
+        catch (error) {
+            failBox.textContent = t('读取统计失败：{0}', error.message);
+        }
+    })();
+    return wrap;
+}
+/* ── Token 消耗统计（FR-90）：git 提交热力图样式 ── */
+function fmtStatTokens(n) { return window.AideModelTokenChart.formatTokens(n); }
+function renderTokenStats(control) {
+    // R08：计价与费用是服务端事实源（/api/token-pricing + 逐调用快照），前端只展示
+    let pricing = { priceIn: 2, priceOut: 8 };
+    let scopeConfig = state.config || {};
+    let scopeRequest = 0;
+    const wrap = el('div', 'settings-control token-stats');
+    const head = el('div', 'token-head');
+    head.append(el('span', 'token-title', t("Token 消耗")), el('span', 'control-value', ''));
+    const chips = el('div', 'token-chips');
     const grid = el('div', 'token-heatmap');
     const legend = el('div', 'token-legend');
     const tip = el('div', 'token-tip');
@@ -10635,7 +10802,7 @@ function renderTokenStats(control) {
     const priceNote = el('small', 'token-price-note', '');
     const defaultTitle = el('div', 'token-title', t('默认计价标准'));
     const balanceHost = el('div', '');
-    wrap.append(head, chips, latency, defaultTitle, priceRow, balanceHost, grid, legend, tip, detail);
+    wrap.append(head, chips, defaultTitle, priceRow, balanceHost, grid, legend, tip, detail);
     const pieWrap = el('div', 'model-pie-wrap');
     wrap.append(pieWrap);
     const failBox = el('p', 'task-error', '');
@@ -10655,159 +10822,6 @@ function renderTokenStats(control) {
         const money = (amount, currency = 'CNY', digits = 2) => (currency === 'USD' ? '$' : '¥') + Number(amount || 0).toFixed(digits);
         const moneyTotals = (amounts, digits = 2) => Object.entries(amounts || {}).filter(([, value]) => Number(value) !== 0).map(([currency, value]) => money(value, currency, digits)).join(' · ') || '—';
         const callRecords = data.callRecords || [];
-        const localDay = (date) => {
-            const d = date || new Date();
-            return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-        };
-        if (!startDate.value) {
-            const d = new Date();
-            d.setDate(d.getDate() - 29);
-            startDate.value = localDay(d);
-        }
-        if (!endDate.value)
-            endDate.value = localDay();
-        const modelKeys = [...new Set(callRecords.filter((c) => c.model).map((c) => `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`))].sort();
-        const chosenModels = new Set([...modelSelect.selectedOptions].map((option) => option.value));
-        modelSelect.replaceChildren();
-        for (const key of modelKeys) {
-            const [provider, model] = key.split('\u0000');
-            const option = el('option', '', `${provider} · ${model}`);
-            option.value = key;
-            option.selected = chosenModels.size === 0 || chosenModels.has(key);
-            modelSelect.append(option);
-        }
-        const drawLatency = () => {
-            const start = startDate.value;
-            const end = endDate.value;
-            const selected = new Set([...modelSelect.selectedOptions].map((option) => option.value));
-            const fromMs = start ? new Date(`${start}T00:00:00`).getTime() : 0;
-            const toMs = end ? new Date(`${end}T23:59:59.999`).getTime() : Infinity;
-            const hourly = toMs - fromMs <= 2 * 86400000;
-            const samples = callRecords.filter((c) => {
-                const time = Date.parse(c.time || '');
-                const key = `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`;
-                return Number.isFinite(time) && time >= fromMs && time <= toMs && selected.has(key);
-            });
-            latencyCharts.replaceChildren();
-            const chart = (field, title, unit) => {
-                const panel = el('div', 'token-latency-chart');
-                panel.append(el('h4', '', title));
-                const grouped = {};
-                for (const c of samples) {
-                    const value = Number(c[field]);
-                    if (!Number.isFinite(value) || value <= 0)
-                        continue;
-                    const dt = new Date(c.time);
-                    const bucket = hourly ? `${localDay(dt)} ${String(dt.getHours()).padStart(2, '0')}:00` : localDay(dt);
-                    const series = `${c.provider || c.providerId || t('未知提供商')}\u0000${c.model}`;
-                    grouped[series] ||= {};
-                    grouped[series][bucket] ||= [];
-                    grouped[series][bucket].push({ value, estimated: !!c.estimated });
-                }
-                const seriesKeys = Object.keys(grouped);
-                const buckets = [...new Set(seriesKeys.flatMap(key => Object.keys(grouped[key])))].sort();
-                if (!buckets.length) {
-                    panel.append(el('p', 'token-latency-empty', t('所选时段暂无 TTFT / TPOT 样本')));
-                    latencyCharts.append(panel);
-                    return;
-                }
-                const median = (values) => { values.sort((a, b) => a - b); const mid = Math.floor(values.length / 2); return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2; };
-                const dataBySeries = {};
-                let max = 0;
-                for (const key of seriesKeys) {
-                    dataBySeries[key] = buckets.map(bucket => {
-                        const entries = grouped[key][bucket] || [];
-                        if (!entries.length)
-                            return null;
-                        const value = median(entries.map((item) => item.value));
-                        max = Math.max(max, value);
-                        return { value, count: entries.length, estimated: entries.some((item) => item.estimated) };
-                    });
-                }
-                const svgNS = 'http://www.w3.org/2000/svg';
-                const svg = document.createElementNS(svgNS, 'svg');
-                svg.setAttribute('viewBox', `0 0 720 220`);
-                svg.setAttribute('role', 'img');
-                svg.setAttribute('aria-label', title);
-                const colors = ['#69b7ff', '#ff9f68', '#8ed081', '#d58bff', '#f0d264', '#ff7185', '#68d8cf', '#a9b0be'];
-                const x = (i) => 42 + (buckets.length < 2 ? 0 : i * 660 / (buckets.length - 1));
-                const y = (v) => 188 - v / max * 160;
-                for (let g = 0; g <= 4; g++) {
-                    const yy = 188 - g * 40;
-                    const line = document.createElementNS(svgNS, 'line');
-                    line.setAttribute('x1', '40');
-                    line.setAttribute('x2', '710');
-                    line.setAttribute('y1', String(yy));
-                    line.setAttribute('y2', String(yy));
-                    line.setAttribute('class', 'latency-gridline');
-                    svg.append(line);
-                    const label = document.createElementNS(svgNS, 'text');
-                    label.setAttribute('x', '2');
-                    label.setAttribute('y', String(yy + 4));
-                    label.textContent = (max * g / 4).toFixed(max < 10 ? 1 : 0);
-                    label.setAttribute('class', 'latency-axis-label');
-                    svg.append(label);
-                }
-                seriesKeys.forEach((key, seriesIndex) => {
-                    const color = colors[seriesIndex % colors.length];
-                    const points = dataBySeries[key];
-                    let segment = [];
-                    const flush = () => { if (segment.length > 1) {
-                        const path = document.createElementNS(svgNS, 'path');
-                        path.setAttribute('d', segment.join(' '));
-                        path.setAttribute('stroke', color);
-                        path.setAttribute('class', 'latency-line');
-                        svg.append(path);
-                    } segment = []; };
-                    points.forEach((point, i) => {
-                        if (!point) {
-                            flush();
-                            return;
-                        }
-                        const cx = x(i), cy = y(point.value);
-                        segment.push(`${segment.length ? 'L' : 'M'} ${cx} ${cy}`);
-                        const dot = document.createElementNS(svgNS, 'circle');
-                        dot.setAttribute('cx', String(cx));
-                        dot.setAttribute('cy', String(cy));
-                        dot.setAttribute('r', '3.5');
-                        dot.setAttribute('fill', color);
-                        dot.setAttribute('class', 'latency-dot');
-                        dot.setAttribute('tabindex', '0');
-                        dot.setAttribute('aria-label', `${key.split('\u0000').join(' · ')} · ${buckets[i]} · ${point.value.toFixed(1)} ${unit} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
-                        const titleNode = document.createElementNS(svgNS, 'title');
-                        titleNode.textContent = dot.getAttribute('aria-label') || '';
-                        dot.append(titleNode);
-                        svg.append(dot);
-                    });
-                    flush();
-                    const [provider, model] = key.split('\u0000');
-                    const legendItem = el('span', 'token-latency-series', `${provider} · ${model}`);
-                    legendItem.style.setProperty('--series-color', color);
-                    panel.append(legendItem);
-                });
-                const axis = el('div', 'token-latency-axis');
-                axis.append(el('span', '', buckets[0]), el('span', '', hourly ? `${buckets[Math.floor(buckets.length / 2)]}` : ''), el('span', '', buckets[buckets.length - 1]));
-                panel.append(svg, axis);
-                latencyCharts.append(panel);
-            };
-            chart('ttftMillis', t('TTFT（毫秒）'), 'ms');
-            chart('tpotMillis', t('TPOT（毫秒 / token）'), 'ms/token');
-        };
-        const syncRange = () => {
-            if (periodSelect.value !== 'custom') {
-                const d = new Date();
-                d.setDate(d.getDate() - (Number(periodSelect.value || 30) - 1));
-                startDate.value = localDay(d);
-                endDate.value = localDay();
-            }
-            drawLatency();
-        };
-        periodSelect.value = '30';
-        periodSelect.onchange = syncRange;
-        startDate.onchange = () => { periodSelect.value = 'custom'; drawLatency(); };
-        endDate.onchange = () => { periodSelect.value = 'custom'; drawLatency(); };
-        modelSelect.onchange = drawLatency;
-        syncRange();
         const dayCost = {};
         const dayEstimated = {};
         const dayCache = {};

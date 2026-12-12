@@ -457,6 +457,32 @@
       ]
     },
     {
+      "id": "ttft-stats",
+      "title": "TTFT 首 Token 时延",
+      "description": "按模型查看逐调用首 Token 时延曲线。",
+      "controls": [
+        {
+          "id": "ttft-stats",
+          "type": "latency-stats",
+          "metric": "ttftMillis",
+          "label": "TTFT"
+        }
+      ]
+    },
+    {
+      "id": "tpot-stats",
+      "title": "TPOT 输出 Token 时延",
+      "description": "按模型查看逐调用每输出 Token 时延曲线。",
+      "controls": [
+        {
+          "id": "tpot-stats",
+          "type": "latency-stats",
+          "metric": "tpotMillis",
+          "label": "TPOT"
+        }
+      ]
+    },
+    {
       "id": "active-usage",
       "title": "使用时长",
       "description": "查看此浏览器或桌面端的前台使用时长。",
@@ -665,9 +691,11 @@
     {
       "id": "data-analysis",
       "title": "数据分析",
-      "description": "模型消耗、使用时长、网络流量、存储占用与会话趋势",
+      "description": "模型消耗与时延、使用时长、网络流量、存储占用与会话趋势",
       "pages": [
         "stats",
+        "ttft-stats",
+        "tpot-stats",
         "active-usage",
         "network-usage",
         "storage-usage",

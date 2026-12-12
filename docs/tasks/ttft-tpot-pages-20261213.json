@@ -1,0 +1,78 @@
+{
+  "id": "ttft-tpot-pages-20261213",
+  "request": "在设置中，将 TTFT 与 TPOT 统计拆成两个独立页面，与消耗统计同级；支持按模型和时间段查看各自曲线。",
+  "baseline": "4ece622abf001c09313c2248ff120aed1c8ac64e",
+  "initial_status": "M docs/INDEX.md\n?? docs/reviews/2026-12-12-aide-dynamic-perf-fault/\n?? docs/tasks/aide-dynamic-perf-fault-20261212.json\n?? docs/tasks/terminal-bench-41-luna-max-20261212.json\n?? docs/tasks/update-build-20261212.json",
+  "acceptance": [
+    "设置导航中 TTFT 与 TPOT 是两个独立页面，与“消耗统计”处在同一“数据分析”组、同一级。",
+    "TTFT 页只绘制 TTFT（毫秒）曲线；TPOT 页只绘制 TPOT（毫秒/Token）曲线。",
+    "两个页面分别支持模型筛选、近 7/30/90 天和自定义日期范围；空数据、缺测与估算说明准确。",
+    "消耗统计页保留费用、Token、热力图和模型用量功能，不再嵌入 TTFT/TPOT 图表。",
+    "相关导航、页面渲染和双语文案检查通过；在本地 AIDE 设置 UI 实际查看三个同级页面。"
+  ],
+  "scope": [
+    "仅修改设置 schema、网页前端、英文翻译、样式及相关导航/渲染测试。",
+    "复用现有 /api/token-stats 的逐调用 TTFT/TPOT 记录，不改统计存储、后端 API 或用户数据。",
+    "不得改动或暂存现存 docs/INDEX.md、动态性能 review、任务记录和本地 Terminal-Bench 结果。",
+    "依既有授权提交并推送本项实现，跟踪 CI；不发 Release、不创建 Issue、不上传本地基准结果。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户补充明确：TTFT 与 TPOT 各自成页，并与消耗统计同级。",
+      "evidence": [
+        "用户原话：“TTFT和TPOT单独做两个页面出来和消耗统计一级”",
+        "现有趋势图位于 renderTokenStats 内，设置导航的 data-analysis 组包含 stats。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在 data-analysis 中增加两个同级页面；单指标渲染器复用逐调用统计 API 与现有曲线样式，消耗统计页只保留用量与费用内容。",
+      "evidence": [
+        "TypeScript 主源 internal/server/web/app.ts，英文主源 internal/server/web/locales/en.ts；build.command 生成已跟踪 JS 运行文件。",
+        "UI 复用 /api/token-stats 的 callRecords，不改存储、后端 API 或本地数据。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "独立 TTFT 与 TPOT 渲染器、设置页面、英文文案及导航检查已实现。",
+      "evidence": [
+        "settings-schema.json 把 ttft-stats、tpot-stats 与 stats 置于 data-analysis 同级。",
+        "app.ts 每页仅选用对应指标，并提供模型筛选、近 7/30/90 天及自定义日期范围。",
+        "旧双图表与筛选控件已从消耗统计中移除。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "源码编译、设置导航测试、本地桌面重建及三个页面 UI 实测通过。",
+      "evidence": [
+        "node --test scripts/settings-navigation.test.cjs：9/9 通过；TypeScript 构建、node --check、git diff --check 通过。",
+        "./build.command 完成 Docker 源码编译，AIDE 健康检查通过。",
+        "本机设置 UI 可见消耗统计、TTFT 首 Token 时延、TPOT 输出 Token 时延三个并列 tab；时延页只呈现其各自标题、日期/模型筛选与独立空状态。",
+        "当前 /api/token-stats 无记录，曲线数据状态以无样本提示验证。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "设置导航 schema 与英文本地化同步更新；未发现需要同步修改的产品说明页。",
+      "evidence": [
+        "settings-schema.json 的页面标题与说明即 UI 文案来源。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅将本项相关源文件、生成运行文件、导航测试和任务记录纳入提交范围。",
+      "evidence": [
+        "工作区已有 docs/INDEX.md、动态性能报告及其他任务记录差异；均保留未改、未暂存。"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "准备按用户既有授权提交推送并跟踪 CI。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户此前明确要求完成功能后提交、推送并跟踪 CI；本项沿用该代码交付授权，仅限本任务文件范围。",
+  "rollback": "回退本项提交即可恢复原统计页面；不迁移或删除 token call records。",
+  "handoff": "实现与本地验证已完成；等待提交、推送和 CI 结果。"
+}
