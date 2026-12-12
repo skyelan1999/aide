@@ -22,7 +22,8 @@
     "internal/server/web/locales/en.js",
     "docs/architecture/data-layout.md",
     "docs/tasks/settings-token-latency-20261212.json",
-    "internal/server/tools_test.go"
+    "internal/server/tools_test.go",
+    "scripts/settings-navigation.test.cjs"
   ],
   "stages": {
     "requirements": {
@@ -46,8 +47,8 @@
     },
     "verification": {
       "status": "in_progress",
-      "summary": "Go 目标回归测试、go vet ./internal/server、go build -mod=vendor ./internal/... 已通过。受本机 npm 远程包禁用影响，TypeScript 构建及浏览器验收待 CI 生成文件后继续。",
-      "evidence": ["Docker Go 1.26: go test ./internal/server -run TestTokenStats...", "Docker Go 1.26: go vet -mod=vendor ./internal/server", "Docker Go 1.26: go build -mod=vendor ./internal/..."]
+      "summary": "Go 目标回归测试、go vet ./internal/server、go build -mod=vendor ./internal/...、CI TypeScript 构建和实际 Safari 页面筛选通过。CI 发现旧设置导航静态检查只扫描 server.go，漏掉 routes_core.go 中的 /api/settings；已修正检查范围，等待复跑。",
+      "evidence": ["Docker Go 1.26: go test ./internal/server -run TestTokenStats...", "Docker Go 1.26: go vet -mod=vendor ./internal/server", "Docker Go 1.26: go build -mod=vendor ./internal/...", "Aide CI quick: TypeScript diagnostics and generated-JS consistency passed", "Safari: settings → data analysis → token usage; 30-day and 7-day range interaction verified"]
     },
     "documentation": {
       "status": "pass",
