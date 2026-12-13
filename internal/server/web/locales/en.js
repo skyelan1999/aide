@@ -5899,4 +5899,9 @@ window.aideEnglish = {
     "所选时段暂无 TPOT 样本": "No TPOT samples for this period",
     "次调用": "calls",
     "包含估算 token": "includes estimated tokens",
+    "本次任务": "This task",
+    "新任务会先保存有序步骤，再显示当前进度和后续安排；执行中会随计划更新。": "New tasks save ordered steps before showing progress and next actions; the plan updates as work proceeds.",
+    "还没有任务规划": "No task plan yet",
+    "这个会话的历史任务没有保存计划记录；从现在开始的新任务会自动显示先后步骤和当前进度。": "Earlier tasks in this session have no saved plan records. New tasks will automatically show ordered steps and current progress.",
+    "开始一项工作后，这里会列出先做什么、当前在做什么和接下来做什么。": "Once work starts, this view lists what comes first, what is in progress, and what comes next.",
 };

@@ -86,23 +86,24 @@
       ]
     },
     "verification": {
-      "status": "pass",
-      "summary": "Post-integration checks passed after merging origin/main at 0528b08f. Web build/typecheck, trajectory/composer UI tests, memory and resource tests, all 43 launcher contract tests, offline bundle tests, syntax, Compose configuration and the repository docs checker pass. The remote Aide CI for the integrated tip will be checked after pushing it. Go is unavailable locally.",
+      "status": "in_progress",
+      "summary": "Post-merge local checks pass. The first Aide CI run on integrated commit 88615283 passed Go but failed the quick gate because five new task-plan strings lacked English translations. Added matching en.ts entries and regenerated en.js; i18n runtime/lazy/coverage checks, web build/typecheck, and task/composer UI tests now pass locally. Push the translation fix and inspect the resulting CI run.",
       "evidence": [
-        "npm run build:web — PASS after origin/main integration",
-        "npm run typecheck — PASS after origin/main integration",
+        "Aide CI run 49063546576: Go job PASS; quick job failed at scripts/test_i18n_coverage.cjs due to five task-plan strings missing from English catalog",
+        "npm run build:web — PASS after translation fix",
+        "npm run typecheck — PASS after translation fix",
+        "node scripts/test_i18n.cjs — PASS",
+        "node --test scripts/i18n-lazy.test.cjs — 1 passed",
+        "node scripts/test_i18n_coverage.cjs — PASS: 3984 explicit UI translation sites",
         "node scripts/session-plan.test.cjs — PASS",
         "node scripts/session-run-controls.test.cjs — PASS",
         "python3 scripts/test_memory_controller.py — 8 passed",
         "python3 scripts/test_resource_guard.py — 11 passed",
         "python3 scripts/test_launcher_contract.py — 43 passed after origin/main integration",
         "python3 scripts/test_offline_bundle.py — 15 passed",
-        "python3 -m py_compile scripts/memory-controller.py scripts/test_memory_controller.py scripts/test_resource_guard.py — PASS",
-        "bash -n scripts/aide.sh scripts/aide-maintenance.sh scripts/resource-guard.sh scripts/package-release-assets.sh — PASS",
         "AIDE_IMAGE=aide:test AIDE_MEMORY_LIMIT=2g docker compose config --quiet — PASS (online and offline)",
         "python3 scripts/check_docs.py — PASS: 608 Markdown files, 3394 local links, JPEG signatures, FR-01..100",
-        "git diff --check — PASS",
-        "Go tests — NOT_RUN locally; go executable unavailable; remote CI pending for integrated tip",
+        "Go tests — remote Go job passed; Go executable unavailable locally",
         "Browser — isolated production-HTML/CSS fixture visually inspected; production instance not rebuilt or restarted"
       ]
     },
@@ -128,13 +129,15 @@
     },
     "release": {
       "status": "in_progress",
-      "summary": "Feature commit 133cc9b1 was pushed. Fetched origin/main at 0528b08f (12 commits beyond the original base), inspected overlapping paths, and merged it into the feature branch cleanly; post-merge local checks passed. Push the integrated tip and inspect its CI. No PR merge, release or deployment is authorized or planned.",
+      "summary": "Feature commit 133cc9b1 was pushed, origin/main at 0528b08f was fetched and merged cleanly, and the integrated branch was pushed at 88615283. CI caught a missing English translation set, now fixed locally; push the fix and inspect final CI. No PR merge, release or deployment is authorized or planned.",
       "evidence": [
         "Feature branch: fix/dynamic-memory-budget-20261213",
-        "Initial pushed feature commit: 133cc9b164972c869cd0b70c1df3c68e7836e632",
-        "Fetched origin/main: 0528b08f",
-        "git merge-tree --write-tree HEAD origin/main — exit 0, no conflicts",
-        "git merge --no-edit origin/main — clean ort merge; overlapping paths: internal/server/web/locales/en.js, internal/server/web/locales/en.ts, internal/server/web/style.css, scripts/test_launcher_contract.py"
+        "Initial feature commit: 133cc9b164972c869cd0b70c1df3c68e7836e632",
+        "Fetched and integrated origin/main: 0528b08f",
+        "Merge check: git merge-tree --write-tree returned exit 0 with no conflicts",
+        "Overlapping paths were auto-merged: internal/server/web/locales/en.js, internal/server/web/locales/en.ts, internal/server/web/style.css, scripts/test_launcher_contract.py",
+        "Integrated commit: 8861528312eb6912df09d8597aef4774ef65cb6d",
+        "CI run 49063546576: Go passed; quick gate identified missing English translations, now fixed locally"
       ]
     }
   },
