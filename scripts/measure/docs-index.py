@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from datetime import date, datetime
@@ -59,6 +60,11 @@ def parse_doc(path: Path) -> tuple[str, str]:
             summary = stripped
     if not title:
         title = path.stem
+    # Summaries are embedded in a table cell and may be truncated mid-sentence.
+    # Flatten inline link syntax first so the index never contains partial
+    # Markdown links whose closing parenthesis was cut off by the limit.
+    summary = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", summary)
+    summary = summary.replace("[", "").replace("]", "")
     if len(summary) > SUMMARY_LIMIT:
         summary = summary[: SUMMARY_LIMIT - 1] + "…"
     summary = summary.replace("|", "\\|")

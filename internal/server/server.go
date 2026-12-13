@@ -275,29 +275,32 @@ type PricingState struct {
 
 // TokenCallRec 逐调用记录（R08）：来源、模型、计价快照、费用。
 type TokenCallRec struct {
-	ProviderID       string  `json:"providerId,omitempty"`
-	KeyID            string  `json:"keyId,omitempty"`
-	KeyLabel         string  `json:"keyLabel,omitempty"`
-	Time             string  `json:"time"`
-	Model            string  `json:"model"`
-	Provider         string  `json:"provider,omitempty"`
-	Currency         string  `json:"currency,omitempty"`
-	Prompt           int     `json:"prompt"`
-	CacheHit         int     `json:"cacheHit,omitempty"`
-	CacheMiss        int     `json:"cacheMiss,omitempty"`
-	CacheKnown       bool    `json:"cacheKnown,omitempty"`
-	Completion       int     `json:"completion"`
-	Total            int     `json:"total"`
-	Estimated        bool    `json:"estimated,omitempty"`
-	Defaulted        bool    `json:"defaulted,omitempty"` // 该模型未配置费率，费用按刊例默认价（估算性质）
-	CostEstimated    bool    `json:"costEstimated,omitempty"`
-	RateSource       string  `json:"rateSource,omitempty"`
-	Peak             bool    `json:"peak,omitempty"`
-	PriceIn          float64 `json:"priceIn"`
-	PriceInCacheHit  float64 `json:"priceInCacheHit,omitempty"`
-	PriceInCacheMiss float64 `json:"priceInCacheMiss,omitempty"`
-	PriceOut         float64 `json:"priceOut"`
-	Cost             float64 `json:"cost"`
+	ProviderID            string  `json:"providerId,omitempty"`
+	KeyID                 string  `json:"keyId,omitempty"`
+	KeyLabel              string  `json:"keyLabel,omitempty"`
+	Time                  string  `json:"time"`
+	Model                 string  `json:"model"`
+	Provider              string  `json:"provider,omitempty"`
+	Currency              string  `json:"currency,omitempty"`
+	Prompt                int     `json:"prompt"`
+	CacheHit              int     `json:"cacheHit,omitempty"`
+	CacheMiss             int     `json:"cacheMiss,omitempty"`
+	CacheKnown            bool    `json:"cacheKnown,omitempty"`
+	Completion            int     `json:"completion"`
+	Total                 int     `json:"total"`
+	Estimated             bool    `json:"estimated,omitempty"`
+	TTFTMillis            int64   `json:"ttftMillis,omitempty"`
+	TPOTMillis            float64 `json:"tpotMillis,omitempty"`
+	DecodeTokensPerSecond float64 `json:"decodeTokensPerSecond,omitempty"`
+	Defaulted             bool    `json:"defaulted,omitempty"` // 该模型未配置费率，费用按刊例默认价（估算性质）
+	CostEstimated         bool    `json:"costEstimated,omitempty"`
+	RateSource            string  `json:"rateSource,omitempty"`
+	Peak                  bool    `json:"peak,omitempty"`
+	PriceIn               float64 `json:"priceIn"`
+	PriceInCacheHit       float64 `json:"priceInCacheHit,omitempty"`
+	PriceInCacheMiss      float64 `json:"priceInCacheMiss,omitempty"`
+	PriceOut              float64 `json:"priceOut"`
+	Cost                  float64 `json:"cost"`
 }
 
 // TokenDay 单日 Token 消耗（FR-90）。Priced 表示该日累计时存在计价快照；
@@ -2077,7 +2080,8 @@ func (a *App) recordTokenUsage(u TokenUsage) {
 	if currency == "" {
 		currency = "CNY"
 	}
-	rec := TokenCallRec{ProviderID: u.ProviderID, KeyID: u.KeyID, KeyLabel: u.KeyLabel, Time: now.UTC().Format(time.RFC3339Nano), Model: u.Model, Provider: u.Provider, Currency: currency, Prompt: u.Prompt, CacheHit: u.CacheHit, CacheMiss: u.CacheMiss, CacheKnown: u.CacheKnown, Completion: u.Completion, Total: u.Total, Estimated: u.Estimated, Defaulted: !configured, CostEstimated: u.Estimated, PriceIn: entry.PriceIn, PriceOut: entry.PriceOut}
+	ttftMillis, tpotMillis, decodeTokensPerSecond := tokenUsageTiming(u.requestStartedAt, u)
+	rec := TokenCallRec{ProviderID: u.ProviderID, KeyID: u.KeyID, KeyLabel: u.KeyLabel, Time: now.UTC().Format(time.RFC3339Nano), Model: u.Model, Provider: u.Provider, Currency: currency, Prompt: u.Prompt, CacheHit: u.CacheHit, CacheMiss: u.CacheMiss, CacheKnown: u.CacheKnown, Completion: u.Completion, Total: u.Total, Estimated: u.Estimated, TTFTMillis: ttftMillis, TPOTMillis: tpotMillis, DecodeTokensPerSecond: decodeTokensPerSecond, Defaulted: !configured, CostEstimated: u.Estimated, PriceIn: entry.PriceIn, PriceOut: entry.PriceOut}
 	if configured {
 		rec.RateSource = "custom"
 	} else {

@@ -54,7 +54,7 @@ Windows 源码入口修复见 [#646](https://github.com/skyelan1999/aide/issues/
 
 ### macOS / Linux 构建前网络选源
 
-POSIX 源码 `build` 首先用宿主 Node.js/npm 编译 TypeScript（CI 使用 Node.js 24），首次执行按锁文件安装依赖，再运行 `npm run build:ts`。预构建运行包的 `start` 不做这一步。源码镜像保留 Go CLI 用于命令面板；POSIX、Windows 原生启动器和隔离 selfdev A/B 在应用新构建前须核对 `source` 镜像标签、源码指纹和安装归属；启动阶段只有源码检出可加载 `source`，发行包和更新包不会将它当成发行镜像。发行镜像仍须为 `slim`，不包含 Go SDK；需开发工具时使用独立 SDK。Linux 的 Codex Bridge 在本地 Docker 网桥上使用受认证的管理请求；停止失败仍须显式报错。Linux 干净安装验收仅显式引入这两个工具，不继承宿主的完整环境。
+POSIX 源码 `build` 优先使用宿主 Node.js 24/npm 编译 TypeScript；宿主缺少这两个工具或版本不匹配时，使用本次选定的 `NODE_BASE` Docker 镜像编译。首次执行按锁文件安装依赖，再运行 `npm run build:ts`。容器不读取项目 `.env`、`.npmrc` 或用户 npm 配置；编译进程以当前 UID/GID 写入工作区。预构建运行包的 `start` 不做这一步。源码镜像保留 Go CLI 用于命令面板；POSIX、Windows 原生启动器和隔离 selfdev A/B 在应用新构建前须核对 `source` 镜像标签、源码指纹和安装归属；启动阶段只有源码检出可加载 `source`，发行包和更新包不会将它当成发行镜像。发行镜像仍须为 `slim`，不包含 Go SDK；需开发工具时使用独立 SDK。Linux 的 Codex Bridge 在本地 Docker 网桥上使用受认证的管理请求；停止失败仍须显式报错。Linux 干净安装验收仅显式引入这两个工具，不继承宿主的完整环境。
 
 ### 构建后切换
 

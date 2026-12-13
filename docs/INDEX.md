@@ -28,38 +28,38 @@
 | 文档 | 标题 | 摘要 |
 | --- | --- | --- |
 | [PRD.md](PRD.md) | aide 产品需求文档（PRD） | aide = **AI + IDE**，面向**可信单用户**的本地 AI 开发工作台。它把项目文件、AI 对话、修改提案、工具调用、运行轨迹与命令执行放进同一个浏览器工作空… |
-| [README.md](README.md) | Aide 文档中心 | 维护日期：2026-11-28；当前源码基线为 `be525318`。[v0.1.19.0-RC2 预发布](https://github.com/skyelan1999/a… |
+| [README.md](README.md) | Aide 文档中心 | 维护日期：2026-11-28；当前源码基线为 `be525318`。v0.1.19.0-RC2 预发布仍是最新公开程序，发行源码为 `a9f8f412`；实际附件与摘要见 … |
 | [agent-core.md](agent-core.md) | Agent 内核：项目指令、权限、CLI 与工作区差异 | 本文描述当前源码中的运行时能力。仓库根目录用于维护 Aide 的 `AGENTS.md` 开发路由，与任务执行时读取用户工作区项目指令不是同一套机制。 |
-| [architecture.md](architecture.md) | aide 架构与接口索引 | 项目引用的下载脚本远程目录及 SFTP 中继实现、读写边界与部署步骤见 [远程目录中继](reference-relay.md)（Issue #644，源码功能，发行状态见任… |
+| [architecture.md](architecture.md) | aide 架构与接口索引 | 项目引用的下载脚本远程目录及 SFTP 中继实现、读写边界与部署步骤见 远程目录中继（Issue #644，源码功能，发行状态见任务账本）。 |
 | [assistant-voice-call.md](assistant-voice-call.md) | 原生实时语音通话 | 助理页面「语音通话」使用 Qwen3.8 Omni Flash Realtime 的原生音频会话。浏览器连续采集麦克风，AudioWorklet 转为 16 kHz 单声道 … |
 | [builtin-background.md](builtin-background.md) | 工作台外观与背景 | 设置 → 通用 → 外观提供配色、明暗主题与工作台背景；快捷键在对应设置页配置。 |
 | [continuity-handoff.md](continuity-handoff.md) | 连续工作、历史、成果与知识星图交接 | 历史专项交接：以下目录、406 候选包和未完成项是 2026-10-18 当时状态，保留以便追溯；本文不是当前开发目录或发布状态入口，也不自动恢复已停止的专项工作。当前版本从… |
 | [continuity-operations.md](continuity-operations.md) | 连续工作操作、排障与交付手册 | 历史专项手册：以下目录、Windows PowerShell 入口及验收状态对应 2026-10-18。当前 start/build 职责、Windows 原生 BAT/EX… |
 | [customization.md](customization.md) | 按专业场景扩展 aide | aide = AI + IDE，主旨是让人更专注于专业工作。本文介绍需要扩展时的开发方法，不是产品的使用前提。开发 AI 可以复用已有能力，按明确的场景和验收标准完成二次开发… |
 | [debug-api.md](debug-api.md) | 外部 AI 机器可读诊断接口（/api/debug） | 面向**外部 AI / 脚本 / SDK** 的只读诊断接口。默认关闭；开启后通过一条**独立调试令牌**访问，全程审计、白名单脱敏。 |
-| [demo-guide.md](demo-guide.md) | 实际界面演示手册 | 本手册按真实操作截图编排，基线 `0fef6411`（2026-10-17）。环境、示例数据和原图校验和见[截图证据](ui-evidence.md)。演示不使用虚构的 AI… |
+| [demo-guide.md](demo-guide.md) | 实际界面演示手册 | 本手册按真实操作截图编排，基线 `0fef6411`（2026-10-17）。环境、示例数据和原图校验和见截图证据。演示不使用虚构的 AI 成功回答；没有模型密钥的页面明确展… |
 | [docker-maintenance.md](docker-maintenance.md) | Aide 停止与 Docker 清理 | Windows 标准入口直接调用原生 C++ EXE，无 PowerShell 回退。源码包使用 `build.bat` 在 Docker 内编译当前原生启动器，已有旧 EX… |
 | [documentation-map.md](documentation-map.md) | 文档分层与维护规则 | 维护日期：2026-11-28；核对源码 `be525318`。本页管理文档职责和有效范围，不汇总为一次“全仓功能验收”；本次已复核现行入口，历史计划、任务、审阅、发行与截图… |
 | [doubao-handoff-20261018.md](doubao-handoff-20261018.md) | AIDE 给豆包的目标与开发交接 | 编写日期：2026-10-18。本文按用户要求编写，接手方为豆包。**本轮源码修复与验收已完成，并已交付main；本文作为豆包接手文档定稿。** 本轮确认的源码交付提交为`9… |
-| [features.md](features.md) | 当前功能说明与使用入口 | 维护日期：2026-11-28；当前源码基线 `be525318`，覆盖 main 后续源码说明。公开程序仍以 [Releases](https://github.com/s… |
+| [features.md](features.md) | 当前功能说明与使用入口 | 维护日期：2026-11-28；当前源码基线 `be525318`，覆盖 main 后续源码说明。公开程序仍以 Releases 为准，不把主干能力视为 v0.1.19.0-… |
 | [industrial-long-conversation-support.md](industrial-long-conversation-support.md) | aide 超长对话与工业复杂任务支持说明 | 日期：2026-10-12；现行说明复核：2026-11-28（main `be525318`） |
 | [installation.md](installation.md) | 安装、升级与首次启动 | 包名中的架构指 **Linux Docker 引擎架构**，不是浏览器架构。完整包包含各宿主的启动文件及对应镜像；仅使用同一 Release 实际存在的附件。历史轻量启动包不… |
 | [local-dependency-image.md](local-dependency-image.md) | 本地依赖镜像与启动恢复 | 本文保留 2026-10-15 的依赖镜像与桌面验收记录，涉及 dependencies-v1、自动构建与旧开关的内容是历史实现，不是现行操作入口。当前依赖基线为 depen… |
 | [mimo-tts.md](mimo-tts.md) | 助理朗读与通话 | 在「设置 → 助理与语音 → 语音助理」选择一个模型提供商。朗读与通话复用该连接在「模型设置」中的活动密钥。打开页面、切换提供商或保存模型设置时自动检索。朗读也可以选择当前可… |
 | [plugin-checkout-migration.md](plugin-checkout-migration.md) | 插件运行文件与源码分离 | 插件源码、安装包与 Release 仅在各自 `aide-pkg-*` 仓库维护，市场登记分发。Aide 主仓库不再携带插件副本，Docker 镜像不预装插件，首次启动也不自… |
-| [plugin-protocol.md](plugin-protocol.md) | aide 插件协议标准（v1.2 + v1.3 工作台候选扩展） | 当前模块职责见[软件模块说明](architecture/modules.md)；插件工坊入口；不是新插件功能验收。 |
+| [plugin-protocol.md](plugin-protocol.md) | aide 插件协议标准（v1.2 + v1.3 工作台候选扩展） | 当前模块职责见软件模块说明；插件工坊入口；不是新插件功能验收。 |
 | [plugin-usage.md](plugin-usage.md) | 插件从哪里开始用 | 在右侧打开 **插件 → 已安装**，找到插件后点 **怎么使用**。每个安装包都有这个入口；插件停用或载入失败时也能查看说明。插件卡片按字母分组，可搜索名称、简介或包 ID… |
 | [project-goals-knowledge.md](project-goals-knowledge.md) | 项目目标、验收与知识决策记录 | 本页描述 2026-11-13 的源码增补，基于既有任务规划、执行/交付回执和项目 token 记忆。**v0.1.19.0-RC2 安装包不包含本次增补**；源码、安装包与… |
-| [project-impact-workflows.md](project-impact-workflows.md) | 变更影响与分阶段业务流程 | 这是 2026-11-13 的源码能力，基于现有知识星图、任务规划、插件工具、文件审批和[目标验收](project-goals-knowledge.md)。**已发布的 v… |
+| [project-impact-workflows.md](project-impact-workflows.md) | 变更影响与分阶段业务流程 | 这是 2026-11-13 的源码能力，基于现有知识星图、任务规划、插件工具、文件审批和目标验收。**已发布的 v0.1.19.0-RC2 包不包含这些增补**。本轮不自动升… |
 | [qwen-token-plan.md](qwen-token-plan.md) | 通义千问 Token Plan 接入 | 1. 打开“模型设置”，添加“通义千问 Token Plan（个人版 / 团队版）”提供商。 |
 | [reference-relay.md](reference-relay.md) | 远程目录中继（源码功能，Issue #644） | 项目文件的“引用”支持 **远程中继目录**。先离线保存远程设备地址与共享目录，再下载配置好的 Python 脚本，在保存文件的设备上手动运行。Aide 通过中继读写该固定目… |
 | [release-guide-0.1.19.md](release-guide-0.1.19.md) | 0.1.19.0 RC2 使用与迁移说明 | RC1 仅保留失败候选的源码标签，没有公开程序 Release。RC2 补齐 Docker 测试阶段的冻结市场清单输入后重新验收；市场所标最低宿主 RC1 可由 RC2 或更… |
 | [render-test.md](render-test.md) | 渲染测试文档 | 这是**加粗**、*斜体*、~~删除线~~、`inline code`。 |
-| [runtime-bundle.md](runtime-bundle.md) | 运行包、显式构建与恢复 | 按 2026-11-28 main 源码 `be525318` 核对。[English](en/runtime-bundle.md) · [安装](installation.… |
+| [runtime-bundle.md](runtime-bundle.md) | 运行包、显式构建与恢复 | 按 2026-11-28 main 源码 `be525318` 核对。English · 安装 · 标准启动接口。 |
 | [system-integration-20261205.md](system-integration-20261205.md) | 全量业务系统性联调与优化记录 | 日期：2026-12-05 |
-| [system-overview.md](system-overview.md) | aide 系统方案、状态机与运行机制 | 现行专题：[模块与调用链](architecture/modules.md) · [实际截图演示](demo-guide.md) · [管理权限与功能边界](features… |
+| [system-overview.md](system-overview.md) | aide 系统方案、状态机与运行机制 | 现行专题：模块与调用链 · 实际截图演示 · 管理权限与功能边界。 |
 | [ui-evidence.md](ui-evidence.md) | 实际使用截图与证据范围 | 2026-10-17 对照源码 `0fef6411`。下列图片全部由实际运行的 Aide 浏览器界面直接采集，未使用设计稿、AI 生成图片、拼接或改字。当前正文插图统一引用本… |
-| [user-guide.md](user-guide.md) | aide 使用指南 | 按图操作见[演示手册](demo-guide.md)；完整新增能力见[功能说明](features.md)。 |
+| [user-guide.md](user-guide.md) | aide 使用指南 | 按图操作见演示手册；完整新增能力见功能说明。 |
 | [verification.md](verification.md) | aide 验证记录 | 用户指定后续实际桌面验收从仓库根 `start.command` 打开，当前以 `aide/start.command` 为准。保留启动日志并核对实际容器、端口和浏览器；测试… |
 | [website.md](website.md) | aide 产品主页 | 独立静态站点源文件位于 `site/`，用于 GitHub Pages 产品展示；应用工作台仍由 Go 服务提供。主页不依赖 npm、CDN、外部字体或后端接口。 |
 | [workspace-paths.md](workspace-paths.md) | macOS 工作目录选择 / Workspace selection | 工作目录与 Docker 可访问范围是两项不同配置。浏览器可以选择已挂载范围内的任意目录；保存工作目录不会自动添加新的 Docker 挂载。 |
@@ -81,68 +81,68 @@
 | [architecture/2026-09-21-theme-switching.md](architecture/2026-09-21-theme-switching.md) | 主题与配色系统 · 系统设计（增量） | 1. `style.css` 与 `index.html` 中**颜色字面量归零**；字面量只允许出现在 `themes/**`（FR-49 / A1）。 |
 | [architecture/2026-09-21-version-management.md](architecture/2026-09-21-version-management.md) | 版本号管理与自动流程托管 · 系统设计（增量） |  |
 | [architecture/2026-09-25-touchid-webauthn-unlock.md](architecture/2026-09-25-touchid-webauthn-unlock.md) | Touch ID / WebAuthn 解锁 · 技术方案（任务6 调研产出） | `reason='use-localhost'` 时按钮旁提示「请用 http://localhost:8097 打开本页以启用触控 ID」。 |
-| [architecture/adaptive-parallel.md](architecture/adaptive-parallel.md) | 兼容路径：执行中的并行机会评估 | 现行说明复核：2026-11-28，main `be525318`。本页仅描述旧 `ParallelProgress` 检查点和分析路径；新聊天默认使用[异步执行环境](..… |
+| [architecture/adaptive-parallel.md](architecture/adaptive-parallel.md) | 兼容路径：执行中的并行机会评估 | 现行说明复核：2026-11-28，main `be525318`。本页仅描述旧 `ParallelProgress` 检查点和分析路径；新聊天默认使用异步执行环境，工作者可… |
 | [architecture/aide-cicd.md](architecture/aide-cicd.md) | Aide 本体 CI/CD | 构建产物只包含 Aide 主仓库。公开插件以既有发布包单独下载安装验收，不进入运行包/SDK；不收集用户工作区、用户安装的插件、商业源码或私有安装包。仓库内 `plugins… |
 | [architecture/aide-technical-whitepaper.md](architecture/aide-technical-whitepaper.md) | Aide 技术白皮书：面向项目的可审阅 AI 工程执行系统 | 作者：**Skye Lan** |
 | [architecture/artifact-execution.md](architecture/artifact-execution.md) | 制品任务执行与独立验收 | 用户通过自然语言提出资料整理、CAD 建模或其他制品任务后，由 Aide 自行盘点来源、实现、实际执行、处理错误和自测。外部开发者负责补齐通用能力及独立验收。不能把外部开发者… |
-| [architecture/assistant-live.md](architecture/assistant-live.md) | Page-owned work coordinator | 当前模块职责见[软件模块说明](modules.md)；工作统筹和模型设置入口；没有执行真实语音或模型任务。 |
+| [architecture/assistant-live.md](architecture/assistant-live.md) | Page-owned work coordinator | 当前模块职责见软件模块说明；工作统筹和模型设置入口；没有执行真实语音或模型任务。 |
 | [architecture/assistant-openai-speech.md](architecture/assistant-openai-speech.md) | 助理 OpenAI 朗读 | 本功能让助理回复、导览与已有朗读队列选择 OpenAI 语音，保留千问和自动／本地／Edge／浏览器引擎。最初实现基线为 `0e1b02fa`，后续增加独立通话与模型绑定；本… |
-| [architecture/cad-preview.md](architecture/cad-preview.md) | STEP/STP optional preview | STEP preview is provided by the public [STEP Viewer plugin](https://github.com/skyelan1… |
+| [architecture/cad-preview.md](architecture/cad-preview.md) | STEP/STP optional preview | STEP preview is provided by the public STEP Viewer plugin. Aide's default image contain… |
 | [architecture/capability-dashboard.md](architecture/capability-dashboard.md) | 连接与插件能力仪表（源码候选） | 设置 → 连接与能力。页面将启用配置、最近的插件宿主登记、守护进程状态及具体检查结果分开显示。打开页面和“重读能力状态”仅读取状态；每30秒在当前可见设置页重读，不自动连接远… |
-| [architecture/code-layout.md](architecture/code-layout.md) | 代码目录导航 | 当前模块职责见[软件模块说明](modules.md)；软件模块的实际工作台入口。 |
+| [architecture/code-layout.md](architecture/code-layout.md) | 代码目录导航 | 当前模块职责见软件模块说明；软件模块的实际工作台入口。 |
 | [architecture/codex-plugin-host.md](architecture/codex-plugin-host.md) | Codex Bridge host lifecycle in the plugin | Issue: https://github.com/skyelan1999/aide/issues/615 |
-| [architecture/context-recovery.md](architecture/context-recovery.md) | Context recovery and incomplete output | Issue: [#580](https://github.com/skyelan1999/aide/issues/580). Applies to normal execut… |
+| [architecture/context-recovery.md](architecture/context-recovery.md) | Context recovery and incomplete output | Issue: #580. Applies to normal execution and model-only parallel scheduling/workers. |
 | [architecture/continuity-roadmap.md](architecture/continuity-roadmap.md) | Aide 连续工作与知识能力目标 | 用户于 2026-10-09 授权全部执行。总目标处于进行中；以下不是已经完成的功能列表。 |
 | [architecture/crash-diagnostics.md](architecture/crash-diagnostics.md) | 崩溃与异常诊断 | 工作台和知识星图在设置脚本之前同步加载独立监测模块，能记录初始化阶段的脚本异常。异常提示只显示一次，手动打开详情后可查看错误代码、事件编号、源文件位置和已遮蔽常见凭据的堆栈。… |
 | [architecture/data-layout.md](architecture/data-layout.md) | 数据目录分层与完整性自愈 | aide 把数据分为三类边界：**程序（镜像只读）/ 项目（绑定挂载，用户所有）/ 状态（启动目录私有绑定挂载）**。 |
-| [architecture/decentralized-messages.md](architecture/decentralized-messages.md) | 去中心化消息中心 | 当前模块职责见[软件模块说明](modules.md)；消息设置与账户名启用门槛；没有开启跨设备通信。 |
+| [architecture/decentralized-messages.md](architecture/decentralized-messages.md) | 去中心化消息中心 | 当前模块职责见软件模块说明；消息设置与账户名启用门槛；没有开启跨设备通信。 |
 | [architecture/development-toolbox.md](architecture/development-toolbox.md) | 精简运行镜像与可选开发工具 | 默认 `Dockerfile` 最终阶段从 Python slim 基础镜像重新开始，不继承 Go 工具链层。运行镜像保留 Python 3.12、Node 24、Git/S… |
 | [architecture/diagnostics.md](architecture/diagnostics.md) | 模块与插件异常定位 | 此功能用于回答“哪个模块、哪个插件版本、哪次任务、在哪一阶段失败”。它复用系统日志和已有诊断包，并增加有界的结构化事件记录；不改变授权、重试、任务结果、沙箱或插件返回值。 |
 | [architecture/dwg-preview.md](architecture/dwg-preview.md) | DWG 二维预览 | 在项目文件或引用来源中点击 `.dwg` 即可查看二维图纸。滚轮和 ± 缩放、拖动平移、“适应”恢复全图；触屏可拖动。工具栏保留“下载原文件”；错误可重试。图纸不会因打开而发… |
 | [architecture/execution-contract-prototype.md](architecture/execution-contract-prototype.md) | 执行契约研究原型 v1 | 第一阶段任务：`execution-contract-prototype-20261129`；第二阶段任务：`execution-contract-go-20261129`。… |
-| [architecture/execution-policy.md](architecture/execution-policy.md) | 可配置执行策略 | 当前模块职责见[软件模块说明](modules.md)；管理权限是独立授权层，不代替执行策略。 |
+| [architecture/execution-policy.md](architecture/execution-policy.md) | 可配置执行策略 | 当前模块职责见软件模块说明；管理权限是独立授权层，不代替执行策略。 |
 | [architecture/harness-integration.md](architecture/harness-integration.md) | Harness 机制集成（源码与隔离候选已验收） | 任务：`harness-integration-20261007`。用户要求集成 Codex、Claude Code、DSH 可借鉴机制；“加密”为笔误，不增加数据加密。 |
 | [architecture/knowledge-map.md](architecture/knowledge-map.md) | 星图 | 现行说明复核：2026-11-28 · main `be525318`；功能验收及发布状态以对应任务账本和发布记录为准，文中的历史增量记录保留原日期。 |
-| [architecture/launcher-contract.md](architecture/launcher-contract.md) | 标准启动器接口（#640） | 本规范落实 [issue #640](https://github.com/skyelan1999/aide/issues/640)，取代旧的“start 自动比较源码并编译… |
+| [architecture/launcher-contract.md](architecture/launcher-contract.md) | 标准启动器接口（#640） | 本规范落实 issue #640，取代旧的“start 自动比较源码并编译”规则。接口实现、局部测试、真实平台验收和公开发行分别记录在任务账本。 |
 | [architecture/launcher-storage.md](architecture/launcher-storage.md) | 启动目录持久化 | 通过 `start.command`、`start.sh`、`start.bat → aide-launcher.exe` 或开发启动脚本启动时，应用数据保存在启动器所在目录… |
 | [architecture/linux-desktop.md](architecture/linux-desktop.md) | Linux 独立工作台 | 源码目录、Ubuntu 启动包和全量安装包提供 `bash desktop.sh`。Linux 上首选 Debian 12、Ubuntu 24.04 或提供 GTK 3 与 … |
 | [architecture/linux-settings-parity.md](architecture/linux-settings-parity.md) | Aide 设置 · Linux 实现对照 | 基线 main `299157c3`。设置有 28 个一级入口、56 个 schema 控件，消息和通知另由消息组件渲染。表中“共享”是源码层确认走同一 Web 和后端，不是… |
 | [architecture/local-plugin-mcp.md](architecture/local-plugin-mcp.md) | 本机插件 MCP：Codex 接入 | 在 **设置 → 通用 → 无障碍设置 → 允许本机 Codex 通过 MCP 调用插件** 启用。开关与「允许外部 AI 接入调试」完全独立，首次使用默认关闭，用户确认过的… |
-| [architecture/macos-desktop.md](architecture/macos-desktop.md) | macOS 独立工作台窗口 | 对应需求 [#746](https://github.com/skyelan1999/aide/issues/746)。AppKit 与 WKWebView 承载原有工作台，… |
+| [architecture/macos-desktop.md](architecture/macos-desktop.md) | macOS 独立工作台窗口 | 对应需求 #746。AppKit 与 WKWebView 承载原有工作台，复用本安装的 Go/Docker 服务。Mac 宿主不打包另一份服务、模型或 API 密钥，Wind… |
 | [architecture/markdown-editing-export.md](architecture/markdown-editing-export.md) | Markdown 编辑布局、导出与文件历史 | Markdown 编辑工具栏使用单行紧凑布局。图片、文件、链接、draw.io 和每种常用 Markdown 模板都以同一层级的图标按钮呈现，不再放进下拉菜单；窄屏时可在整行… |
-| [architecture/memory-access.md](architecture/memory-access.md) | 记忆单向可见与流式输出桥接 | 当前模块职责见[软件模块说明](modules.md)；来源可见/可写状态；不证明模型已读到内容。 |
-| [architecture/memory-neural.md](architecture/memory-neural.md) | 记忆神经：已撤下 | 2026-10-10 用户反馈效果未达预期，移除产品入口、独立页面、绘图和 API。源码与历史设计已保存为[备用提案](../proposals/memory-neural-… |
+| [architecture/memory-access.md](architecture/memory-access.md) | 记忆单向可见与流式输出桥接 | 当前模块职责见软件模块说明；来源可见/可写状态；不证明模型已读到内容。 |
+| [architecture/memory-neural.md](architecture/memory-neural.md) | 记忆神经：已撤下 | 2026-10-10 用户反馈效果未达预期，移除产品入口、独立页面、绘图和 API。源码与历史设计已保存为备用提案，不参与产品构建或静态资源分发。 |
 | [architecture/mixsoul.md](architecture/mixsoul.md) | MIXSoul assistant memory | MIXSoul is an optional built-in assistant engine. Set `AIDE_ASSISTANT_ENGINE=mixsoul` i… |
 | [architecture/mobile-capture.md](architecture/mobile-capture.md) | Opt-in mobile collection bridge (source change) | A generic, bounded collection service for installed workbenches. It does not implement … |
 | [architecture/model-led-agent.md](architecture/model-led-agent.md) | 模型驱动的执行循环 | 自动策略下的自动 AI 工作流改为 `agent` 工具循环，模型选择步骤与顺序。手动策略、明确指定的阶段、已经开始固定三阶段的旧暂停任务仍保留原流程。重试保留 `workf… |
-| [architecture/modules.md](architecture/modules.md) | 软件模块与职责说明 | 基线：2026-11-28，`be525318`。本页是实现职责索引；原理、状态和设计取舍见 [技术白皮书](aide-technical-whitepaper.md)。旧截… |
+| [architecture/modules.md](architecture/modules.md) | 软件模块与职责说明 | 基线：2026-11-28，`be525318`。本页是实现职责索引；原理、状态和设计取舍见 技术白皮书。旧截图只记录当时入口，不是当前验收。 |
 | [architecture/native-editor-session-v1-proposal.md](architecture/native-editor-session-v1-proposal.md) | 原生编辑器会话 v1 · 最小宿主契约提案 | 状态：供BrdPlan最终准确契约接续的设计建议，未实现/未部署，不是现有插件能力。响应用户在BrdPlan中手画、微调、保存重开的要求。保留TestBench当前运行挂载、… |
 | [architecture/office-viewer.md](architecture/office-viewer.md) | Office 文档内联查看方案（docx / xlsx / pptx） | 纯 JS 保真渲染 pptx 非常困难（版式/母版/动画）。可选： |
 | [architecture/orchestration-observability.md](architecture/orchestration-observability.md) | Core orchestration: timing and result receipts | The two parallel paths remain separate: `conversation_parallel.go` runs model-only anal… |
 | [architecture/personality-evolution.md](architecture/personality-evolution.md) | 可演化性格系统：触发持久化与安全微调 | 小秘的默认性格强调收听和澄清、协作交接、何时提醒以及自然口语；不会因交互次数而后台重写。手动优化只补充已有设置，不是声音画像。显式启动的声音画像仍是独立功能，按原有解锁与样本… |
 | [architecture/plugin-file-handlers.md](architecture/plugin-file-handlers.md) | 插件优先的文件预览与修改 | 用户启用插件后，工作区及受支持文件引用优先使用关联插件预览/编辑。宿主只增加一次通用接口，后续扩展名由独立插件声明，不需要逐格式修改原生分支，没有新增默认捆绑插件。 |
-| [architecture/plugin-market.md](architecture/plugin-market.md) | 官方插件市场 · 第一版 | 核对日期：2026-10-18。市场目录/网站仓库：[aide-pkg-shop](https://github.com/skyelan1999/aide-pkg-shop)… |
+| [architecture/plugin-market.md](architecture/plugin-market.md) | 官方插件市场 · 第一版 | 核对日期：2026-10-18。市场目录/网站仓库：aide-pkg-shop，网站：官方市场。运行与验收证据见 `docs/tasks/plugin-market-2026… |
 | [architecture/plugin-routing.md](architecture/plugin-routing.md) | 商店插件路由与按需安装 | 商店维护能力索引，Aide 宿主负责匹配、工具加载和安装权限。无需安装额外路由插件，也不将独立插件重新捆绑进宿主。 |
-| [architecture/plugin-task-scheduling.md](architecture/plugin-task-scheduling.md) | 插件任务依赖与资源调度 | 状态：统一插件入口已接入资源预约；显式插件任务图正在候选分支接入，见本文末尾。候选的部署和验收状态以[任务图账本](../tasks/plugin-dependency-pl… |
+| [architecture/plugin-task-scheduling.md](architecture/plugin-task-scheduling.md) | 插件任务依赖与资源调度 | 状态：统一插件入口已接入资源预约；显式插件任务图正在候选分支接入，见本文末尾。候选的部署和验收状态以任务图账本为准，不能把源码或模拟模型测试等同于用户真实模型已采用 5x 工… |
 | [architecture/propeller-aero.md](architecture/propeller-aero.md) | Propeller CAD & BEMT capability | Source: `plugins/propeller-aero/{index.js,worker.py,manifest.json,README.md}`. Protocol… |
 | [architecture/release-cadence.md](architecture/release-cadence.md) | 主线每周发布 | 从正在收尾的 RC7 之后，Aide 主线公开 Release 降为每周一次。公开预发布（RC）也计入，避免通过增加 RC 频率绕开政策。门禁按相邻公开版本至少间隔 7×24… |
 | [architecture/reminder-schedules.md](architecture/reminder-schedules.md) | 提醒中心的单次定时执行 | 消息 → 提醒 → 新建提醒，在「到点操作」选择「执行任务」，填写未来的执行时间、执行指令与目标。默认依然是「仅提醒」。目标可以是小秘，或现有普通会话的编号（例如 12 对应… |
 | [architecture/research-evidence.md](architecture/research-evidence.md) | 来源驱动的调查与工程交付流程 | Aide 按当前任务调查来源、保存参数依据，再决定是否具备近似建模条件。不同模型可给出相似的受约束结论；流程不保证逐字或数值一致，也不内置某个厂商的参数作为调查结果。 |
 | [architecture/resumable-file-transfers.md](architecture/resumable-file-transfers.md) | 文件管理的大文件传输 | 文件面板的「复制到」「移动到」「下载」以及拖放/选择上传使用传输中心（工具栏 ⇅）。本地文件、local/skill 引用、SSH 工作区、独立 SFTP 和 workspa… |
 | [architecture/session-approval.md](architecture/session-approval.md) | 会话级自动审批与防篡改审计 | 原有“手动审批 / 辅助审批”继续由 `ApprovalPolicy` 全局管理。新增的 `Session.ApprovalMode` 只覆盖所属会话，不写全局策略，也不影响… |
-| [architecture/software-updates.md](architecture/software-updates.md) | 软件升级与 A/B 槽 | 当前行为以[标准启动器接口](launcher-contract.md)、[安装说明](../installation.md)和[运行包与恢复](../runtime-bun… |
-| [architecture/ssh-storage.md](architecture/ssh-storage.md) | SSH 与存储配置 | 本页描述0.1.17.0 RC1发行线源码；当前发布与完整门禁状态见[发行记录](../reviews/release-0.1.17.0-RC1-2026-10-08.md)… |
+| [architecture/software-updates.md](architecture/software-updates.md) | 软件升级与 A/B 槽 | 当前行为以标准启动器接口、安装说明和运行包与恢复为准。`start` 只复用健康实例或启动已安装镜像；完整发行包可校验并导入随包归档。源码缺少已安装镜像时停止并提示显式 `b… |
+| [architecture/ssh-storage.md](architecture/ssh-storage.md) | SSH 与存储配置 | 本页描述0.1.17.0 RC1发行线源码；当前发布与完整门禁状态见发行记录。源码测试不代表现有运行实例或用户服务器已经升级、验收。对应证据见SSH与存储检查。 |
 | [architecture/starmap-file-preview.md](architecture/starmap-file-preview.md) | 星图文件预览与原文位置 | 普通点击文件预览复用当前标签，通过既有只读文件页展示支持的格式，并提供返回星图入口。返回地址只接受同源星图路径及 channel、code 参数。星图离开前保存现场，不请求浏… |
 | [architecture/task-artifact-delivery.md](architecture/task-artifact-delivery.md) | 任务产物的交付验证 | 生成文件的任务要有本任务的新建、修改或实际写入证据，才能标记`delivered`。模型说“已完成”或链接一个原有文件，不足以证明交付。原有路径、内存权限、非空文件及类型检查… |
-| [architecture/terminal-session-features.md](architecture/terminal-session-features.md) | Terminal 会话复制、Telnet 与 X11 的宿主配套 | Paired release: Terminal 1.6.0 requires Aide 0.1.18.0 RC2 or newer. See [plugin PR #3](… |
-| [architecture/windows-desktop.md](architecture/windows-desktop.md) | Windows 独立工作台窗口 | 对应 [#751](https://github.com/skyelan1999/aide/issues/751)；构建关闭竞态修复跟踪于 [#812](https://gi… |
+| [architecture/terminal-session-features.md](architecture/terminal-session-features.md) | Terminal 会话复制、Telnet 与 X11 的宿主配套 | Paired release: Terminal 1.6.0 requires Aide 0.1.18.0 RC2 or newer. See plugin PR #3, h… |
+| [architecture/windows-desktop.md](architecture/windows-desktop.md) | Windows 独立工作台窗口 | 对应 #751；构建关闭竞态修复跟踪于 #812。用户确认 `a6728b16` 的 Windows 浏览器主工作台和插件均能正常打开；这次适配补充独立应用呈现，不重新引入 … |
 | [architecture/workflow-file-bindings.md](architecture/workflow-file-bindings.md) | 工作流文件绑定的宿主访问边界 | 文件绑定节点只允许 `read_file`、`list_files` 和 `write_file`，按节点声明的文件或目录路径与读写权限检查；不能使用未绑定引用来源、命令、M… |
 
 ## design
 
 | 文档 | 标题 | 摘要 |
 | --- | --- | --- |
-| [design/current-workbench.md](design/current-workbench.md) | 当前工作台交互设计 | 2026-10-17 历史界面快照，源码 `0fef6411`。本页描述当时已经可见的交互布局，配图全部来自[实际运行截图](../ui-evidence.md)，不据此声称… |
+| [design/current-workbench.md](design/current-workbench.md) | 当前工作台交互设计 | 2026-10-17 历史界面快照，源码 `0fef6411`。本页描述当时已经可见的交互布局，配图全部来自实际运行截图，不据此声称当前 main 的视觉或交互已重新验收；现… |
 | [design/macos-ui.md](design/macos-ui.md) | aide · macOS 界面优化 | 日期：2026-09-23。分支：`feat/macos-ui`。此次由 Codex 直接设计、修改和浏览器目视检查，DSH 的 UI 任务已停止。 |
 | [design/ui-calm-2026-10-02.md](design/ui-calm-2026-10-02.md) | UI 克制化与长时间工作体验记录 | 日期：2026-10-02 |
 | [design/virtual-avatar-original-art.md](design/virtual-avatar-original-art.md) | 小鲸：统一虚拟形象与动画素材 | 2026-10-01，按用户最新要求，aide 与小秘共用一个虚拟形象、一套素材包和显示设置。角色沿用用户参考图里的蓝发、鲸尾、圆脸、蓝眼睛、白色头饰与深蓝金边女仆裙。聊天框… |
@@ -166,7 +166,7 @@
 | [en/architecture/data-layout.md](en/architecture/data-layout.md) | Data Directory Layering & Integrity Self-Healing | aide separates storage into three boundaries: **program (read-only image) / projects (b… |
 | [en/architecture/memory-access.md](en/architecture/memory-access.md) | One-Way Memory Visibility and Live-Output Bridge | aide (the AI workbench) and 小秘 (the voice secretary) share one process, but their memor… |
 | [en/architecture/personality-evolution.md](en/architecture/personality-evolution.md) | Evolvable Personality: Persisted Triggers & Safe Fine-tuning | Aide's persona affects regular chat only. Existing prompts and enabled states survive u… |
-| [en/architecture.md](en/architecture.md) | Architecture and API guide | Maintained core baseline: `be525318`, 2026-11-28. The detailed [technical whitepaper (C… |
+| [en/architecture.md](en/architecture.md) | Architecture and API guide | Maintained core baseline: `be525318`, 2026-11-28. The detailed technical whitepaper (Ch… |
 | [en/assistant-voice-call.md](en/assistant-voice-call.md) | Native realtime voice calls | The assistant's Voice call entry uses a Qwen native realtime audio session. AudioWorkle… |
 | [en/customization.md](en/customization.md) | Customize Aide for a professional workflow | Aide combines AI with an IDE-style workbench. Customization is optional: start with an … |
 | [en/debug-api.md](en/debug-api.md) | External AI Machine-Readable Diagnostics API (/api/debug) | A **read-only** diagnostics surface for **external AI agents, scripts and SDKs**. Off b… |
@@ -180,13 +180,13 @@
 | [en/operations.md](en/operations.md) | Operations, verification and release handoff | Use the repository's `AGENTS.md`, `docs/agent/WORKFLOW.md` and `docs/agent/router.json`… |
 | [en/plugin-protocol.md](en/plugin-protocol.md) | Plugin protocol and extension contracts | A plugin is trusted JavaScript loaded by `internal/server/plugin_host.js` in the Aide c… |
 | [en/plugin-usage.md](en/plugin-usage.md) | Where to start with plugins | Open **Plugins → Installed**, find a plugin and select **How to use**. This entry remai… |
-| [en/plugins/comm-serial.md](en/plugins/comm-serial.md) | Serial Port Plugin (comm-serial) | A **resident daemon plugin** built on [serialport](https://serialport.io/) (`@serialpor… |
-| [en/plugins/comm-ssh.md](en/plugins/comm-ssh.md) | SSH Communication Plugin (comm-ssh) | A **resident daemon plugin** built on [`ssh2`](https://www.npmjs.com/package/ssh2). It … |
+| [en/plugins/comm-serial.md](en/plugins/comm-serial.md) | Serial Port Plugin (comm-serial) | A **resident daemon plugin** built on serialport (`@serialport/bindings-cpp`) that hold… |
+| [en/plugins/comm-ssh.md](en/plugins/comm-ssh.md) | SSH Communication Plugin (comm-ssh) | A **resident daemon plugin** built on `ssh2`. It turns aide into a scriptable SSH clien… |
 | [en/plugins/comm-tcp.md](en/plugins/comm-tcp.md) | TCP Communication Plugin (comm-tcp) | A **long-running daemon plugin** with zero third-party dependencies, built on Node's bu… |
 | [en/plugins/comm-udp.md](en/plugins/comm-udp.md) | UDP Communication Plugin (comm-udp) | A **long-running daemon plugin** with zero third-party dependencies, built on Node's bu… |
 | [en/plugins/daemon-protocol.md](en/plugins/daemon-protocol.md) | aide Plugin Protocol v1.2 · Resident Daemon Host Framework | v1.1 `call` is a **short-lived process**: every tool call spawns a fresh `node` process… |
 | [en/plugins/pjplan.md](en/plugins/pjplan.md) | PjPlan project document plugin | PjPlan provides decimal-class lookup, filename generation, and starter templates for co… |
-| [en/plugins/sqlite.md](en/plugins/sqlite.md) | SQLite database plugin | SQLite is independently distributed under MIT in [aide-pkg-sqlite](https://github.com/s… |
+| [en/plugins/sqlite.md](en/plugins/sqlite.md) | SQLite database plugin | SQLite is independently distributed under MIT in aide-pkg-sqlite. New Aide images do no… |
 | [en/project-goals-knowledge.md](en/project-goals-knowledge.md) | Project goals, acceptance and decision records | These are source additions dated 2026-11-13, extending existing plans, execution/delive… |
 | [en/project-impact-workflows.md](en/project-impact-workflows.md) | Change impact and staged business workflows | These source additions dated 2026-11-13 reuse the existing knowledge map, plans, plugin… |
 | [en/release-guide-0.1.19.md](en/release-guide-0.1.19.md) | 0.1.19.0 RC2 usage and migration | RC1 remains an unpublished candidate source tag. RC2 restores the frozen marketplace lo… |
@@ -195,7 +195,7 @@
 | [en/security/dpia-template.md](en/security/dpia-template.md) | aide Data Protection Impact Assessment (DPIA) Template · GDPR Art.35 | Version: 0.1.11.0-RC1 |
 | [en/security/eu-compliance.md](en/security/eu-compliance.md) | eu-compliance |  |
 | [en/security/password-hashing.md](en/security/password-hashing.md) | Security: Password Hashing & Key Derivation (KDF) | Before 0.1.11, a bare **SHA-256** did two jobs at once: |
-| [en/security/privacy-policy-template.md](en/security/privacy-policy-template.md) | aide Privacy Policy Template | Effective date: [2026-__-__] |
+| [en/security/privacy-policy-template.md](en/security/privacy-policy-template.md) | aide Privacy Policy Template | Effective date: 2026-__-__ |
 | [en/security/secret-vault.md](en/security/secret-vault.md) | Security: Unified Secret Vault | Previously the workspace SSH login password and private key were stored in plaintext at… |
 | [en/security/security-audit.md](en/security/security-audit.md) | aide Security Audit Report | aide is a **local-first** AI workbench: the backend runs as a single container, bound b… |
 | [en/security/tls.md](en/security/tls.md) | Security: HTTPS/TLS entry hardening | Before 0.1.11 the main port was **plain HTTP**. Tokens (access-token, Bearer credential… |
@@ -209,8 +209,8 @@
 | 文档 | 标题 | 摘要 |
 | --- | --- | --- |
 | [plugins/autonomous-confirmation.md](plugins/autonomous-confirmation.md) | 自主执行与必要询问 | 每轮聊天和工作流的最新指令携带统一执行策略。用户在任务范围内的既有授权持续有效；可逆的常规步骤、只读查询和沿来源链接查证按合理默认值继续，不以阶段完成为理由再次确认。 |
-| [plugins/comm-serial.md](plugins/comm-serial.md) | 串口通讯插件（comm-serial） | 基于 [serialport](https://serialport.io/)（`@serialport/bindings-cpp`）的**常驻守护（daemon）插件**，… |
-| [plugins/comm-ssh.md](plugins/comm-ssh.md) | SSH 通讯插件（comm-ssh） | 基于 [`ssh2`](https://www.npmjs.com/package/ssh2) 的**常驻守护（daemon）插件**，把 aide 变成一个可脚本化的 SS… |
+| [plugins/comm-serial.md](plugins/comm-serial.md) | 串口通讯插件（comm-serial） | 基于 serialport（`@serialport/bindings-cpp`）的**常驻守护（daemon）插件**，在 aide 容器内长期持有串口句柄：列出串口、打开… |
+| [plugins/comm-ssh.md](plugins/comm-ssh.md) | SSH 通讯插件（comm-ssh） | 基于 `ssh2` 的**常驻守护（daemon）插件**，把 aide 变成一个可脚本化的 SSH 客户端：在一个长驻 Node 进程里维护多条 SSH 连接、SFTP 会… |
 | [plugins/comm-tcp.md](plugins/comm-tcp.md) | TCP 通讯插件（comm-tcp） | 零第三方依赖的**常驻守护（daemon）插件**，基于 Node 内置 **`net`** 模块，用于在回环网络上做 TCP 通讯的探测、录制、回放与模拟。面向协议调试、设… |
 | [plugins/comm-udp.md](plugins/comm-udp.md) | UDP 通讯插件（comm-udp） | 零第三方依赖的**常驻守护（daemon）插件**，基于 Node 内置 **`dgram`** 模块，用于在回环网络上收发 UDP 数据报、做规则模拟应答与组播加入/离开。… |
 | [plugins/computer-browser-control.md](plugins/computer-browser-control.md) | 浏览器与电脑控制 | 现行说明复核：2026-11-28，main `be525318`。电脑控制已是 Aide 内置能力，不再以独立 `computer-control` 插件作为当前安装方式；… |
@@ -234,14 +234,14 @@
 | [prd/2026-09-21-settings-panel.md](prd/2026-09-21-settings-panel.md) | 设置中心（品牌入口 + JSON 管理 + 主题收纳）· 增量 PRD |  |
 | [prd/2026-09-21-theme-switching.md](prd/2026-09-21-theme-switching.md) | 增量 PRD：主题与配色系统（light / dark / system） | 1. **无法支持明色**：颜色散落在几十处字面量中，改 `:root` 变量对绝大多数元素无效。要支持明色主题，**必须先把所有颜色令牌化**——这是本次改造的核心工作量，… |
 | [prd/2026-09-21-version-management.md](prd/2026-09-21-version-management.md) | 版本号管理与自动流程托管 · 增量 PRD |  |
-| [prd/2026-10-15-session-run-interaction.md](prd/2026-10-15-session-run-interaction.md) | 会话运行控制与流式输出 | 任务：[session-run-interaction-20261015](../tasks/session-run-interaction-20261015.json)。用… |
+| [prd/2026-10-15-session-run-interaction.md](prd/2026-10-15-session-run-interaction.md) | 会话运行控制与流式输出 | 任务：session-run-interaction-20261015。用户希望参考 Codex 的运行交互，统一原来并列的暂停、停止，以及会话和流式渲染。 |
 | [prd/2026-10-16-knowledge-conclusion-evolution.md](prd/2026-10-16-knowledge-conclusion-evolution.md) | 知识时光：结论与依据演变 | 承接原任务“按时间比较真实节点增改移除、历史依据与结论演变”。本次重点偏好尚未收到回复，先同时覆盖AI和文档两类；这是实现假设，不是用户新增授权或回答。基线 main `dc… |
 | [prd/2026-10-16-knowledge-http-evidence.md](prd/2026-10-16-knowledge-http-evidence.md) | 按钮到服务的静态证据链 | 对应原连续工作目标的“星图路径探索”，不是新增运行时追踪功能。基线 main `584aa9b`。现有 HTML、事件注册、HTTP 请求和 Go 路由之间缺少桥接，仅有函数… |
-| [prd/2026-10-16-workbench-harmony.md](prd/2026-10-16-workbench-harmony.md) | 工作台协调性补充打磨 | 用户要求整体界面更协调，微调图标、边框、高宽与渲染，并支持动态背景。本轮沿用已有[工作台背景](2026-10-16-workbench-polish.md)，不重做会话运行… |
+| [prd/2026-10-16-workbench-harmony.md](prd/2026-10-16-workbench-harmony.md) | 工作台协调性补充打磨 | 用户要求整体界面更协调，微调图标、边框、高宽与渲染，并支持动态背景。本轮沿用已有工作台背景，不重做会话运行逻辑。 |
 | [prd/2026-10-16-workbench-polish.md](prd/2026-10-16-workbench-polish.md) | 工作台协调与动态背景 | 用户要求整体打磨图标、边框、尺寸与渲染，支持加载动态背景。 |
-| [prd/2026-10-19-lock-sync-recovery.md](prd/2026-10-19-lock-sync-recovery.md) | 锁屏跨页同步与解锁恢复 | 用户报告：多个页面锁屏状态不同步，解锁后会话／请求恢复异常。任务 [lock-sync-recovery-20261019](../tasks/lock-sync-recov… |
-| [prd/2026-10-19-message-notifications.md](prd/2026-10-19-message-notifications.md) | 消息未读、未完成事项与免打扰机制（设计稿） | 状态：已进入实现候选；详见任务中的实际验收证据。任务：[message-notifications-20261019](../tasks/message-notificati… |
-| [prd/2026-10-19-urdf-preview.md](prd/2026-10-19-urdf-preview.md) | 项目文件 URDF 机器人预览 | 任务：[urdf-preview-20261019](../tasks/urdf-preview-20261019.json)。需求：在项目文件中支持 URDF 预览。实现与… |
+| [prd/2026-10-19-lock-sync-recovery.md](prd/2026-10-19-lock-sync-recovery.md) | 锁屏跨页同步与解锁恢复 | 用户报告：多个页面锁屏状态不同步，解锁后会话／请求恢复异常。任务 lock-sync-recovery-20261019，验收记录见 review。本轮没有修改密码验证算法、… |
+| [prd/2026-10-19-message-notifications.md](prd/2026-10-19-message-notifications.md) | 消息未读、未完成事项与免打扰机制（设计稿） | 状态：已进入实现候选；详见任务中的实际验收证据。任务：message-notifications-20261019。基线 main `6136df16`。 |
+| [prd/2026-10-19-urdf-preview.md](prd/2026-10-19-urdf-preview.md) | 项目文件 URDF 机器人预览 | 任务：urdf-preview-20261019。需求：在项目文件中支持 URDF 预览。实现与验收边界见验收记录。 |
 | [prd/2026-10-19-workbench-response-latency.md](prd/2026-10-19-workbench-response-latency.md) | 工作台交互响应优化 | 用户反馈使用反应有延迟。先处理已能复现的 UI 等待链路，不把接口、模型生成、渲染、宿主挂载混为一个指标。 |
 | [prd/2026-10-22-auto-ai-model-router.md](prd/2026-10-22-auto-ai-model-router.md) | AutoAiModelRouter · MIT 插件与宿主扩展 | 用户需求：安装启用插件后模型栏顶部出现 Auto；多倍率按独立子任务选择已配置的不同厂家/API/模型并发；1X 按编排阶段切换；能力档案依据官方资料预置，运行期不联网更新，… |
 | [prd/2026-10-22-multiple-local-directories.md](prd/2026-10-22-multiple-local-directories.md) | 多个本地目录挂载 | 状态：实现与隔离验收；不代表生产部署或 Windows 实机验收。 |
@@ -329,7 +329,7 @@
 | [reviews/2026-10-07-model-led-acceptance.md](reviews/2026-10-07-model-led-acceptance.md) | 模型自主执行验收 · 2026-10-07 | 任务：model-led-agent-20261007。用户授权：验收、更新文档并发布。 |
 | [reviews/2026-10-08-assisted-approval/README.md](reviews/2026-10-08-assisted-approval/README.md) | 辅助审批实际环境复现与修复 | 日期：2026-10-08。基线：8bd2bb9c3961e35f711d982ee4ce40be475feb13。 |
 | [reviews/2026-10-08-release-integration.md](reviews/2026-10-08-release-integration.md) | 2026-10-08 发布联调：SSH 与星图多来源 | 任务：`release-20261008`。用户明确授权“运行完整验收并发布”。本记录只描述本轮实际执行的协议与 API 验收；完整发布门禁、浏览器回调和发行附件由发布总账另… |
-| [reviews/2026-10-08-release-ui.md](reviews/2026-10-08-release-ui.md) | 2026-10-08 发布浏览器验收 | 任务：[release-20261008](../tasks/release-20261008.json)。本记录整理发布者本轮实际浏览器操作、截图及读数，不复用旧候选截图判… |
+| [reviews/2026-10-08-release-ui.md](reviews/2026-10-08-release-ui.md) | 2026-10-08 发布浏览器验收 | 任务：release-20261008。本记录整理发布者本轮实际浏览器操作、截图及读数，不复用旧候选截图判定新功能。候选为原 `start.command` 启动的隔离182… |
 | [reviews/2026-10-08-ssh-storage-audit.md](reviews/2026-10-08-ssh-storage-audit.md) | SSH 目录访问与存储配置检查 | 日期：2026-10-08。任务：`ssh-storage-audit-20261008`。起始源码：`912cc06f49167f6789f1007547fc0b128f7… |
 | [reviews/2026-10-08-starmap-source-sync.md](reviews/2026-10-08-starmap-source-sync.md) | 2026-10-08 星图与界面源码交接 | 本轮用户要求“整理，更新文档并推送”，随后追加“那个星图的入场动画还是删了吧”。整理本线程累计的审批菜单、界面、知识星图、代码分析和文档检索改动，普通提交推送到 `origi… |
 | [reviews/2026-10-08-starmap-sources.md](reviews/2026-10-08-starmap-sources.md) | 知识星图：多引用来源候选 | 日期：2026-10-08。任务：`starmap-sources-20261008`。起始提交：`912cc06f49167f6789f1007547fc0b128f7db… |
@@ -344,44 +344,44 @@
 | [reviews/2026-10-14-staged-conclusions-rollout.md](reviews/2026-10-14-staged-conclusions-rollout.md) | 2026-10-14 会话分段结论验收与本机更新 | 用户要求“会话做分段式结论，不需要等全做完在覆盖”，并要求分批测试、推送和更新文档。实现范围为普通会话主执行器，工作流结构化步骤沿用原行为。 |
 | [reviews/2026-10-15/browser-memory-incident.md](reviews/2026-10-15/browser-memory-incident.md) | 浏览器验收内存事故排查 | 2026-10-15；任务：`browser-memory-incident-20261015`。本轮没有启动浏览器、容器构建或压力测试，没有清空用户数据、调整虚拟机资源或强… |
 | [reviews/2026-10-15/cancelled-output-context.md](reviews/2026-10-15/cancelled-output-context.md) | 停止正文、会话上下文与暂停恢复验收 | 任务 `cancelled-output-context-20261015`。前轮真实长文被验收脚本取消后，新请求只有原用户要求，没有已输出正文；本轮修复并复验这一连续性缺口。 |
-| [reviews/2026-10-15/code-relation-live.md](reviews/2026-10-15/code-relation-live.md) | 代码关系词法绑定与真实 SFTP 验收 | 任务：[code-relation-live-20261015](../../tasks/code-relation-live-20261015.json)。基线 main … |
+| [reviews/2026-10-15/code-relation-live.md](reviews/2026-10-15/code-relation-live.md) | 代码关系词法绑定与真实 SFTP 验收 | 任务：code-relation-live-20261015。基线 main `3bb8dcb9d52a2000284ed911e281bdd79052d9d3`。本轮延续代… |
 | [reviews/2026-10-15/completion-review-delivery.md](reviews/2026-10-15/completion-review-delivery.md) | 收尾重复读取与正文交付检查 | 任务：`completion-review-delivery-20261015`。沿用用户授权的千问接口和加密密钥，仅使用自建样本及 ROS2 文档请求；不在记录中写密钥或登… |
-| [reviews/2026-10-15/external-workspace-cleanup.md](reviews/2026-10-15/external-workspace-cleanup.md) | 移动硬盘开发目录切换与产物清理 | 任务：[external-workspace-cleanup-20261015](../../tasks/external-workspace-cleanup-2026101… |
-| [reviews/2026-10-15/ftps-index-latency.md](reviews/2026-10-15/ftps-index-latency.md) | FTPS 星图扫描连接延迟 | 任务：[ftps-index-latency-20261015](../../tasks/ftps-index-latency-20261015.json)。上一轮实际二进制… |
-| [reviews/2026-10-15/history-object-integrity.md](reviews/2026-10-15/history-object-integrity.md) | 历史对象复用完整性与原文保护 | 任务：[history-object-integrity-20261015](../../tasks/history-object-integrity-20261015.js… |
-| [reviews/2026-10-15/history-partial-save.md](reviews/2026-10-15/history-partial-save.md) | 正文保存与历史归档部分成功的编辑器状态修复 | 任务：[history-partial-save-20261015](../../tasks/history-partial-save-20261015.json)。基线 `… |
-| [reviews/2026-10-15/http-mcp-index-live.md](reviews/2026-10-15/http-mcp-index-live.md) | HTTP单资源与MCP能力说明的实际索引验收 | 任务：[http-mcp-index-live-20261015](../../tasks/http-mcp-index-live-20261015.json)。继续原12工… |
-| [reviews/2026-10-15/markdown-pdf-mixed-layout.md](reviews/2026-10-15/markdown-pdf-mixed-layout.md) | 长混合 Markdown PDF 重叠修复 | 任务：[markdown-pdf-mixed-layout-20261015](../../tasks/markdown-pdf-mixed-layout-20261015.… |
+| [reviews/2026-10-15/external-workspace-cleanup.md](reviews/2026-10-15/external-workspace-cleanup.md) | 移动硬盘开发目录切换与产物清理 | 任务：external-workspace-cleanup-20261015。用户明确要求后续开发使用新目录，释放旧编译产物和无用缓存，保持分支干净。客户端为macOS本地C… |
+| [reviews/2026-10-15/ftps-index-latency.md](reviews/2026-10-15/ftps-index-latency.md) | FTPS 星图扫描连接延迟 | 任务：ftps-index-latency-20261015。上一轮实际二进制探针完成了 FTP／FTPS 重启续扫，但 FTPS 每轮约一个文件，本轮针对这条可复现线索排查… |
+| [reviews/2026-10-15/history-object-integrity.md](reviews/2026-10-15/history-object-integrity.md) | 历史对象复用完整性与原文保护 | 任务：history-object-integrity-20261015。基线 main `ce8ab973554308b59ed560924bfe32cdfb156a13`… |
+| [reviews/2026-10-15/history-partial-save.md](reviews/2026-10-15/history-partial-save.md) | 正文保存与历史归档部分成功的编辑器状态修复 | 任务：history-partial-save-20261015。基线 `779a1d17ee67c4a3cfdc55b4af6b8937f83cadf8`。延续保存状态、连… |
+| [reviews/2026-10-15/http-mcp-index-live.md](reviews/2026-10-15/http-mcp-index-live.md) | HTTP单资源与MCP能力说明的实际索引验收 | 任务：http-mcp-index-live-20261015。继续原12工作流中的渐进索引、混合检索和来源能力验收。开发、脚本及证据均位于移动硬盘 `/Volumes/MY… |
+| [reviews/2026-10-15/markdown-pdf-mixed-layout.md](reviews/2026-10-15/markdown-pdf-mixed-layout.md) | 长混合 Markdown PDF 重叠修复 | 任务：markdown-pdf-mixed-layout-20261015。用户报告较长混合内容的 Markdown 导出 PDF 时部分内容叠在一起；未提供原始问题文档。 |
 | [reviews/2026-10-15/outcome-browser-pagination.md](reviews/2026-10-15/outcome-browser-pagination.md) | 成果快照分页浏览器复验 | 2026-10-15，源码 `8221669`，任务 `outcome-request-ownership-20261015`。本轮只开一个 Codex 内置浏览器组件页，没… |
-| [reviews/2026-10-15/outcome-hidden-active-live.md](reviews/2026-10-15/outcome-hidden-active-live.md) | 隐藏运行任务、旧任务重试上下文与成果记录验收 | 任务：[outcome-hidden-active-live-20261015](../../tasks/outcome-hidden-active-live-2026101… |
-| [reviews/2026-10-15/outcome-live-reasoning-audit.md](reviews/2026-10-15/outcome-live-reasoning-audit.md) | 当前推理写回与真实任务成果分页复核 | 任务：[outcome-live-reasoning-audit-20261015](../../tasks/outcome-live-reasoning-audit-202… |
+| [reviews/2026-10-15/outcome-hidden-active-live.md](reviews/2026-10-15/outcome-hidden-active-live.md) | 隐藏运行任务、旧任务重试上下文与成果记录验收 | 任务：outcome-hidden-active-live-20261015。开发目录为移动硬盘aide；继续原12工作流的成果追踪与历史边界。用户已授权千问接口测试，使用当… |
+| [reviews/2026-10-15/outcome-live-reasoning-audit.md](reviews/2026-10-15/outcome-live-reasoning-audit.md) | 当前推理写回与真实任务成果分页复核 | 任务：outcome-live-reasoning-audit-20261015。这是总目标的补验，不把原 12 项要求缩减为本次探针。 |
 | [reviews/2026-10-15/parallel-10x-levels.md](reviews/2026-10-15/parallel-10x-levels.md) | 并行等级、10X与实际调试 | 用户原话：倍速2x后面改成轻度、3x中度、4x高、5x极高，新增10x极致，并继续调试。本轮在移动硬盘活动仓库开发；原目录不修改、不重建产物。 |
 | [reviews/2026-10-15/parallel-context-accounting.md](reviews/2026-10-15/parallel-context-accounting.md) | 并行上下文显示与逐请求对账 | 用户原话：并行时上下文显示不太正常，不确定是分别运行还是合并公用。本轮在移动硬盘活动目录开发，原目录不改动。 |
 | [reviews/2026-10-15/provider-output-interruption.md](reviews/2026-10-15/provider-output-interruption.md) | 真实兼容接口与重复状态卡片验收 | 任务 `provider-output-interruption-20261015`。用户授权提供的端点与密钥用于后续测试，并明确重复区域为“工具调用／思考状态卡片”。本记录… |
-| [reviews/2026-10-15/session-run-interaction.md](reviews/2026-10-15/session-run-interaction.md) | 会话运行交互验收 | 任务：[session-run-interaction-20261015](../../tasks/session-run-interaction-20261015.json… |
-| [reviews/2026-10-15/smb-index-live.md](reviews/2026-10-15/smb-index-live.md) | 真实SMB单资源索引与凭据恢复验收 | 任务：[smb-index-live-20261015](../../tasks/smb-index-live-20261015.json)。在移动硬盘开发目录继续原12工作… |
-| [reviews/2026-10-15/source-capability-live.md](reviews/2026-10-15/source-capability-live.md) | 真实独立 SFTP 能力仪表补验 | 本轮在 [FTPS 延迟任务](../../tasks/ftps-index-latency-20261015.json)的完整回归等待期间，为连续目标第7项补充实际能力仪表… |
-| [reviews/2026-10-15/source-index-live.md](reviews/2026-10-15/source-index-live.md) | 真实 FTP／FTPS 渐进索引与原文检索 | 任务：[source-index-live-20261015](../../tasks/source-index-live-20261015.json)，属于连续工作总目标中… |
-| [reviews/2026-10-15/ssh-approval-lifecycle.md](reviews/2026-10-15/ssh-approval-lifecycle.md) | 真实隔离 SSH 授权生命周期 | 任务：[ssh-approval-lifecycle-20261015](../../tasks/ssh-approval-lifecycle-20261015.json)。… |
-| [reviews/2026-10-15/starmap-ai-exploration.md](reviews/2026-10-15/starmap-ai-exploration.md) | 知识星图 AI 辅助探索修复 | 任务：[starmap-ai-exploration-20261015](../../tasks/starmap-ai-exploration-20261015.json)。… |
-| [reviews/2026-10-15/starmap-file-preview.md](reviews/2026-10-15/starmap-file-preview.md) | 星图引用快速预览 | 任务：[starmap-file-preview-20261015](../../tasks/starmap-file-preview-20261015.json)。用户明确… |
-| [reviews/2026-10-15/storage-fault-live.md](reviews/2026-10-15/storage-fault-live.md) | 保存、整版恢复与知识时光的真实存储故障验收 | 任务：[storage-fault-live-20261015](../../tasks/storage-fault-live-20261015.json)。基线 main … |
+| [reviews/2026-10-15/session-run-interaction.md](reviews/2026-10-15/session-run-interaction.md) | 会话运行交互验收 | 任务：session-run-interaction-20261015。基线 dd20e6a35e06cf0c2ac54384a75c93b41574234c，开发根 /Vo… |
+| [reviews/2026-10-15/smb-index-live.md](reviews/2026-10-15/smb-index-live.md) | 真实SMB单资源索引与凭据恢复验收 | 任务：smb-index-live-20261015。在移动硬盘开发目录继续原12工作流的渐进索引、混合检索及来源能力验收，不替代全部远程环境或UI验收。 |
+| [reviews/2026-10-15/source-capability-live.md](reviews/2026-10-15/source-capability-live.md) | 真实独立 SFTP 能力仪表补验 | 本轮在 FTPS 延迟任务的完整回归等待期间，为连续目标第7项补充实际能力仪表 API 证据，无额外产品代码改动。 |
+| [reviews/2026-10-15/source-index-live.md](reviews/2026-10-15/source-index-live.md) | 真实 FTP／FTPS 渐进索引与原文检索 | 任务：source-index-live-20261015，属于连续工作总目标中的渐进索引和混合检索验收。上一轮 main 推送及完整回归属于实质进展；本轮继续补证据，没有缩… |
+| [reviews/2026-10-15/ssh-approval-lifecycle.md](reviews/2026-10-15/ssh-approval-lifecycle.md) | 真实隔离 SSH 授权生命周期 | 任务：ssh-approval-lifecycle-20261015。继续原 12 项中的审批／授权及真实环境验收，未用本批替代浏览器和用户真实主机要求。 |
+| [reviews/2026-10-15/starmap-ai-exploration.md](reviews/2026-10-15/starmap-ai-exploration.md) | 知识星图 AI 辅助探索修复 | 任务：starmap-ai-exploration-20261015。用户反馈“知识星图里ai辅助探索不好用”，未进一步指定表现。本次先解决源码及隔离页面中可确认的问题，不把… |
+| [reviews/2026-10-15/starmap-file-preview.md](reviews/2026-10-15/starmap-file-preview.md) | 星图引用快速预览 | 任务：starmap-file-preview-20261015。用户明确要求知识星图中的引用支持快速打开文件预览。 |
+| [reviews/2026-10-15/storage-fault-live.md](reviews/2026-10-15/storage-fault-live.md) | 保存、整版恢复与知识时光的真实存储故障验收 | 任务：storage-fault-live-20261015。基线 main `72d2322d844fdc3659c642bb2b28151127b6fea4`。本轮只补充… |
 | [reviews/2026-10-16/adaptive-parallel.md](reviews/2026-10-16/adaptive-parallel.md) | 执行中并行机会评估验收 | 基线main17779287，开发分支feat/adaptive-parallel-20261016。用户指出多倍并行经常规划失败，要求随执行中的新信息不断识别并行机会。 |
-| [reviews/2026-10-16/aurora-motion.md](reviews/2026-10-16/aurora-motion.md) | Dynamic aurora background | Task: [aurora-motion-20261016](../../tasks/aurora-motion-20261016.json). The user reque… |
+| [reviews/2026-10-16/aurora-motion.md](reviews/2026-10-16/aurora-motion.md) | Dynamic aurora background | Task: aurora-motion-20261016. The user requests visibly dynamic aurora. The former sing… |
 | [reviews/2026-10-16/cad-complex-step-recovery.md](reviews/2026-10-16/cad-complex-step-recovery.md) | 复杂 STEP 装配预览修复验收 | 用户提供的私有约 173 MiB 装配文件在旧 551eff 运行镜像中约 35.5 秒失败，无 OOM。根因是有效窄曲面网格化失败会中断整模、混合线点零件被当作无面失败，以… |
-| [reviews/2026-10-16/capability-plugin-lifecycle.md](reviews/2026-10-16/capability-plugin-lifecycle.md) | 插件执行与能力仪表生命周期验收 | 任务：[capability-plugin-lifecycle-20261016](../../tasks/capability-plugin-lifecycle-20261… |
+| [reviews/2026-10-16/capability-plugin-lifecycle.md](reviews/2026-10-16/capability-plugin-lifecycle.md) | 插件执行与能力仪表生命周期验收 | 任务：capability-plugin-lifecycle-20261016，基线main `b31be2ffc7beece21035db1aab92f96b0d8fdab… |
 | [reviews/2026-10-16/capability-workbench.md](reviews/2026-10-16/capability-workbench.md) | Authenticated workbench capability dashboard | Native Safari on the existing localhost9999 workbench, production image ebf9e382. Opene… |
-| [reviews/2026-10-16/continuity-current-audit.md](reviews/2026-10-16/continuity-current-audit.md) | 连续工作目标：当前证据与剩余项审计 | 任务：[continuity-evidence-audit-20261016](../../tasks/continuity-evidence-audit-20261016.… |
-| [reviews/2026-10-16/continuity-history-current.md](reviews/2026-10-16/continuity-history-current.md) | 当前工作台推理写回与混合资源历史验收 | 本批继续[原连续工作目标](../../tasks/aide-continuity-knowledge-20261009.json)，不缩减原12条工作流。任务为[当前验收]… |
-| [reviews/2026-10-16/crash-diagnostics.md](reviews/2026-10-16/crash-diagnostics.md) | Crash detection and diagnostic codes | Task: [crash-diagnostics-20261016](../../tasks/crash-diagnostics-20261016.json). User r… |
-| [reviews/2026-10-16/file-recovery-async.md](reviews/2026-10-16/file-recovery-async.md) | 文件恢复与保存回执的异步归属修复 | 任务：[file-recovery-async-ownership-20261016](../../tasks/file-recovery-async-ownership-2… |
-| [reviews/2026-10-16/file-save-status.md](reviews/2026-10-16/file-save-status.md) | 编辑后的保存状态一致性 | 任务：[file-save-status-20261016](../../tasks/file-save-status-20261016.json)。实际Safari前轮发现… |
+| [reviews/2026-10-16/continuity-current-audit.md](reviews/2026-10-16/continuity-current-audit.md) | 连续工作目标：当前证据与剩余项审计 | 任务：continuity-evidence-audit-20261016。本轮是实际进展：在当前9999新增推理写回证据，并把总账本12项逐条对齐最新收据。总目标保持完整且… |
+| [reviews/2026-10-16/continuity-history-current.md](reviews/2026-10-16/continuity-history-current.md) | 当前工作台推理写回与混合资源历史验收 | 本批继续原连续工作目标，不缩减原12条工作流。任务为当前验收。Windows由用户验收，真实向量服务测试暂缓。 |
+| [reviews/2026-10-16/crash-diagnostics.md](reviews/2026-10-16/crash-diagnostics.md) | Crash detection and diagnostic codes | Task: crash-diagnostics-20261016. User requests crash detection and code display. Produ… |
+| [reviews/2026-10-16/file-recovery-async.md](reviews/2026-10-16/file-recovery-async.md) | 文件恢复与保存回执的异步归属修复 | 任务：file-recovery-async-ownership-20261016。基线main `93d3314f2ed3c3e7d94100b2146aa09c3c2d8… |
+| [reviews/2026-10-16/file-save-status.md](reviews/2026-10-16/file-save-status.md) | 编辑后的保存状态一致性 | 任务：file-save-status-20261016。实际Safari前轮发现自动保存关闭时，保存后继续输入仍显示服务器已保存，独立服务器正文未改变，见原始运行证明。 |
 | [reviews/2026-10-16/knowledge-conclusion-body.md](reviews/2026-10-16/knowledge-conclusion-body.md) | 知识历史正文保存与分段选择 | 任务 `knowledge-conclusion-evolution-20261016`，基线 `b241447`。开发仅在移动硬盘 `aide_ws/aide`，原目录、生… |
 | [reviews/2026-10-16/knowledge-conclusion-coverage.md](reviews/2026-10-16/knowledge-conclusion-coverage.md) | 结论与依据演变覆盖审计 | 任务 `knowledge-conclusion-evolution-20261016`，本轮基线 `0201b82`。完整连续工作目标仍含原12条工作流；此表审计结论／依据… |
 | [reviews/2026-10-16/knowledge-conclusion-evolution.md](reviews/2026-10-16/knowledge-conclusion-evolution.md) | 结论与依据演变：阶段验收 | 任务：`knowledge-conclusion-evolution-20261016`；基线 main `dc0cf72`。AI与文档仍共同属于完整任务，本检查点不将其缩为… |
 | [reviews/2026-10-16/knowledge-conclusion-references.md](reviews/2026-10-16/knowledge-conclusion-references.md) | 知识历史：片段外引用定义 | 任务 `knowledge-conclusion-evolution-20261016`，基线 `1ca4cfc`。本阶段接入同一次历史观察中、同一文档／归属任务AI原文的引… |
 | [reviews/2026-10-16/knowledge-conclusion-topics.md](reviews/2026-10-16/knowledge-conclusion-topics.md) | 结论演变：人工主题与选定原话 | 任务 `knowledge-conclusion-evolution-20261016`，本阶段基线 `6478e86`，继续原12项知识时光。开发仅在移动硬盘任务分支，原i… |
-| [reviews/2026-10-16/knowledge-context-dedup.md](reviews/2026-10-16/knowledge-context-dedup.md) | 星图内置引用去重与运行验收 | 任务：[knowledge-context-dedup-20261016](../../tasks/knowledge-context-dedup-20261016.json… |
+| [reviews/2026-10-16/knowledge-context-dedup.md](reviews/2026-10-16/knowledge-context-dedup.md) | 星图内置引用去重与运行验收 | 任务：knowledge-context-dedup-20261016，基线main a7464e1。本批源码、完整门禁、main推送、9999更新、实际Safari及离线包… |
 | [reviews/2026-10-16/knowledge-current-project-native.md](reviews/2026-10-16/knowledge-current-project-native.md) | Current project progressive indexing and native retrieval | The authenticated Safari 9999 map showed about 20,052 existing nodes. Its old reference… |
 | [reviews/2026-10-16/knowledge-explicit-references.md](reviews/2026-10-16/knowledge-explicit-references.md) | 报告到来源的显式引用修复 | 任务：`knowledge-explicit-references-20261016`。基线 main `8442dcabd94b783186d669084b9a809721… |
 | [reviews/2026-10-16/knowledge-http-evidence.md](reviews/2026-10-16/knowledge-http-evidence.md) | 按钮到服务证据链：开发检查点 | 任务：`knowledge-http-evidence-20261016`；基线 main `584aa9b9182dd091a3265b0f62f5a22e510d6a9a… |
@@ -393,24 +393,24 @@
 | [reviews/2026-10-16/outcome-native-controls.md](reviews/2026-10-16/outcome-native-controls.md) | Current authenticated outcome controls | Native Safari reused the existing trusted 9999 workbench tab on runtime `ab8df956177b`.… |
 | [reviews/2026-10-16/plugin-online-upgrade.md](reviews/2026-10-16/plugin-online-upgrade.md) | 插件在线升级与替换 | 插件面板增加“升级”。已有更新来源直接下载替换，自定义插件首次填写 HTTPS ZIP 链接，成功后记住；设置中的“升级来源”可以调整。内置 ID 默认使用 AIDE 官方 … |
 | [reviews/2026-10-16/prebuilt-runtime-delivery.md](reviews/2026-10-16/prebuilt-runtime-delivery.md) | Prebuilt runtime delivery | Ordinary source and release launchers now use complete prebuilt runtimes. A source chec… |
-| [reviews/2026-10-16/queue-default.md](reviews/2026-10-16/queue-default.md) | 默认排队追加 | 任务：[queue-default-20261016](../../tasks/queue-default-20261016.json)，基线6eddffa，开发目录为外置盘… |
+| [reviews/2026-10-16/queue-default.md](reviews/2026-10-16/queue-default.md) | 默认排队追加 | 任务：queue-default-20261016，基线6eddffa，开发目录为外置盘aide项目。 |
 | [reviews/2026-10-16/reasoning-live-preview.md](reviews/2026-10-16/reasoning-live-preview.md) | 思考过程最新预览与折叠交互 | 任务：`reasoning-live-preview-20261016`。基线 `ac8e1dcc`，外置盘开发分支 `feat/reasoning-live-preview… |
-| [reviews/2026-10-16/source-fingerprint-locale.md](reviews/2026-10-16/source-fingerprint-locale.md) | 启动源码摘要的区域设置一致性 | 任务：[source-fingerprint-locale-20261016](../../tasks/source-fingerprint-locale-20261016.… |
-| [reviews/2026-10-16/starmap-background-progress.md](reviews/2026-10-16/starmap-background-progress.md) | 星图后台续扫与连线性能 | 任务：[starmap-background-progress-20261016](../../tasks/starmap-background-progress-20261… |
-| [reviews/2026-10-16/starmap-live-preview.md](reviews/2026-10-16/starmap-live-preview.md) | 实际Safari星图文件预览及大图观察 | 任务：[starmap-live-preview-20261016](../../tasks/starmap-live-preview-20261016.json)。复用用户… |
-| [reviews/2026-10-16/starmap-preview-integration.md](reviews/2026-10-16/starmap-preview-integration.md) | 星图原文定位与后台扫描整合 | 任务：[starmap-native-preview-20261016](../../tasks/starmap-native-preview-20261016.json)。… |
+| [reviews/2026-10-16/source-fingerprint-locale.md](reviews/2026-10-16/source-fingerprint-locale.md) | 启动源码摘要的区域设置一致性 | 任务：source-fingerprint-locale-20261016。基线 b76e04c；继续原12项目标，不将本批修复等同于全部完成。 |
+| [reviews/2026-10-16/starmap-background-progress.md](reviews/2026-10-16/starmap-background-progress.md) | 星图后台续扫与连线性能 | 任务：starmap-background-progress-20261016。用户观察到连线长时间未完成，且需点击激活浏览器才继续搜索和连线。 |
+| [reviews/2026-10-16/starmap-live-preview.md](reviews/2026-10-16/starmap-live-preview.md) | 实际Safari星图文件预览及大图观察 | 任务：starmap-live-preview-20261016。复用用户已有9999工作台及星图标签，没有重新启动服务或新建工作台页。实际运行镜像6d212fa，与此前推理… |
+| [reviews/2026-10-16/starmap-preview-integration.md](reviews/2026-10-16/starmap-preview-integration.md) | 星图原文定位与后台扫描整合 | 任务：starmap-native-preview-20261016。总目标仍是连续工作、历史、授权、成果和知识星图十二项；Windows 由用户验收，真实向量测试暂缓。 |
 | [reviews/2026-10-16/step-measure-large.md](reviews/2026-10-16/step-measure-large.md) | 大型 STEP 完整曲面、测量与坐标标定 | 用户要求大型 STP 正常预览，支持测量和坐标标定，并明确要求按专业 CAD 的完整模型效果处理。线框不作为最终替代。代码分批实现：`22bad28b` 的原生转换与测量，以… |
-| [reviews/2026-10-16/workbench-file-continuity.md](reviews/2026-10-16/workbench-file-continuity.md) | 实际工作台：文件保存、历史恢复与冲突合并 | 任务：[workbench-file-continuity-20261016](../../tasks/workbench-file-continuity-20261016.… |
-| [reviews/2026-10-16/workbench-file-position.md](reviews/2026-10-16/workbench-file-position.md) | 实际文件光标与滚动恢复：修复及验收 | 任务：[workbench-file-position-20261016](../../tasks/workbench-file-position-20261016.json… |
+| [reviews/2026-10-16/workbench-file-continuity.md](reviews/2026-10-16/workbench-file-continuity.md) | 实际工作台：文件保存、历史恢复与冲突合并 | 任务：workbench-file-continuity-20261016，基线main91916af4，运行镜像a8c22d43。本批只做实际验收和文档，保留原12项范围。 |
+| [reviews/2026-10-16/workbench-file-position.md](reviews/2026-10-16/workbench-file-position.md) | 实际文件光标与滚动恢复：修复及验收 | 任务：workbench-file-position-20261016，基线main3b5b96cf。旧a8c22d43两次回顶已直接复现；本批修复后，实际9999新镜像eb… |
 | [reviews/2026-10-16/workbench-harmony.md](reviews/2026-10-16/workbench-harmony.md) | 工作台协调性补充验收 | 任务 `workbench-harmony-20261016`，基线 `ed954042351c40535282e3feda08d1f7546af489`。开发位于移动硬盘；… |
-| [reviews/2026-10-16/workbench-live-reasoning.md](reviews/2026-10-16/workbench-live-reasoning.md) | 完整Safari工作台：推理强度写回验收 | 任务：[workbench-live-reasoning-20261016](../../tasks/workbench-live-reasoning-20261016.js… |
+| [reviews/2026-10-16/workbench-live-reasoning.md](reviews/2026-10-16/workbench-live-reasoning.md) | 完整Safari工作台：推理强度写回验收 | 任务：workbench-live-reasoning-20261016，基线main `258afd797fc9941600b46a8b2187b8fa99024d6f`。… |
 | [reviews/2026-10-16/workbench-polish.md](reviews/2026-10-16/workbench-polish.md) | 工作台协调与动态背景验收 | 任务：`workbench-polish-20261016`。基线 main `0f691833766d3fa71640f0501132dafd07bbe803`，开发目录为… |
-| [reviews/2026-10-16/workbench-runtime-delivery.md](reviews/2026-10-16/workbench-runtime-delivery.md) | 工作台与知识历史运行交付 | 当前实例已由后续[文件恢复异步修复](file-recovery-async.md)更新为8a351653镜像；下列8d636fd记录是上一轮交付的历史收据，旧镜像与离线包仍… |
+| [reviews/2026-10-16/workbench-runtime-delivery.md](reviews/2026-10-16/workbench-runtime-delivery.md) | 工作台与知识历史运行交付 | 当前实例已由后续文件恢复异步修复更新为8a351653镜像；下列8d636fd记录是上一轮交付的历史收据，旧镜像与离线包仍保留。 |
 | [reviews/2026-10-17/approval-cross-session-native.md](reviews/2026-10-17/approval-cross-session-native.md) | 跨会话授权、并发撤销与原生拒绝验收 | 任务 `approval-cross-session-native-20261017`。当前产品提交 `492489ea`、源码 `ce0c9e871e4c`、ARM镜像 `… |
 | [reviews/2026-10-17/approval-expiry-synced-main.md](reviews/2026-10-17/approval-expiry-synced-main.md) | 同步 main 后的授权有效期修复 | 基线 `db8a09a2`。继续原始授权管理目标时，核对发现当前 main 源码缺少先前仅保存在其他分支中的授权到期刷新。旧分支的通过记录不能直接证明当前源码正确。 |
-| [reviews/2026-10-17/capability-native.md](reviews/2026-10-17/capability-native.md) | 完整工作台能力仪表验收 | 任务：[capability-native-20261017](../../tasks/capability-native-20261017.json)。继续原目标第7项，使… |
+| [reviews/2026-10-17/capability-native.md](reviews/2026-10-17/capability-native.md) | 完整工作台能力仪表验收 | 任务：capability-native-20261017。继续原目标第7项，使用现有 Safari `https://localhost:9999/` 标签和当前 e729… |
 | [reviews/2026-10-17/continuity-main-recheck.md](reviews/2026-10-17/continuity-main-recheck.md) | main 同步后的连续性复核 | 本轮基线为 `ceb824814034860d1881ded6d27394ebd12fef9d`。用户要求撤销本地额外合并、只同步 main；已执行并核对 HEAD 与 or… |
-| [reviews/2026-10-17/continuity-offline-delivery.md](reviews/2026-10-17/continuity-offline-delivery.md) | 当前完整离线包公开交付 · 2026-10-17 | 任务 `continuity-offline-delivery-20261017`，基于本轮[运行候选验收](continuity-runtime-candidate.md)… |
+| [reviews/2026-10-17/continuity-offline-delivery.md](reviews/2026-10-17/continuity-offline-delivery.md) | 当前完整离线包公开交付 · 2026-10-17 | 任务 `continuity-offline-delivery-20261017`，基于本轮运行候选验收。两个平台使用相同源码哈希，ARM 已通过原始启动脚本及进程重启、实际… |
 | [reviews/2026-10-17/continuity-plugin-main.md](reviews/2026-10-17/continuity-plugin-main.md) | 插件工坊与连续工作交付复核 · 2026-10-17 | 从已同步远端main `6a8927ae` 继续连续工作、授权与完整离线运行交付。上一轮full125和6ba镜像只覆盖冻结的662源码，不证明随后合入的插件工坊已具备完整发… |
 | [reviews/2026-10-17/continuity-runtime-406.md](reviews/2026-10-17/continuity-runtime-406.md) | 406源码双架构完整离线包与公开上传记录 | 本轮产品提交 `75278e2fcb43ac116176e3510949112bfc0350b2`、源码 `406b1984556fdfd416b3d1e5755aeac18… |
 | [reviews/2026-10-17/continuity-runtime-6eb.md](reviews/2026-10-17/continuity-runtime-6eb.md) | 当前 6eb 源码离线候选 · 2026-10-17 | 当前修复的 ARM64、AMD64 完整离线候选均已串行构建、导出、校验并实际导入。ARM64 通过原始 start.command 启动和进程重启；AMD64 通过 ARM… |
@@ -418,7 +418,7 @@
 | [reviews/2026-10-17/continuity-runtime-ce0c.md](reviews/2026-10-17/continuity-runtime-ce0c.md) | ce0c 双架构完整离线包验收与待发布记录 | 本轮完成本地 ARM64、AMD64 完整离线包的制作、实际 Docker 导入和分范围验收。GitHub Safari 上传两次失败，公开附件校验拒绝新包；没有提升默认清单… |
 | [reviews/2026-10-17/continuity-runtime-main.md](reviews/2026-10-17/continuity-runtime-main.md) | 合并后 main 完整运行候选 · 2026-10-17 | 本任务继续用户要求的完整离线镜像与快速启动交付。源码冻结自已经推送的 main `662cffa6142800def86d41db8880b2055d640482`，运行源码… |
 | [reviews/2026-10-17/docker-resource-guard-synced-main.md](reviews/2026-10-17/docker-resource-guard-synced-main.md) | 同步 main 后恢复 Docker 资源保护 | 基线 `619f6995`；分支 `fix/docker-resource-guard-synced-main-20261017`。只恢复备份中自己已授权的 `66b0a89… |
-| [reviews/2026-10-17/knowledge-path-native.md](reviews/2026-10-17/knowledge-path-native.md) | 完整工作台路径验收与源位置指纹 | 任务：[knowledge-path-native-20261017](../../tasks/knowledge-path-native-20261017.json)。延续… |
+| [reviews/2026-10-17/knowledge-path-native.md](reviews/2026-10-17/knowledge-path-native.md) | 完整工作台路径验收与源位置指纹 | 任务：knowledge-path-native-20261017。延续原十二项目标，使用原外置目录 start.command 和已发布 d025 镜像；未调用模型、执行样… |
 | [reviews/2026-10-17/knowledge-real-repo.md](reviews/2026-10-17/knowledge-real-repo.md) | 真实 aide 目录后台星图验收 · 2026-10-17 | 移动硬盘真实项目的只读引用验收通过：初次接口约 25.7 毫秒返回 13 个节点；随后 100.518 秒没有浏览器或应用 API 请求，恢复读取时得到 1,289 个节点。… |
 | [reviews/2026-10-17/knowledge-timeline-native.md](reviews/2026-10-17/knowledge-timeline-native.md) | 知识时光：当前完整 Safari 本地验收 | 当前产品提交 `492489ea`、源码 `ce0c9e871e4c`、ARM镜像 `79a0f157a686` 的完整工作台，通过知识星图按钮进入真实页面，补齐本地历史结论… |
 | [reviews/2026-10-17/knowledge-timeline-ssh-native.md](reviews/2026-10-17/knowledge-timeline-ssh-native.md) | 知识时光：完整 Safari 的 SSH 工作区验收 | 任务 `knowledge-timeline-ssh-native-20261017`，产品提交 `492489ea`、源码 `ce0c9e871e4c`、ARM镜像 `79… |
@@ -428,10 +428,10 @@
 | [reviews/2026-10-17/merge-continuity-main.md](reviews/2026-10-17/merge-continuity-main.md) | 连续工作修改合并 main · 2026-10-17 | 用户明确要求“和一下，和到main上”，本次执行源码整合及 main 推送。该指令允许本次合并，不代表已有审批、成果卡原生验收或新版镜像发布检查已经通过；这些范围继续保留待验… |
 | [reviews/2026-10-17/native-candidate-6eb.md](reviews/2026-10-17/native-candidate-6eb.md) | 当前 6eb 候选的原生入口复核 · 2026-10-17 | 当前完整 ARM 候选经包内原始 start.command 启动成功，容器健康、挂载仅自有目录；但正常打开 Safari 的 `https://localhost:5016… |
 | [reviews/2026-10-17/native-plugin-candidate.md](reviews/2026-10-17/native-plugin-candidate.md) | 当前插件候选的工作台原生验收 · 2026-10-17 | 当前ARM候选 `fe80b2eb483d`，运行源码身份 `236499a59200641e50a6ddf4838bbf8d753d1b8a2cf262ad4a209c65… |
-| [reviews/2026-10-17/outcome-absolute-rounds.md](reviews/2026-10-17/outcome-absolute-rounds.md) | 成果分页绝对轮次编号 | 状态：实现、聚焦与quick通过；用户重启前已停止本次隔离full，修复保留独立分支，未合main、未构建镜像或原生验收。实际收据见[proof](outcome-absol… |
-| [reviews/2026-10-17/outcome-external-events.md](reviews/2026-10-17/outcome-external-events.md) | 成果总览外部活动同步修复 | 任务 `outcome-external-events-20261017`，承接[上轮原生失败](outcome-live-receipt-native.md)。最终修复提交… |
+| [reviews/2026-10-17/outcome-absolute-rounds.md](reviews/2026-10-17/outcome-absolute-rounds.md) | 成果分页绝对轮次编号 | 状态：实现、聚焦与quick通过；用户重启前已停止本次隔离full，修复保留独立分支，未合main、未构建镜像或原生验收。实际收据见proof。 |
+| [reviews/2026-10-17/outcome-external-events.md](reviews/2026-10-17/outcome-external-events.md) | 成果总览外部活动同步修复 | 任务 `outcome-external-events-20261017`，承接上轮原生失败。最终修复提交 `75278e2fcb43ac116176e3510949112b… |
 | [reviews/2026-10-17/outcome-live-receipt-native.md](reviews/2026-10-17/outcome-live-receipt-native.md) | 发布回执导入、运行快照与总览新增活动缺口 | 任务 `outcome-live-receipt-native-20261017`，产品提交 `492489ea`、源码 `ce0c9e871e4c`、镜像 `79a0f15… |
-| [reviews/2026-10-17/outcome-native.md](reviews/2026-10-17/outcome-native.md) | 成果舱原生页面、分页与证据验收 | 任务：[outcome-native-20261017](../../tasks/outcome-native-20261017.json)。继续原目标第5项；现有认证 Sa… |
+| [reviews/2026-10-17/outcome-native.md](reviews/2026-10-17/outcome-native.md) | 成果舱原生页面、分页与证据验收 | 任务：outcome-native-20261017。继续原目标第5项；现有认证 Safari `https://localhost:9999/`，当前 e729 镜像、ba… |
 | [reviews/2026-10-17/outcome-release-source-link.md](reviews/2026-10-17/outcome-release-source-link.md) | 已保存发布记录的来源入口 | 基线 `dd20b1b5`，分支 `fix/outcome-release-source-link-20261017`。原目标中的成果卡应能追溯发布来源；实际 Safari … |
 | [reviews/2026-10-17/prebuilt-publication-gate.md](reviews/2026-10-17/prebuilt-publication-gate.md) | 镜像导出与公开默认清单门禁 | 基线 `a44a2f68`；分支 `fix/prebuilt-publication-gate-20261017`。用户要求仓库和发行包均能快速导入启动。本轮先修复造成未发布… |
 | [reviews/2026-10-17/ssh-trusted-native.md](reviews/2026-10-17/ssh-trusted-native.md) | 可信工作台上的真实 SFTP 原生验收 | 继续连续工作目标，使用当前本机 9999 工作台、现有隔离 OpenSSH 服务和专用目录，不切换用户工作空间，也不绕过浏览器证书提示。本记录覆盖独立 SFTP 来源，不能替… |
@@ -443,32 +443,32 @@
 | [reviews/2026-10-18/outcome-staged.md](reviews/2026-10-18/outcome-staged.md) | 已保存阶段输出与绝对轮次验收 | 当前阶段：集成版本实现、聚焦回归、quick125/full128及核心原生操作通过；干净main门禁通过，源码936696c2已push并独立核对；未部署或发布新镜像包。机… |
 | [reviews/2026-10-18/plugin-current-workspace.md](reviews/2026-10-18/plugin-current-workspace.md) | 插件当前工作区绑定修复 | 终端使用a.workspace对应的当前授权项目，但插件readFile/listFiles及runPython写死/workspace；资源调度又以a.workPath（安… |
 | [reviews/2026-10-18/skill-reference-plugin.md](reviews/2026-10-18/skill-reference-plugin.md) | Skill 引用插件验证 · 2026-10-18 | 任务：`skill-reference-plugin-20261018`，源码基线 `19e7c94d`。用户确认公开 GitHub 范围，默认 OpenAI/Anthrop… |
-| [reviews/2026-10-18/source-offline-recovery.md](reviews/2026-10-18/source-offline-recovery.md) | 源码启动器的本地完整包依赖恢复 | 状态：实现、聚焦、quick、真实隔离恢复及精确full127通过，已交付main d1373533并独立核对远端；不更新用户服务。收据见[proof](source-off… |
-| [reviews/2026-10-18/startup-runtime-recovery.md](reviews/2026-10-18/startup-runtime-recovery.md) | Docker清理后启动恢复与main重新编译 | 状态：本机运行恢复通过，文档已推送main398e72b7且独立远端核对一致；不代表当前新镜像已公开发布。时间为2026-10-18北京时间，底层收据使用UTC。详见[机器收… |
+| [reviews/2026-10-18/source-offline-recovery.md](reviews/2026-10-18/source-offline-recovery.md) | 源码启动器的本地完整包依赖恢复 | 状态：实现、聚焦、quick、真实隔离恢复及精确full127通过，已交付main d1373533并独立核对远端；不更新用户服务。收据见proof。本任务继续解决用户清Do… |
+| [reviews/2026-10-18/startup-runtime-recovery.md](reviews/2026-10-18/startup-runtime-recovery.md) | Docker清理后启动恢复与main重新编译 | 状态：本机运行恢复通过，文档已推送main398e72b7且独立远端核对一致；不代表当前新镜像已公开发布。时间为2026-10-18北京时间，底层收据使用UTC。详见机器收据。 |
 | [reviews/2026-10-18-paid-plugin.md](reviews/2026-10-18-paid-plugin.md) | 私有付费插件交付准备 · 2026-10-18 | 本次同时调整 Aide、aide-pkg-shop 和 aide-pkg-PjPlan。付费安装包不进入公开市场仓库；当前 PjPlan 只是筹备展示，价格、购买入口、发行公… |
 | [reviews/2026-10-18-pjplan-protected-core.md](reviews/2026-10-18-pjplan-protected-core.md) | PjPlan 独立核心候选验证 · 2026-10-18 | 本轮完成技术实现与本地提交，不是正式商业发行。生产 Aide 未替换；原有 plugins/registry.json 修改保留。私有核心在同级独立本地仓库，无远端，不把源码… |
 | [reviews/2026-10-18-rf-toolbox-mvp.md](reviews/2026-10-18-rf-toolbox-mvp.md) | RfToolBox 0.1.0 与插件工作台候选 | 用户要求先汇总并实现初版。私有独立仓库aide-pkg-RfToolBox保存计划与源码；不导入企业知识库或标准全文。宿主新增可选manifest.workbench与全屏独… |
 | [reviews/2026-10-18-workbench-bridge.md](reviews/2026-10-18-workbench-bridge.md) | Optional plugin workbench port · source candidate | Continuous RfToolBox work needs a controlled path for future knowledge/report operation… |
-| [reviews/2026-10-19/git-lfs-runtime-bundle.md](reviews/2026-10-19/git-lfs-runtime-bundle.md) | Complete runtime Git LFS delivery | Task: [git-lfs-runtime-bundle-20261019](../../tasks/git-lfs-runtime-bundle-20261019.jso… |
-| [reviews/2026-10-19/local-first-release-fallback.md](reviews/2026-10-19/local-first-release-fallback.md) | 本地优先启动与撤下 LFS | 任务：[local-first-release-fallback-20261019](../../tasks/local-first-release-fallback-202… |
-| [reviews/2026-10-19/lock-sync-recovery.md](reviews/2026-10-19/lock-sync-recovery.md) | 锁屏状态机：跨页同步与恢复 | 任务 [lock-sync-recovery-20261019](../../tasks/lock-sync-recovery-20261019.json)。用户明确回复“2… |
-| [reviews/2026-10-19/message-buttons-ui.md](reviews/2026-10-19/message-buttons-ui.md) | 消息按钮布局与遮挡修复 | 任务：[message-buttons-ui-20261019](../../tasks/message-buttons-ui-20261019.json)。基线 main … |
-| [reviews/2026-10-19/message-notifications.md](reviews/2026-10-19/message-notifications.md) | 消息角标与免打扰实现验收 | 任务：[message-notifications-20261019](../../tasks/message-notifications-20261019.json)；需求… |
-| [reviews/2026-10-19/starmap-file-new-tab.md](reviews/2026-10-19/starmap-file-new-tab.md) | 星图文件预览使用独立选项卡 | 任务：[starmap-file-new-tab-20261019](../../tasks/starmap-file-new-tab-20261019.json)。基线 m… |
+| [reviews/2026-10-19/git-lfs-runtime-bundle.md](reviews/2026-10-19/git-lfs-runtime-bundle.md) | Complete runtime Git LFS delivery | Task: git-lfs-runtime-bundle-20261019. |
+| [reviews/2026-10-19/local-first-release-fallback.md](reviews/2026-10-19/local-first-release-fallback.md) | 本地优先启动与撤下 LFS | 任务：local-first-release-fallback-20261019。基线 main `87833951`。用户明确要求撤下巨大 LFS，总体流程改回本地可用镜像… |
+| [reviews/2026-10-19/lock-sync-recovery.md](reviews/2026-10-19/lock-sync-recovery.md) | 锁屏状态机：跨页同步与恢复 | 任务 lock-sync-recovery-20261019。用户明确回复“23都有”，即跨页面状态不同步、解锁后会话／请求恢复异常。基线 `e5c5c8fc`，分支 `fi… |
+| [reviews/2026-10-19/message-buttons-ui.md](reviews/2026-10-19/message-buttons-ui.md) | 消息按钮布局与遮挡修复 | 任务：message-buttons-ui-20261019。基线 main `e567f195`；修复分支 `fix/message-buttons-ui-20261019… |
+| [reviews/2026-10-19/message-notifications.md](reviews/2026-10-19/message-notifications.md) | 消息角标与免打扰实现验收 | 任务：message-notifications-20261019；需求与当前行为：通知机制。基线 `6136df16`，在设计分支之上建立 `feat/message-no… |
+| [reviews/2026-10-19/starmap-file-new-tab.md](reviews/2026-10-19/starmap-file-new-tab.md) | 星图文件预览使用独立选项卡 | 任务：starmap-file-new-tab-20261019。基线 main `e4dfec19`，修复分支 `fix/starmap-file-new-tab-2026… |
 | [reviews/2026-10-19/urdf-axis-validation.md](reviews/2026-10-19/urdf-axis-validation.md) | URDF 固定关节零轴兼容修复 | 用户报告“预览不可用，关节轴不能为零”。旧校验对所有 joint 类型无差别拒绝零轴，因此固定关节的合法导出数据被误拒。只对 revolute/continuous/pris… |
 | [reviews/2026-10-19/urdf-callouts.md](reviews/2026-10-19/urdf-callouts.md) | URDF 图上引线标注与模块高亮 | 用户明确要求坐标和弧度显示在图上，用引线连接对应模块，标注不互相覆盖，点击高亮模块。替代上一轮侧栏读数和靠近原点的浮动名称：侧栏现在只保留节点、参考系等选择；数值在模型画布的… |
-| [reviews/2026-10-19/urdf-compact-callouts.md](reviews/2026-10-19/urdf-compact-callouts.md) | URDF 标注轻量化 · 2026-10-19 | 任务 [urdf-compact-callouts-20261019](../../tasks/urdf-compact-callouts-20261019.json)，基线… |
+| [reviews/2026-10-19/urdf-compact-callouts.md](reviews/2026-10-19/urdf-compact-callouts.md) | URDF 标注轻量化 · 2026-10-19 | 任务 urdf-compact-callouts-20261019，基线 `6e91ec68`，分支 `fix/urdf-compact-callouts-20261019`。 |
 | [reviews/2026-10-19/urdf-coordinates.md](reviews/2026-10-19/urdf-coordinates.md) | URDF 坐标、姿态与模块名称 | 新增工具栏“坐标与角度”“名称标注”开关。坐标面板选择连杆或关节原点，支持机器人根坐标系与直接父节点坐标系；显示 XYZ（m）及固定轴 XYZ 的 RPY（rad）。姿态使用… |
-| [reviews/2026-10-19/urdf-preview.md](reviews/2026-10-19/urdf-preview.md) | URDF 预览实现与验收 | 任务：[urdf-preview-20261019](../../tasks/urdf-preview-20261019.json)；使用与范围：[URDF 预览](../.… |
-| [reviews/2026-10-19/workbench-response-latency.md](reviews/2026-10-19/workbench-response-latency.md) | 工作台响应延迟排查与修复 · 2026-10-19 | 任务 [workbench-response-latency-20261019](../../tasks/workbench-response-latency-2026101… |
+| [reviews/2026-10-19/urdf-preview.md](reviews/2026-10-19/urdf-preview.md) | URDF 预览实现与验收 | 任务：urdf-preview-20261019；使用与范围：URDF 预览。基线 main `266079cb`，开发分支 `feat/urdf-preview-20261… |
+| [reviews/2026-10-19/workbench-response-latency.md](reviews/2026-10-19/workbench-response-latency.md) | 工作台响应延迟排查与修复 · 2026-10-19 | 任务 workbench-response-latency-20261019，基线 `d4c32418`，分支 `fix/workbench-response-latency… |
 | [reviews/2026-10-19-light-index.md](reviews/2026-10-19-light-index.md) | 轻量标题与函数索引：实现与同目录实测 | 2026-10-19，本地候选已通过 `start.command` 加载到 HTTPS9999。Aide 核心和 StarLink 均有修改，没有提交、推送或发布；未调用付… |
-| [reviews/2026-10-19-light-release.md](reviews/2026-10-19-light-release.md) | Lightweight knowledge index release | Published [Aide v0.1.17.2-RC1](https://github.com/skyelan1999/aide/releases/tag/v0.1.17… |
+| [reviews/2026-10-19-light-release.md](reviews/2026-10-19-light-release.md) | Lightweight knowledge index release | Published Aide v0.1.17.2-RC1 from `bda69933c9f68562c07b99948bd17b148b8e6850`. Full veri… |
 | [reviews/2026-10-19-starlink-fulltext-comparison.md](reviews/2026-10-19-starlink-fulltext-comparison.md) | 同一目录：StarLink 与全文搜索定位原文实测 | 实测日期：2026-10-19。Aide `7774f424`，StarLink `fbaa170`（0.1.2）。本轮仅测量、记录；没有修改产品、调用付费模型或发布。 |
 | [reviews/2026-10-20-button-feedback/README.md](reviews/2026-10-20-button-feedback/README.md) | 按钮等待反馈检查 · 2026-10-20 | 用户报告：部分 Aide 按钮需要反复点击，感觉没有响应。范围为 Aide 主界面及内建面板；独立插件 iframe 内部按钮不在本轮逐项验收范围。 |
 | [reviews/2026-10-20-command-ssh/README.md](reviews/2026-10-20-command-ssh/README.md) | 命令底栏 SSH 限制与交互修复 | 用户报告底栏命令显示工作区受限。根因不是缺少 SSH 传输：服务端 `shellSandboxPolicy` 目前在受限模式拒绝远程 shell；另外权限页的通用 segme… |
 | [reviews/2026-10-20-compare-workbench-tabs.md](reviews/2026-10-20-compare-workbench-tabs.md) | Plugin workbench separate tabs — 2026-10-20 | Plugin cards and embedded workbench headers now expose a separate-tab action. The new t… |
 | [reviews/2026-10-20-large-transfers/README.md](reviews/2026-10-20-large-transfers/README.md) | 大文件传输验收 · 2026-10-20 | 源码提交 `dfc772336984ada3b905cd0ad19a2598abc34fc9` 已推送 origin/main。基线 `bb25bdf3fbe34ac4482… |
-| [reviews/2026-10-20-reminder-schedules/verification.md](reviews/2026-10-20-reminder-schedules/verification.md) | 提醒定时执行验收 | 基线 `7b8dd80a554b73ddbf6b5d5a976912581e76a22e`，源码内容指纹和实际命令见 [verification.json](verifica… |
+| [reviews/2026-10-20-reminder-schedules/verification.md](reviews/2026-10-20-reminder-schedules/verification.md) | 提醒定时执行验收 | 基线 `7b8dd80a554b73ddbf6b5d5a976912581e76a22e`，源码内容指纹和实际命令见 verification.json。本任务按 Asia/… |
 | [reviews/2026-10-20-step-assembly/README.md](reviews/2026-10-20-step-assembly/README.md) | STEP爆炸与零件拆装 · 2026-10-20 | 任务`step-assembly-explode-20261020`，基线`a2c6d5c9c0611848e8036c7ba682c2e00074aaa2`。路由因“安装”… |
 | [reviews/2026-10-20-terminal-console-polish/README.md](reviews/2026-10-20-terminal-console-polish/README.md) | 设备终端控制台布局 · 2026-10-20 | 此次迭代把连接导航、终端操作和连接详情分开： |
 | [reviews/2026-10-20-terminal-market-update/README.md](reviews/2026-10-20-terminal-market-update/README.md) | Terminal 市场1.1.1登记 | 用户授权“更新一下，然后列一下阻塞原因”。市场public listing更新到1.1.1预发布，ZIP沿用公开Release的104320字节与SHA256 f70d53d… |
@@ -485,59 +485,59 @@
 | [reviews/2026-10-21-professional-project-release.md](reviews/2026-10-21-professional-project-release.md) | Aide 与 ProfessionalProject 发布准备 — 2026-10-21 | 用户授权 push、release 和新版插件包上传，私有插件独立分发。 |
 | [reviews/2026-10-22-multiple-local-directories.md](reviews/2026-10-22-multiple-local-directories.md) | 多目录与市场修复验收 | 源码起点 86d7617c；独立工作树、隔离 Docker 容器 `aide-mount-acceptance-20261022`，全部目录和认证数据均为临时 fixture… |
 | [reviews/2026-10-22-plugin-context-menu/review.md](reviews/2026-10-22-plugin-context-menu/review.md) | 插件文件右键菜单按需显示 · 2026-10-22 | 基线Aide `e1691cc401bd495d5013552c83dcfef77c584450`；Compare私有仓库基线`f7902a7`，其0.3.2仍为未发行候选。… |
-| [reviews/2026-10-26-open-issue-review/GOAL.md](reviews/2026-10-26-open-issue-review/GOAL.md) | 持续目标：处理剩余83项 Aide issues | 2026-10-29用户明确要求继续剩余83项。上批修复已由PR595合入main `d1a77ac9`，426项已关闭，83项仍open；最终逐项状态见[合并与关闭审计](… |
+| [reviews/2026-10-26-open-issue-review/GOAL.md](reviews/2026-10-26-open-issue-review/GOAL.md) | 持续目标：处理剩余83项 Aide issues | 2026-10-29用户明确要求继续剩余83项。上批修复已由PR595合入main `d1a77ac9`，426项已关闭，83项仍open；最终逐项状态见合并与关闭审计。ma… |
 | [reviews/2026-10-26-open-issue-review/HANDOFF-2026-10-28.md](reviews/2026-10-26-open-issue-review/HANDOFF-2026-10-28.md) | Aide bug 修复交接 — 2026-10-28 | 更新时间：2026-10-28T23:36:39.762686+00:00（UTC）。当前用户要求汇报状态并编写交接文件；全部剩余issue目标继续保留，未宣称完成。 |
 | [reviews/2026-10-26-open-issue-review/evidence/issue-104-comment.md](reviews/2026-10-26-open-issue-review/evidence/issue-104-comment.md) | issue-104-comment |  |
 | [reviews/2026-10-26-open-issue-review/evidence/issue-112-comment.md](reviews/2026-10-26-open-issue-review/evidence/issue-112-comment.md) | issue-112-comment |  |
 | [reviews/2026-10-26-open-issue-review/hundred-20261028-04.md](reviews/2026-10-26-open-issue-review/hundred-20261028-04.md) | hundred-20261028-04 |  |
 | [reviews/2026-10-26-open-issue-review/integration-2026-10-29.md](reviews/2026-10-26-open-issue-review/integration-2026-10-29.md) | 修复分支集成与回归 · 2026-10-29 | 本轮按用户明确授权，将 `codex/open-issue-review-20261026` 与最新 main 集成，回归后通过现有保护流程合入 main，并仅在远端包含修复… |
 | [reviews/2026-10-26-open-issue-review/ordered-review.md](reviews/2026-10-26-open-issue-review/ordered-review.md) | 272 项 open issue 按编号逐条审查 | 审查对象是原清单中 272 个 `pending-review` 条目，固定范围从 #28 到 #358，按编号升序逐项核对，全部完成。编号间隔来自该固定集合，不代表跳过条目… |
-| [reviews/2026-10-26-open-issue-review/review.md](reviews/2026-10-26-open-issue-review/review.md) | Open issues 首轮审查 · 2026-10-26 | 后续状态：首轮历史记录如下；第2轮修复#124后，第3轮已将原剩余272项按编号全部核对，详见[完整逐项审查](ordered-review.md)。历史待审数字仅表示当时状… |
-| [reviews/2026-10-29/attachment-context-budget.md](reviews/2026-10-29/attachment-context-budget.md) | Attachment context budget · 2026-10-29 | Issue: [Aide #601](https://github.com/skyelan1999/aide/issues/601). Baseline `d1a77ac93… |
+| [reviews/2026-10-26-open-issue-review/review.md](reviews/2026-10-26-open-issue-review/review.md) | Open issues 首轮审查 · 2026-10-26 | 后续状态：首轮历史记录如下；第2轮修复#124后，第3轮已将原剩余272项按编号全部核对，详见完整逐项审查。历史待审数字仅表示当时状态。 |
+| [reviews/2026-10-29/attachment-context-budget.md](reviews/2026-10-29/attachment-context-budget.md) | Attachment context budget · 2026-10-29 | Issue: Aide #601. Baseline `d1a77ac9307bcb31bd7f9576190af4e2f05d04c7`; branch `fix/atta… |
 | [reviews/2026-10-29-plugin-release-market/README.md](reviews/2026-10-29-plugin-release-market/README.md) | README |  |
 | [reviews/2026-10-30-launcher-stop-privacy.md](reviews/2026-10-30-launcher-stop-privacy.md) | #640 Safari 停止隐私验收（2026-10-30） | 代码提交：`43e80b45`，本地 quick 内容指纹：`6bdbc2800e6c365d6c1df7993b271a3dfedc4810da69a67961f162d0… |
-| [reviews/2026-10-30-reference-relay.md](reviews/2026-10-30-reference-relay.md) | 项目文件引用中继验收记录 | 关联：Issue [#644](https://github.com/skyelan1999/aide/issues/644)。基线 `d012e0928d095cbbfa3… |
-| [reviews/2026-10-30-windows-build-proxy-649.md](reviews/2026-10-30-windows-build-proxy-649.md) | Windows 构建代理修复验收（#649） | 问题：[issue #649](https://github.com/skyelan1999/aide/issues/649)。实现：[PR #650](https://gi… |
-| [reviews/2026-10-30-windows-entrypoints.md](reviews/2026-10-30-windows-entrypoints.md) | Windows Git BAT 入口修复验收（#646） | 用户确认故障发生在 Git 源码目录。基线 `820c18d8`，实现 PR [#647](https://github.com/skyelan1999/aide/pull/… |
+| [reviews/2026-10-30-reference-relay.md](reviews/2026-10-30-reference-relay.md) | 项目文件引用中继验收记录 | 关联：Issue #644。基线 `d012e0928d095cbbfa31653299deace06f1bb839`，开发分支 `feat/reference-relay`… |
+| [reviews/2026-10-30-windows-build-proxy-649.md](reviews/2026-10-30-windows-build-proxy-649.md) | Windows 构建代理修复验收（#649） | 问题：issue #649。实现：PR #650。基线为 main `7a1e4b6766fe5f32cdaf5c14204738679218d9fc`。 |
+| [reviews/2026-10-30-windows-entrypoints.md](reviews/2026-10-30-windows-entrypoints.md) | Windows Git BAT 入口修复验收（#646） | 用户确认故障发生在 Git 源码目录。基线 `820c18d8`，实现 PR #647，产品提交 `0509137c`。修复不代表已替换用户 Windows 机器上的文件。 |
 | [reviews/2026-10-31-browser-account-balance-667.md](reviews/2026-10-31-browser-account-balance-667.md) | Issue 667: Safari prepaid balance acceptance | OpenAISupporter remains a data-only provider catalog. It declares the HTTPS page, |
-| [reviews/2026-10-31-launcher-clean-acceptance-654.md](reviews/2026-10-31-launcher-clean-acceptance-654.md) | 启动器七接口：干净环境验收（#654） | 本记录对应 [issue #654](https://github.com/skyelan1999/aide/issues/654) 和 [PR #650](https://… |
+| [reviews/2026-10-31-launcher-clean-acceptance-654.md](reviews/2026-10-31-launcher-clean-acceptance-654.md) | 启动器七接口：干净环境验收（#654） | 本记录对应 issue #654 和 PR #650。验收跨越北京时间 2026-10-30 晚至 10-31 凌晨。范围是七个标准启动器接口；Windows 完整实机测试由… |
 | [reviews/2026-10-31-openai-supporter-compat-661.md](reviews/2026-10-31-openai-supporter-compat-661.md) | OpenAISupporter 源码兼容验收 · Issue #661 | 问题：源码构建已包含 USD 支持，但版本身份仍为 0.1.17.6 RC1。市场为避免不含 USD 的已发布 RC1 安装该插件，将最低发行版本设为 RC2，因此也拦截了具… |
 | [reviews/2026-10-31-plugin-account-quota-664.md](reviews/2026-10-31-plugin-account-quota-664.md) | Plugin account quota - issue664 | The account pool previously consumed monetary provider-support balances only. A local C… |
 | [reviews/2026-10-31-sftp-reference-relay-655.md](reviews/2026-10-31-sftp-reference-relay-655.md) | SFTP 下载脚本中继验收（#655） | 用户确认：脚本部署在能访问 SFTP 服务的远程设备上，Aide 经脚本访问原 SFTP，保留用户名、密码/私钥及 SSH 主机校验。基线 main `7a1e4b6766f… |
 | [reviews/2026-11-01/async-collaboration-push.md](reviews/2026-11-01/async-collaboration-push.md) | 异步协同默认与功能分支整理（2026-11-01） | 用户要求：先切换到异步协同，把代码 push，保持工作区干净。目标分支为 `feat/selfdev-ab-proposals`，本次不合并 main、不升版、不替换运行服务。 |
 | [reviews/2026-11-01/execution-environments.md](reviews/2026-11-01/execution-environments.md) | 按需执行环境验收（2026-11-01） | 已在功能分支实现并验证。当前运行的 Aide 服务未重启，未部署、未提交或推送本轮改动。 |
-| [reviews/2026-11-01/luna-large-engineering-benchmark.md](reviews/2026-11-01/luna-large-engineering-benchmark.md) | Luna 工程实现与验证对比（2026-11-01） | 结果：首批顺序运行的合成工程没有取得并行速度收益。1X本身仅3–5分钟，不能代表约10/30分钟档位；另设[真实源码静态审查组](luna-static-audit-benc… |
+| [reviews/2026-11-01/luna-large-engineering-benchmark.md](reviews/2026-11-01/luna-large-engineering-benchmark.md) | Luna 工程实现与验证对比（2026-11-01） | 结果：首批顺序运行的合成工程没有取得并行速度收益。1X本身仅3–5分钟，不能代表约10/30分钟档位；另设真实源码静态审查组继续校准。随后按用户要求同时启动的新一轮分阶段计时… |
 | [reviews/2026-11-01/luna-random-queue-1x5x-retest.md](reviews/2026-11-01/luna-random-queue-1x5x-retest.md) | 当前默认随机队列 1X / 5X 重测（2026-11-01） | 用户要求“再测一下1x和5x”。本轮测试当前源码的默认调度，不开启强制18项微任务或显式all-slots实验提示。相同20模块工程、high参数、独立干净会话及工作区，同时… |
-| [reviews/2026-11-01/luna-random-queue-repeat.md](reviews/2026-11-01/luna-random-queue-repeat.md) | Luna默认随机队列 1X / 5X 同条件重复（2026-11-01） | 用户在[上一轮重测](luna-random-queue-1x5x-retest.md)后要求“再测下”。本轮复用完全相同的源码快照、Linux ARM64测试二进制、20模… |
-| [reviews/2026-11-01/luna-random-queue-third.md](reviews/2026-11-01/luna-random-queue-third.md) | Luna默认随机队列第三轮同条件测试（2026-11-01） | 用户再次要求“再测下”。沿用[第二轮重复测试](luna-random-queue-repeat.md)的同一5981文件快照和ARM64测试二进制，不混入工作区之后的开发，… |
+| [reviews/2026-11-01/luna-random-queue-repeat.md](reviews/2026-11-01/luna-random-queue-repeat.md) | Luna默认随机队列 1X / 5X 同条件重复（2026-11-01） | 用户在上一轮重测后要求“再测下”。本轮复用完全相同的源码快照、Linux ARM64测试二进制、20模块夹具和Luna/high参数，不混入工作区后续开发，也不改变调度、阈值… |
+| [reviews/2026-11-01/luna-random-queue-third.md](reviews/2026-11-01/luna-random-queue-third.md) | Luna默认随机队列第三轮同条件测试（2026-11-01） | 用户再次要求“再测下”。沿用第二轮重复测试的同一5981文件快照和ARM64测试二进制，不混入工作区之后的开发，不改调度/参数/夹具。源码SHA256为`edd1ae632b… |
 | [reviews/2026-11-01/luna-stage-time-breakdown.md](reviews/2026-11-01/luna-stage-time-breakdown.md) | Luna 1X / 5X 分阶段计时（2026-11-01） | 本轮同一20模块工程：1X用时213.384秒，5X用时165.835秒，减少47.549秒（22.28%），加速比1.287倍。各一条有效样本，不能视为稳定加速比或5倍提速… |
-| [reviews/2026-11-01/luna-static-audit-benchmark.md](reviews/2026-11-01/luna-static-audit-benchmark.md) | Luna 真实源码静态审查对比（2026-11-01） | 状态：真实付费实测进行中，尚无最终速度或准确性结论。与[工程实现对比](luna-large-engineering-benchmark.md)分开，不把Node语法检查当作… |
+| [reviews/2026-11-01/luna-static-audit-benchmark.md](reviews/2026-11-01/luna-static-audit-benchmark.md) | Luna 真实源码静态审查对比（2026-11-01） | 状态：真实付费实测进行中，尚无最终速度或准确性结论。与工程实现对比分开，不把Node语法检查当作AI代码审查。 |
 | [reviews/2026-11-01/parallelism-cost-benchmark.md](reviews/2026-11-01/parallelism-cost-benchmark.md) | 1x / 10x task time and token benchmark | Date: 2026-11-01 |
 | [reviews/2026-11-01/parallelism-cost-luna-benchmark.md](reviews/2026-11-01/parallelism-cost-luna-benchmark.md) | GPT-6 Luna 1x / 10x task benchmark | Date: 2026-11-01 |
 | [reviews/2026-11-01/virtual-work-queue.md](reviews/2026-11-01/virtual-work-queue.md) | 小任务队列与自动补位（2026-11-01） | 根据用户“50个小任务、完成一个后拉新任务到坑位”的建议，保留按需临时环境架构，增加批量注册、依赖就绪队列、空闲槽位自动补位、队列分页查询和完成者优先收集。没有固定拆分数量；… |
 | [reviews/2026-11-01/work-queue-all-slots.md](reviews/2026-11-01/work-queue-all-slots.md) | 随机就绪队列与全部工作槽位（2026-11-01） | 用户纠正“不必有一个倍速管理”。实现采用按需拆分/验收与代码调度分阶段运行：同步environment_run_queue期间主模型暂停自身推理，原本预留的一个名额借给工作池… |
-| [reviews/2026-11-02/relay-deadline-ordering.md](reviews/2026-11-02/relay-deadline-ordering.md) | 中继截止时间通知顺序 | 问题：[722](https://github.com/skyelan1999/aide/issues/722)。在 ac3db919 的双 worker 全量 race 中… |
-| [reviews/2026-11-02/release-readiness.md](reviews/2026-11-02/release-readiness.md) | Release 与异常定位验收进度 · 2026-11-02 | 最新状态：**[v0.1.18.0-RC1 已正式公开并标为 Latest](https://github.com/skyelan1999/aide/releases/tag… |
+| [reviews/2026-11-02/relay-deadline-ordering.md](reviews/2026-11-02/relay-deadline-ordering.md) | 中继截止时间通知顺序 | 问题：722。在 ac3db919 的双 worker 全量 race 中，`TestReferenceRelayUntrustedPayloadAndCancellatio… |
+| [reviews/2026-11-02/release-readiness.md](reviews/2026-11-02/release-readiness.md) | Release 与异常定位验收进度 · 2026-11-02 | 最新状态：**v0.1.18.0-RC1 已正式公开并标为 Latest**，完整同源 Delivery 10/10 门禁通过。下文按发生顺序保留失败、待授权与阶段候选记录；… |
 | [reviews/2026-11-02/release-review-remediation.md](reviews/2026-11-02/release-review-remediation.md) | 近期提交审阅修复：执行环境与插件门禁 | 审阅基线为 `f7f3a6156ac66ef083acf323a466ea1154065415`，范围为最近十个包含源码、脚本或 CI 配置的非合并提交。用户随后要求修复。三… |
-| [reviews/2026-11-02/runtime-test-image-selection.md](reviews/2026-11-02/runtime-test-image-selection.md) | 本地资产验收镜像选择 | 问题：[719](https://github.com/skyelan1999/aide/issues/719)。main `8b9f73fa` 的完整 Go 验收已通过：1… |
-| [reviews/2026-11-02/static-audit-seed-remediation.md](reviews/2026-11-02/static-audit-seed-remediation.md) | 静态审阅基准注入点适配 | 修复对象：[715](https://github.com/skyelan1999/aide/issues/715)。在 main `418a6ce0` 的完整 race 套… |
-| [reviews/2026-11-02/terminal-release-summary.md](reviews/2026-11-02/terminal-release-summary.md) | Terminal 会话复制、Telnet、X11 发行验收 | 已正式发布并标记 Latest：[Aide v0.1.18.0-RC3](https://github.com/skyelan1999/aide/releases/tag/v… |
-| [reviews/2026-11-03/lan-access/README.md](reviews/2026-11-03/lan-access/README.md) | 局域网密码访问验收 | 任务：[remote-access-20261103](../../../tasks/remote-access-20261103.json)；集中问题：[Aide #753… |
+| [reviews/2026-11-02/runtime-test-image-selection.md](reviews/2026-11-02/runtime-test-image-selection.md) | 本地资产验收镜像选择 | 问题：719。main `8b9f73fa` 的完整 Go 验收已通过：1,590 个注册项、1,512 通过、78 明确跳过、24 个完整分片，其余 Go 包／平台／vet… |
+| [reviews/2026-11-02/static-audit-seed-remediation.md](reviews/2026-11-02/static-audit-seed-remediation.md) | 静态审阅基准注入点适配 | 修复对象：715。在 main `418a6ce0` 的完整 race 套件第 5 分片，`TestStaticAuditFixture` 报告 `seed partial-… |
+| [reviews/2026-11-02/terminal-release-summary.md](reviews/2026-11-02/terminal-release-summary.md) | Terminal 会话复制、Telnet、X11 发行验收 | 已正式发布并标记 Latest：Aide v0.1.18.0-RC3 与 Terminal v1.6.0。请先升级宿主，再安装插件。市场最低代码门槛为 RC2，本轮可下载宿主… |
+| [reviews/2026-11-03/lan-access/README.md](reviews/2026-11-03/lan-access/README.md) | 局域网密码访问验收 | 任务：remote-access-20261103；集中问题：Aide #753；行为与边界。 |
 | [reviews/2026-11-03/windows-compact-tabs/README.md](reviews/2026-11-03/windows-compact-tabs/README.md) | Windows compact app tabs and icon — #757 | The strip uses 32 DIP instead of the former fixed 48 px allocation (48→32 physical pixe… |
-| [reviews/2026-11-03/windows-native-tabs/README.md](reviews/2026-11-03/windows-native-tabs/README.md) | Windows 原生选项卡外观 | 任务：[windows-native-tabs-20261103](../../../tasks/windows-native-tabs-20261103.json)；问题：… |
-| [reviews/2026-11-03-windows-stop-recovery-755.md](reviews/2026-11-03-windows-stop-recovery-755.md) | Windows stop recovery — Issue #755 | Implementation repository: `skyelan1999/aide`; [issue #755](https://github.com/skyelan1… |
+| [reviews/2026-11-03/windows-native-tabs/README.md](reviews/2026-11-03/windows-native-tabs/README.md) | Windows 原生选项卡外观 | 任务：windows-native-tabs-20261103；问题：Aide #751。 |
+| [reviews/2026-11-03-windows-stop-recovery-755.md](reviews/2026-11-03-windows-stop-recovery-755.md) | Windows stop recovery — Issue #755 | Implementation repository: `skyelan1999/aide`; issue #755, PR #756. |
 | [reviews/2026-11-04-ssh-workspace-compatibility-audit.md](reviews/2026-11-04-ssh-workspace-compatibility-audit.md) | Aide 插件与 SSH 权限兼容性审计（2026-11-04） | 连接身份必须独立： |
 | [reviews/2026-11-07-copyright-license-audit/proposed-diff.md](reviews/2026-11-07-copyright-license-audit/proposed-diff.md) | Proposed repair diff, after read-only audit | The following is a reviewable change list, not evidence that a rebuild or release passe… |
 | [reviews/2026-11-07-copyright-license-audit/report.md](reviews/2026-11-07-copyright-license-audit/report.md) | Aide copyright and third-party license audit — 2026-11-07 | Scope: checked-out `main` at `9aef74ff7ae525a636d5f6fd6d62b42982655585`, with pre-exist… |
 | [reviews/2026-11-08-computer-control-gap.md](reviews/2026-11-08-computer-control-gap.md) | 电脑控制链路检查与候选修复 | 关联任务：`assisted-ui-actions-20261108`、`computer-virtual-pointer-20261108`。基线 `3edafef7`，继… |
 | [reviews/2026-11-08-nonplugin-issue-audit.md](reviews/2026-11-08-nonplugin-issue-audit.md) | Aide 非插件、非 Windows Issue 核查（2026-11-08） | 基线：`origin/main` `b82120e599bfaefa56bf01b132822d8510c180ae`。审计在独立工作树执行；原 `main` 工作树的已修改… |
-| [reviews/2026-11-09-computer-actions.md](reviews/2026-11-09-computer-actions.md) | 电脑控制动作补齐与当前实例验收 | 任务：`computer-actions-20261108`；集中跟踪：[Aide #835](https://github.com/skyelan1999/aide/iss… |
-| [reviews/2026-11-09-large-markdown-attachments.md](reviews/2026-11-09-large-markdown-attachments.md) | 大 Markdown 附件发送修复 | 任务 `large-markdown-attachment-20261109`；[集中跟踪 #836](https://github.com/skyelan1999/aide… |
+| [reviews/2026-11-09-computer-actions.md](reviews/2026-11-09-computer-actions.md) | 电脑控制动作补齐与当前实例验收 | 任务：`computer-actions-20261108`；集中跟踪：Aide #835。基线为 `3edafef75ee6f17d8ddc680721c67d2c0428… |
+| [reviews/2026-11-09-large-markdown-attachments.md](reviews/2026-11-09-large-markdown-attachments.md) | 大 Markdown 附件发送修复 | 任务 `large-markdown-attachment-20261109`；集中跟踪 #836。用户报告附加 1.8 MB Markdown 后发送按钮变灰。基线为 `6… |
 | [reviews/2026-11-11-aide-docs.md](reviews/2026-11-11-aide-docs.md) | Aide 文档与首页维护核对 | 日期：2026-11-11；任务 `aide-docs-whitepaper-20261111`。作者署名按用户提供的 **Skye Lan**，未推定单位。 |
-| [reviews/2026-11-11-mapcanvas-0.2.0.md](reviews/2026-11-11-mapcanvas-0.2.0.md) | MapCanvas 0.2.0：路径收起、灰色画笔和 AI 工具 | 任务mapcanvas-ai-tools-20261111；集中Issue [#843](https://github.com/skyelan1999/aide/issues… |
-| [reviews/2026-11-11-mapcanvas-gray-ui.md](reviews/2026-11-11-mapcanvas-gray-ui.md) | MapCanvas 0.2.1：原图灰度一致与界面打磨 | 任务mapcanvas-gray-ui-20261111，集中Issue[#845](https://github.com/skyelan1999/aide/issues/8… |
-| [reviews/2026-11-11-mapcanvas.md](reviews/2026-11-11-mapcanvas.md) | 栅图 MapCanvas 公用版集成与发布 | 任务 mapcanvas-public-plugin-20261111；集中跟踪 [#841](https://github.com/skyelan1999/aide/iss… |
-| [reviews/2026-11-11-terminal-relay-performance.md](reviews/2026-11-11-terminal-relay-performance.md) | Terminal 中继回显优化与本机验收 | 日期：2026-11-11；跟踪：[Aide #848](https://github.com/skyelan1999/aide/issues/848)。用户反馈为SSH/T… |
+| [reviews/2026-11-11-mapcanvas-0.2.0.md](reviews/2026-11-11-mapcanvas-0.2.0.md) | MapCanvas 0.2.0：路径收起、灰色画笔和 AI 工具 | 任务mapcanvas-ai-tools-20261111；集中Issue #843。宿主基线0966e0a0，公用插件基线fb457bd。当前本地实例沿用localhost… |
+| [reviews/2026-11-11-mapcanvas-gray-ui.md](reviews/2026-11-11-mapcanvas-gray-ui.md) | MapCanvas 0.2.1：原图灰度一致与界面打磨 | 任务mapcanvas-gray-ui-20261111，集中Issue#845。宿主基线a9d00b66，插件基线9f625644。 |
+| [reviews/2026-11-11-mapcanvas.md](reviews/2026-11-11-mapcanvas.md) | 栅图 MapCanvas 公用版集成与发布 | 任务 mapcanvas-public-plugin-20261111；集中跟踪 #841。宿主基线 93ac3ce0，工作树开始时干净。独立市场检出使用远端 main e9… |
+| [reviews/2026-11-11-terminal-relay-performance.md](reviews/2026-11-11-terminal-relay-performance.md) | Terminal 中继回显优化与本机验收 | 日期：2026-11-11；跟踪：Aide #848。用户反馈为SSH/Telnet打字回显慢。实现仓库为 `aide-pkg-terminal`，基线 `b2487d1`（… |
 | [reviews/2026-11-12-directory-object-bridge/README.md](reviews/2026-11-12-directory-object-bridge/README.md) | Directory object bridge - 2026-11-12 | Addresses Aide #773, preserving selected-directory functionality as explicitly requeste… |
 | [reviews/2026-11-12-final-native/README.md](reviews/2026-11-12-final-native/README.md) | Final native decoder and PDF checks — 2026-11-12 | Baseline: `7fbb1961abac0d8d4ac1a80d022214433f3df57c`. This source change covers 14 reta… |
 | [reviews/2026-11-12-final-ssh/README.md](reviews/2026-11-12-final-ssh/README.md) | SSH/plugin completion checks — 2026-11-12 | Scope: #790 on main baseline `ccec15d2bc015f41b492ebe39eef6a9830a16206`. This is source… |
@@ -547,27 +547,27 @@
 | [reviews/2026-11-12-repo-triage/pr670.md](reviews/2026-11-12-repo-triage/pr670.md) | PR #670 current-main review | The opt-in browser balance capability is still absent from main and remains useful. |
 | [reviews/2026-11-12-repo-triage/pr671.md](reviews/2026-11-12-repo-triage/pr671.md) | PR #671 current-main review | Reviewed against `6047b69c` and refreshed after main merged #852 as `85b172ed`. |
 | [reviews/2026-11-13-aide-usability/README.md](reviews/2026-11-13-aide-usability/README.md) | Aide 与插件可用性排查 | 范围：市场 `7a7aa3d8912471ee53391d307b8c88ac74146726` 的 32 个公开安装包，以及 11 个独立本地插件身份。公开包逐个核对 SH… |
-| [reviews/2026-11-13-project-goals-knowledge/README.md](reviews/2026-11-13-project-goals-knowledge/README.md) | 目标验收与项目知识：源码验收 | 日期：2026-11-13。任务：[project-goals-knowledge-20261113](../../tasks/project-goals-knowledge… |
+| [reviews/2026-11-13-project-goals-knowledge/README.md](reviews/2026-11-13-project-goals-knowledge/README.md) | 目标验收与项目知识：源码验收 | 日期：2026-11-13。任务：project-goals-knowledge-20261113。集中条目：目标与知识需求 #875、规划旧快照问题 #874。 |
 | [reviews/2026-11-13-runtime-plugin-update.md](reviews/2026-11-13-runtime-plugin-update.md) | 2026-11-13 运行环境与插件更新验收 | 本次明确授权更新既有运行实例、插件发行与市场，明确排除 Aide Release。没有升 Aide 版本号、创建 Aide tag、触发 Delivery 或发布 Aide … |
-| [reviews/2026-11-13-source-integrity.md](reviews/2026-11-13-source-integrity.md) | 源码构建完整性告警修复与运行验收 | 关联 [Issue #888](https://github.com/skyelan1999/aide/issues/888) 和 [修复 PR #889](https://… |
+| [reviews/2026-11-13-source-integrity.md](reviews/2026-11-13-source-integrity.md) | 源码构建完整性告警修复与运行验收 | 关联 Issue #888 和 修复 PR #889。本次只合并源码、更新原有运行实例并验证，不升版本、不创建 tag、不触发 Delivery、不发布 Aide Relea… |
 | [reviews/2026-11-14-common-workflow-acceptance.md](reviews/2026-11-14-common-workflow-acceptance.md) | Aide 与已安装插件常用流程验收 · 2026-11-14 | 任务：`common-workflow-acceptance-20261114`。范围为本机 Aide 和原有 35 个插件；保留原布局、配置、会话、待审批任务、草稿和业务数… |
 | [reviews/2026-11-14-dwg-preview.md](reviews/2026-11-14-dwg-preview.md) | DWG 预览验收记录（#899） | 本记录区分源码、隔离测试、运行实例与发行状态；Aide 无新版本号、标签或 Release。用户会话、审批、草稿、设置及安装插件必须保留。 |
 | [reviews/2026-11-14-go-full-timeout.md](reviews/2026-11-14-go-full-timeout.md) | 全量 Go 超时排查（#903） | 此前两次命令分别给整个 `internal/server` 测试包设置 5 分钟、15 分钟累计限时。panic 栈中 Harness / Reminder 当前测试仅运行约… |
 | [reviews/2026-11-15-cad-all-entities.md](reviews/2026-11-15-cad-all-entities.md) | CAD 实体完整性与 main 集成验收 | 任务 `cad-all-entities-20261115`，关联 #913。用户要求解决此前 89 份部分显示问题，完整测试后合并 main 并推送；没有要求升版、打 ta… |
 | [reviews/2026-11-15-cad-font-fidelity.md](reviews/2026-11-15-cad-font-fidelity.md) | CAD/PDF font fidelity follow-up · 2026-11-15 | The preview previously replaced every CAD typeface with one CJK font. Unembedded |
 | [reviews/2026-11-15-cad-remaining-pdf.md](reviews/2026-11-15-cad-remaining-pdf.md) | 六份 CAD 恢复与 PDF 全量复测 | 任务：`cad-remaining-pdf-20261115`；关联已有问题 #913。此记录仅含脱敏结论，用户图纸和逐文件名称留在本机报告，不上传公开仓库。 |
-| [reviews/2026-11-15-cad-shx-restoration.md](reviews/2026-11-15-cad-shx-restoration.md) | CAD SHX font recovery follow-up | This follow-up extends the [font fidelity work](2026-11-15-cad-font-fidelity.md) from m… |
+| [reviews/2026-11-15-cad-shx-restoration.md](reviews/2026-11-15-cad-shx-restoration.md) | CAD SHX font recovery follow-up | This follow-up extends the font fidelity work from main `e8c47360`. The user requested … |
 | [reviews/2026-11-15-dwg-completeness.md](reviews/2026-11-15-dwg-completeness.md) | DWG 详细预览完整性改进（#913） | 继续处理同一份真实 DWG。浏览器解析器原先只保留 6,841 个模型实体，静默跳过 HATCH、LEADER、ATTRIB 和 ACAD_PROXY_ENTITY；旧画法还… |
 | [reviews/2026-11-15-dwg-native-controls-idle.md](reviews/2026-11-15-dwg-native-controls-idle.md) | 图纸直接测量按钮与操作期间误锁屏修复 | 任务 `dwg-native-controls-idle-20261115`，继承 `dwg-spline-recovery-measure-20261115`。原始图纸及归… |
 | [reviews/2026-11-15-dwg-preview-failure.md](reviews/2026-11-15-dwg-preview-failure.md) | DWG 展开与异常样条预览修复验收（#913） | 用户报告的真实只读引用图纸为 959,630 字节（AC1032）。固定 LibreDWG 0.14 转为 ASCII DXF 后为 6,685,450 字节、804,847… |
-| [reviews/2026-11-15-dwg-spline-measure-archive.md](reviews/2026-11-15-dwg-spline-measure-archive.md) | DWG 样条恢复、测量、主题及归档检查 | 关联任务：`dwg-spline-recovery-measure-20261115`；关联问题：[aide #913](https://github.com/skyelan… |
+| [reviews/2026-11-15-dwg-spline-measure-archive.md](reviews/2026-11-15-dwg-spline-measure-archive.md) | DWG 样条恢复、测量、主题及归档检查 | 关联任务：`dwg-spline-recovery-measure-20261115`；关联问题：aide #913。客户图纸、完整路径、原始诊断和逐文件结果仅保留本地，不进… |
 | [reviews/2026-11-16-cad-final-fonts.md](reviews/2026-11-16-cad-final-fonts.md) | Remaining font recovery and preview checks | This follow-up starts from main `4737cb97`, with 123 CAD entries retaining substitution… |
-| [reviews/2026-11-16-cad-remaining-shx.md](reviews/2026-11-16-cad-remaining-shx.md) | Remaining CAD SHX recovery | This follows the [first SHX recovery](2026-11-15-cad-shx-restoration.md), starting from… |
+| [reviews/2026-11-16-cad-remaining-shx.md](reviews/2026-11-16-cad-remaining-shx.md) | Remaining CAD SHX recovery | This follows the first SHX recovery, starting from main `ba46ce28`. The user requested … |
 | [reviews/2026-11-16-office-collabora.md](reviews/2026-11-16-office-collabora.md) | Collabora Online Office 插件集成验收 | 任务：office-collabora-20261116。用户要求集成 Collabora Online，使 Office 文件可预览、编辑，并向 Aide AI 开放；补充… |
 | [reviews/2026-11-16-office-native-preview.md](reviews/2026-11-16-office-native-preview.md) | Office layout and presentation preview | The user requests complete XLSX merged-cell/style/image/multiline rendering, native PPT… |
 | [reviews/2026-11-16-office-offline.md](reviews/2026-11-16-office-offline.md) | Built-in offline Office acceptance | Requirement: Office preview/edit/save directly in Aide, entirely offline, with |
 | [reviews/2026-11-16-office-publication.md](reviews/2026-11-16-office-publication.md) | Office 1.2.0 publication | The user explicitly authorized pushing and publishing to the marketplace after |
-| [reviews/2026-11-16-terminal-persistence.md](reviews/2026-11-16-terminal-persistence.md) | Terminal 会话持久化修复（2026-11-16） | 任务：[terminal-persistence-20261116](../tasks/terminal-persistence-20261116.json)。实现位于 Ai… |
+| [reviews/2026-11-16-terminal-persistence.md](reviews/2026-11-16-terminal-persistence.md) | Terminal 会话持久化修复（2026-11-16） | 任务：terminal-persistence-20261116。实现位于 Aide 宿主，适配现有 Terminal 1.8.1，无须修改插件界面或安装包。 |
 | [reviews/2026-11-17-cad-file-click-window.md](reviews/2026-11-17-cad-file-click-window.md) | CAD 文件双击打开窗口 | 原生 Aide 在连续验收 STEP 文件时，双击文件行会先打开当前页预览，再打开文件标签。两个预览可能同时申请 STEP 解析，触发忙碌提示；重载后可以显示。相同零件按单击… |
 | [reviews/2026-11-22-assistant-autonomy-weather.md](reviews/2026-11-22-assistant-autonomy-weather.md) | 助理自动交办与 Weather 验收 | 2026-11-22，本地 Aide `0.1.19.0 RC2`。任务：`assistant-autonomy-weather-20261122`。主程序已有较多未提交工作… |
 | [reviews/2026-11-22-main-worktree-integration.md](reviews/2026-11-22-main-worktree-integration.md) | 当前工作区整合到 main | 用户要求把未提交内容整合到 main，随后明确范围为“当前工作区的全部有效改动”。不合入历史分支，不修改其他工作树，不推送或发布 Release。基线为 `ab2fecf59… |
@@ -590,14 +590,14 @@
 | [reviews/20261102/experience-runtime-744.md](reviews/20261102/experience-runtime-744.md) | Experience runtime initialization — issue 744 | Source fix: `e70300c326e0fb3272c9d4f5e91b97ae4828aa4a`. |
 | [reviews/approval-checkpoint-20261009.md](reviews/approval-checkpoint-20261009.md) | 审批管理与证据：源码检查点 · 2026-10-09 | 用户授权：“先把现有的push一版，更新下文档”。本次从 `8b5d926735402f037a959ee991024aaa607dc09c` 整理现有审批改动，提交推送至 … |
 | [reviews/approval-cross-session-20261010.md](reviews/approval-cross-session-20261010.md) | 实际环境跨会话审批验收 · 2026-10-10 | 源码基线：`53c98f9eca090ec4c970f787b251a65f1ff7baab`。实际实例 `https://localhost:9999`，原生 Safari… |
-| [reviews/auto-model-router-delivery-20261022.md](reviews/auto-model-router-delivery-20261022.md) | AutoAiModelRouter host delivery · 2026-10-22 | Baseline `86d7617c470a0505b9bcf2bdf5c0e044a22f5b98`. Issue [#12](https://github.com/sky… |
+| [reviews/auto-model-router-delivery-20261022.md](reviews/auto-model-router-delivery-20261022.md) | AutoAiModelRouter host delivery · 2026-10-22 | Baseline `86d7617c470a0505b9bcf2bdf5c0e044a22f5b98`. Issue #12 tracks the confirmed mis… |
 | [reviews/builtin-avatar-pack-name-2026-10-01.md](reviews/builtin-avatar-pack-name-2026-10-01.md) | 内置虚拟形象包名称调整 | 日期：2026-10-01 |
 | [reviews/capability-write-probe-20261012.md](reviews/capability-write-probe-20261012.md) | Connection capability write probe · 2026-10-12 | The capability dashboard now keeps read checks and write checks as separate, five-minut… |
 | [reviews/continuity-acceptance-audit-20261010.md](reviews/continuity-acceptance-audit-20261010.md) | 连续工作与知识能力：验收审计 · 2026-10-12 | 本节于 2026-10-12 按当前工作树及其未提交差异复核；以下源码入口存在且接入，不等于完整行为已验收。用户已将验收从 Luna 改为由 Codex 继续；旧 Luna … |
-| [reviews/continuity-acceptance-resumed-20261011.md](reviews/continuity-acceptance-resumed-20261011.md) | Aide 恢复完整验收 · 2026-10-11 | 当前源码候选及缺口总览见[验收审计](continuity-acceptance-audit-20261010.md#当前复核检查点--2026-10-12)。本日更新了用户… |
+| [reviews/continuity-acceptance-resumed-20261011.md](reviews/continuity-acceptance-resumed-20261011.md) | Aide 恢复完整验收 · 2026-10-11 | 当前源码候选及缺口总览见验收审计。本日更新了用户指南、架构、Markdown、插件、星图、密钥安全与工业长对话文档，并补齐英文翻译目录；完整门禁的文档/i18n检查通过。 |
 | [reviews/continuity-checkpoint-20261009.md](reviews/continuity-checkpoint-20261009.md) | 连续工作与知识能力：源码检查点 · 2026-10-09 | 用户授权：“先把现有的push一版，更新下文档”。从 `68af962a8498767628e99d403ab10b4bc4308dfe` 整理现有实现，提交至 `main`… |
 | [reviews/function-batch-20261010.md](reviews/function-batch-20261010.md) | Aide 功能批次交接 · 2026-10-10 | 用户要求：“先实现所有功能推上去，剩下的在继续”。本次提交收录持续任务的现有实现、测试与文档；逐项产品验收继续，正式 Release 不在本批完成声明中。 |
-| [reviews/luna-acceptance-handoff-20261010.md](reviews/luna-acceptance-handoff-20261010.md) | Aide 验收交接 · Luna · 2026-10-10 | 用户已改为由 Codex 继续完整验收，向量测试仍暂缓。新结果见[恢复验收收据](continuity-acceptance-resumed-20261011.md)；下文 … |
+| [reviews/luna-acceptance-handoff-20261010.md](reviews/luna-acceptance-handoff-20261010.md) | Aide 验收交接 · Luna · 2026-10-10 | 用户已改为由 Codex 继续完整验收，向量测试仍暂缓。新结果见恢复验收收据；下文 Luna 分工和旧 NOT_RUN 是历史记录，不能覆盖新收据。Windows 仍无设备，… |
 | [reviews/release-0.1.14.0-RC10-2026-10-02.md](reviews/release-0.1.14.0-RC10-2026-10-02.md) | aide 0.1.14.0 RC10 | RC10 首次提供 Release 镜像模式的 A/B 应用内升级：升级包校验后写入非活动槽，用户可从设置页手动激活；启动代理负责导入镜像、重建服务，并在健康检查失败时回滚。… |
 | [reviews/release-0.1.14.0-RC11-2026-10-02.md](reviews/release-0.1.14.0-RC11-2026-10-02.md) | aide 0.1.14.0 RC11 | RC11 是 RC10 的升级测试目标，软件升级界面会把应用包暂存到非活动槽，供用户手动激活。激活流程由宿主启动器代理执行，并复用原会话、配置和工作区数据。 |
 | [reviews/release-0.1.14.0-RC12-2026-10-02.md](reviews/release-0.1.14.0-RC12-2026-10-02.md) | aide 0.1.14.0 RC12 | RC12 修复了 macOS Release 启动器上的 A/B 升级失败。macOS 系统 Bash 3.2 不支持此前使用的大小写参数展开，导致宿主升级代理在处理手动激活… |
@@ -645,7 +645,7 @@
 | [security/eu-compliance.md](security/eu-compliance.md) | aide 欧盟合规说明（GDPR / ePrivacy / OWASP / ENISA / NIST / eIDAS） | 1. **APIKey 明文落 settings.json**：未纳入 AES vault，卷被只读取证时可读（security-audit.md #1）。 |
 | [security/lan-access.md](security/lan-access.md) | 局域网访问授权 | 设置入口：**数据与账户 → 账户 → 局域网访问授权**。此功能默认关闭；需要已设置账户密码。开启时验证账户密码并立即保存，锁屏时间原为 0 时自动设为 300 秒；开启期… |
 | [security/password-hashing.md](security/password-hashing.md) | 安全：密码哈希与密钥派生（KDF） | 旧版（0.1.10 及以前）用裸 **SHA-256** 同时做两件事： |
-| [security/privacy-policy-template.md](security/privacy-policy-template.md) | aide 隐私政策模板 | 生效日期：[2026-__-__] |
+| [security/privacy-policy-template.md](security/privacy-policy-template.md) | aide 隐私政策模板 | 生效日期：2026-__-__ |
 | [security/secret-vault.md](security/secret-vault.md) | 安全：统一凭证保险库（Secret Vault） | 旧版把工作空间 SSH 的登录密码与私钥明文写入 `/data/workspace-secrets.json`（权限 0600，但内容可被直接读取）。一旦 `/data` 数… |
 | [security/security-audit.md](security/security-audit.md) | aide 安全审计报告 | aide 是**本地优先（local-first）**的 AI 工作台：后端以单容器运行，默认绑定 `127.0.0.1:8097`（`internal/server/ser… |
 | [security/tls.md](security/tls.md) | 安全：HTTPS/TLS 入口加固 | 0.1.10 及以前，aide 主端口是**纯明文 HTTP**。令牌（access-token、Bearer 凭据）、会话内容、文件读写都在网络上裸奔。即便只绑定 `127… |

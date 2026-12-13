@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 class Node{constructor(tag='div'){this.tag=tag;this.children=[];this.attrs={};this.handlers={};this._value='';this.textContent='';this.open=false;this.disabled=false;this.selectionStart=0;this.selectionEnd=0;}set value(v){this._value=this.tag==='textarea'?v.replace(/\r\n?/g,'\n'):v;}get value(){return this._value;}append(...n){this.children.push(...n);}replaceChildren(...n){this.children=n;this.value='';}setAttribute(k,v){this.attrs[k]=v;}addEventListener(k,f){this.handlers[k]=f;}setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b;}}
 const host=new Node('details'),events={},nodes=[];
 const sandbox={window:{},document:{getElementById:id=>id==='timeline-topics'?host:null,createElement:tag=>{const n=new Node(tag);nodes.push(n);return n;}},AbortController,URLSearchParams,setTimeout,clearTimeout,addEventListener:(k,f)=>events[k]=f};
-vm.runInNewContext(fs.readFileSync('internal/server/web/starmap-topics.js','utf8'),sandbox);
+vm.runInNewContext(fs.readFileSync('internal/server/web/starmap/starmap-topics.js','utf8'),sandbox);
 const byLabel=s=>nodes.find(n=>n.attrs['aria-label']===s),byText=s=>nodes.find(n=>n.textContent===s),flush=()=>new Promise(r=>setImmediate(r));
 const candidate=(id,text)=>({token:id,node:'F1',root:'source',source:'fixture-source',path:'说明.md',sourceKind:'document_excerpt',quote:{heading:'文档摘录',text,partial:false}});
 (async()=>{

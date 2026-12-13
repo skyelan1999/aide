@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const context={window:{}};
-vm.runInNewContext(fs.readFileSync('internal/server/web/starmap-cosmos.js','utf8'),context);
+vm.runInNewContext(fs.readFileSync('internal/server/web/starmap/starmap-cosmos.js','utf8'),context);
 const nodes=[],edges=[];
 function system(file,label){nodes.push({id:file,name:file,kind:'file',path:`${file}.py`,region:'workspace'});const ids=[];for(let i=0;i<4;i++){const id=`${file}-n${i}`;ids.push(id);nodes.push({id,name:`${label} ${i}`,kind:'symbol',symbolKind:'function',parentFile:file,path:`${file}.py`,region:'workspace',connectionCount:i+1});}for(let i=0;i<3;i++)edges.push({from:ids[i],to:ids[i+1],kind:'call_candidate'});return ids;}
 const a=system('a','Alpha'),b=system('b','Beta'),c=system('c','Gamma');

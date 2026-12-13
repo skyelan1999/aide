@@ -18,11 +18,13 @@ test('all settings remain reachable exactly once in eight ordered groups',()=>{
  assert.equal(model.groups.find(group=>group.id==='system').pages.find(page=>page.id==='interface-tests').sectionId,'accessibility');
  assert.equal(model.groups.find(group=>group.id==='general').pages.some(page=>page.id==='interface-tests'),false);
  assert.deepEqual(model.groups.find(group=>group.id==='ai').pages.map(page=>page.id),['model-profiles','network-saver','execution-policy','permissions','agent-management','computer-control']);
- assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['stats','active-usage','network-usage','storage-usage','conversation-insights']);
+ assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['stats','ttft-stats','tpot-stats','active-usage','network-usage','storage-usage','conversation-insights']);
  assert.equal(model.groups.find(group=>group.id==='system').pages.some(page=>page.id==='stats'),false);
  assert.equal(navigation.resolve(model,'stats','').id,'stats');
  assert.deepEqual(navigation.search(model,'使用时长').map(item=>item.page.id),['active-usage']);
  assert.deepEqual(navigation.search(model,'会话分析').map(item=>item.page.id),['conversation-insights']);
+ assert.deepEqual(navigation.search(model,'TTFT').map(item=>item.page.id),['ttft-stats']);
+ assert.deepEqual(navigation.search(model,'TPOT').map(item=>item.page.id),['tpot-stats']);
 });
 test('search finds pages by title and control while retaining group mapping',()=>{
  const model=navigation.build(schema);
@@ -34,7 +36,8 @@ test('search finds pages by title and control while retaining group mapping',()=
 });
 test('every schema control has a renderer and key API routes exist',()=>{
  const app=require('./fixtures/app-source.cjs').readAppSource();
- const server=fs.readFileSync('internal/server/server.go','utf8');
+ const routeSources=fs.readdirSync('internal/server').filter(name=>/^routes_.*\.go$/.test(name)).map(name=>fs.readFileSync(`internal/server/${name}`,'utf8')).join('\n');
+ const server=fs.readFileSync('internal/server/server.go','utf8')+'\n'+routeSources;
  for(const section of schema.sections)for(const page of section.children||[section])for(const control of page.controls||[]){
   const type=control.type;
   assert(type,`missing type: ${control.id}`);

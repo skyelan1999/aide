@@ -56,7 +56,7 @@ flowchart LR
 
 ### 从源码构建
 
-标准源码路径需要 Git、Docker Engine、Docker Compose、Buildx，以及用于编译 TypeScript 的 Node.js 和 npm（CI 使用 Node.js 24）。macOS 可使用 Docker Desktop。仅启动预构建镜像不需要这套前端编译工具。
+macOS/Linux 源码构建需要 Git、Python 3.9+、Docker Engine、Docker Compose 和 Buildx。macOS 桌面构建还需要 Apple Command Line Tools 与已安装的 Docker Desktop；`build.command` 会检查并启动 Docker Desktop，缺少 Command Line Tools 时打开 Apple 安装器，安装完成后重新运行即可。Node.js 24 和 npm 不再是宿主必装项：有合适版本时使用宿主编译，否则通过 Docker 中的 Node 24 镜像编译 TypeScript。仅启动预构建镜像不需要源码构建工具。
 
 ```bash
 git clone https://github.com/skyelan1999/aide.git

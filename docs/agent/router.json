@@ -515,7 +515,7 @@
       [
         "node",
         "--check",
-        "internal/server/web/starmap-logbook.js"
+        "internal/server/web/starmap/starmap-logbook.js"
       ],
       [
         "node",

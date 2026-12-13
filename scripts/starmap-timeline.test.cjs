@@ -7,7 +7,7 @@ class Element{
 }
 const ids=['knowledge-timeline','limits','timeline-compare','timeline-before','timeline-after','timeline-results','timeline-evidence','timeline-status','timeline-pages','timeline-page','timeline-prev','timeline-next','timeline-form'];
 const elements=Object.fromEntries(ids.map(id=>[id,new Element()]));
-const sandbox={window:{},document:{getElementById:id=>elements[id],createElement:()=>new Element()},AbortController,setTimeout,clearTimeout,addEventListener(){},Date};vm.createContext(sandbox);vm.runInContext(fs.readFileSync('internal/server/web/starmap-timeline.js','utf8'),sandbox);
+const sandbox={window:{},document:{getElementById:id=>elements[id],createElement:()=>new Element()},AbortController,setTimeout,clearTimeout,addEventListener(){},Date};vm.createContext(sandbox);vm.runInContext(fs.readFileSync('internal/server/web/starmap/starmap-timeline.js','utf8'),sandbox);
 (async()=>{
  let requests=[],resolve;const module=sandbox.window.AideKnowledgeTimeline.create({request:(path,options)=>{requests.push({path,options});return new Promise(r=>resolve=r);}});
  elements.limits.open=true;elements['knowledge-timeline'].open=true;

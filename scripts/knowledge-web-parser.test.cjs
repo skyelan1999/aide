@@ -82,7 +82,7 @@ for(const text of [
 const isolated = parse(`function api(path,options={}){return fetch('/api'+path,{...options});} function one(){api('/one');}function two(){api('/two',{method:'POST'});}`);
 assert.deepEqual(isolated.requests.map(r=>[r.caller,r.url]),[['one','/api/one'],['two','/api/two']]);
 assert.equal(parse("const $=id=>document.getElementById(id);document.title='new';$('save').onclick=()=>{};").events.length,1);
-const actualStarMap=parse(fs.readFileSync(path.join(root,'internal/server/web/starmap.js'),'utf8'));
+const actualStarMap=parse(fs.readFileSync(path.join(root,'internal/server/web/starmap/starmap.js'),'utf8'));
 assert.ok(actualStarMap.events.length>0,'actual star-map DOM helper not recognized');
 assert.ok(actualStarMap.requests.some(r=>r.wrapper==='api'&&r.url==='/api/knowledge-map/paths'),'actual star-map API wrapper not recognized');
 function parseHTML(text) {

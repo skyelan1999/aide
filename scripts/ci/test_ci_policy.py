@@ -47,8 +47,9 @@ class CIPolicyTests(unittest.TestCase):
         self.assertIn('npm run check:ts-sources', package['scripts']['build:ts'])
         launcher = (ROOT / 'scripts/launcher.py').read_text()
         local_build = launcher.split('    def build(self):', 1)[1].split('    def owned_containers', 1)[0]
-        self.assertIn('self.compile_typescript()', local_build)
-        self.assertLess(local_build.index('self.compile_typescript()'), local_build.index("'source-sha'"))
+        compile_typescript = 'self.compile_typescript(node_image=arguments.get(\'NODE_BASE\'))'
+        self.assertIn(compile_typescript, local_build)
+        self.assertLess(local_build.index(compile_typescript), local_build.index("'source-sha'"))
 
     def test_delivery_is_explicit_and_every_gate_is_required(self):
         delivery = (ROOT / '.github/workflows/aide-delivery.yml').read_text()

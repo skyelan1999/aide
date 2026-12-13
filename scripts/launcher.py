@@ -302,9 +302,12 @@ class Launcher:
             return
         self.validate_state()
         owned_builder = builder_mode == 'dedicated' and self.owner()
-        cid = self.d('compose', 'ps', '--status', 'running', '-q', 'aide', capture=True)
-        if not CONTAINER_ID.fullmatch(cid):
+        candidates = self.d('ps', '-q', '--no-trunc', '--filter', 'status=running',
+                            '--filter', 'label=com.docker.compose.project.working_dir=' + str(self.root),
+                            '--filter', 'label=com.docker.compose.service=aide', capture=True).split()
+        if len(candidates) != 1 or not CONTAINER_ID.fullmatch(candidates[0]):
             raise ValueError('Automatic recycling requires the running Aide instance')
+        cid = candidates[0]
         for attempt in range(31):
             current = json.loads(self.d('inspect', cid, '--format', '{{json .}}', capture=True))
             labels = current.get('Config', {}).get('Labels', {})
@@ -390,13 +393,129 @@ class Launcher:
             # A healthy build remains successful; failed recycling is visible.
             print('AIDE: 自动回收未完成，现有服务和有引用的资源保留：' + str(error), file=sys.stderr, flush=True)
 
-    def compile_typescript(self):
-        if not shutil.which('npm'):
-            raise RuntimeError('TypeScript source builds require Node.js and npm on the host')
+    def ensure_macos_toolchain(self):
+        if sys.platform != 'darwin':
+            return
+        xcrun = shutil.which('xcrun')
+        if xcrun:
+            result = subprocess.run([xcrun, '--find', 'swiftc'], text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    timeout=30, check=False)
+            if result.returncode == 0 and result.stdout.strip():
+                return
+        installer = shutil.which('xcode-select')
+        if installer:
+            try:
+                subprocess.run([installer, '--install'], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30, check=False)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        raise RuntimeError('macOS desktop builds require Apple Command Line Tools. Finish the '
+                           'system installer if it opened, then rerun build.command; otherwise '
+                           'run `xcode-select --install`.')
+
+    def ensure_docker_engine(self):
+        if not (Path(self.docker).is_file() and os.access(self.docker, os.X_OK)) and not shutil.which('docker'):
+            raise RuntimeError('Docker Engine with Compose and Buildx is required. Install Docker '
+                               'Desktop on macOS, then rerun build.command.')
+        try:
+            self.d('info', capture=True, timeout=15)
+            self.d('compose', 'version', capture=True, timeout=15)
+            self.d('buildx', 'version', capture=True, timeout=15)
+            return
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            pass
+        if sys.platform != 'darwin' or os.environ.get('DOCKER_HOST'):
+            raise RuntimeError('Docker Engine is not ready. Start the configured Docker Engine, '
+                               'then rerun the build.')
+        try:
+            context = self.d('context', 'show', capture=True, timeout=15)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            context = ''
+        if context and context not in ('default', 'desktop-linux'):
+            raise RuntimeError('The configured Docker context is unavailable. Start that Docker '
+                               'Engine, then rerun the build.')
+        opener = shutil.which('open')
+        if not opener:
+            raise RuntimeError('Docker Engine is not ready and macOS `open` is unavailable. '
+                               'Start Docker Desktop, then rerun the build.')
+        started = subprocess.run([opener, '-a', 'Docker'], text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 timeout=30, check=False)
+        if started.returncode:
+            raise RuntimeError('Docker Desktop could not be opened. Install or start Docker '
+                               'Desktop, then rerun build.command.')
+        print('AIDE: 正在启动 Docker Desktop…', flush=True)
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            try:
+                self.d('info', capture=True, timeout=5)
+                self.d('compose', 'version', capture=True, timeout=5)
+                self.d('buildx', 'version', capture=True, timeout=5)
+                return
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                elapsed = int(240 - max(0, deadline - time.monotonic()))
+                if elapsed and elapsed % 30 == 0:
+                    print(f'AIDE: Docker Desktop 仍在启动（{elapsed} 秒）…', flush=True)
+                time.sleep(min(1, max(0, deadline - time.monotonic())))
+        raise RuntimeError('Docker Desktop did not become ready within 240 seconds. Start it '
+                           'manually, then rerun build.command.')
+
+    def compile_typescript(self, node_image=None):
+        node = shutil.which('node')
+        npm = shutil.which('npm')
+        host_node_ready = False
+        if node and npm:
+            try:
+                result = subprocess.run([node, '--version'], text=True,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=10, check=False)
+                match = re.fullmatch(r'v(\d+)\.\d+\.\d+', result.stdout.strip())
+                host_node_ready = result.returncode == 0 and match is not None and match[1] == '24'
+            except (OSError, subprocess.SubprocessError):
+                host_node_ready = False
         print('AIDE: 从 TypeScript 生成运行 JavaScript…', flush=True)
-        if not (self.root / 'node_modules/typescript/package.json').is_file():
-            self.call(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], timeout=600)
-        self.call(['npm', 'run', 'build:ts'], timeout=600)
+        if host_node_ready:
+            if not (self.root / 'node_modules/typescript/package.json').is_file():
+                self.call([npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], timeout=600)
+            self.call([npm, 'run', 'build:ts'], timeout=600)
+            return
+
+        if not node_image:
+            dockerfile = (self.root / 'Dockerfile').read_text()
+            match = re.search(r'(?m)^ARG NODE_BASE=([^\s]+)', dockerfile)
+            node_image = match[1] if match else None
+        if not node_image:
+            raise RuntimeError('TypeScript compilation needs host Node.js 24 and npm, or a Node '
+                               '24 image configured by NODE_BASE.')
+
+        print('AIDE: 宿主缺少可用的 Node.js 24/npm，改用 Docker Node 构建镜像…', flush=True)
+        command = ['run', '--rm', '--workdir', '/workspace']
+        if hasattr(os, 'getuid') and hasattr(os, 'getgid'):
+            command += ['--user', f'{os.getuid()}:{os.getgid()}']
+        command += [
+            '--mount', f'type=bind,src={self.root},dst=/workspace',
+            '--tmpfs', '/workspace/.aide-data:rw,noexec,nosuid,size=16m',
+            '--tmpfs', '/workspace/.agent-state:rw,noexec,nosuid,size=16m',
+            '-e', 'npm_config_cache=/tmp/aide-npm-cache',
+            '-e', 'NPM_CONFIG_USERCONFIG=/dev/null',
+            '-e', 'NPM_CONFIG_GLOBALCONFIG=/tmp/aide-empty-global.npmrc',
+        ]
+        shell_script = (': > /tmp/aide-empty-global.npmrc\n'
+                        'if [ ! -f node_modules/typescript/package.json ]; then '
+                        'npm ci --ignore-scripts --no-audit --no-fund; fi\n'
+                        'npm run build:ts')
+        with tempfile.TemporaryDirectory(prefix='aide-ts-build-') as mask_dir:
+            for private_name in ('.env', '.npmrc'):
+                private_path = self.root / private_name
+                if private_path.is_symlink():
+                    raise ValueError(private_name + ' must not be a symbolic link during TypeScript compilation')
+                if private_path.is_file():
+                    empty_path = Path(mask_dir) / private_name
+                    empty_path.touch(mode=0o600)
+                    command += ['--mount', f'type=bind,src={empty_path},dst=/workspace/{private_name},readonly']
+            command += [node_image, 'sh', '-ec', shell_script]
+            self.d(*command, timeout=600)
 
     def pip_build_secrets(self, arguments):
         # Plain Compose never receives the host index; keep launcher-only overrides.
@@ -442,9 +561,9 @@ class Launcher:
             print(json.dumps({'action': 'build', 'builder': builder, 'image': self.image,
                               'steps': ['compile TypeScript sources', 'compile current source and embedded host components', 'verify image identity', 'confirm existing desktop has quit', 'activate and start']}, indent=2))
             return
-        self.compile_typescript()
+        self.ensure_macos_toolchain()
+        self.ensure_docker_engine()
         print('AIDE: 检查 Docker 和可用磁盘空间…', flush=True)
-        self.d('info', capture=True)
         disk_check = ['bash', '-ec', 'source scripts/resource-guard.sh; aide_check_disk build "$1"',
                       'aide-build-disk', str(self.root)]
         try:
@@ -462,6 +581,7 @@ class Launcher:
         arguments = dict(build.get('args') or {})
         pip_secrets = self.pip_build_secrets(arguments)
         arguments = self.select_build_sources(build, arguments)
+        self.compile_typescript(node_image=arguments.get('NODE_BASE'))
         if pip_secrets:
             arguments.pop('PIP_INDEX_URL', None)
         source = self.call(['bash', 'scripts/aide.sh', 'source-sha'], capture=True, timeout=1800,

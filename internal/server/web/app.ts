@@ -6915,7 +6915,7 @@ const controlRenderers: any = { keybindings: () => {const onCleanup=(unsub?: any
   "skill-library": renderSkillLibrarySettings,
   "capabilities": () => window.aideCapabilities!.render({api,t,blocked:()=>lockScreen.locked||!state.token,active:()=>settingsPanel.active==='accessibility'&&settingsPanel.activeChild==='interface-tests'&&$('settings-sheet').classList.contains('open')}),
   "markdown-history": renderMarkdownHistoryControl,
-  'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights!.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
+  'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'latency-stats': renderLatencyStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights!.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
 
 function renderSystemLogsControl() {
   const wrap = el('div', 'settings-control system-logs-control');
@@ -7696,6 +7696,121 @@ $('strategy-button').onclick = action(async () => {
 });
 document.addEventListener('click', (event?: any) => { if (!$('strategy-menu').classList.contains('hidden') && !event.target.closest('.strategy-picker')) closeStrategyMenu(); });
 document.addEventListener('keydown', (event?: any) => { if (event.key === 'Escape' && !$('strategy-menu').classList.contains('hidden')) closeStrategyMenu(); });
+function renderLatencyStats(control?: any) {
+  const field = control?.metric === 'tpotMillis' ? 'tpotMillis' : 'ttftMillis';
+  const isTpot = field === 'tpotMillis';
+  const title = isTpot ? t('TPOT（毫秒 / token）') : t('TTFT（毫秒）');
+  const wrap = el('div', 'settings-control latency-stats');
+  const section = el('section', 'token-latency');
+  const note = el('p', 'token-latency-note', t(isTpot
+    ? '仅统计保留的逐调用流式 TPOT 记录；输出 token 数可能为估算。'
+    : '仅统计保留的逐调用流式 TTFT 记录；缺少首 Token 时间的调用不纳入。'));
+  const controls = el('div', 'token-latency-controls');
+  const periodLabel = el('label', '', t('时间范围'));
+  const period = el('select', '');
+  for (const [value, label] of [['7', t('近 7 天')], ['30', t('近 30 天')], ['90', t('近 90 天')], ['custom', t('自定义')]]) {
+    const option = el('option', '', label); option.value = value; period.append(option);
+  }
+  periodLabel.append(period);
+  const startDate = el('input', ''); startDate.type = 'date'; startDate.setAttribute('aria-label', t('开始日期'));
+  const endDate = el('input', ''); endDate.type = 'date'; endDate.setAttribute('aria-label', t('结束日期'));
+  const dateLabel = (label: string, input: any) => { const node = el('label', '', label); node.append(input); return node; };
+  const modelLabel = el('label', '', t('模型'));
+  const modelSelect = el('select', ''); modelSelect.multiple = true; modelSelect.setAttribute('aria-label', t('筛选模型'));
+  modelLabel.append(modelSelect);
+  controls.append(periodLabel, dateLabel(t('从'), startDate), dateLabel(t('到'), endDate), modelLabel);
+  const charts = el('div', 'token-latency-charts');
+  const failBox = el('p', 'task-error', '');
+  section.append(el('h3', '', title), note, controls, charts, failBox);
+  wrap.append(section);
+  const localDay = (date?: Date) => {
+    const d = date || new Date();
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  };
+  let callRecords: any[] = [];
+  const draw = () => {
+    const selected = new Set<string>([...modelSelect.selectedOptions].map((option: any) => option.value));
+    const fromMs = startDate.value ? new Date(`${startDate.value}T00:00:00`).getTime() : 0;
+    const toMs = endDate.value ? new Date(`${endDate.value}T23:59:59.999`).getTime() : Infinity;
+    const hourly = toMs - fromMs <= 2 * 86400000;
+    const samples = callRecords.filter((call: any) => {
+      const time = Date.parse(call.time || '');
+      const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
+      return Number.isFinite(time) && time >= fromMs && time <= toMs && selected.has(key);
+    });
+    charts.replaceChildren();
+    const panel = el('div', 'token-latency-chart'); panel.append(el('h4', '', title));
+    const grouped: Record<string, Record<string, any[]>> = {};
+    for (const call of samples) {
+      const value = Number(call[field]); if (!Number.isFinite(value) || value <= 0) continue;
+      const date = new Date(call.time);
+      const bucket = hourly ? `${localDay(date)} ${String(date.getHours()).padStart(2, '0')}:00` : localDay(date);
+      const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
+      grouped[key] ||= {}; grouped[key][bucket] ||= []; grouped[key][bucket].push({ value, estimated: !!call.estimated });
+    }
+    const seriesKeys = Object.keys(grouped).sort();
+    const buckets = [...new Set(seriesKeys.flatMap((key: string) => Object.keys(grouped[key])))].sort();
+    if (!buckets.length) {
+      panel.append(el('p', 'token-latency-empty', t(isTpot ? '所选时段暂无 TPOT 样本' : '所选时段暂无 TTFT 样本')));
+      charts.append(panel); return;
+    }
+    const median = (values: number[]) => {
+      values.sort((a, b) => a - b); const mid = Math.floor(values.length / 2);
+      return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+    };
+    const dataBySeries: Record<string, any[]> = {}; let max = 0;
+    for (const key of seriesKeys) {
+      dataBySeries[key] = buckets.map((bucket: string) => {
+        const entries = grouped[key][bucket] || []; if (!entries.length) return null;
+        const value = median(entries.map((item: any) => item.value)); max = Math.max(max, value);
+        return { value, count: entries.length, estimated: entries.some((item: any) => item.estimated) };
+      });
+    }
+    const svgNS = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 720 220'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', title);
+    const colors = ['#69b7ff', '#ff9f68', '#8ed081', '#d58bff', '#f0d264', '#ff7185', '#68d8cf', '#a9b0be'];
+    const x = (index: number) => 42 + (buckets.length < 2 ? 0 : index * 660 / (buckets.length - 1));
+    const y = (value: number) => 188 - value / max * 160;
+    for (let grid = 0; grid <= 4; grid++) {
+      const yy = 188 - grid * 40; const line = document.createElementNS(svgNS, 'line');
+      line.setAttribute('x1', '40'); line.setAttribute('x2', '710'); line.setAttribute('y1', String(yy)); line.setAttribute('y2', String(yy)); line.setAttribute('class', 'latency-gridline'); svg.append(line);
+      const label = document.createElementNS(svgNS, 'text'); label.setAttribute('x', '2'); label.setAttribute('y', String(yy + 4));
+      label.textContent = (max * grid / 4).toFixed(max < 10 ? 1 : 0); label.setAttribute('class', 'latency-axis-label'); svg.append(label);
+    }
+    seriesKeys.forEach((key: string, seriesIndex: number) => {
+      const color = colors[seriesIndex % colors.length]; const points = dataBySeries[key]; let segment: string[] = [];
+      const flush = () => { if (segment.length > 1) { const path = document.createElementNS(svgNS, 'path'); path.setAttribute('d', segment.join(' ')); path.setAttribute('stroke', color); path.setAttribute('class', 'latency-line'); svg.append(path); } segment = []; };
+      points.forEach((point: any, index: number) => {
+        if (!point) { flush(); return; }
+        const cx = x(index), cy = y(point.value); segment.push(`${segment.length ? 'L' : 'M'} ${cx} ${cy}`);
+        const dot = document.createElementNS(svgNS, 'circle'); dot.setAttribute('cx', String(cx)); dot.setAttribute('cy', String(cy)); dot.setAttribute('r', '3.5'); dot.setAttribute('fill', color); dot.setAttribute('class', 'latency-dot'); dot.setAttribute('tabindex', '0');
+        dot.setAttribute('aria-label', `${key.split('\u0000').join(' · ')} · ${buckets[index]} · ${point.value.toFixed(1)} ${isTpot ? 'ms/token' : 'ms'} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
+        const titleNode = document.createElementNS(svgNS, 'title'); titleNode.textContent = dot.getAttribute('aria-label') || ''; dot.append(titleNode); svg.append(dot);
+      }); flush();
+      const [provider, model] = key.split('\u0000'); const legend = el('span', 'token-latency-series', `${provider} · ${model}`); legend.style.setProperty('--series-color', color); panel.append(legend);
+    });
+    const axis = el('div', 'token-latency-axis'); axis.append(el('span', '', buckets[0]), el('span', '', hourly ? buckets[Math.floor(buckets.length / 2)] : ''), el('span', '', buckets[buckets.length - 1]));
+    panel.append(svg, axis); charts.append(panel);
+  };
+  const refreshModels = () => {
+    const selected = new Set<string>([...modelSelect.selectedOptions].map((option: any) => option.value));
+    const keys = [...new Set<string>(callRecords.filter((call: any) => call.model).map((call: any) => `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`))].sort();
+    modelSelect.replaceChildren();
+    for (const key of keys) { const [provider, model] = key.split('\u0000'); const option = el('option', '', `${provider} · ${model}`); option.value = key; option.selected = selected.size === 0 || selected.has(key); modelSelect.append(option); }
+  };
+  const syncRange = () => {
+    if (period.value !== 'custom') { const date = new Date(); date.setDate(date.getDate() - (Number(period.value || 30) - 1)); startDate.value = localDay(date); endDate.value = localDay(); }
+    draw();
+  };
+  period.value = '30'; period.onchange = syncRange;
+  startDate.onchange = () => { period.value = 'custom'; draw(); }; endDate.onchange = () => { period.value = 'custom'; draw(); }; modelSelect.onchange = draw;
+  action(async () => {
+    try { const data = await api('/token-stats'); callRecords = data.callRecords || []; refreshModels(); syncRange(); }
+    catch (error: any) { failBox.textContent = t('读取统计失败：{0}', error.message); }
+  })();
+  return wrap;
+}
+
 /* ── Token 消耗统计（FR-90）：git 提交热力图样式 ── */
 function fmtStatTokens(n?: any) { return window.AideModelTokenChart!.formatTokens(n); }
 function renderTokenStats(control?: any) {
