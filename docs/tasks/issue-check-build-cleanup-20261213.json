@@ -1,0 +1,101 @@
+{
+  "id": "issue-check-build-cleanup-20261213",
+  "request": "清理本地 Aide 分支并更新到最新；用 build.bat 重新编译；测试 skyelan1999 open Issues，满足验收的关闭，未通过的修复并推送；无模型源用 Codex Bridge，缺环境用 Docker。",
+  "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a (main == origin/main)",
+  "initial_status": "Only the pre-existing untracked .aide-update-agent.lock/ was present; it was preserved. Other issue worktrees were read-only inspected and left unchanged.",
+  "acceptance": [
+    "Build latest Aide with the repository build.bat and verify the local service is healthy.",
+    "Refresh open Issues authored by skyelan1999 and run the issue-relevant checks, using Docker for available isolated environments and Codex Bridge when a model source is needed.",
+    "Fix reproducible code or test failures, document exact evidence, and push the reviewable change.",
+    "Close an Issue only when every issue-specific acceptance item has passed; keep it open when required real-device or provider acceptance remains unverified.",
+    "Preserve user work and unrelated worktrees; do not merge, release, or deploy."
+  ],
+  "scope": [
+    "scripts/windows_desktop_policy.cpp",
+    "scripts/test_windows_desktop.py",
+    "scripts/plugin-workbench.test.cjs",
+    "scripts/plugin-workbench-tabs.test.cjs",
+    "scripts/plugin-workbench-client.test.cjs",
+    "scripts/desktop-capture.test.cjs",
+    "native/windows-launcher/",
+    "docs/tasks/issue-check-build-cleanup-20261213.json",
+    "docs/tasks/windows-desktop-policy-test-20261213.json",
+    "skyelan1999/aide open Issues #1079, #1044, #932, #925, #924, #922, #918"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Refreshed the open queue for the confirmed GitHub account. Seven matching Issues remain open; each has at least one required real provider/device acceptance item.",
+      "evidence": [
+        "GitHub account confirmed as skyelan1999 in the prior task run.",
+        "2026-12-13 refresh returned open Issues #1079, #1044, #932, #925, #924, #922, and #918."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Separate source/test regressions from live model and interactive Windows acceptance. Use Docker and hosted Windows CI for reproducible fixtures; do not treat synthetic coverage as real-device acceptance.",
+      "evidence": [
+        "Codex Bridge provider catalog is reachable from Aide; it exposes GPT models, not the DeepSeek Flash model required by #1079.",
+        "Docker Desktop engine reports linux x86_64, so it can run Linux Go and X11 fixtures but cannot host the Windows WebView2 desktop, physical display/DPI, or microphone acceptance."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Fixed the reproducible MinGW test-harness crash without changing production policy assertions. The DeepSeek recovery budget source fix was already merged as PR #1100; no further product failure reproduced in the scoped checks.",
+      "evidence": [
+        "Commit 5421c478077dc4751b1da33c2a5b07b1e477beb6 replaces test-only std::iostream output with std::puts after the host MinGW runtime reproduced access violation 0xC0000005.",
+        "Issue #1079 source correction is already in main through merged PR #1100 (commit 5e2aaac7); no new duplicate repair was made.",
+        "Branch codex/windows-desktop-policy-test is pushed; final recorded head c2b0e3141218ec22470dd7dcd969e060714b7d5c."
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Build and all available targeted tests passed, including Docker X11 and Go checks. No issue met its full close criteria because the remaining live DeepSeek or real Windows device workflow is not exercised by these fixtures.",
+      "evidence": [
+        ".\\build.bat: exit 0; Aide service healthy at /healthz. Image aide:source-7971c40e191256dd80c6; digest sha256:78e0e0eaec7af67ccff18af4f32bddb5cc61a654031841d855ee391c546ea964.",
+        "node --test scripts/plugin-workbench.test.cjs scripts/plugin-workbench-tabs.test.cjs scripts/plugin-workbench-client.test.cjs scripts/desktop-capture.test.cjs: PASS, 52/52.",
+        "Docker golang:1.26-bookworm go test -mod=vendor ./internal/server -run 'Test(EmptyLength|FlashHigh)' -count=1: PASS.",
+        "python -X utf8 scripts/test_windows_desktop.py: PASS, 3/3 after the test-harness repair.",
+        "python -X utf8 scripts/test_windows_launcher_compile.py: PASS; native launcher compile/link/self-test and BAT/CMD fixtures.",
+        "python -X utf8 scripts/test_windows_computer_uia.py: PASS synthetic UIA fields; password values excluded.",
+        "python -X utf8 scripts/test_windows_speech_bridge.py: PASS synthetic SAPI lifecycle; microphone remained inactive.",
+        "python -X utf8 scripts/test_windows_bootstrap_cache.py: PASS.",
+        "python -X utf8 scripts/ci/windows_computer_bridge.py: NOT_RUN; no interactive Windows desktop available.",
+        "Official Terminal Docker X11 live harness on skyelan1999/aide-pkg-terminal commit 524413238986586d0ed5857b042afc3545411db5: PASS, 2/2 direct SSH and TLS-relay/copied Xvfb sessions rendered actual xmessage windows.",
+        "Windows Desktop Check run 49117294121: PASS amd64, arm64, and native-ui synthetic jobs.",
+        "Aide CI run 49118156031 on main 284dcb64: PASS.",
+        "Final Aide CI run 49130370380 on branch head c2b0e3141218ec22470dd7dcd969e060714b7d5c: PASS go, quick, and required gate.",
+        "Codex Bridge /v1/models returned HTTP 200 with eight GPT models. No inference request was sent; no DeepSeek Flash key/model was configured.",
+        "Computer Use desktop inspection returned GetCursorPos access denied. No actual foreground-window screenshot, detached WebView2 viewer, real-app UIA flow, DPI/theme device screenshots, or microphone transcription was verified."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Recorded test commands, image identity, CI evidence, and per-Issue acceptance limits in the task ledger and GitHub comments.",
+      "evidence": [
+        "docs/tasks/windows-desktop-policy-test-20261213.json contains detailed run evidence and issue dispositions.",
+        "GitHub verification comments were added to Issues #1079, #1044, #932, #925, #924, #922, and #918 (comment IDs are in the child task record).",
+        "python -X utf8 scripts/check_docs.py passed after child task documentation changes."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Removed disposable Docker X11 resources and preserved the existing lock directory and all unrelated dirty worktrees.",
+      "evidence": [
+        "No labeled issue1044 X11 test container remained after the official --rm test.",
+        ".aide-update-agent.lock/ and other worktrees were not deleted or modified."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "The authorized review branch push completed. No PR was opened, no merge or release was performed, and no production service was deployed.",
+      "evidence": [
+        "origin/codex/windows-desktop-policy-test tracks final head c2b0e3141218ec22470dd7dcd969e060714b7d5c.",
+        "Aide CI run 49130370380 concluded success."
+      ]
+    }
+  },
+  "release_authorization": "User authorized fixing failures and pushing code, and earlier authorized one live DeepSeek request. No DeepSeek credential/model was available, so it was not sent; no alternative GPT inference, merge, release, or deployment was authorized.",
+  "rollback": "Revert commit 5421c478 to restore the prior test-only iostream output; no production runtime code changed in this follow-up.",
+  "handoff": "Local build, Docker and CI checks passed; test-only MinGW crash repair is pushed. Do not close the seven open Issues yet: #1079 needs one real DeepSeek Flash high-reasoning recovery request; #1044 needs the Windows WebView2 detached viewer flow; #932 needs accepted real Windows parity workflows; #925 needs real multi-DPI/theme screenshots; #924 needs real target-app UIA acceptance; #922 needs a live foreground capture delivered to the active Aide draft; #918 needs supported-device microphone and offline Chinese recognition. Docker Desktop is Linux-only here; its actual SSH/X11 and Go fixtures passed, but it cannot substitute for those Windows device checks. Codex Bridge is connected and its GPT catalog is reachable; no inference was sent because it cannot satisfy the DeepSeek-specific acceptance."
+}
