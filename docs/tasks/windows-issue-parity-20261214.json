@@ -51,9 +51,9 @@
     },
     "verification": {
       "status": "in_progress",
-      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。实际 Aide 服务在限定到已授权仓库根目录后健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。",
+      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。本轮使用已授权仓库根目录完整重跑 build.bat，exit 0，Aide 服务健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。",
       "evidence": [
-        "python -X utf8 scripts/ci/windows_computer_bridge.py：PASS 锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN。",
+        "python -X utf8 scripts/ci/windows_computer_bridge.py：本机 Aide 服务运行时因其已占用固定 bridge 端口 17778 而中止；使用 launcher 停止本任务的本地服务后重跑 PASS，锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN，随后已重启 Aide 并确认健康。",
         "python -X utf8 scripts/test_windows_desktop.py：3/3 PASS。",
         "python -X utf8 scripts/test_windows_computer_uia.py：PASS，未返回密码控件值。",
         "python -X utf8 scripts/test_windows_speech_bridge.py：PASS，合成生命周期通过，麦克风未启用。",
@@ -61,7 +61,7 @@
         "python -X utf8 scripts/test_windows_launcher_compile.py --native-only：PASS；完整 launcher/BAT suite：PASS。",
         "python -X utf8 scripts/agent-route.py verify quick：未通过；Windows 缺少 python3 命令（exit 9009），Codex host-control 测试因创建符号链接返回 EPERM。",
         "build.bat（补齐 PowerShell PATH，BUILDKIT_PROGRESS=plain）：native-launcher 编译 PASS，14,333,440 bytes，SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20；BuildKit step #20 tarball 0.8 s，导出 1.3 s；完整 aide:source 镜像构建完成。",
-        "build.bat 最终退出 1：默认 Compose startup 超时 exit 124；之后 AIDE_LOCAL_ROOT=D:\\git\\aide 下执行 aide-launcher.exe start --root D:\\git\\aide --no-browser，exit 0；/healthz 返回 service=aide/status=ok，容器 healthy，镜像 sha256:3a867f88d3eb76e3e0d4d6c4324f657a9eaf5e357f9ff1104e6a89e6a8b359a1。",
+        "build.bat 的早期默认路径尝试在 Compose startup 超时（exit 124），一次 PATH 不含 powershell.exe 的重试在构建前失败；本轮在调用进程 PATH 前置 Windows PowerShell 目录、设置 AIDE_LOCAL_ROOT=D:\\git\\aide 后完整重跑 build.bat，exit 0。native-launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20，tarball 导出 1.1 s，完整运行镜像构建并启动成功；/healthz 返回 service=aide/status=ok，容器 healthy。",
         "容器挂载核对：/workspace 和 /local 指向 D:\\git\\aide；/context 指向 D:\\git\\Harness 且只读；数据和 home 使用 D:\\git\\aide\\.aide-data 下的持久目录。",
         "Windows Desktop Check run 49152097032：AMD64、ARM64、native-ui 全部通过；五次隔离 snapshot p95=63 ms，拖拽按下后的注入失败释放检查通过。Aide CI run 49152097160：quick、Go、gate 全部通过。",
         "python -X utf8 scripts/test_windows_bootstrap_cache.py：PASS；python -X utf8 scripts/test_windows_bat_entrypoints.py：PASS；之前记录的 Windows desktop/UIA/SAPI 与前端合同回归仍通过。",
@@ -102,5 +102,5 @@
   },
   "release_authorization": "用户明确要求将修复 push 并合并。",
   "rollback": "如合并后发现回归，revert 本任务 PR 的合并提交；保留既有 .aide-update-agent.lock/ 和其他工作树。",
-  "handoff": "本地 main 已快进到 PR #1118 合并提交 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f；PR #1116/#1118 均已合并，构建导出 Issue #1117 已关闭。build.bat 成功编译启动器并生成完整 source 镜像，但默认 Compose 激活以 exit 124 结束；随后以 AIDE_LOCAL_ROOT=D:\\git\\aide 启动同一镜像成功，服务 https://localhost:8097/ 健康。当前容器的 /local 和 /workspace 指向 D:\\git\\aide，/context 指向 D:\\git\\Harness 且只读；数据仍保留在 .aide-data。Computer Use 的窗口状态采集返回 GetCursorPos access denied，真实桌面应用、DPI、麦克风、草稿捕获、独立 viewer 和 DeepSeek Flash 请求仍未验收。Issues #1079、#1044、#932、#925、#924、#922、#918 全部保持开放。保留初始未跟踪 .aide-update-agent.lock/。"
+  "handoff": "本地 main 已快进到 PR #1118/#1119 的合并提交；PR #1116、#1118 和 #1119 均已合并，构建导出 Issue #1117 已关闭。本轮 build.bat 在补齐 PowerShell PATH、设置 AIDE_LOCAL_ROOT=D:\\git\\aide 后 exit 0，完整镜像构建和启动成功，https://localhost:8097/ 健康；本机 performance fixture 在锁屏会话中只验收拒绝访问和 health p95=1ms，真实桌面截图/输入 NOT_RUN。当前容器的 /local 和 /workspace 指向 D:\\git\\aide，/context 指向 D:\\git\\Harness 且只读；数据仍保留在 .aide-data。Computer Use 的窗口状态采集返回 GetCursorPos access denied，DPI、麦克风、草稿捕获、独立 viewer 和 DeepSeek Flash 请求仍未验收。Issues #1079、#1044、#932、#925、#924、#922、#918 全部保持开放。保留初始未跟踪 .aide-update-agent.lock/。"
 }
