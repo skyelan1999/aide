@@ -56,7 +56,7 @@ button,select,input,textarea{touch-action:manipulation}
 .starter>span{margin-bottom:16px}
 .starter small{line-height:1.5;margin-top:auto;padding-top:9px}
 .composer-wrap{padding:12px clamp(16px,3vw,40px) 16px}
-.composer,.composer-note,.composer-run-controls,#attachment-chips,#queue-bar{max-width:var(--wb-reading);margin-inline:auto}
+.composer,.composer-note,#attachment-chips,#queue-bar{max-width:var(--wb-reading);margin-inline:auto}
 .composer{border-radius:14px;box-shadow:0 4px 18px var(--shadow-1)}
 .composer textarea{font-size:14px;line-height:1.7;padding:16px 16px 8px}
 .composer-toolbar{min-height:48px;padding:8px 10px;gap:8px}
@@ -273,11 +273,11 @@ main,.conversation,.composer-wrap,.top-actions{min-width:0}
 .context-card .context-usage-detail-body .context-card-actual{white-space:normal;overflow-wrap:anywhere;font-size:9px;line-height:1.6;margin-top:5px}
 #context-compaction-slot{position:relative}.context-card .context-compaction-status strong{white-space:normal;overflow-wrap:anywhere}
 
-/* Keep routine run controls to one row and give the conversation more room. */
+/* Keep run actions inline with the composer toolbar instead of in a card above it. */
 .composer-wrap{padding-top:6px;padding-bottom:8px}
-.composer-run-controls{padding:6px 12px;margin-bottom:6px;gap:6px 12px;min-height:40px;border-radius:10px}
-.task-control-heading{flex-direction:row;align-items:center;gap:10px;overflow:hidden}
-#run-control-task{flex:0 1 120px;max-width:120px;min-height:28px;padding:4px 6px;border:0;border-radius:0;background:none;box-shadow:none;font-size:12px;line-height:1.5}
+.composer-run-controls{align-self:center;flex:0 1 auto;max-width:100%;margin:0;padding:0;gap:6px 10px;border:0;border-radius:0;background:transparent}
+.task-control-heading{flex-direction:row;align-items:center;gap:6px;min-width:0;overflow:hidden}
+#run-control-task{flex:0 1 auto;max-width:0;min-height:0;padding:0;border:0;background:none;box-shadow:none}
 #run-control-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 #run-control-activity{white-space:nowrap;flex-shrink:0;font-size:11px}
 .composer-run-actions{gap:4px}
@@ -289,7 +289,7 @@ main,.conversation,.composer-wrap,.top-actions{min-width:0}
 .composer .input-actions{right:9px;bottom:7px;gap:6px}
 .composer .input-actions>button{width:30px;height:30px;min-height:30px;border-radius:9px}
 .composer-note{margin-top:4px;font-size:9px;line-height:1.3;flex-direction:row;align-items:center}
-@media(max-width:700px){#run-control-task{display:none}.task-control-heading{gap:6px}.composer-run-controls{padding:6px 10px}.composer textarea{font-size:16px}.composer-toolbar{gap:5px}.composer-note span:last-child{display:none}}
+@media(max-width:700px){.task-control-heading{gap:6px}.composer textarea{font-size:16px}.composer-toolbar{gap:5px}.composer-note span:last-child{display:none}}
 @media(pointer:coarse){.composer .input-actions>button{width:40px;height:40px;min-height:40px}.composer-run-actions>.quiet{min-height:36px}.composer-toolbar :is(button,select){min-height:36px}}
 
 .composer #send[hidden]{display:none!important}

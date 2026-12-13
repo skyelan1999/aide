@@ -458,7 +458,8 @@ class ActualStartEntrypointTests(unittest.TestCase):
             (root / '.git').mkdir()
             for name in ('aide.sh', 'prebuilt-image.sh', 'launcher-data.sh', 'launcher-data.py'):
                 shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
-            (root / 'scripts/resource-guard.sh').write_text('aide_check_disk(){ :; }; aide_check_engine_resources(){ :; };\n')
+            (root / 'scripts/resource-guard.sh').write_text('aide_check_disk(){ :; }; aide_check_engine_resources(){ :; }; aide_configure_memory_limit(){ :; };\n')
+            (root / 'scripts/memory-controller.py').write_text('#!/usr/bin/env python3\nraise SystemExit(0)\n')
             (root / '.env.example').write_text('AIDE_IMAGE=aide:owned\n')
             (root / '.env').write_text('AIDE_IMAGE=aide:owned\nAIDE_BROWSER_BRIDGE_TOKEN=' + 'x'*32 + '\nAIDE_COMPUTER_BRIDGE_TOKEN=' + 'y'*32 + '\n')
             certificate = root / '.aide-data/storage/data/certs/cert.pem'
@@ -617,6 +618,8 @@ sys.exit('Unexpected package Docker action: '+repr(a))
                     self.assertFalse(any(n.endswith('.ps1') for n in names))
                     if target.startswith(('windows-', 'full-')):
                         self.assertIn('windows-entrypoint.bat',names)
+                    if target.startswith(('macos-', 'ubuntu-', 'full-')):
+                        self.assertIn('memory-controller.py',names, 'host memory controller ships with Unix launchers')
                     self.assertIn('bridge-lifecycle-lock.py',names)
                     self.assertNotIn('.env',names)
                     self.assertNotIn('owner.json',names)

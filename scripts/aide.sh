@@ -16,7 +16,7 @@ source_sha() {
       if [[ -f "$extra" ]]; then printf '%s\0' "$extra"; fi
     done
     find scripts -maxdepth 1 -type f \( -name '*.ts' -o -name 'tsconfig*.json' \) -print0
-    for extra in scripts/stage-third-party-licenses.py native/macos-desktop/main.swift native/macos-desktop/biometrics.swift native/macos-desktop/computer_control.swift native/macos-desktop/computer_control_scheduler.swift native/macos-desktop/computer_virtual_pointer.swift native/macos-desktop/modifier_gesture.swift native/macos-desktop/app_capture.swift desktop.command desktop.sh scripts/linux-desktop.py scripts/build-macos-desktop.py scripts/desktop-session.py scripts/render-computer-bridge-icon.swift scripts/computer-bridge-control.sh scripts/computer-bridge.js scripts/computer-bridge-linux.js scripts/native-computer-bridge.swift scripts/build-native-computer-bridge.sh stop.command stop.sh stop.bat build.command build.sh build.bat clean.command clean.sh clean.bat docker_clean.command docker_clean.sh docker_clean.bat verify.command verify.sh verify.bat release.command release.sh release.bat scripts/launcher.py scripts/build-network.py scripts/license-component-control.sh scripts/selfdev-ab.py scripts/pip-install-retry.sh scripts/apt-install-retry.sh scripts/install-office-preview.sh scripts/codex-host-control.cjs scripts/build-codex-host.py docker/codex-host-source.json scripts/build-dwg-converter.sh docker/libredwg/source.json docker/libredwg/README.md scripts/build-windows-launcher.py scripts/windows-launcher-asset.sh scripts/windows-entrypoint.bat scripts/windows-bootstrap.bat scripts/windows-build-source.ps1 scripts/windows-build-proxy.bat scripts/local-mounts-control.sh scripts/build-message-lan.sh Dockerfile.local docker/Dockerfile.local-base scripts/prepare-local-base.sh scripts/prebuilt-image.sh scripts/latest-release-runtime.py scripts/resource-guard.sh start.command start.sh start.bat docker/compose.offline.yaml docker/offline.env.example scripts/message-lan-control.sh scripts/aide_sip_phone.py scripts/aide_sip_members.py scripts/sip-phone-requirements.txt scripts/aide_sip_service.py scripts/install-office-engine.py scripts/run-office-engine.sh docker/office-engine/source.json docker/office-engine/NOTICE; do
+    for extra in scripts/stage-third-party-licenses.py scripts/memory-controller.py native/macos-desktop/main.swift native/macos-desktop/biometrics.swift native/macos-desktop/computer_control.swift native/macos-desktop/computer_control_scheduler.swift native/macos-desktop/computer_virtual_pointer.swift native/macos-desktop/modifier_gesture.swift native/macos-desktop/app_capture.swift desktop.command desktop.sh scripts/linux-desktop.py scripts/build-macos-desktop.py scripts/desktop-session.py scripts/render-computer-bridge-icon.swift scripts/computer-bridge-control.sh scripts/computer-bridge.js scripts/computer-bridge-linux.js scripts/native-computer-bridge.swift scripts/build-native-computer-bridge.sh stop.command stop.sh stop.bat build.command build.sh build.bat clean.command clean.sh clean.bat docker_clean.command docker_clean.sh docker_clean.bat verify.command verify.sh verify.bat release.command release.sh release.bat scripts/launcher.py scripts/build-network.py scripts/license-component-control.sh scripts/selfdev-ab.py scripts/pip-install-retry.sh scripts/apt-install-retry.sh scripts/install-office-preview.sh scripts/codex-host-control.cjs scripts/build-codex-host.py docker/codex-host-source.json scripts/build-dwg-converter.sh docker/libredwg/source.json docker/libredwg/README.md scripts/build-windows-launcher.py scripts/windows-launcher-asset.sh scripts/windows-entrypoint.bat scripts/windows-bootstrap.bat scripts/windows-build-source.ps1 scripts/windows-build-proxy.bat scripts/local-mounts-control.sh scripts/build-message-lan.sh Dockerfile.local docker/Dockerfile.local-base scripts/prepare-local-base.sh scripts/prebuilt-image.sh scripts/latest-release-runtime.py scripts/resource-guard.sh start.command start.sh start.bat docker/compose.offline.yaml docker/offline.env.example scripts/message-lan-control.sh scripts/aide_sip_phone.py scripts/aide_sip_members.py scripts/sip-phone-requirements.txt scripts/aide_sip_service.py scripts/install-office-engine.py scripts/run-office-engine.sh docker/office-engine/source.json docker/office-engine/NOTICE; do
       if [[ -f "$extra" ]]; then printf '%s\0' "$extra"; fi
     done
   ) | LC_ALL=C sort -z | xargs -0 shasum -a 256 2>/dev/null | shasum -a 256 | awk '{print $1}'
@@ -96,6 +96,7 @@ fi
 
 if [[ "$MODE" == start || "$MODE" == start-image || "$MODE" == start-bundle ]]; then
   aide_check_engine_resources
+  aide_configure_memory_limit "$DOCKER_BIN" "$PROJECT_DIR"
   if [[ "$(uname -s)" == Darwin && -f scripts/license-component-control.sh ]]; then
     bash scripts/license-component-control.sh || echo "PP 授权组件未就绪；请查看组件安装日志。"
     if LICENSE_OVERRIDE="$(bash scripts/license-component-control.sh prepare)"; then
@@ -320,6 +321,9 @@ case "$MODE" in
       export AIDE_IMAGE="$IMG"
       fi
     fi
+    if [[ "$(uname -s)" == Darwin || "$(uname -s)" == Linux ]]; then
+      python3 scripts/memory-controller.py start --root "$PROJECT_DIR" --docker "$DOCKER_BIN" || echo '动态内存控制器未启动；容器保留启动时计算的 80% 内存上限，请查看 .aide-data/storage/data/host-components/memory-budget/controller.log。' >&2
+    fi
     if [[ "$REUSE_RUNNING" != 1 ]]; then
     launcher_data_prepare "$DOCKER_BIN" "$IMG"
     MOUNT_OVERRIDE="$(bash scripts/local-mounts-control.sh prepare "$IMG")"
@@ -455,7 +459,7 @@ case "$MODE" in
     cp start.command start.sh desktop.sh start.bat stop.command stop.sh stop.bat docker_clean.command docker_clean.sh docker_clean.bat verify.command verify.sh verify.bat "$BUNDLE/"
     cp scripts/launcher.py scripts/aide-maintenance.sh scripts/linux-desktop.py scripts/desktop-session.py "$BUNDLE/scripts/"
     cp scripts/aide.sh scripts/watch-port.sh scripts/update-agent.sh scripts/message-lan-control.sh scripts/license-component-control.sh "$BUNDLE/scripts/"
-    cp scripts/launcher-data.sh scripts/launcher-data.py scripts/prebuilt-image.sh scripts/resource-guard.sh "$BUNDLE/scripts/"
+    cp scripts/launcher-data.sh scripts/launcher-data.py scripts/prebuilt-image.sh scripts/resource-guard.sh scripts/memory-controller.py "$BUNDLE/scripts/"
     cp scripts/safari-bridge-control.sh scripts/safari-bridge.js scripts/computer-bridge-control.sh scripts/computer-bridge.js scripts/computer-bridge-linux.js \
       scripts/build-native-computer-bridge.sh scripts/native-computer-bridge.swift scripts/headless-browser-control.sh scripts/headless-browser-bridge.js scripts/browser-url-policy.cjs "$BUNDLE/scripts/"
     mkdir -p "$BUNDLE/scripts/browser-runtime"

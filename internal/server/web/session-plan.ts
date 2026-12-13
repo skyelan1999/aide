@@ -1,9 +1,8 @@
 interface Window {
   AideSessionPlan?: any;
 }
-// 任务与规划：只展示用户明确创建的任务，以及这些任务启动 run 后产生的
-// 执行步骤。普通 run 的 update_plan 仅属于运行轨迹，不进入会话级任务列表。
-// 面板同时承担编排（新增、关闭、依赖、导入导出）与过程留痕（审批记录、所属 run）。
+// 任务与规划：展示用户明确创建的目标，以及每次普通 run 自动生成的
+// 有序执行步骤。面板同时承担编排与过程留痕（审批记录、所属 run）。
 (function () {
   let generation = 0;
   let active: any = null;
@@ -71,7 +70,7 @@ interface Window {
     function planOf(value: any) {
       const items = Array.isArray(value && value.plan) ? value.plan : [];
       const userTasks = new Set<any>(items.filter((item: any) => item.source === 'user').map((item: any) => item.id));
-      return items.filter((item: any) => item.source === 'user' || item.source === 'aide' && userTasks.has(item.parentId));
+      return items.filter((item: any) => item.source === 'user' || item.source === 'aide' && (userTasks.has(item.parentId) || !!item.runId));
     }
 
     function runsOf(value: any) {
@@ -81,6 +80,20 @@ interface Window {
     function runFor(item: any) {
       if (!item || !item.runId) return null;
       return runsOf(current).find((r: any) => r.id === item.runId) || null;
+    }
+
+    function runHeading(run: any): string {
+      const explicit = String(run?.title || run?.name || '').trim();
+      const promptLine = String(run?.prompt || '').split(/\r?\n/).map(line => line.trim()).find(Boolean) || '';
+      const source = explicit || promptLine || t('本次任务');
+      const plain = source
+        .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+)/, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/[`*_~]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const chars = Array.from(plain || t('本次任务'));
+      return chars.length > 72 ? chars.slice(0, 71).join('').trimEnd() + '…' : chars.join('');
     }
 
     function approvalList(run: any) {
@@ -201,15 +214,15 @@ interface Window {
       const plan = planOf(current);
       const runs = runsOf(current);
       const intro = node('div', 'outcome-intro plan-intro');
-      intro.append(node('span', 'plan-eyebrow', t('明确目标 · 持续跟踪')));
+      intro.append(node('span', 'plan-eyebrow', t('所有任务 · 先后步骤与实时进度')));
       intro.append(node('h3', '', t('任务与规划')));
-      intro.append(node('p', 'muted', t('只展示你明确创建的任务。日常对话和模型自我规划留在运行轨迹，不会出现在这里。')));
+      intro.append(node('p', 'muted', t('新任务会先保存有序步骤，再显示当前进度和后续安排；执行中会随计划更新。')));
       hostRef.append(intro);
 
       const navigatorHost = node('div', 'project-flow-guides'); hostRef.append(navigatorHost);
       function renderNavigator(): void { navigatorHost.replaceChildren(); if (window.AideProjectWorkflows) window.AideProjectWorkflows.navigator(navigatorHost, { plan: planOf(current), runs: runsOf(current), t, api, sessionId: current.id, valid, changed: reload, launchTask, selectRun }); }
       renderNavigator();
-      const tracked = plan.filter((i: any) => i.source === 'user');
+      const tracked = plan.filter((i: any) => i.source === 'user' || i.source === 'aide' && !i.parentId && !!i.runId);
       const open = tracked.filter((i: any) => i.status !== 'closed');
       const totals: any = {
         total: open.length,
@@ -314,10 +327,18 @@ interface Window {
       const board = node('div', 'plan-board');
       const userItems = plan.filter((i: any) => i.source === 'user');
       const openUserItems = userItems.filter((i: any) => i.status !== 'closed');
-      if (!openUserItems.length) {
+      const runGroups = new Map<any, any[]>();
+      for (const item of plan.filter((i: any) => i.source === 'aide' && !i.parentId && i.runId && i.status !== 'closed')) {
+        const group = runGroups.get(item.runId) || [];
+        group.push(item);
+        runGroups.set(item.runId, group);
+      }
+      if (!openUserItems.length && !runGroups.size) {
         const empty = node('div', 'plan-empty');
-        empty.append(node('strong', '', t('还没有明确任务')));
-        empty.append(node('p', '', t('添加需要持续跟踪的目标。普通对话和模型内部步骤不会进入这里。')));
+        empty.append(node('strong', '', t('还没有任务规划')));
+        empty.append(node('p', '', runs.length
+          ? t('这个会话的历史任务没有保存计划记录；从现在开始的新任务会自动显示先后步骤和当前进度。')
+          : t('开始一项工作后，这里会列出先做什么、当前在做什么和接下来做什么。')));
         board.append(empty);
       }
       for (const item of openUserItems) {
@@ -332,6 +353,21 @@ interface Window {
           steps.append(list);
           task.append(steps);
         }
+        board.append(task);
+      }
+      for (const [runId, steps] of runGroups) {
+        const task = node('section', 'plan-task plan-run-task');
+        const run = runs.find((r: any) => r.id === runId);
+        const runHead = node('div', 'plan-run-heading');
+        runHead.append(node('strong', '', runHeading(run)));
+        if (run && selectRun) {
+          const open = node('button', 'plan-link', t('查看 #{0}', run.number || ''));
+          open.type = 'button'; open.onclick = (): void => selectRun(run.id); runHead.append(open);
+        }
+        task.append(runHead);
+        const list = node('div', 'plan-step-list');
+        for (const step of steps) list.append(itemRow(step, 1));
+        task.append(list);
         board.append(task);
       }
       hostRef.append(board);
@@ -360,7 +396,7 @@ interface Window {
       if (knowledge && knowledgeOpen) knowledge.open = true;
       for (const n of hostRef.querySelectorAll('.plan-add textarea')) if (draftFields.has(n.name || 'title')) n.value = draftFields.get(n.name || 'title');
       contractBox.open = !!savedDraft?.expanded;
-      addBox.open = savedDraft?.composerOpen ?? !openUserItems.length;
+      addBox.open = savedDraft?.composerOpen ?? (!openUserItems.length && !runGroups.size);
       if (savedDraft?.busy) for (const control of addForm.querySelectorAll('textarea,button')) control.disabled = true;
 
       const needsPolling = (value: any) => runsOf(value).some((run: any) => run && run.status === 'running');
@@ -397,7 +433,7 @@ interface Window {
         }
         const metrics = hostRef.querySelectorAll('.plan-summary-item strong');
         if (metrics.length >= 4) {
-          const tracked = plan.filter((i: any) => i.source === 'user');
+          const tracked = plan.filter((i: any) => i.source === 'user' || i.source === 'aide' && !i.parentId && !!i.runId);
           const open = tracked.filter((i: any) => i.status !== 'closed');
           metrics[0].textContent = String(open.length);
           metrics[1].textContent = String(tracked.filter((i: any) => i.status === 'completed').length);

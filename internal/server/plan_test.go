@@ -144,7 +144,7 @@ func TestPlanMirrorsAgentStepsAndClosesOutcome(t *testing.T) {
 	}
 }
 
-func TestPlanIgnoresOrdinaryAgentPlanning(t *testing.T) {
+func TestPlanShowsEveryRunButKeepsAutomaticStepsOutOfTaskContextAndExport(t *testing.T) {
 	a := testApp(t)
 	a.mu.Lock()
 	s := planSession(a, "plan-explicit-only", "明确任务")
@@ -154,9 +154,9 @@ func TestPlanIgnoresOrdinaryAgentPlanning(t *testing.T) {
 	}
 	ordinary := &Task{ID: "ordinary-run", Status: "running", AgentPlan: &AgentPlan{Items: []AgentPlanItem{{Step: "普通对话自我规划", Status: "in_progress"}}}}
 	a.syncAgentPlanLocked(s, ordinary)
-	if len(s.Plan) != 2 {
+	if len(s.Plan) != 3 || s.Plan[2].RunID != ordinary.ID || s.Plan[2].ParentID != "" || s.Plan[2].Title != "普通对话自我规划" {
 		a.mu.Unlock()
-		t.Fatalf("ordinary update_plan entered session tasks: %+v", s.Plan)
+		t.Fatalf("ordinary run plan was not mirrored for display: %+v", s.Plan)
 	}
 	ctx := a.planContextLocked(s, "", 0)
 	if strings.Contains(ctx, "旧版普通模型规划") || !strings.Contains(ctx, "用户目标") {

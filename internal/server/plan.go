@@ -5,14 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
 // PlanItem 是会话级「任务与规划」的一项：用户明确创建的任务（source=user），
-// 或该任务启动 run 后由 aide 拆解的执行步骤（source=aide，runId/step 指回所属 run）。
-// 普通 run 的模型自我规划只保留在轨迹中，不进入会话任务列表或后续任务上下文。
+// 或普通 run 自动生成、持续更新的执行步骤（source=aide，runId/step 指回所属 run）。
 type PlanItem struct {
 	Flow            *PlanFlowStage        `json:"flow,omitempty"`
 	WorkspaceID     string                `json:"workspaceId,omitempty"`
@@ -61,9 +61,8 @@ func (a *App) findPlanItemLocked(s *Session, id string) *PlanItem {
 	return nil
 }
 
-// explicitPlanItemsLocked 只返回用户明确创建的任务及其执行步骤。
-// 旧版本会把普通 run 的 update_plan 镜像成无父任务的 aide 项；这些记录仍保留
-// 在 session JSON 中用于兼容，但不再进入任务面板、导出或后续模型上下文。
+// explicitPlanItemsLocked 返回用户明确创建的任务及其执行步骤，用于编排上下文和计划导出。
+// 普通 run 的可见计划保存在 session.Plan 中，但不混入后续任务上下文。
 func explicitPlanItemsLocked(s *Session) []PlanItem {
 	if s == nil {
 		return nil
@@ -84,6 +83,123 @@ func explicitPlanItemsLocked(s *Session) []PlanItem {
 }
 
 func planStepKey(runID string, step int) string { return runID + ":" + strconv.Itoa(step) }
+
+func resumedRunChain(s *Session, task *Task) []string {
+	if s == nil || task == nil || task.ID == "" {
+		return nil
+	}
+	runs := make(map[string]*Task, len(s.Runs))
+	for _, run := range s.Runs {
+		if run != nil && run.ID != "" {
+			runs[run.ID] = run
+		}
+	}
+	chain := []string{task.ID}
+	seen := map[string]bool{task.ID: true}
+	for previous := task.ResumedFrom; previous != "" && !seen[previous]; {
+		seen[previous] = true
+		chain = append(chain, previous)
+		prior := runs[previous]
+		if prior == nil {
+			break
+		}
+		previous = prior.ResumedFrom
+	}
+	return chain
+}
+
+// consolidateResumedRunPlans merges the step rows along each resume chain into
+// the latest run. A resumed logical task keeps one plan instead of accumulating
+// a stale in-progress copy for every retry.
+func consolidateResumedRunPlans(s *Session) bool {
+	if s == nil || len(s.Runs) == 0 || len(s.Plan) == 0 {
+		return false
+	}
+	runs := make(map[string]*Task, len(s.Runs))
+	children := make(map[string]bool, len(s.Runs))
+	for _, run := range s.Runs {
+		if run == nil || run.ID == "" {
+			continue
+		}
+		runs[run.ID] = run
+		if run.ResumedFrom != "" {
+			children[run.ResumedFrom] = true
+		}
+	}
+	changed := false
+	for _, leaf := range s.Runs {
+		if leaf == nil || leaf.ID == "" || children[leaf.ID] {
+			continue
+		}
+		chain := resumedRunChain(s, leaf)
+		if len(chain) < 2 {
+			continue
+		}
+		priority := make(map[string]int, len(chain))
+		for i, id := range chain {
+			priority[id] = i
+		}
+		merged := make(map[int]PlanItem)
+		for _, item := range s.Plan {
+			if item.Source != "aide" {
+				continue
+			}
+			if _, ok := priority[item.RunID]; !ok {
+				continue
+			}
+			previous, ok := merged[item.Step]
+			if !ok || priority[item.RunID] < priority[previous.RunID] {
+				merged[item.Step] = item
+			} else if item.Status == "completed" || previous.Status != "closed" && item.Status == "closed" {
+				previous.Status, previous.ClosedAt = item.Status, item.ClosedAt
+				merged[item.Step] = previous
+			}
+		}
+		if len(merged) == 0 {
+			continue
+		}
+		steps := make([]int, 0, len(merged))
+		for step := range merged {
+			steps = append(steps, step)
+		}
+		sort.Ints(steps)
+		rows := make([]PlanItem, 0, len(steps))
+		for _, step := range steps {
+			item := merged[step]
+			if item.RunID != leaf.ID {
+				item.RunID = leaf.ID
+				changed = true
+			}
+			if (leaf.Status == "interrupted" || leaf.Status == "paused") && item.Status == "in_progress" {
+				item.Status = "pending"
+				changed = true
+			}
+			rows = append(rows, item)
+		}
+		filtered := make([]PlanItem, 0, len(s.Plan))
+		inserted := false
+		for _, item := range s.Plan {
+			if item.Source == "aide" {
+				if _, ok := priority[item.RunID]; ok {
+					if !inserted {
+						filtered = append(filtered, rows...)
+						inserted = true
+					}
+					continue
+				}
+			}
+			filtered = append(filtered, item)
+		}
+		if len(filtered) != len(s.Plan) || !inserted {
+			changed = true
+		}
+		s.Plan = filtered
+	}
+	if changed {
+		s.Updated = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	return changed
+}
 
 func (a *App) planStepClosedLocked(s *Session, runID string, step int) bool {
 	key := planStepKey(runID, step)
@@ -372,25 +488,37 @@ func (a *App) importPlan(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, map[string]any{"imported": len(added), "items": added})
 }
 
-// syncAgentPlanLocked 只镜像用户明确创建的任务所启动 run 的 update_plan。
-// 普通对话和普通执行中的模型自我规划仅留在该 run 的轨迹里，不进入会话任务列表。
+// syncAgentPlanLocked 镜像每个 run 的工作计划；用户计划启动的 run 将步骤挂到父任务下。
 func (a *App) syncAgentPlanLocked(s *Session, task *Task) {
-	if s == nil || task == nil || task.AgentPlan == nil || task.PlanTaskID == "" {
+	if s == nil || task == nil || task.AgentPlan == nil {
 		return
 	}
-	parent := a.findPlanItemLocked(s, task.PlanTaskID)
-	if parent == nil || parent.Source != "user" {
-		return
+	parentID := ""
+	if task.PlanTaskID != "" {
+		parent := a.findPlanItemLocked(s, task.PlanTaskID)
+		if parent == nil || parent.Source != "user" {
+			return
+		}
+		parentID = task.PlanTaskID
+	}
+	chain := resumedRunChain(s, task)
+	runIDs := make(map[string]bool, len(chain))
+	priority := make(map[string]int, len(chain))
+	for i, id := range chain {
+		runIDs[id] = true
+		priority[id] = i
 	}
 	existing := map[string]PlanItem{}
 	for _, item := range s.Plan {
-		if item.Source == "aide" && item.RunID == task.ID {
-			existing[item.Title] = item
+		if item.Source == "aide" && runIDs[item.RunID] {
+			if old, ok := existing[item.Title]; !ok || priority[item.RunID] < priority[old.RunID] {
+				existing[item.Title] = item
+			}
 		}
 	}
 	kept := s.Plan[:0]
 	for _, item := range s.Plan {
-		if !(item.Source == "aide" && item.RunID == task.ID) {
+		if !(item.Source == "aide" && runIDs[item.RunID]) {
 			kept = append(kept, item)
 		}
 	}
@@ -401,7 +529,7 @@ func (a *App) syncAgentPlanLocked(s *Session, task *Task) {
 			break
 		}
 		item := PlanItem{ID: "plan-" + newID(), Title: step.Step, Source: "aide", Status: step.Status,
-			RunID: task.ID, Step: i, ParentID: task.PlanTaskID, Created: now, Updated: now}
+			RunID: task.ID, Step: i, ParentID: parentID, Created: now, Updated: now}
 		if old, ok := existing[step.Step]; ok {
 			item.ID, item.Created = old.ID, old.Created
 			item.DependsOn, item.Agent = old.DependsOn, old.Agent

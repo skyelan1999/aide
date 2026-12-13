@@ -22,6 +22,9 @@ class OfflineBundleTests(unittest.TestCase):
         shutil.copy(ROOT / 'scripts/aide.sh', self.root / 'scripts')
         for name in ('launcher-data.sh', 'launcher-data.py', 'resource-guard.sh', 'prebuilt-image.sh'):
             shutil.copy(ROOT / 'scripts' / name, self.root / 'scripts')
+        with (self.root / 'scripts/resource-guard.sh').open('a') as guard:
+            guard.write('\naide_configure_memory_limit(){ export AIDE_MEMORY_LIMIT=2048m; }\n')
+        (self.root / 'scripts/memory-controller.py').write_text('#!/usr/bin/env python3\nraise SystemExit(0)\n')
         # Native extraction/preparation is exercised independently against real Docker.
         # This fixture tests launcher orchestration without running host programs.
         (self.root / 'scripts/local-mounts-control.sh').write_text('#!/bin/sh\nif [ "$1" = prepare ]; then\n mkdir -p .aide-data/local-mounts\n printf \'{"services":{"aide":{}}}\\n\' > .aide-data/local-mounts/compose.json\n printf \'%s/.aide-data/local-mounts/compose.json\\n\' "$PWD"\nfi\n')

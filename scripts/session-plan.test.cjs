@@ -29,9 +29,9 @@ class Node {
 function text(node) {
   return [node.textContent || '', ...(node.children || []).map(text)].join(' ');
 }
-async function mount(plan) {
+async function mount(plan, runs=[{id:'ordinary', status:'completed', prompt:'ordinary run'}]) {
   const host = new Node('div');
-  const session = {id:'session', number:1, title:'Planning', plan, runs:[{id:'ordinary', status:'completed', prompt:'ordinary run'}]};
+  const session = {id:'session', number:1, title:'Planning', plan, runs};
   const window = {};
   const context = {
     window, document:{createElement:tag=>new Node(tag), querySelector:()=>null},
@@ -54,21 +54,21 @@ async function mount(plan) {
     {id:'orphan', title:'普通对话自我规划', source:'aide', status:'in_progress', runId:'ordinary'},
   ];
   const {host, mounted} = await mount(explicit);
-  assert.equal(host.querySelectorAll('.plan-task').length, 1, 'one explicit task card');
+  assert.equal(host.querySelectorAll('.plan-task').length, 2, 'explicit task and ordinary run each have a plan card');
   assert.equal(host.querySelectorAll('.plan-steps').length, 1, 'agent steps stay inside their parent task');
   assert.equal(host.querySelectorAll('.plan-advanced').length, 1, 'advanced management is consolidated');
   assert.equal(host.querySelectorAll('.plan-add-box')[0].open, false, 'composer starts closed when tasks exist');
   assert.ok(text(host).includes('明确任务'));
   assert.ok(text(host).includes('所属执行步骤'));
-  assert.ok(!text(host).includes('普通对话自我规划'), 'ordinary model planning is not shown');
+  assert.ok(text(host).includes('普通对话自我规划'), 'ordinary run steps are available in the task view');
   assert.ok(!text(host).includes('自然语言'), 'source badges no longer clutter every row');
   mounted.close();
 
-  const empty = await mount([explicit[2]]);
+  const empty = await mount([]);
   assert.equal(empty.host.querySelectorAll('.plan-task').length, 0);
   assert.equal(empty.host.querySelectorAll('.plan-add-box')[0].open, true, 'empty state exposes the composer');
-  assert.ok(text(empty.host).includes('还没有明确任务'));
-  assert.ok(!text(empty.host).includes('普通对话自我规划'), 'legacy orphan planning stays hidden');
+  assert.ok(text(empty.host).includes('还没有任务规划'));
+  assert.ok(text(empty.host).includes('历史任务没有保存计划记录'), 'history without saved steps explains why no plan is shown');
   empty.mounted.close();
 
   const planRail = require('../internal/server/web/session-plan-rail.js');
@@ -95,8 +95,20 @@ async function mount(plan) {
   assert.ok(app.includes('openSessionPlan();'), 'task circles open the original full plan');
   const html = fs.readFileSync('internal/server/web/index.html','utf8');
   assert.ok(html.includes('/session-plan-rail.css?v=2'));
-  assert.ok(html.includes('/session-plan-rail.js?v=3'));
+  assert.ok(html.includes('/session-plan-rail.js?v=4'));
+  assert.ok(html.includes('/conversation.css?v=31'));
+  assert.ok(html.includes('/workbench.css?v=context-28'));
   assert.ok(!html.includes('id="plan-toggle"'), 'the superseded plan side-panel toggle stays reverted');
+  const composerStart = html.indexOf('<form id="task-form"');
+  const composerToolbar = html.indexOf('<div class="composer-toolbar">', composerStart);
+  const runControls = html.indexOf('<div id="run-controls"', composerToolbar);
+  const sendGroup = html.indexOf('<div class="send-group">', composerToolbar);
+  assert.ok(composerStart < composerToolbar && composerToolbar < runControls && runControls < sendGroup,
+    'run status and actions stay in the composer toolbar below the text input');
+  assert.ok(html.slice(composerStart, composerToolbar).indexOf('id="run-controls"') < 0,
+    'no task status card is inserted above the prompt field');
+  assert.ok(html.includes('id="run-control-task" class="quiet sr-only"'),
+    'the run title remains an accessible label without a visible card');
   const css = fs.readFileSync('internal/server/web/session-plan-rail.css','utf8');
   const generated = fs.readFileSync('internal/server/web/session-plan-rail.js','utf8');
   assert.ok(css.includes('.session-plan-history-dots'));
@@ -106,8 +118,26 @@ async function mount(plan) {
   assert.ok(generated.includes("className = 'session-plan-history-dots'"));
   assert.ok(generated.includes('index < 3'), 'history control renders exactly three vertical dots');
   assert.ok(css.includes('@media(max-width:720px)'));
+  assert.ok(!css.includes('.session-plan-live-step'), 'the composer-adjacent current-step card styles stay removed');
+  assert.ok(!generated.includes('drawLivePlan'), 'the trajectory rail does not inject a card above the composer');
   assert.ok(!generated.includes('.innerHTML'), 'task text only enters text nodes');
   assert.ok(!generated.includes('.style.'), 'dynamic positioning uses a constructed stylesheet compatible with CSP');
+  const uiCSS = fs.readFileSync('internal/server/web/style.css','utf8');
+  assert.match(uiCSS, /\.sidebar-resizer::after\{[^}]*background:color-mix\(/, 'left and right resize markers stay subtly visible');
+  assert.ok(!uiCSS.includes('.sidebar-resizer::after{content:"";position:absolute;left:3px;top:calc(50% - 20px);width:2px;height:40px;border-radius:2px;background:transparent'), 'resize markers are not hidden at rest');
+  const composerCSS = fs.readFileSync('internal/server/web/conversation.css','utf8') +
+    fs.readFileSync('internal/server/web/workbench.css','utf8');
+  assert.match(composerCSS, /\.composer-run-controls\{[^}]*border:0[^}]*background:transparent/,
+    'run controls are unboxed in the toolbar');
+  const verbosePrompt = '# ' + '数学任务标题'.repeat(20) + '\n\n超长正文不应作为卡片标题显示。';
+  const concise = await mount([{id:'auto',title:'',source:'aide',status:'in_progress',runId:'run'}], [
+    {id:'run',number:7,status:'completed',prompt:verbosePrompt},
+  ]);
+  const heading = concise.host.querySelectorAll('.plan-run-heading')[0];
+  assert.ok(heading, 'ordinary run has a readable trajectory heading');
+  assert.ok(text(heading.children[0]).length <= 72, 'trajectory heading is concise instead of rendering the full prompt');
+  assert.ok(!text(heading.children[0]).includes('超长正文'), 'trajectory heading omits the rest of the raw prompt');
+  concise.mounted.close();
   console.log('session plan rail PASS: circles, status glyphs, collapsible history and full-plan navigation');
-  console.log('session plan PASS: explicit-only tasks, nested steps, legacy orphan filtering, clean empty state');
+  console.log('session plan PASS: explicit tasks, ordinary-run steps, concise headings, nested steps and clean empty state');
 })().catch(error=>{console.error(error);process.exitCode=1});

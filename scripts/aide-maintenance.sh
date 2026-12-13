@@ -39,6 +39,10 @@ if ! IDS="$(
 fi
 IDS="$(printf '%s\n' "$IDS" | sort -u)"
 if (( DRY_RUN )); then printf '[dry-run] stop AIDE in %s; containers: %s\n' "$ROOT" "${IDS:-none}"; exit "$STOP_RESULT"; fi
+# Stop the host-side memory controller before shutting down this installation.
+if [[ -f scripts/memory-controller.py ]] && command -v python3 >/dev/null 2>&1; then
+  python3 scripts/memory-controller.py stop --root "$ROOT" || STOP_RESULT=$?
+fi
 # A helper failure must not prevent stopping the application or other plugins.
 for helper in local-mounts-control message-lan-control; do
   if [[ -f "scripts/$helper.sh" ]]; then bash "scripts/$helper.sh" stop || STOP_RESULT=$?; fi

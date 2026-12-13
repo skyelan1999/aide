@@ -131,6 +131,33 @@ class ResourceGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('MUTATION_ALLOWED', result.stdout)
 
+    def test_memory_limit_configuration_fails_closed_without_controller(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / 'scripts').mkdir()
+            result = subprocess.run(
+                ['bash', '-c', 'set -euo pipefail; source "$1"; aide_configure_memory_limit docker "$2"',
+                 'memory-limit-test', str(ROOT / 'scripts/resource-guard.sh'), str(root)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('cannot calculate the host memory ceiling', result.stderr)
+
+    def test_memory_limit_configuration_exports_controller_result(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            (scripts / 'memory-controller.py').write_text('print("2048")\n')
+            result = subprocess.run(
+                ['bash', '-c', 'set -euo pipefail; source "$1"; aide_configure_memory_limit docker "$2"; printf "%s\\n" "$AIDE_MEMORY_LIMIT"',
+                 'memory-limit-test', str(ROOT / 'scripts/resource-guard.sh'), str(root)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('AIDE container memory limit: 2048m', result.stdout)
+            self.assertTrue(result.stdout.rstrip().endswith('2048m'))
+
 
 if __name__ == '__main__':
     unittest.main()

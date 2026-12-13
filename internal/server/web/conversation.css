@@ -86,8 +86,8 @@
 .stage-output{min-width:0;max-width:100%}
 .stage-label{font-size:11px;color:var(--muted);margin:0 0 5px}
 
-/* One compact, session-owned run strip. Checkpoint pause is a secondary action. */
-.composer-run-controls{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;min-width:0;margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);font-size:12px;line-height:1.6}
+/* Run status and controls sit inline in the composer toolbar. */
+.composer-run-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;color:var(--muted);font-size:11px;line-height:1.4}
 .composer-run-controls[hidden],.composer-run-controls [hidden]{display:none!important}
 #run-control-status{min-width:0;overflow-wrap:anywhere}
 .composer-run-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
@@ -99,12 +99,10 @@
 .run-control-popover>.quiet{width:100%;text-align:left;min-height:34px;font:inherit}
 .run-control-popover>p{margin:8px 0 0;line-height:1.7;font-size:11px;color:var(--muted)}
 #timeline .run-interruption{margin:10px 0;color:var(--muted);font-size:12px;line-height:1.7}
-@media(max-width:600px){.composer-run-controls{align-items:flex-start;gap:6px;padding:8px}.composer-run-actions{gap:4px}.composer-run-actions>.quiet{padding:4px 7px}}
+@media(max-width:600px){.composer-run-controls{align-items:center;gap:4px}.composer-run-actions{gap:4px}.composer-run-actions>.quiet{padding:4px 7px}}
 
-/* Keep the current task and its pending decision next to the composer. */
-.composer-run-controls{flex-wrap:wrap}
-.task-control-heading{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-#run-control-task{padding:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-weight:600;color:var(--text)}
+/* Prompt titles remain available to assistive technology without becoming a card. */
+.task-control-heading{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:4px}
 .composer-wrap{position:relative}
 #run-action-content{position:absolute;z-index:36;left:0;right:0;bottom:calc(100% + 8px);width:100%;box-sizing:border-box;min-width:0;max-height:min(52dvh,520px);overflow:auto;overscroll-behavior:contain;pointer-events:auto;animation:task-action-enter 160ms cubic-bezier(.2,.8,.2,1);transform-origin:bottom center}
 #run-action-content[hidden]{display:none!important}
@@ -199,6 +197,9 @@
 #trajectory-content .plan-task>.plan-row:hover{border-color:transparent;background:var(--surface-alt)}
 #trajectory-content .plan-step-list{display:grid;gap:7px;padding:0 12px 12px 36px}
 #trajectory-content .plan-step-list .plan-row{background:var(--surface-alt);border-color:var(--line-faint);border-left:2px solid color-mix(in srgb,var(--brand) 35%,var(--line));padding:10px 12px}
+#trajectory-content .plan-run-heading{display:flex;align-items:center;gap:12px;min-width:0;padding:11px 14px;border-bottom:1px solid var(--line-faint)}
+#trajectory-content .plan-run-heading strong{flex:1;min-width:0;overflow:hidden;color:var(--text);font-size:13px;font-weight:600;line-height:1.5;text-overflow:ellipsis;white-space:nowrap}
+#trajectory-content .plan-run-heading .plan-link{flex:0 0 auto}
 #trajectory-content .plan-depth-1,#trajectory-content .plan-depth-2{margin-left:0}
 #trajectory-content .plan-steps{border-top:1px solid var(--line-faint)}
 #trajectory-content .plan-steps>summary{padding:9px 14px;cursor:pointer;color:var(--muted);font-size:11px;list-style-position:inside}

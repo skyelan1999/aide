@@ -1,0 +1,141 @@
+{
+  "id": "dynamic-memory-budget-20261213",
+  "request": "Implement common dynamic memory resource management for Aide run_shell: enforce a system-wide 80% ceiling, allocate/release by demand, use swap as monitored overflow, keep the control plane isolated from worker memory, add tests, push the branch, then fetch cloud latest and inspect integration.",
+  "baseline": "165dea07a198e417d2c0a50dcf3c2008b463dd79",
+  "initial_status": "Separate worktree based on 165dea07; original worktree has 19 modified files plus one untracked task record, preserved untouched. User expanded scope to include persistent left/right sidebar resize markers, improve trajectory task-plan rendering, and remove the current-step card above the composer.",
+  "acceptance": [
+    "The Aide host/runtime memory policy never permits the Aide container RAM ceiling above 80% of detected host or Docker Engine memory; dynamic growth and idle shrink stay within that ceiling.",
+    "Per-command memory monitoring remains enforced; active workloads can use a larger host-managed container budget without mounting the Docker socket into the Aide container. Swap remains a monitored overflow governed by the Docker VM/host.",
+    "Left and right sidebar resize markers remain subtly visible whenever their corresponding pane is resizable and highlight on hover/focus/drag.",
+    "The trajectory task-plan view presents concise readable run headings and ordered steps; it does not print the entire raw prompt as a bold heading.",
+    "The current-task-steps card above the composer is removed while task steps remain available in Trajectory → Task and planning.",
+    "Focused tests cover memory ceiling/scaling decisions and UI behavior/markup; exact checks and outcomes are recorded. Push the feature branch, fetch the cloud branch, and inspect remote changes for conflicts before reporting."
+  ],
+  "scope": [
+    "compose.yaml",
+    "docker/compose.offline.yaml",
+    "docs/architecture.md",
+    "docs/architecture/artifact-execution.md",
+    "docs/architecture/software-updates.md",
+    "docs/tasks/dynamic-memory-budget-20261213.json",
+    "internal/execsandbox/**",
+    "internal/server/shell_resources.go",
+    "internal/server/shell_resources_test.go",
+    "internal/server/web/app-sidebar.ts",
+    "internal/server/web/index.html",
+    "internal/server/web/locales/en.js",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/session-plan-rail.css",
+    "internal/server/web/session-plan-rail.js",
+    "internal/server/web/session-plan-rail.ts",
+    "internal/server/web/session-plan.js",
+    "internal/server/web/session-plan.ts",
+    "internal/server/web/style.css",
+    "internal/server/web/workbench.css",
+    "scripts/aide.sh",
+    "scripts/fixtures/render-session-run-controls.py",
+    "scripts/memory-controller.*",
+    "scripts/resource-guard.sh",
+    "scripts/session-run-controls.test.cjs",
+    "scripts/test_memory_controller.py"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Confirmed fixed Compose RAM ceiling, existing Docker unlimited-swap setting, Linux sampled RSS guard, host startup preflight, and current uncommitted UI/task-plan changes. Added user-authorized sidebar/trajectory UI fixes to scope.",
+      "evidence": [
+        "compose.yaml",
+        "docker/compose.offline.yaml",
+        "internal/execsandbox/memory_linux.go",
+        "scripts/resource-guard.sh",
+        "internal/server/web/app-sidebar.ts",
+        "internal/server/web/session-plan-rail.ts",
+        "internal/server/web/session-plan.ts",
+        "original-worktree git status/diff (read-only)"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Use a host-only Docker CLI controller. Initial limit is 2 GiB, the hard ceiling is 80% of the lower host/engine memory total, growth starts at 72% use with at least 1 GiB headroom, and shrink requires ten minutes below 45% use. Preserve per-command RSS enforcement and unlimited container swap policy. Run status/actions move below the prompt in the existing toolbar; complete plans remain in Trajectory → Task and planning.",
+      "evidence": [
+        "scripts/memory-controller.py",
+        "scripts/aide.sh",
+        "scripts/resource-guard.sh",
+        "compose.yaml",
+        "docker/compose.offline.yaml",
+        "internal/server/web/index.html",
+        "internal/server/web/session-plan.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Implemented host-side dynamic memory scaling for macOS/Linux launchers, Compose defaults and offline bundles, packaging and stop lifecycle. Added shell pressure GC signal without changing memory limits. Ordinary runs now produce visible ordered plans; trajectory headings are concise; left/right resize markers remain subtly visible; the current-task box above the prompt is removed and run actions are inline below it.",
+      "evidence": [
+        "scripts/memory-controller.py",
+        "scripts/aide.sh",
+        "scripts/aide-maintenance.sh",
+        "scripts/resource-guard.sh",
+        "scripts/package-release-assets.sh",
+        "internal/server/shell_resources.go",
+        "internal/server/plan.go",
+        "internal/server/workflow.go",
+        "internal/server/web/session-plan.ts",
+        "internal/server/web/session-plan-rail.ts",
+        "internal/server/web/style.css",
+        "internal/server/web/index.html"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Local focused verification is passing: web build/typecheck, task plan and run control tests, memory controller (8), resource guard (11), launcher contract (41), offline bundle (15), Python/shell syntax, Compose config and diff whitespace. Opened the isolated production-HTML/CSS fixture in a browser and confirmed the prompt is no longer preceded by the run card. Repository-wide docs checker still exits 1 on unrelated pre-existing broken/nonportable links; no diagnostics mention the changed docs. Go is not installed locally, so Go tests await remote CI after push.",
+      "evidence": [
+        "npm run build:web — PASS",
+        "npm run typecheck — PASS",
+        "node scripts/session-plan.test.cjs — PASS",
+        "node scripts/session-run-controls.test.cjs — PASS",
+        "python3 scripts/test_memory_controller.py — 8 passed",
+        "python3 scripts/test_resource_guard.py — 11 passed",
+        "python3 scripts/test_launcher_contract.py — 41 passed",
+        "python3 scripts/test_offline_bundle.py — 15 passed",
+        "python3 -m py_compile scripts/memory-controller.py scripts/test_memory_controller.py scripts/test_resource_guard.py — PASS",
+        "bash -n scripts/aide.sh scripts/aide-maintenance.sh scripts/resource-guard.sh scripts/package-release-assets.sh — PASS",
+        "AIDE_IMAGE=aide:test AIDE_MEMORY_LIMIT=2g docker compose config --quiet — PASS (online and offline)",
+        "git diff --check — PASS",
+        "python3 scripts/check_docs.py — FAIL: repository-wide unrelated broken/nonportable links; no changed doc path in diagnostics",
+        "Go tests — NOT_RUN locally; go executable unavailable",
+        "Browser — local fixture visually inspected; production instance not rebuilt or restarted"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Updated architecture, artifact execution, software update and task record documentation for the shared memory policy, root run plans and composer task card placement. The repo-wide link checker flags existing unrelated links in other documents.",
+      "evidence": [
+        "docs/architecture.md",
+        "docs/architecture/artifact-execution.md",
+        "docs/architecture/software-updates.md",
+        "docs/tasks/dynamic-memory-budget-20261213.json",
+        "python3 scripts/check_docs.py (exit 1; no diagnostics for changed docs)"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Work stayed in an isolated feature worktree; the original user worktree remains unchanged with its existing dirty files. No production Aide container, Docker Desktop settings, or service was restarted. Temporary HTTP preview server was stopped.",
+      "evidence": [
+        "Original checkout status remains on fix/aide-init-recovery-20261212 with the same 19 modified files and one untracked task record",
+        "Isolated worktree: /Users/skyelan/.codex/worktrees/dynamic-memory-budget/aide",
+        "Preview server session stopped"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "User authorized pushing the feature branch and fetching remote latest for integration inspection. Commit and push are next; no merge, release or deployment is authorized or planned.",
+      "evidence": [
+        "fix/dynamic-memory-budget-20261213 based on 165dea07a198e417d2c0a50dcf3c2008b463dd79",
+        "Remote branch did not exist at initial read-only check"
+      ]
+    }
+  },
+  "release_authorization": "User explicitly authorized testing, pushing the feature branch, fetching cloud latest, and reviewing whether remote changes conflict.",
+  "rollback": "Revert the scoped feature commit on the feature branch. The production Aide instance has not been rebuilt, restarted, or deployed.",
+  "handoff": "Pending: commit/push the feature branch, fetch origin/main, inspect changed commits/diff for overlap, then record remote CI (especially Go tests). Do not merge into main or release."
+}

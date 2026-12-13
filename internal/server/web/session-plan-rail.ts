@@ -41,7 +41,11 @@ interface Window {
 
   function buildEntries(session: any): PlanRailEntry[] {
     const plan = Array.isArray(session?.plan) ? session.plan : [];
-    return plan.filter((item: any) => item?.source === 'user').map((item: any, index: number) => ({
+    // Show explicit goals and every run's root execution plan in the
+    // conversation rail. Ordinary tasks must be visible without first opening
+    // the trajectory sheet or creating a parent goal by hand.
+    return plan.filter((item: any) => item?.source === 'user' ||
+      item?.source === 'aide' && !!item.runId && !item.parentId).map((item: any, index: number) => ({
       id: String(item.id || index), title: String(item.title || ''), detail: String(item.detail || ''),
       status: String(item.status || 'pending'), at: item.updated || item.created, item,
     }));

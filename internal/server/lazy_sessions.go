@@ -194,6 +194,9 @@ func recoverSessionAtStartup(s *Session) bool {
 			task.Error = "服务重启，任务已中断。可重新提交。"
 		}
 	}
+	if consolidateResumedRunPlans(s) {
+		changed = true
+	}
 	return changed
 }
 

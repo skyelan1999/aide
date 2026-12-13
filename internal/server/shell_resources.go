@@ -3,7 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
+	"os"
+	"runtime"
+	"runtime/debug"
+	"strconv"
+	"strings"
 
 	"aide/internal/execsandbox"
 )
@@ -47,4 +53,37 @@ func shellMemoryBudget(ctx context.Context) int {
 		return 768
 	}
 	return budget
+}
+
+// reclaimAppMemoryBeforeShell returns unused Go heap pages to the OS before a
+// potentially memory-heavy child starts. It does not alter the child budget or
+// any container resource limit; on non-cgroup hosts it is a no-op.
+func reclaimAppMemoryBeforeShell() {
+	currentBytes, currentErr := cgroupMemoryValue("/sys/fs/cgroup/memory.current")
+	limitBytes, limitErr := cgroupMemoryValue("/sys/fs/cgroup/memory.max")
+	if currentErr != nil || limitErr != nil || limitBytes == 0 || currentBytes < limitBytes*7/10 {
+		return
+	}
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	debug.FreeOSMemory()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	currentAfter, err := cgroupMemoryValue("/sys/fs/cgroup/memory.current")
+	if err != nil {
+		currentAfter = currentBytes
+	}
+	log.Printf("run_shell memory reclaim: cgroup=%d->%d heap_alloc=%d->%d heap_released=%d", currentBytes, currentAfter, before.HeapAlloc, after.HeapAlloc, after.HeapReleased)
+}
+
+func cgroupMemoryValue(path string) (uint64, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	value := strings.TrimSpace(string(b))
+	if value == "" || value == "max" {
+		return 0, fmt.Errorf("cgroup memory limit unavailable")
+	}
+	return strconv.ParseUint(value, 10, 64)
 }

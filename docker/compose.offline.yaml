@@ -12,8 +12,8 @@ services:
       # Password-protected LAN workbench: host relay opens only with explicit consent.
       - "127.0.0.1::45842"
     environment:
-      # Reserve memory for the bundled local Office child.
-      GOMEMLIMIT: 5200MiB
+      # Keep the Go heap conservative; the host controller dynamically adjusts the container cgroup.
+      GOMEMLIMIT: ${AIDE_GOMEMLIMIT:-768MiB}
       AIDE_LAN_ADDR: ":45842"
       AIDE_INSTALLATION_KIND: ${AIDE_INSTALLATION_KIND:-release}
       AIDE_MESSAGE_LAN_BRIDGE: /data/messages/lan-bridge
@@ -60,7 +60,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 256
-    mem_limit: 6g
+    # 启动器计算 host/engine 较小内存的 80% 上限；直接 compose 用 2g 保守默认。
+    mem_limit: ${AIDE_MEMORY_LIMIT:-2g}
     # 不另设容器 swap 上限；实际容量受 Docker VM 的 swap 限制。
     memswap_limit: -1
     cpus: 2

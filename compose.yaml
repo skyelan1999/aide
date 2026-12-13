@@ -94,8 +94,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 256
-    # 超过 6g 后允许使用宿主 Docker VM 的 swap；-1 不另设容器 swap 上限。
-    # 实际可换出容量仍由 Docker Desktop VM 的物理内存与 swap 决定。
-    mem_limit: 6g
+    # 启动器以 host/engine 较小内存的 80% 计算 AIDE_MEMORY_LIMIT；直接 compose 用 2g 保守默认。
+    # -1 不另设容器 swap 上限，实际可换出容量仍受 Docker VM 的资源配置限制。
+    mem_limit: ${AIDE_MEMORY_LIMIT:-2g}
     memswap_limit: -1
     cpus: 2
