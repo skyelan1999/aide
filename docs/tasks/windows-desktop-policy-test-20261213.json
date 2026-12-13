@@ -50,7 +50,8 @@
         "Official Terminal Docker X11 live test on skyelan1999/aide-pkg-terminal main commit 524413238986586d0ed5857b042afc3545411db5: PASS, 2/2 actual Xvfb/xauth/OpenSSH/xmessage windows (direct and TLS relay/copy).",
         "Main Aide CI run 49118156031 on 284dcb64e1dea5b99d3aea8aee250b364d63ea8a: success.",
         "Local Windows UI screenshot/interaction via Computer Use: NOT_RUN; GetCursorPos returned access denied.",
-        "Windows Desktop Check run 49117294121: success on amd64, arm64, and native-ui jobs; included isolated Win32 control/UIA/SAPI and WebView2 fixtures. This is CI synthetic coverage, not user-device acceptance."
+        "Windows Desktop Check run 49117294121: success on amd64, arm64, and native-ui jobs; included isolated Win32 control/UIA/SAPI and WebView2 fixtures. This is CI synthetic coverage, not user-device acceptance.",
+        "Aide CI run 49129814136 on branch head aa328693ca7d6ec3ab64b3f486609d39065e8fd9: go, quick and required gate all succeeded."
       ]
     },
     "documentation": {
@@ -86,8 +87,14 @@
     "base": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
     "source_commit": "5421c478077dc4751b1da33c2a5b07b1e477beb6",
     "diff_check": "pass",
-    "push_result": "PASS: origin/codex/windows-desktop-policy-test created; source and evidence commits were pushed. Aide CI run 49129695970 is in progress on the evidence commit.",
-    "initial_evidence_commit": "20608d252854c6e9545a45152e7982062fa84edd"
+    "push_result": "PASS: origin/codex/windows-desktop-policy-test tracks the local review branch. Source commit 5421c478 and task evidence commits 20608d25/aa328693 are pushed.",
+    "initial_evidence_commit": "20608d252854c6e9545a45152e7982062fa84edd",
+    "last_verified_head": "aa328693ca7d6ec3ab64b3f486609d39065e8fd9",
+    "ci_run": {
+      "id": 49129814136,
+      "conclusion": "success",
+      "head_sha": "aa328693ca7d6ec3ab64b3f486609d39065e8fd9"
+    }
   },
   "issue_results": [
     {
@@ -131,6 +138,36 @@
       "state": "open",
       "status": "partial",
       "evidence": "Synthetic SAPI lifecycle passed with microphone inactive; supported-device offline Chinese WebView2 recognition remains NOT_RUN."
+    }
+  ],
+  "github_issue_comment_ids": [
+    {
+      "issue": 1079,
+      "comment_id": 7675311548
+    },
+    {
+      "issue": 1044,
+      "comment_id": 7675311814
+    },
+    {
+      "issue": 932,
+      "comment_id": 7675312040
+    },
+    {
+      "issue": 925,
+      "comment_id": 7675312339
+    },
+    {
+      "issue": 924,
+      "comment_id": 7675312624
+    },
+    {
+      "issue": 922,
+      "comment_id": 7675312921
+    },
+    {
+      "issue": 918,
+      "comment_id": 7675313188
     }
   ]
 }
