@@ -3992,7 +3992,8 @@ function assistantScrollAnchor(host, scroller) {
     return message ? { node: message, offset: message.getBoundingClientRect().top - top } : null;
 }
 function renderSession() {
-    window.AideSessionSummaryRail?.clear();
+    if (!state.session || state.session.kind === 'assistant')
+        window.AideSessionSummaryRail?.clear();
     window.AideBackground?.syncStarlink?.();
     const isAssistantSess = state.session?.kind === 'assistant';
     if (!state.session || isAssistantSess)

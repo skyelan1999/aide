@@ -11,6 +11,8 @@
     let rail = null;
     let tooltip = null;
     let activeTooltipMarker = null;
+    let activeTooltipEntryId = null;
+    let activeTooltipSessionId = null;
     let activeIndex = -1;
     let measureFrame = 0;
     let resizeObserver = null;
@@ -103,11 +105,15 @@
         document.body.append(rail, tooltip);
         return true;
     }
-    function hideTooltip() {
+    function hideTooltip(marker) {
+        if (marker && activeTooltipMarker !== marker)
+            return;
         if (tooltip)
             tooltip.hidden = true;
         activeTooltipMarker?.removeAttribute('aria-describedby');
         activeTooltipMarker = null;
+        activeTooltipEntryId = null;
+        activeTooltipSessionId = null;
     }
     function showTooltip(entry, marker) {
         if (!tooltip)
@@ -138,6 +144,13 @@
         tooltip.hidden = false;
         marker.setAttribute('aria-describedby', tooltip.id);
         activeTooltipMarker = marker;
+        activeTooltipEntryId = entry.id;
+        activeTooltipSessionId = String(input?.session?.id || '');
+        placeTooltip(marker);
+    }
+    function placeTooltip(marker) {
+        if (!tooltip || tooltip.hidden)
+            return;
         const anchor = marker.getBoundingClientRect();
         const box = tooltip.getBoundingClientRect();
         const left = Math.max(12, Math.min(anchor.right + 14, window.innerWidth - box.width - 12));
@@ -191,6 +204,8 @@
             const ratio = Math.max(0, Math.min(1, entry.documentTop / total));
             marker.style.top = (4 + ratio * trackHeight) + 'px';
         });
+        if (activeTooltipMarker)
+            placeTooltip(activeTooltipMarker);
         updateActive();
     }
     function scheduleMeasure() {
@@ -216,6 +231,12 @@
             rail.hidden = true;
     }
     function render(next) {
+        const previousMarker = activeTooltipMarker;
+        const preserveTooltip = !!previousMarker &&
+            activeTooltipSessionId === String(next.session?.id || '') &&
+            (previousMarker === document.activeElement || previousMarker.matches(':hover'));
+        const previousEntryId = preserveTooltip ? activeTooltipEntryId : null;
+        const previousMode = preserveTooltip && previousMarker === document.activeElement ? 'focus' : 'hover';
         clear();
         if (!next.session || document.hidden)
             return;
@@ -235,9 +256,9 @@
             marker.dataset.summaryId = entry.id;
             marker.setAttribute('aria-label', entry.title + ' · ' + entry.body);
             marker.addEventListener('mouseenter', () => showTooltip(entry, marker));
-            marker.addEventListener('mouseleave', hideTooltip);
+            marker.addEventListener('mouseleave', () => hideTooltip(marker));
             marker.addEventListener('focus', () => showTooltip(entry, marker));
-            marker.addEventListener('blur', hideTooltip);
+            marker.addEventListener('blur', () => hideTooltip(marker));
             marker.addEventListener('click', () => {
                 const article = articles[entry.targetIndex];
                 if (!article || !input)
@@ -249,6 +270,16 @@
             return marker;
         });
         rail.append(fragment);
+        if (previousEntryId) {
+            const index = entries.findIndex(entry => entry.id === previousEntryId);
+            const marker = markers[index];
+            if (index >= 0 && marker) {
+                if (previousMode === 'focus')
+                    marker.focus({ preventScroll: true });
+                else
+                    showTooltip(entries[index], marker);
+            }
+        }
         scrollConversation = next.conversation;
         scrollConversation.addEventListener('scroll', updateActive, { passive: true });
         if (typeof ResizeObserver !== 'undefined') {
