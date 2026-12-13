@@ -72,6 +72,37 @@ class MemoryControllerTests(unittest.TestCase):
         self.assertIsNone(memory_controller.choose_limit(6 * memory_controller.GIB, 3 * memory_controller.GIB, 8 * memory_controller.GIB, 900))
         self.assertIsNone(memory_controller.choose_limit(2 * memory_controller.GIB, 1 * memory_controller.GIB, 8 * memory_controller.GIB, 900))
 
+    def test_resize_preserves_unlimited_swap(self) -> None:
+        class RecordingController(memory_controller.DockerMemoryController):
+            def __init__(self) -> None:
+                super().__init__(Path("."), "docker", Path("unused.log"))
+                self.commands: list[list[str]] = []
+
+            def container_id(self) -> str:
+                return "a" * 64
+
+            def snapshot(self, container_id: str) -> tuple[int, int, int, int]:
+                return 2 * memory_controller.GIB, int(1.6 * memory_controller.GIB), 6 * memory_controller.GIB, 2 * memory_controller.GIB
+
+            def command(self, args: list[str], timeout: int = 10) -> str:
+                self.commands.append(args)
+                return ""
+
+        controller = RecordingController()
+        controller.reconcile()
+
+        self.assertEqual(len(controller.commands), 1)
+        self.assertEqual(controller.commands[0][:2], ["update", "--memory"])
+        self.assertIn("--memory-swap", controller.commands[0])
+        self.assertEqual(controller.commands[0][controller.commands[0].index("--memory-swap") + 1], "-1")
+
+    def test_controller_process_match_accepts_space_in_install_path(self) -> None:
+        script = Path("/Users/example/Aide Workstation/scripts/memory-controller.py")
+        root = Path("/Users/example/Aide Workstation")
+        command = f"/usr/bin/python3 {script} run --root {root} --docker /usr/local/bin/docker"
+        self.assertTrue(memory_controller.process_command_matches(command, script, root))
+        self.assertFalse(memory_controller.process_command_matches(command, script, Path("/other/root")))
+
     def test_compose_keeps_swap_unlimited_and_does_not_mount_docker_socket(self) -> None:
         root = Path(__file__).resolve().parents[1]
         for name in ("compose.yaml", "docker/compose.offline.yaml"):

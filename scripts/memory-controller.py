@@ -171,7 +171,9 @@ class DockerMemoryController:
             return
         if target > ceiling or target <= usage:
             raise RuntimeError("computed memory target violates the hard ceiling or current use")
-        self.command(["update", "--memory", str(target), container_id], timeout=15)
+        # Docker requires memory-swap to be sent alongside memory when resizing
+        # a container whose existing swap limit is unlimited (-1).
+        self.command(["update", "--memory", str(target), "--memory-swap", "-1", container_id], timeout=15)
         self.log(f"container={container_id[:12]} usage={usage} limit={current}->{target} ceiling={ceiling} idle={int(idle)}s")
         if target < current:
             self.idle_since = None
@@ -220,9 +222,16 @@ def process_matches(pid: int, script: Path, root: Path) -> bool:
             result = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True,
                                     text=True, timeout=3, check=False)
             command = result.stdout.strip()
-        return str(script) in command and " memory-controller.py run " in f" {command} " and str(root) in command
+        return process_command_matches(command, script, root)
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def process_command_matches(command: str, script: Path, root: Path) -> bool:
+    """Match the controller's exact script/root pair, including paths with spaces."""
+    script_text = str(script)
+    root_text = str(root)
+    return script_text in command and f"{script_text} run --root {root_text}" in command
 
 
 def read_pid(path: Path) -> int | None:
