@@ -51,7 +51,7 @@
     },
     "verification": {
       "status": "in_progress",
-      "summary": "源代码与 native-launcher 导出已在 Windows 运行；启动器和完整 source 镜像构建通过，但 build.bat 默认 Compose 激活超时。用已授权的 D:\\git\\aide 作为 AIDE_LOCAL_ROOT 后，同一 source 镜像启动并健康。Windows UI 自动化在取光标时被系统拒绝，真实应用验收保持 NOT_RUN。",
+      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。实际 Aide 服务在限定到已授权仓库根目录后健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。",
       "evidence": [
         "python -X utf8 scripts/ci/windows_computer_bridge.py：PASS 锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN。",
         "python -X utf8 scripts/test_windows_desktop.py：3/3 PASS。",
@@ -67,7 +67,9 @@
         "python -X utf8 scripts/test_windows_bootstrap_cache.py：PASS；python -X utf8 scripts/test_windows_bat_entrypoints.py：PASS；之前记录的 Windows desktop/UIA/SAPI 与前端合同回归仍通过。",
         "Computer Use sky.list_apps 成功枚举 Chrome/Codex；窗口激活/状态采集返回 GetCursorPos access denied。真实前台应用截图与输入、DPI 视觉、麦克风、活动草稿捕获、独立 viewer 仍 NOT_RUN。",
         "Issue #1079：Codex Bridge 目录只有 8 个 GPT 模型，没有 DeepSeek Flash；已授权的一次 DeepSeek 真实请求未发送，Issue 保持开放。",
-        "content_fingerprint 为对 fingerprinted_files 按列表顺序计算 SHA256(path + NUL + file bytes + NUL)。"
+        "content_fingerprint 为对 fingerprinted_files 按列表顺序计算 SHA256(path + NUL + file bytes + NUL)。",
+        "Aide CI run 49157740626：quick、Go、gate 全部 success；PR #1118 以 squash 合并为 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f。",
+        "Issue #1117 已在 PR #1118 合并、导出和 bootstrap 验收通过后关闭；七个原有功能 Issues 仍开放，等待真实目标应用或模型验收。"
       ]
     },
     "documentation": {
@@ -86,16 +88,19 @@
     },
     "release": {
       "status": "in_progress",
-      "summary": "PR #1116 已 squash 合并到 main（704cca67b677230f8fdbcc8ba23b441d9c914247），两组 CI 通过。Dockerfile 导出修复 #1117 已在本地验证，等待提交、推送、PR CI 与合并。七个原有功能 Issue 均保留开放，因为仍有真实目标应用/模型验收未完成。",
+      "summary": "PR #1116 与 PR #1118 均已 squash 合并；PR #1118 的 Aide CI quick/Go/gate 全部通过。构建导出 Issue #1117 已验收关闭。原有七个功能 Issue 仍未满足各自的真实桌面/模型验收条件，因此本 task 保持 in_progress。",
       "evidence": [
         "基线构建在 Dockerfile 修改前已编译 14,333,440 字节 Windows launcher（SHA256 e2b008567a7af41c22e663d5e6aea60b85b5c76579a9bf78cb4947988df2ac08），但 OCI sending tarball 停滞并中断；Issue #1117 跟踪该问题，当前修复结果见后续证据。",
         "PR #1116: https://github.com/skyelan1999/aide/pull/1116；合并 SHA 704cca67b677230f8fdbcc8ba23b441d9c914247。",
         "Windows Desktop Check run 49152097032 与 Aide CI run 49152097160 全部通过。",
-        "Issue #1117 记录 Windows native-launcher 构建目标导出完整工具链的问题；Dockerfile 候选修复已由 build.bat 实际构建并提取启动器。"
+        "Issue #1117 记录 Windows native-launcher 构建目标导出完整工具链的问题；Dockerfile 候选修复已由 build.bat 实际构建并提取启动器。",
+        "PR #1118: https://github.com/skyelan1999/aide/pull/1118；squash merge SHA 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f。",
+        "Aide CI run 49157740626：quick、Go、gate 全部 success。",
+        "Issue #1117 已关闭（completed），评论交叉链接 PR #1118、启动器 SHA256、tarball 时间与 CI 结果。"
       ]
     }
   },
   "release_authorization": "用户明确要求将修复 push 并合并。",
   "rollback": "如合并后发现回归，revert 本任务 PR 的合并提交；保留既有 .aide-update-agent.lock/ 和其他工作树。",
-  "handoff": "PR #1116 已合并。当前分支有未提交 Dockerfile 导出修复；Issue #1117 已创建并开放。build.bat 成功编译启动器并生成完整 source 镜像，但默认 Compose 激活以 exit 124 结束；随后以 AIDE_LOCAL_ROOT=D:\\git\\aide 启动同一镜像成功，服务 https://localhost:8097/ 健康。当前容器的 /local 和 /workspace 仅指向 D:\\git\\aide，/context 指向 D:\\git\\Harness 且只读；数据仍保留在 .aide-data。Computer Use 的窗口状态采集返回 GetCursorPos access denied，真实桌面应用、DPI、麦克风、草稿捕获及 viewer 验收仍待交互权限。Issues #1079、#1044、#932、#925、#924、#922、#918 全部保持开放。保留初始未跟踪 .aide-update-agent.lock/。"
+  "handoff": "本地 main 已快进到 PR #1118 合并提交 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f；PR #1116/#1118 均已合并，构建导出 Issue #1117 已关闭。build.bat 成功编译启动器并生成完整 source 镜像，但默认 Compose 激活以 exit 124 结束；随后以 AIDE_LOCAL_ROOT=D:\\git\\aide 启动同一镜像成功，服务 https://localhost:8097/ 健康。当前容器的 /local 和 /workspace 指向 D:\\git\\aide，/context 指向 D:\\git\\Harness 且只读；数据仍保留在 .aide-data。Computer Use 的窗口状态采集返回 GetCursorPos access denied，真实桌面应用、DPI、麦克风、草稿捕获、独立 viewer 和 DeepSeek Flash 请求仍未验收。Issues #1079、#1044、#932、#925、#924、#922、#918 全部保持开放。保留初始未跟踪 .aide-update-agent.lock/。"
 }
