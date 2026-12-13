@@ -1,0 +1,134 @@
+{
+  "id": "windows-desktop-policy-test-20261213",
+  "request": "Repair the Windows desktop policy test fixture that crashes under this host MinGW runtime because of std::iostream; validate the fix and record the issue-queue test evidence.",
+  "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
+  "initial_status": "M scripts/windows_desktop_policy.cpp\n?? .aide-update-agent.lock/",
+  "acceptance": [
+    "The production desktop policy assertions remain unchanged and the existing Windows desktop test passes with the installed MinGW C++ toolchain.",
+    "The task record distinguishes product behavior from a host compiler runtime failure and records the exact verification outcomes.",
+    "Push the test-harness repair on a separate codex branch; do not release or deploy."
+  ],
+  "scope": [
+    "scripts/windows_desktop_policy.cpp",
+    "docs/tasks/windows-desktop-policy-test-20261213.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "The existing test compiled but its executable failed in MinGW std::iostream output; isolated hello-world reproduced the same Windows access violation. Replacing only test output is within the original issue/build verification task.",
+      "evidence": [
+        "Initial python -X utf8 scripts/test_windows_desktop.py: test_real_production_policy exited 3221225477 (0xC0000005).",
+        "A minimal MinGW std::cerr program reproduced 0xC0000005; an equivalent std::puts program exited 0."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Keep all policy and gesture assertions intact; use C stdio for the two informational PASS lines so the portable test does not invoke the broken host iostream runtime.",
+      "evidence": [
+        "scripts/windows_desktop_policy.cpp; no production header or runtime behavior changed."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Replaced <iostream>/std::cout with <cstdio>/std::puts in the existing policy fixture.",
+      "evidence": [
+        "scripts/windows_desktop_policy.cpp"
+      ]
+    },
+    "verification": {
+      "status": "partial",
+      "summary": "The targeted test now passes locally. The wider Windows UIA/SAPI synthetic checks pass; real Windows foreground interaction and visual acceptance remain unavailable in this session. Docker Terminal X11 direct and TLS-relay rendering pass in the official isolated harness.",
+      "evidence": [
+        "python -X utf8 scripts/test_windows_desktop.py: PASS, 3/3 on Windows MinGW 13.2.0 after the change.",
+        "python -X utf8 scripts/test_windows_bootstrap_cache.py: PASS.",
+        "python -X utf8 scripts/test_windows_launcher_compile.py: PASS; native compile/self-test and BAT/CMD entrypoint fixtures completed.",
+        "python -X utf8 scripts/ci/windows_computer_bridge.py: NOT_RUN for interactive cursor/input checks; reported no interactive Windows desktop.",
+        "python -X utf8 scripts/test_windows_computer_uia.py: PASS; synthetic editable/button metadata, password values excluded.",
+        "python -X utf8 scripts/test_windows_speech_bridge.py: PASS; SAPI lifecycle; microphone remained inactive.",
+        "node --test scripts/plugin-workbench.test.cjs scripts/plugin-workbench-tabs.test.cjs scripts/plugin-workbench-client.test.cjs scripts/desktop-capture.test.cjs: PASS, 52/52.",
+        "Docker Go regression: go test -mod=vendor ./internal/server -run Test(EmptyLength|FlashHigh) -count=1: PASS.",
+        "Official Terminal Docker X11 live test on skyelan1999/aide-pkg-terminal main commit 524413238986586d0ed5857b042afc3545411db5: PASS, 2/2 actual Xvfb/xauth/OpenSSH/xmessage windows (direct and TLS relay/copy).",
+        "Main Aide CI run 49118156031 on 284dcb64e1dea5b99d3aea8aee250b364d63ea8a: success.",
+        "Local Windows UI screenshot/interaction via Computer Use: NOT_RUN; GetCursorPos returned access denied.",
+        "Windows Desktop Check run 49117294121: success on amd64, arm64, and native-ui jobs; included isolated Win32 control/UIA/SAPI and WebView2 fixtures. This is CI synthetic coverage, not user-device acceptance."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Recorded the change rationale, host-specific failure, test results, issue queue dispositions, and limitations in the task file.",
+      "evidence": [
+        "docs/tasks/windows-desktop-policy-test-20261213.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Removed the disposable SSH/X11 container, image, Xvfb process and generated test keys. Preserved the pre-existing .aide-update-agent.lock directory.",
+      "evidence": [
+        "docker ps -a --filter label=codex.task=issue1044-x11-official returned no retained container."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No release, merge, or production deployment. Source will be pushed on a review branch as explicitly requested.",
+      "evidence": [
+        "No release command was run."
+      ]
+    }
+  },
+  "release_authorization": "The user authorized fixing failing checks and pushing the resulting code. This is a test-fixture-only change; no paid inference or release is authorized by this subtask.",
+  "rollback": "Revert the test-only commit; it does not affect product runtime behavior.",
+  "handoff": "The Windows desktop policy test passes after replacing MinGW-crashing C++ iostream output with puts. All seven Aide issues remain open because at least one issue-specific real acceptance criterion is still unverified: DeepSeek live request (#1079); Windows independent WebView2 window (#1044); interactive desktop parity (#932); multi-DPI screenshots (#925); real target-app UIA (#924); capture into an active Aide draft (#922); microphone and offline Chinese recognition (#918). Codex Bridge is installed and its GPT model catalog is reachable, but no inference request was sent.",
+  "parent_task": "issue-check-build-cleanup-20261213",
+  "source_sha256": "f3eb443ace5e859c4afd44722b956f0e7a501005223425aa82c59109008bc7b9",
+  "git": {
+    "branch": "codex/windows-desktop-policy-test",
+    "base": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
+    "source_commit": "5421c478077dc4751b1da33c2a5b07b1e477beb6",
+    "diff_check": "pass",
+    "push_result": "pending: source and task evidence will be pushed on codex/windows-desktop-policy-test."
+  },
+  "issue_results": [
+    {
+      "number": 1079,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Docker fixture regression passed; Codex Bridge exposes GPT models only. No DeepSeek Flash key/model was available and no inference request was sent."
+    },
+    {
+      "number": 1044,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Official Terminal Docker live X11 direct and TLS-relay/copy window checks passed 2/2 on commit 5244132. Windows WebView2 independent-window handoff remains NOT_RUN."
+    },
+    {
+      "number": 932,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Local Windows computer bridge interactive check was NOT_RUN because no interactive desktop was available. Historical Windows Desktop Check native-ui fixture job passed; local user-foreground interaction remains NOT_RUN."
+    },
+    {
+      "number": 925,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Portable desktop policy and build tests pass; screenshot review at DPI/theme/window/tab combinations remains NOT_RUN. Windows Desktop Check native-ui CI passed; requested multi-DPI screenshot review remains NOT_RUN."
+    },
+    {
+      "number": 924,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Synthetic Windows UIA test passed; real target-application workflow remains NOT_RUN."
+    },
+    {
+      "number": 922,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Capture/workbench contracts passed 52/52; actual foreground PNG/context delivery into the active Aide draft remains NOT_RUN."
+    },
+    {
+      "number": 918,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Synthetic SAPI lifecycle passed with microphone inactive; supported-device offline Chinese WebView2 recognition remains NOT_RUN."
+    }
+  ]
+}
