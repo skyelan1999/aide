@@ -86,10 +86,12 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "The code commit before the latest upstream chart update passed both jobs in Aide CI. After merging the newly fetched origin/main at 1f22471b, local web build/typecheck, task/composer UI, i18n, documentation, controller, launcher, offline-bundle and Compose checks all pass; the newest integrated tip will be pushed for final CI.",
+      "status": "pass",
+      "summary": "All focused local checks pass after merging the latest fetched origin/main. Aide CI run 49064607809 on the integrated tip 08fafa43 passed both Go compile/regressions and the repository quick gate.",
       "evidence": [
-        "Aide CI run 49064038076 on code commit b54d9545 — Go job and quick gate both PASS",
+        "Aide CI run 49064607809 — overall success: https://github.com/skyelan1999/aide/actions/runs/49064607809",
+        "Aide CI Go job — PASS: compile every package and run basic critical regressions",
+        "Aide CI quick job — PASS: repository quick gate and CI contracts",
         "npm run build:web — PASS after merging origin/main 1f22471b",
         "npm run typecheck — PASS",
         "node scripts/session-plan.test.cjs — PASS",
@@ -128,15 +130,15 @@
       ]
     },
     "release": {
-      "status": "in_progress",
-      "summary": "The feature branch was pushed and upstream main at 0528b08f was integrated and tested. During verification, main advanced again to 1f22471b; that latest commit was fetched and merged locally without conflicts and the focused suite passes. Push the newest integration and check its CI. No PR merge, release or production deployment is authorized or planned.",
+      "status": "pass",
+      "summary": "The shared feature branch was pushed and updated with the latest fetched origin/main at 1f22471b. The integrated code passed local focused checks and both jobs in Aide CI. No PR merge, release or production deployment was performed.",
       "evidence": [
         "Feature branch: fix/dynamic-memory-budget-20261213",
-        "Initial feature commit: 133cc9b164972c869cd0b70c1df3c68e7836e632",
-        "Previously integrated origin/main: 0528b08f2ce21e292d2d7ecf4a86272a8a7d4495",
-        "Latest fetched origin/main: 1f22471b1d411d9fed3a76fa77a8c922c0f44fd2 (Polish TTFT and TPOT charts)",
-        "git merge-tree --write-tree HEAD origin/main — exit 0, no conflicts",
-        "Latest remote main auto-merged app.ts/app.js, locales/en.ts/en.js, settings-schema.json and style.css"
+        "Integrated code tip: 08fafa435e8d4a8d1397a2aec318c68d681704df",
+        "Latest integrated origin/main: 1f22471b1d411d9fed3a76fa77a8c922c0f44fd2",
+        "Aide CI run 49064607809 — success",
+        "Remote/local feature ref matched at the integrated tip before task-record closure",
+        "Production Aide instance was not rebuilt, restarted or deployed"
       ]
     }
   },
