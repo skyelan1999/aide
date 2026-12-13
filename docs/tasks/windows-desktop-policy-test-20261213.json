@@ -69,8 +69,9 @@
     },
     "release": {
       "status": "not_run",
-      "summary": "No release, merge, or production deployment. Source will be pushed on a review branch as explicitly requested.",
+      "summary": "The review branch was pushed. No pull request, merge, release, or production deployment was performed.",
       "evidence": [
+        "origin/codex/windows-desktop-policy-test tracks local codex/windows-desktop-policy-test.",
         "No release command was run."
       ]
     }
@@ -85,7 +86,8 @@
     "base": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
     "source_commit": "5421c478077dc4751b1da33c2a5b07b1e477beb6",
     "diff_check": "pass",
-    "push_result": "pending: source and task evidence will be pushed on codex/windows-desktop-policy-test."
+    "push_result": "PASS: origin/codex/windows-desktop-policy-test created; source and evidence commits were pushed. Aide CI run 49129695970 is in progress on the evidence commit.",
+    "initial_evidence_commit": "20608d252854c6e9545a45152e7982062fa84edd"
   },
   "issue_results": [
     {
