@@ -336,6 +336,9 @@ type Session struct {
 	Feedback               []FeedbackItem         `json:"feedback,omitempty"`            // 原生结构化反馈；仅本地保存，可汇总
 	PlanClosed             []string               `json:"planClosed,omitempty"`          // 已关闭的 aide 步骤键（runId:step），不删除记录
 	ApprovalMode           string                 `json:"approvalMode,omitempty"`        // 仅当前会话：assisted_auto / full_auto / assisted_reject / reject_all
+
+	// Keep the trial boundary after unbinding and server restarts.
+	TerminalBenchBridgeRequired bool `json:"terminalBenchBridgeRequired,omitempty"`
 }
 
 // sessionHistoryView adds pagination metadata to the regular Session JSON shape.

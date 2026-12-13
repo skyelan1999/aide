@@ -100,6 +100,7 @@ type App struct {
 	capabilityChecks          map[string]CapabilityCheck
 	capabilityChecking        bool
 	sessions                  map[string]*Session
+	benchBridges              map[string]terminalBenchBridge // protected by mu, never persisted
 	reminders                 []Reminder
 	messageMu                 sync.Mutex
 	messageMutations          messageMutationGate

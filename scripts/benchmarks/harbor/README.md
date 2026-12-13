@@ -1,0 +1,47 @@
+# 在 Harbor 中测试 AIDE 会话
+
+本适配器以 AIDE 普通对话为被测对象。Harbor 管理任务容器和评分，AIDE 选择已配置的 `gpt-6.1-terra`，按会话执行辅助审批。每个 trial 使用独立会话和单次 run。AIDE 任务完成仅表示对话结束，成绩以 Harbor 验证器为准。
+
+## 环境和准备
+
+在仓库根目录执行以下命令。需要 Python 3.12、Harbor 0.28.0、本机 Docker，以及 Go 1.26 或已缓存的 `golang:1.26` 镜像。这里的主机环境为 macOS 与 Docker Desktop。任务侧支持 Linux arm64 和 amd64，要求可执行的临时目录、`sha256sum`、`openat2` 和 `renameat2`。
+
+```sh
+bash scripts/benchmarks/harbor/build_helpers.sh
+AIDE_TERMINAL_BENCH=1 ./build.command
+```
+
+桥接默认关闭。启动包含该开关的服务后，适配器仅使用本地 HTTPS 接口和本机数据目录内的 TLS 证书。默认地址为 `https://127.0.0.1:8097`，数据目录为 `.aide-data/storage/data`。可通过 `AIDE_API_URL` 和 `AIDE_DATA_DIR` 指定该实例。不要把令牌、密码、私钥或运行结果写入 Git。
+
+## 离线验证
+
+以下命令对接模拟模型与临时无网络容器，不启动正式跑分。Python 命令在已安装 Harbor 的虚拟环境内运行。
+
+```sh
+go test -mod=vendor -run '^TestBench' ./internal/server
+AIDE_OFFLINE_DOCKER=1 python3 scripts/benchmarks/harbor/test_bridge.py -v
+```
+
+Linux 上也可执行 `go test -mod=vendor ./scripts/benchmarks/harbor/filebridge` 检查文件操作。
+
+## 使用
+
+在本地 Harbor 作业配置里选用以下代理，并指定自己的数据集与输出目录。将不同轮次分开保存。通过 `python3 scripts/benchmarks/harbor/harbor_local_runner.py run --config <本地配置文件>` 启动。操作者在本机交互输入会话授权密码。适配器在当前进程内复用该输入，为每个新会话单独申请授权。
+
+```json
+{
+  "n_concurrent_trials": 1,
+  "agents": [
+    {
+      "name": "aide-terminal-bench",
+      "import_path": "aide_terminal_bench:TerminalBenchAideAgent",
+      "skip_model_parsing": true
+    }
+  ]
+}
+```
+
+- 仅在信任本机 Harbor 进程且核对了任务镜像、挂载和网络策略后运行。桥接按会话和 run 校验请求。容器命令使用 Harbor 的执行用户与网络、挂载权限，文件工具的路径限制仅适用于对应的文件操作。
+- `read_file` 和 `write_file` 处理 `/app`、`/output` 下最多 32 KiB 的普通 UTF-8 文件。已有文件先读取，写入需独立审核、版本校验和回读。拒绝链接、隐藏路径、跨挂载点和未创建的父目录。后续执行命令单独审批。
+- `view_image` 可发送不超过 4 MiB 的 PNG 或 JPEG，模型端需要支持图片输入。`run_shell` 对长输出和疑似二进制内容做限制。
+- 退出时释放本机桥接。已绑定的历史会话禁止再次启动、重试或续接。服务重启后仍保留隔离标记。关停实验后，去掉 `AIDE_TERMINAL_BENCH` 开关并重新创建服务即可关闭新绑定。

@@ -104,7 +104,7 @@ func (c *semanticSearchBatchCache) search(a *App, query string, wsRoot *os.Root)
 // 模式和参数校验都集中在 toolExecutionProfiles（tool_execution_profile.go）。
 // 本函数只负责批次级条件（长度、整批上限、环境标记）和逐调用校验。
 func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
-	if task == nil || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls {
+	if task == nil || task.TerminalBenchBridgeRequired || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls {
 		return false
 	}
 	mode := task.WorkspaceMode
@@ -195,6 +195,9 @@ type AgentRoot struct {
 }
 
 type Task struct {
+	TerminalBenchBridgeRequired bool              `json:"terminalBenchBridgeRequired,omitempty"`
+	benchVersions               map[string]string // run-specific, never copied into a later trial
+
 	Spec                *TaskSpec                     `json:"spec,omitempty"`
 	TurnFileSnapshots   []TurnFileSnapshot            `json:"turnFileSnapshots,omitempty"`
 	UndoneAt            string                        `json:"undoneAt,omitempty"`
@@ -513,6 +516,16 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errors.New("会话不存在"))
 		return
 	}
+	if s.TerminalBenchBridgeRequired {
+		if _, ok := a.benchBridges[s.ID]; !ok || !benchClientAllowed(r) || s.ApprovalMode != sessionApprovalAssistedAuto || len(s.Runs) != 0 || in.Mode != "chat" || len(in.Attachments) > 0 {
+			fail(w, 409, errors.New("需要有效的独立 Harbor 辅助通过会话，每个 trial 只允许一个对话任务"))
+			return
+		}
+		// Terminal-Bench commands target the Harbor trial container, so local
+		// project instructions and shell permission rules do not apply to it.
+		instructionSections, instructionErr, permissionRules, permissionErr = nil, nil, nil, nil
+		instructionContext = ""
+	}
 	_, mcpAssistant := r.Context().Value(assistantDispatchKey{}).(string)
 	if a.rejectMCPDraftStartLocked(w, s, in.MCPDraftReviewed, mcpAssistant) {
 		return
@@ -723,6 +736,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		{Step: "执行用户要求的工作", Status: "pending"},
 		{Step: "检查结果并汇报", Status: "pending"},
 	}}
+	task.TerminalBenchBridgeRequired = s.TerminalBenchBridgeRequired
 	task.AgentTools = append([]string(nil), in.AllowedTools...)
 	task.AgentToolsSet = len(in.AllowedTools) > 0
 	task.TokenBudget = in.MaxTokens
@@ -777,6 +791,10 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	if harnessErr != nil {
 		fail(w, 400, harnessErr)
 		return
+	}
+	if task.TerminalBenchBridgeRequired {
+		// Host-project hooks and skill instructions cannot be run inside a trial.
+		harness.Hooks, harness.Skills, harness.Agents = nil, nil, nil
 	}
 	task.HarnessConfig = &harness
 	task.Spec = freezeTaskSpec(task)
@@ -1522,6 +1540,10 @@ func (a *App) retryTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errors.New("会话不存在"))
 		return
 	}
+	if s.TerminalBenchBridgeRequired {
+		fail(w, http.StatusConflict, errors.New("Harbor 测试会话只能执行一次，请从新的 trial 启动"))
+		return
+	}
 	var orig *Task
 	for _, t := range s.Runs {
 		if t.ID == r.PathValue("run") {
@@ -1751,6 +1773,10 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 	s := a.sessionLocked(r.PathValue("id"))
 	if s == nil || s.Deleted {
 		fail(w, 404, errors.New("会话不存在"))
+		return
+	}
+	if s.TerminalBenchBridgeRequired {
+		fail(w, http.StatusConflict, errors.New("Harbor 测试会话只能执行一次，请从新的 trial 启动"))
 		return
 	}
 	var orig *Task
@@ -3014,6 +3040,8 @@ func (a *App) spawnSubagentWithMode(parentTask *Task, subPrompt, profileID strin
 		ParentID: parentID,
 		Messages: []Message{},
 		Runs:     []*Task{},
+
+		TerminalBenchBridgeRequired: parentTask.TerminalBenchBridgeRequired,
 	}
 	a.assignSessionNumber(subSess) // #30：子会话同样分配递增编号
 	a.sessions[subID] = subSess
@@ -3044,6 +3072,8 @@ func (a *App) spawnSubagentWithMode(parentTask *Task, subPrompt, profileID strin
 		AgentDepth:      parentTask.AgentDepth + 1,
 		AgentTools:      append([]string(nil), parentTask.AgentTools...),
 		AgentToolsSet:   parentTask.AgentToolsSet,
+
+		TerminalBenchBridgeRequired: parentTask.TerminalBenchBridgeRequired,
 		// #45：打上父子会话身份，使子会话内部工具调用可归属到本子 Agent
 		WorktreeID:      parentTask.WorktreeID,
 		ParentTaskID:    parentTask.ID,

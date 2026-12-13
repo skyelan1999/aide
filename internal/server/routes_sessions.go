@@ -49,6 +49,8 @@ func (a *App) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{id}/plan/export", a.exportPlan)
 	mux.HandleFunc("POST /api/sessions/{id}/plan/import", a.importPlan)
 	mux.HandleFunc("PUT /api/sessions/{id}/approval-mode", a.setSessionApprovalMode)
+	mux.HandleFunc("PUT /api/sessions/{id}/terminal-bench-bridge", a.putTerminalBenchBridge)
+	mux.HandleFunc("DELETE /api/sessions/{id}/terminal-bench-bridge", a.deleteTerminalBenchBridge)
 	mux.HandleFunc("POST /api/sessions/{id}/runs/{run}/answer", a.answerTask)
 	mux.HandleFunc("PUT /api/sessions/{id}/runs/{run}/approval-mode", a.setApprovalMode)
 	mux.HandleFunc("GET /api/reminders", a.listRemindersHandler)

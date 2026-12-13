@@ -45,6 +45,11 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		}
 	}
 	a.mu.Lock()
+	// A missing per-run marker must never route a trial to the host.
+	if a.unmarkedTrialLocked(task) {
+		a.mu.Unlock()
+		return failure("Harbor 任务隔离标记缺失，未执行工具")
+	}
 	mode := task.WorkspaceMode
 	if mode == "" {
 		mode = a.workspaceMode()
@@ -81,6 +86,9 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		delete(args, approvalPurposeField)
 	}
 	ctx = context.WithValue(ctx, approvalPurposeKey{}, purpose)
+	if task.TerminalBenchBridgeRequired && (args["source"] != nil || args["binding"] != nil || taskToolDenied(task, call.Function.Name)) {
+		return failure("Harbor 专用会话禁止本地工具与外部文件绑定")
+	}
 	bound, err := a.pwBindingAccess(task, call.Function.Name, args)
 	if err != nil {
 		return failure(err.Error())
@@ -129,6 +137,21 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	if !allowed {
 		recordToolResultFailureCode(ctx, call, permissionMessage, "PERMISSION_DENIED", "none")
 		return failure(permissionMessage)
+	}
+	if task.TerminalBenchBridgeRequired {
+		a.mu.Lock()
+		repeated := benchRetryWithoutEvidence(task, call.Function.Name, args)
+		a.mu.Unlock()
+		if repeated {
+			return failure("Harbor 已拒绝相同操作，未再次送审。先取得缺失的只读证据或修正提案，若无法补足请报告阻碍。")
+		}
+	}
+	if task.TerminalBenchBridgeRequired && call.Function.Name != "run_shell" {
+		result, err := a.terminalBenchFile(ctx, task, call.Function.Name, args)
+		if err != nil {
+			return failure(err.Error())
+		}
+		return result
 	}
 	if call.Function.Name == "manage_plugins" || call.Function.Name == "manage_references" {
 		return a.executeManagementTool(ctx, call, task, "")

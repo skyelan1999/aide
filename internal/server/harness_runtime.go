@@ -15,6 +15,9 @@ func taskHarnessConfig(task *Task) HarnessConfig {
 	return defaultHarnessConfig()
 }
 func taskToolDenied(task *Task, name string) bool {
+	if task != nil && task.TerminalBenchBridgeRequired && name != "run_shell" && name != "read_file" && name != "write_file" && name != "view_image" {
+		return true
+	}
 	for _, tool := range taskHarnessConfig(task).DenyTools {
 		if tool == name {
 			return true
@@ -43,7 +46,45 @@ func filterTaskTools(task *Task, tools []any) []any {
 		}
 		name, _ := fn["name"].(string)
 		if !taskToolDenied(task, name) {
-			filtered = append(filtered, tool)
+			if task != nil && task.TerminalBenchBridgeRequired {
+				toolCopy := make(map[string]any, len(m))
+				for key, value := range m {
+					toolCopy[key] = value
+				}
+				functionCopy := make(map[string]any, len(fn))
+				for key, value := range fn {
+					functionCopy[key] = value
+				}
+				props := map[string]any{"path": map[string]any{"type": "string", "description": "Canonical task file under /app or /output. Relative paths start in /app."}}
+				required := []string{"path"}
+				switch name {
+				case "view_image":
+					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app or /output (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
+				case "read_file":
+					functionCopy["description"] = "Read UTF-8 text and bind its version in this Harbor trial only. Up to 32 KiB. Required before editing an existing file."
+				case "write_file":
+					functionCopy["description"] = "Propose complete UTF-8 text (up to 32 KiB) for one file in this Harbor trial. Independent review, version check and readback apply immediately. A refusal leaves the file unchanged. Execution requires separate approval."
+					props["content"] = map[string]any{"type": "string"}
+					required = append(required, "content")
+				case "run_shell":
+					functionCopy["description"] = "Run one command in this Harbor trial. Changes and network remain subject to approval. For text edits use read_file and write_file. Stop on bridge loss. Keep output small."
+					required = []string{"command"}
+					props = map[string]any{"command": map[string]any{"type": "string"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": maxShellCommandTimeoutSec}}
+				}
+				if schema, ok := fn["parameters"].(map[string]any); ok {
+					if original, ok := schema["properties"].(map[string]any); ok && original[approvalPurposeField] != nil {
+						props[approvalPurposeField] = original[approvalPurposeField]
+					}
+				}
+				functionCopy["parameters"] = map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+				if name == "view_image" {
+					functionCopy["parameters"] = fn["parameters"]
+				}
+				toolCopy["function"] = functionCopy
+				filtered = append(filtered, toolCopy)
+			} else {
+				filtered = append(filtered, tool)
+			}
 		}
 	}
 	return filtered
@@ -126,6 +167,10 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	if a.toolDenied("run_shell") || taskToolDenied(task, "run_shell") {
 		return "工具 run_shell 已禁用", false
 	}
+	benchBridge, terminalBench := a.terminalBenchBridgeForTask(task)
+	if terminalBench && (benchBridge.URL == "" || benchBridge.Token == "" || benchBridge.SessionID == "") {
+		return "本次 Terminal-Bench 会话的 Harbor trial 桥接未激活；命令未运行。", false
+	}
 	a.mu.Lock()
 	if err := a.taskSSHBindingLocked(task); err != nil {
 		a.mu.Unlock()
@@ -137,6 +182,13 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	cwd := task.AgentRoot.ContainerAbs
 	if cwd == "" {
 		cwd = a.containerAbs
+	}
+	if terminalBench {
+		// Harbor's per-trial Docker environment is the command sandbox. Preserve
+		// AIDE's approval, protected-zone, permission-rule and audit checks while
+		// applying the trial's declared network and mount boundaries.
+		workspaceMode, remote = "terminal-bench-container", false
+		cwd = "Harbor Terminal-Bench isolated task container"
 	}
 	a.mu.Unlock()
 	if err := shellSandboxPolicy(mode, pythonDependencyPolicyCommand(ctx, command), remote, false); err != nil {
@@ -150,7 +202,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		return fmt.Sprintf("声明式权限规则 %s（%s）拒绝了 run_shell；命令没有运行。", declarativeRule.ID, declarativeRule.Source), false
 	}
 	pinned, _ := ctx.Value(pinnedPythonRuntimeKey{}).(bool)
-	if pinned && (!strings.HasPrefix(command, "python3 -I -B ") || remote || mode == "danger-full-access") {
+	if pinned && (terminalBench || !strings.HasPrefix(command, "python3 -I -B ") || remote || mode == "danger-full-access") {
 		return "pinned Python requires a direct python3 -I -B script invocation in a restricted local sandbox", false
 	}
 	tier, tierReason := shellApprovalTier(command)
@@ -163,14 +215,14 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		}
 	}
 	remembered := false
-	if !pinned && !provenReadOnly && task.FileAppliedFrom == "" {
+	if !terminalBench && !pinned && !provenReadOnly && task.FileAppliedFrom == "" {
 		var err error
 		remembered, err = a.approveRememberedShell(task, command, approvalPurposeFromContext(ctx))
 		if err != nil {
 			return "审批记录保存失败，命令未运行: " + err.Error(), false
 		}
 	}
-	if !pinned && !remembered && declarativeRule.Decision == "allow" {
+	if !terminalBench && !pinned && !remembered && declarativeRule.Decision == "allow" {
 		var err error
 		remembered, err = a.approveDeclarativeShell(task, declarativeRule, command, approvalPurposeFromContext(ctx))
 		if err != nil {
@@ -178,9 +230,13 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		}
 	}
 	if pinned || !provenReadOnly && !remembered {
-		a.mu.Lock()
-		script, checkedCommand := a.followupScriptLocked(task, command)
-		a.mu.Unlock()
+		var script *reviewedPythonScript
+		checkedCommand := command
+		if !terminalBench {
+			a.mu.Lock()
+			script, checkedCommand = a.followupScriptLocked(task, command)
+			a.mu.Unlock()
+		}
 		if pinned {
 			if script == nil || !script.IsolatedImports {
 				return "pinned Python requires an unchanged, previously applied entry in this assisted-auto session", false
@@ -196,7 +252,23 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		if script != nil {
 			reviewCtx = context.WithValue(ctx, reviewedPythonContextKey{}, script)
 		}
-		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "approvalTier": tier.String(), "approvalTierReason": tierReason, "executionIntent": shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)}
+		intent := shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)
+		if terminalBench {
+			intent.SandboxMode = "Harbor per-trial Docker container"
+			intent.WorkspaceMode = "terminal-bench-container"
+			intent.ContainerIsolationNote = "This command is forwarded only to the current official Harbor task container through an authenticated localhost bridge; AIDE exposes no host Docker socket."
+			intent.WorkingDirectory = "Harbor task container default working directory"
+			intent.TargetScopeWarning = "Review the full command and its arguments. Its target is confined to the current Harbor task container."
+		}
+		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "approvalTier": tier.String(), "approvalTierReason": tierReason, "executionIntent": intent}
+		if purpose := approvalPurposeFromContext(ctx); purpose != nil {
+			question["approvalPurpose"] = purpose
+		}
+		if terminalBench {
+			question["timeoutSec"] = a.benchTimeout(ctx)
+		} else if timeout > 0 {
+			question["timeoutSec"] = int((timeout + time.Second - 1) / time.Second)
+		}
 		if dependency, ok := ctx.Value(pythonDependencyApprovalKey{}).(*pythonDependencyApproval); ok && dependency != nil {
 			question["question"] = "install_python_dependencies 已在参数校验后生成以下内部命令；这不是模型直接调用 run_shell。请审查原始命令及依赖参数后决定是否继续：\n\n" + command
 			question["tool"] = "install_python_dependencies"
@@ -220,8 +292,10 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		switch answer {
 		case "确认":
 			if script != nil {
-				if reason, bad := shellPathGuard(command, cwd); bad {
-					return reason, false
+				if !terminalBench {
+					if reason, bad := shellPathGuard(command, cwd); bad {
+						return reason, false
+					}
 				}
 				originalCommand := command
 				command = checkedCommand
@@ -234,6 +308,9 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 			return exportScriptDenied, false
 		default:
 			if strings.HasPrefix(answer, assistedShellDenied) {
+				if terminalBench {
+					answer += "。不要重复被拒的命令。任务需要文本编辑时，请先 read_file 再用 write_file 提交完整提案供独立复核。其他操作必须补足证据，无法继续就说明原因。"
+				}
 				return answer, false
 			}
 			return "用户未批准执行该命令；命令没有运行。", false
@@ -244,7 +321,14 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	out, code, err := a.execShellCommand(ctx, task, command)
+	var out string
+	var code int
+	var err error
+	if terminalBench {
+		out, code, err = a.executeTerminalBenchCommand(ctx, task, benchBridge, command)
+	} else {
+		out, code, err = a.execShellCommand(ctx, task, command)
+	}
 	if err != nil || code != 0 {
 		fb := analyzeShellFailure(command, out, code, err)
 		if strings.TrimSpace(out) != "" {
