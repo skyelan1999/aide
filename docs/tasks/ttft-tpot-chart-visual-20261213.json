@@ -11,7 +11,7 @@
     "桌面 AIDE 中实际查看 TTFT 与 TPOT 两页，并完成前端源码检查和 CI。"
   ],
   "scope": [
-    "仅修改设置页面 schema、延迟图表渲染、相关样式、生成的前端 JS 和本任务记录。",
+    "仅修改设置页面 schema、延迟图表渲染、相关样式、英文文案、生成的前端 JS 和本任务记录。",
     "保留现有 token-stats API、模型分组和估算标记语义，不改本地统计数据。",
     "保留工作区原有 docs/INDEX.md、动态性能报告及其他任务记录的未提交改动，不暂存或推送。",
     "用户授权本项提交、推送、通过 CI 后合并；不发 Release、不创建 Issue。"
@@ -39,15 +39,17 @@
       "summary": "TTFT/TPOT 页签已简化为缩写；两页共用按所选日期范围定位、规整动态纵轴刻度的曲线图，并用模型标签替代原生多选框和服务 URL 图例。",
       "evidence": [
         "internal/server/web/app.ts 与生成的 app.js 实现动态刻度、完整区间定位、点位中位数和模型 chip；settings-schema.json 将页签名称收为 TTFT/TPOT。",
-        "internal/server/web/style.css 为筛选、图例和图表增加紧凑层次、响应式布局与可见焦点状态。"
+        "internal/server/web/style.css 为筛选、图例和图表增加紧凑层次、响应式布局与可见焦点状态。",
+        "为无模型记录空状态补充 locales/en.ts 英文目录项，并重新生成 locales/en.js。"
       ]
     },
     "verification": {
       "status": "in_progress",
-      "summary": "桌面构建与前端 TypeScript 构建通过，已在 AIDE 设置中实际查看 TTFT 和 TPOT 两页；正在做提交前检查，随后等待 GitHub CI。",
+      "summary": "桌面构建、前端 TypeScript 和两页 UI 验收通过。PR 首轮 CI 的 quick job 唯一失败项是新增空状态缺少英文翻译，已补齐并通过本地覆盖检查，等待更新提交后的 CI。",
       "evidence": [
         "bash build.command：最终退出码 0；前端 TS 源覆盖检查 129 个运行文件，TypeScript 全量生成检查通过，Docker 源码镜像 Go 编译与 go vet ./... 通过，AIDE 服务健康并启动。构建配置 AIDE_RUN_TESTS=0，本地未跑 Go 测试。",
-        "AIDE 桌面实测：数据分析页签仅显示 TTFT、TPOT；TTFT 图为 0–10,000 ms 的规整刻度，横轴显示 11/14、11/28、12/13，单样本落在所选区间末端；TPOT 显示 ms / token 单位及 0/10/20/30 刻度；模型筛选显示 gpt-6-luna 标签，不再出现服务地址。"
+        "AIDE 桌面实测：数据分析页签仅显示 TTFT、TPOT；TTFT 图为 0–10,000 ms 的规整刻度，横轴显示 11/14、11/28、12/13，单样本落在所选区间末端；TPOT 显示 ms / token 单位及 0/10/20/30 刻度；模型筛选显示 gpt-6-luna 标签，不再出现服务地址。",
+        "PR #1111 首轮 Actions：go job 通过；quick job 只在 scripts/test_i18n_coverage.cjs 因“暂无模型记录”缺少英文目录项失败。补充翻译后，Docker Node 24 中 npm run build:ts、node scripts/test_i18n_coverage.cjs 和 node --check internal/server/web/locales/en.js 均通过；本地覆盖报告 3974 个显式 UI 翻译点通过。"
       ]
     },
     "documentation": {
@@ -58,16 +60,17 @@
       ]
     },
     "cleanup": {
-      "status": "pass",
-      "summary": "仅暂存并审阅本项四个运行文件和任务记录；原有文档、报告与任务改动仍未暂存。",
+      "status": "in_progress",
+      "summary": "原有文档与报告仍未暂存；为 CI 翻译覆盖修正增加英文源和生成 JS，待与任务记录一起提交。",
       "evidence": [
         "git diff --cached --check：退出码 0；暂存范围只有 app.ts、生成的 app.js、settings-schema.json、style.css 与本任务记录。",
-        "docs/INDEX.md、docs/reviews/2026-12-12-aide-dynamic-perf-fault/ 及其他未跟踪任务记录仍保持未暂存。"
+        "docs/INDEX.md、docs/reviews/2026-12-12-aide-dynamic-perf-fault/ 及其他未跟踪任务记录仍保持未暂存。",
+        "CI 修复只新增 locales/en.ts 与由 npm run build:ts 生成的 locales/en.js。"
       ]
     },
     "release": {
       "status": "in_progress",
-      "summary": "本地 AIDE 已重建并验收；接下来提交、推送分支，创建 PR，等待 CI 全部通过后合并。",
+      "summary": "PR #1111 已由 skyelan1999 创建；首轮 go job 通过、quick job 因翻译覆盖失败，修复后等待新 head 的 CI 全部通过并合并。",
       "evidence": []
     }
   },
