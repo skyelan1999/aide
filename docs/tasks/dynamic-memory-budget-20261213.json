@@ -86,12 +86,14 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "Post-merge local checks pass. The first Aide CI run on integrated commit 88615283 passed Go but failed the quick gate because five new task-plan strings lacked English translations. Added matching en.ts entries and regenerated en.js; i18n runtime/lazy/coverage checks, web build/typecheck, and task/composer UI tests now pass locally. Push the translation fix and inspect the resulting CI run.",
+      "status": "pass",
+      "summary": "All focused local checks pass after merging origin/main. The final Aide CI run on code commit b54d9545 passed both the Go compile/regression job and repository quick gate; the earlier localization failure was fixed before this run.",
       "evidence": [
-        "Aide CI run 49063546576: Go job PASS; quick job failed at scripts/test_i18n_coverage.cjs due to five task-plan strings missing from English catalog",
-        "npm run build:web — PASS after translation fix",
-        "npm run typecheck — PASS after translation fix",
+        "Aide CI run 49064038076 — overall success: https://github.com/skyelan1999/aide/actions/runs/49064038076",
+        "Aide CI Go job — PASS: compile every package and run basic critical regressions",
+        "Aide CI quick job — PASS: repository quick gate and CI contracts",
+        "npm run build:web — PASS",
+        "npm run typecheck — PASS",
         "node scripts/test_i18n.cjs — PASS",
         "node --test scripts/i18n-lazy.test.cjs — 1 passed",
         "node scripts/test_i18n_coverage.cjs — PASS: 3984 explicit UI translation sites",
@@ -103,7 +105,7 @@
         "python3 scripts/test_offline_bundle.py — 15 passed",
         "AIDE_IMAGE=aide:test AIDE_MEMORY_LIMIT=2g docker compose config --quiet — PASS (online and offline)",
         "python3 scripts/check_docs.py — PASS: 608 Markdown files, 3394 local links, JPEG signatures, FR-01..100",
-        "Go tests — remote Go job passed; Go executable unavailable locally",
+        "git diff --check — PASS",
         "Browser — isolated production-HTML/CSS fixture visually inspected; production instance not rebuilt or restarted"
       ]
     },
@@ -128,16 +130,14 @@
       ]
     },
     "release": {
-      "status": "in_progress",
-      "summary": "Feature commit 133cc9b1 was pushed, origin/main at 0528b08f was fetched and merged cleanly, and the integrated branch was pushed at 88615283. CI caught a missing English translation set, now fixed locally; push the fix and inspect final CI. No PR merge, release or deployment is authorized or planned.",
+      "status": "pass",
+      "summary": "Feature branch fix/dynamic-memory-budget-20261213 was pushed, the fetched origin/main at 0528b08f was merged cleanly, and the final code commit passed Aide CI. The user authorized branch push and remote integration inspection; no PR merge, release or production deployment was performed.",
       "evidence": [
-        "Feature branch: fix/dynamic-memory-budget-20261213",
-        "Initial feature commit: 133cc9b164972c869cd0b70c1df3c68e7836e632",
-        "Fetched and integrated origin/main: 0528b08f",
-        "Merge check: git merge-tree --write-tree returned exit 0 with no conflicts",
-        "Overlapping paths were auto-merged: internal/server/web/locales/en.js, internal/server/web/locales/en.ts, internal/server/web/style.css, scripts/test_launcher_contract.py",
-        "Integrated commit: 8861528312eb6912df09d8597aef4774ef65cb6d",
-        "CI run 49063546576: Go passed; quick gate identified missing English translations, now fixed locally"
+        "Final code commit: b54d9545196a423174970aaa7900579835ad1948",
+        "Origin main integrated: 0528b08f2ce21e292d2d7ecf4a86272a8a7d4495",
+        "Aide CI run 49064038076 succeeded on final code commit",
+        "Merge-tree reported no conflicts; overlapping locale, stylesheet and launcher-test paths auto-merged",
+        "Production Aide instance was not rebuilt, restarted or deployed"
       ]
     }
   },
