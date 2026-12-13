@@ -290,31 +290,56 @@ async function testSendSubmission() {
 
 async function testChatRecoveryChoices(){
   class Element{
-    constructor(tag,text=''){this.tag=tag;this.textContent=text;this.children=[];this.value='';this.hidden=false;}
+    constructor(tag,text='',cls=''){this.tag=tag;this.className=cls;this.textContent=text;this.children=[];this.value='';this.hidden=false;}
     append(...items){this.children.push(...items);}
-    prepend(item){this.children.unshift(item);}
     replaceChildren(...items){this.children=items;}
-    setAttribute(){} focus(){} setSelectionRange(a,b){this.start=a;this.end=b;}
+    querySelectorAll(key){return this.children.flatMap(c=>[...([c.tag,'.'+c.className].includes(key)?[c]:[]),...c.querySelectorAll(key)]);}
+    querySelector(key){return this.querySelectorAll(key)[0];}
+    addEventListener(name,fn){this['on'+name]=fn;}
+    setAttribute(k,v){this[k]=v;} focus(){this.focused=true;} setSelectionRange(a,b){this.start=a;this.end=b;}
   }
-  const form=new Element('form'),prompt=new Element('textarea');prompt.value='current';
+  const form=new Element('form'),prompt=new Element('textarea'),toolbar=new Element('div'),queue=new Element('button');
+  form.append(prompt,toolbar);toolbar.append(queue);queue.before=item=>toolbar.children.unshift(item);
+  prompt.value='current';
   const state={session:{id:'s1'},attachments:[{path:'current.md'}],submitting:false};
-  const draft={text:'closed B',attachments:[{path:'b.md'}],start:3,end:3,scroll:20};
-  let adopted=0,saved=0,sent=0,positions=0;
+  const draft={branch:'b',text:'closed B',attachments:[{path:'b.md'}],start:3,end:3,scroll:20};
+  let drafts=[draft],adopted=0,saved=0,positions=0,ignored=[],saveDelay;
   const find=(root,id)=>root.id===id?root:root.children.map(c=>find(c,id)).find(Boolean);
-  const context={state,lockScreen:{locked:false},recoveryScope:()=> 'workspace',$:id=>id==='task-form'?form:id==='prompt'?prompt:find(form,id),
-    window:{AideContinuity:{listChatDrafts:async()=>[draft],adoptChatDraft:async()=>{adopted++;},dismissChatDraft:async()=>{}}},
-    el:(tag,cls,text)=>new Element(tag,text),t:(key,...args)=>key.replace(/\{(\d+)\}/g,(_,i)=>args[i]),action:fn=>fn,
-    recoveryFailure(e){throw e;},persistChatDraft:async()=>{saved++;},renderAttachments(){},restoreChatSelection(d){positions++;assert.equal(d.start,3);},scheduleContextPreview(){},Date};
+  const context={state,lockScreen:{locked:false},recoveryScope:()=> 'workspace',$:id=>id==='task-form'?form:id==='prompt'?prompt:id==='queue-toggle'?queue:find(form,id),
+    document:{documentElement:{lang:'zh-CN'},createElementNS:(_,tag)=>new Element(tag),addEventListener(){}},
+    window:{AideContinuity:{listChatDrafts:async()=>drafts,adoptChatDraft:async(_,id,d)=>{assert.equal(d,draft);assert.equal(saved,1);adopted++;},
+      dismissChatDraft:async(_,id,d)=>{ignored.push(d.branch);drafts=drafts.filter(item=>item!==d);}}},
+    el:(tag,cls,text)=>new Element(tag,text,cls),t:(key,...args)=>key.replace(/\{(\d+)\}/g,(_,i)=>args[i]),action:fn=>fn,
+    recoveryFailure(e){throw e;},persistChatDraft:async()=>{saved++;await saveDelay;},renderAttachments(){},restoreChatSelection(d){positions++;assert.equal(d.start,3);},scheduleContextPreview(){},Date};
   context.AideContinuity=context.window.AideContinuity;
   vm.createContext(context);state.promptQuotes=[];
   vm.runInContext(excerpt('function composerPromptValue(', 'function sessionQuoteSource('),context);
   vm.runInContext(excerpt('let chatRecoverySeq=', 'function voiceAssistantDisplayName()'),context);
   await context.refreshChatDraftChoices();
-  let panel=find(form,'chat-recovery');assert.equal(panel.hidden,false);
-  await panel.children[1].children[2].onclick();
-  assert.equal(prompt.value,'closed B');assert.equal(state.attachments[0].path,'b.md');assert.equal(adopted,1);assert.equal(saved,2);assert.equal(positions,1);assert.equal(sent,0);assert.equal(panel.hidden,true);
-  prompt.value='current';await context.refreshChatDraftChoices();const stale=panel.children[1].children[2];state.session={id:'s2'};await stale.onclick();assert.equal(adopted,1,'stale recovery must not overwrite another session');
-  state.session={id:'s1'};context.lockScreen.locked=true;await context.refreshChatDraftChoices();assert.equal(panel.hidden,true);
+  const panel=find(form,'chat-recovery'),restore=()=>panel.querySelector('.chat-recovery-restore');
+  assert.equal(toolbar.children[0],panel);assert.equal(panel.hidden,false);assert.equal(panel.open,false);
+  assert.equal(panel.querySelector('summary')['aria-label'],'其他恢复草稿 · 1');
+  assert.equal(panel.querySelector('select'),undefined);assert.ok(panel.querySelectorAll('button').every(b=>b.type==='button'));
+  panel.open=true;
+  await restore().onclick();
+  assert.equal(prompt.value,'closed B');assert.equal(state.attachments[0].path,'b.md');assert.equal(adopted,1);assert.equal(saved,2);assert.equal(positions,1);
+  assert.equal(panel.hidden,true);assert.equal(panel.open,false);assert.equal(prompt.focused,true);
+  drafts=[draft,{branch:'c',text:'<b>hello</b>   world',attachments:[],updated:1},{branch:'d',text:'',attachments:[{path:'sub/x.md'}]}];
+  await context.refreshChatDraftChoices();
+  assert.equal(panel.querySelector('.chat-recovery-count').textContent,2);
+  assert.deepEqual(panel.querySelectorAll('.chat-recovery-preview').map(e=>e.textContent),['<b>hello</b> world','x.md']);
+  assert.equal(panel.querySelectorAll('.chat-recovery-files').length,1);
+  await panel.querySelectorAll('.chat-recovery-dismiss')[1].onclick();
+  assert.deepEqual(ignored,['d']);assert.equal(prompt.value,'closed B');assert.equal(saved,2);
+  assert.equal(panel.querySelectorAll('li').length,1);assert.equal(toolbar.children.length,2);
+  drafts=[draft];prompt.value='current';await context.refreshChatDraftChoices();
+  const stale=restore();state.session={id:'s2'};await stale.onclick();assert.equal(adopted,1,'stale recovery must not overwrite another session');
+  state.session={id:'s1'};const wait=deferred();saveDelay=wait.promise;
+  const pending=restore().onclick();await panel.querySelector('.chat-recovery-dismiss').onclick();
+  prompt.value='new edit';wait.resolve();await pending;
+  assert.equal(prompt.value,'new edit');assert.equal(adopted,1);assert.deepEqual(ignored,['d']);
+  context.lockScreen.locked=true;await context.refreshChatDraftChoices();assert.equal(panel.hidden,true);
+  assert.equal(panel.children.length,0);
 }
 
 (async () => {

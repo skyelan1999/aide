@@ -99,11 +99,31 @@ console.log('plugin plans: truthful states, safe/lazy excerpts, collapse/focus, 
  active=false;interval();assert.equal(input.value,'');assert.equal(c.document.body.children.length,0,'session/workspace boundary closes and clears dialog');
  console.log('plugin effect checks: operator history, cache refresh, scoped dialog, double-submit, failure retention and owner invalidation PASS');
  assert.equal(api.openRecovery,undefined,'recovery acknowledgement dialog is removed');
- const pending=[];let resolvePreview,selects=0;let preview={required:true,snapshot:'s'.repeat(64),ready:false};
- const nav={state:{session:{id:'owner'}},sessionSeq:{value:1},recoveryScope:()=> 'ws',lockScreen:{locked:false},resumeRequests:new Set(),window:{},t,toast(){throw Error('unexpected toast');},api:async(path,options)=>{pending.push([path,options]);if(!options)return preview;return{id:'next'};},selectSession:async()=>{selects++;},reconcileAvatarRun(){}};vm.createContext(nav);vm.runInContext(app.match(/async function resumeRunById\([^]*?\n\}/)[0],nav);
- await nav.resumeRunById('run');assert.equal(pending.length,2);assert.equal(selects,1);
+ const pending=[];let resolvePreview,polls=0;let preview={required:true,snapshot:'s'.repeat(64),ready:false};
+ const original={id:'run',status:'interrupted',canResume:true};
+ const nav={
+   state:{session:{id:'owner',runs:[original]}},sessionSeq:{value:1},recoveryScope:()=> 'ws',
+   lockScreen:{locked:false},resumeRequests:new Set(),window:{},t,AbortController,setTimeout,clearTimeout,
+   toast(message){throw Error('unexpected toast: '+message);},setSendMode(){},schedulePoll(){polls++;},
+   api:async(path,options)=>{
+     pending.push([path,options]);
+     assert.ok(options.signal instanceof AbortSignal);
+     if(path.endsWith('/recovery'))return preview;
+     assert.equal(path,'/sessions/owner/runs/run/resume');
+     assert.equal(options.method,'POST');
+     return {id:'next',status:'running'};
+   },
+   reconcileAvatarRun(){},
+ };
+ const {sourceFunction}=require('./fixtures/app-source.cjs');
+ vm.createContext(nav);
+ vm.runInContext(['resumeRequest','resumeRunById'].map(name=>sourceFunction(app,name)).join('\n'),nav);
+ await nav.resumeRunById('run');assert.equal(pending.length,2);assert.equal(polls,1);
+ assert.equal(original.status,'resumed');assert.equal(original.canResume,false);
+ assert.deepEqual(nav.state.session.runs.map(r=>r.id),['run','next']);
+ assert.equal(nav.resumeRequests.size,0);
  const recoveryBody=JSON.parse(pending[1][1].body);assert.equal(recoveryBody.recovery.snapshot,'s'.repeat(64));assert.equal(recoveryBody.recovery.decision,'continue_without_replay');assert.equal(Object.hasOwn(recoveryBody.recovery,'note'),false,'direct resume sends no continuation note');
  pending.length=0;preview=new Promise(r=>{resolvePreview=r;});
- const navigating=nav.resumeRunById('run');await nav.resumeRunById('run');assert.equal(pending.length,1,'duplicate preview deduplicated');nav.state.session.id='other';resolvePreview({required:false});await navigating;assert.equal(pending.length,1,'late preview cannot resume another owner');assert.equal(selects,1);
+ const navigating=nav.resumeRunById('run');await nav.resumeRunById('run');assert.equal(pending.length,1,'duplicate preview deduplicated');nav.state.session.id='other';resolvePreview({required:false});await navigating;assert.equal(pending.length,1,'late preview cannot resume another owner');assert.equal(polls,1);assert.equal(nav.resumeRequests.size,0);
  console.log('recovery continuation: direct snapshot-bound resume, no note/ack dialog, duplicate submit and stale owner protection PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});

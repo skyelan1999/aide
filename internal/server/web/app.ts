@@ -1693,20 +1693,42 @@ function pauseRunById(runId?: any, sessionId: any = state.session?.id) {
     .finally(() => { state.pauseRequests.delete(key); if (stillVisible()) syncPauseControl(); });
 }
 const resumeRequests = new Set<any>();
+async function resumeRequest(path: string, options: any, timeoutMs: number, timeoutMessage: string) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  try {
+    return await api(path, {...options, signal: controller.signal});
+  } catch (error: any) {
+    if (timedOut) {
+      const timeout: any = new Error(t(timeoutMessage));
+      timeout.resumeOutcomeUnknown = String(options?.method || 'GET').toUpperCase() !== 'GET';
+      throw timeout;
+    }
+    throw error;
+  } finally { clearTimeout(timer); }
+}
 async function resumeRunById(runId?: any) {
   const sessionId=state.session?.id,scope=recoveryScope(),sequence=sessionSeq.value;
   const active=()=>!lockScreen.locked&&state.session?.id===sessionId&&recoveryScope()===scope&&sessionSeq.value===sequence;
-  const key=JSON.stringify([sessionId,runId]);if(!sessionId||!active()||resumeRequests.has(key))return;
+  const key=JSON.stringify([scope,sessionId,runId]);if(!sessionId||!active()||resumeRequests.has(key))return;
   resumeRequests.add(key);
+  setSendMode(state.busy);
   const base='/sessions/'+encodeURIComponent(sessionId)+'/runs/'+encodeURIComponent(runId);
   try {
-    const review=await api(base+'/recovery');if(!active())return;
-    const submit=(recovery?: any)=>{if(!active())throw Error(t('目标会话已变化，请重新打开'));return api(base+'/resume',{method:'POST',body:JSON.stringify({avatarFeedback:!!window.aideAvatarEnabled?.(),...(recovery?{recovery}:{})})});};
-    const saved=async (run?: any)=>{if(active()){try{await selectSession(sessionId);if(!lockScreen.locked&&state.session?.id===sessionId)reconcileAvatarRun(run.id);}catch(e: any){if(!lockScreen.locked&&state.session?.id===sessionId)toast(t('任务已启动，刷新会话失败：{0}',e.message));}}};
-    if(review.required)await saved(await submit({snapshot:review.snapshot,decision:'continue_without_replay'}));
-    else await saved(await submit());
-  } catch(e: any){if(active())toast(e.message);}
-  finally{resumeRequests.delete(key);}
+    const review=await resumeRequest(base+'/recovery',{},15000,'续跑状态检查超时，请稍后重试。');if(!active())return;
+    const submit=(recovery?: any)=>{if(!active())throw Error(t('目标会话已变化，请重新打开'));return resumeRequest(base+'/resume',{method:'POST',body:JSON.stringify({avatarFeedback:!!window.aideAvatarEnabled?.(),...(recovery?{recovery}:{})})},30000,'续跑请求超时，服务端结果尚未确认；正在刷新任务状态。');};
+    const saved=(resumed?: any)=>{
+      if(!active())return;
+      const original=state.session?.runs?.find((item?: any)=>item.id===runId);
+      if(original){original.status='resumed';original.canResume=false;original.pauseRequested=false;}
+      if(resumed?.id){if(!state.session.runs.some((item?: any)=>item.id===resumed.id))state.session.runs.push(resumed);reconcileAvatarRun(resumed.id);}
+      schedulePoll();
+    };
+    if(review.required)saved(await submit({snapshot:review.snapshot,decision:'continue_without_replay'}));
+    else saved(await submit());
+  } catch(e: any){if(active()){toast(e.message);if(e.resumeOutcomeUnknown)schedulePoll();}}
+  finally{resumeRequests.delete(key);if(active())setSendMode(state.busy);}
 }
 function retryRunById(runId?: any) {
   const sessionId = state.session.id;
@@ -2958,9 +2980,9 @@ function assistantScrollAnchor(host: HTMLElement, scroller: HTMLElement) {
 }
 function renderSession() {
   window.AideSessionSummaryRail?.clear();
-  window.AideSessionPlanRail?.clear();
   window.AideBackground?.syncStarlink?.();
   const isAssistantSess = state.session?.kind === 'assistant';
+  if (!state.session || isAssistantSess) window.AideSessionPlanRail?.clear();
   document.body.classList.toggle('assistant-mode', !!isAssistantSess);
   const selectionKey = JSON.stringify([state.session?.id, state.session?.modelSelection, state.session?.modelSelectionRevision]);
   if (selectionKey !== state.composerSelectionKey) {
@@ -5256,31 +5278,39 @@ function setSendMode(running?: any) {
   if (typeof resizeComposerInput === 'function') resizeComposerInput();
   const btn = $('send');
   if (!btn) return;
+  if (!btn.querySelector('.send-icon-send')) {
+    const sendIcon = document.createElement('span');
+    sendIcon.className = 'send-icon send-icon-send'; sendIcon.setAttribute('aria-hidden', 'true'); sendIcon.textContent = '↑';
+    const playIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    playIcon.setAttribute('viewBox', '0 0 24 24'); playIcon.setAttribute('fill', 'currentColor'); playIcon.setAttribute('aria-hidden', 'true'); playIcon.classList.add('send-icon', 'send-icon-play');
+    const playPath = document.createElementNS('http://www.w3.org/2000/svg', 'path'); playPath.setAttribute('d', 'M8 5.5v13l10-6.5z'); playIcon.append(playPath);
+    btn.replaceChildren(sendIcon, playIcon);
+  }
   syncPauseControl();
   const run = composerControlRun();
+  const last = state.session?.runs?.at(-1);
+  const resumable = !run && !state.pendingSessionId && ['paused','interrupted'].includes(last?.status) && last.canResume;
+  const resumePending = !!resumable && resumeRequests.has(JSON.stringify([recoveryScope(),state.session.id,last.id]));
   const reconciling = !!run && !!state.runPhase?.[run.id]?.done;
   const draft = composerHasDraft();
   const stopping = !!run && (run.stopRequested || stopRequests.has(JSON.stringify([recoveryScope(),state.session.id,run.id])));
   const pausing = !!run && (run.pauseRequested || state.pauseRequests?.has(recoveryScope()+':'+state.session.id+':'+run.id));
   const finishing = stopping || pausing;
   const stopMode = !!run && !draft;
-  btn.textContent = stopMode ? '■' : '↑';
+  btn.classList.toggle('resume-mode', !!resumable);
   btn.classList.toggle('stop-mode', stopMode);
-  btn.dataset.action = stopMode ? 'stop' : 'send';
+  btn.dataset.action = stopMode ? 'stop' : resumable ? 'resume' : 'send';
   btn.hidden = stopMode; // The named stop action lives in the task strip; drafts reveal Send.
-  const label = stopMode ? (reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : t('停止本轮')) : run ? t(run.status === 'awaiting_clarification' ? '发送回答' : state.queueMode ? '排队发送' : '发送插话') : t('发送任务');
+  const label = stopMode ? (reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : t('停止本轮')) : resumable ? t(resumePending ? '正在检查任务并继续…' : '继续任务') : run ? t(run.status === 'awaiting_clarification' ? '发送回答' : state.queueMode ? '排队发送' : '发送插话') : t('发送任务');
   btn.title = label; btn.setAttribute('aria-label', label);
   // Context budget and submission only restrict sending; stopping remains available.
-  btn.disabled = stopMode ? stopping || reconciling : (!!state.previewOverLimit && !canAutoAttachComposerPrompt()) || !!state.submitting || !!state.approvalModeBusy || finishing;
+  btn.disabled = stopMode ? stopping || reconciling : resumable ? resumePending || !!state.submitting || !!state.approvalModeBusy : (!!state.previewOverLimit && !canAutoAttachComposerPrompt()) || !!state.submitting || !!state.approvalModeBusy || finishing;
   if (typeof syncTaskActionHub === 'function') syncTaskActionHub(run);
   const controls = $('run-controls');
   if (controls) {
-    const last = state.session?.runs?.at(-1);
-    const resumable = !run && !state.pendingSessionId && ['paused','interrupted'].includes(last?.status) && last.canResume;
     controls.hidden = !run && !resumable;
-    $('run-control-status').textContent = reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : pausing ? t('正在暂停任务…') : resumable ? t('已暂停，可从检查点继续') : run?.status === 'awaiting_clarification' ? t('等待你的回答或审批') : run?.pw ? t('PW 流程运行中 · 等待节点状态') : t('正在运行 · 可随时插话');
+    $('run-control-status').textContent = reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : pausing ? t('正在暂停任务…') : resumePending ? t('正在检查任务并继续…') : resumable ? t('已暂停，可从检查点继续') : run?.status === 'awaiting_clarification' ? t('等待你的回答或审批') : run?.pw ? t('PW 流程运行中 · 等待节点状态') : t('正在运行 · 可随时插话');
     const stop = $('stop-active-run'); stop.hidden = !run; stop.disabled = stopping || reconciling;
-    const resume = $('resume-active-run'); resume.hidden = !resumable;
     $('run-control-more').hidden = !run || finishing || reconciling || run.status === 'awaiting_clarification';
   }
   const queue = $('queue-toggle');
@@ -5293,9 +5323,15 @@ function setSendMode(running?: any) {
   }
 }
 $('send').addEventListener('click', (event?: any) => {
-  if ($('send').dataset.action !== 'stop') return;
+  const mode = $('send').dataset.action;
+  if (mode !== 'stop' && mode !== 'resume') return;
   event.preventDefault();
-  const run = composerControlRun(); if (run) action(() => stopRunById(run.id))();
+  if (mode === 'resume') {
+    const run = state.session?.runs?.at(-1);
+    if (run && ['paused','interrupted'].includes(run.status) && run.canResume) void action(() => resumeRunById(run.id))(event);
+    return;
+  }
+  const run = composerControlRun(); if (run) void action(() => stopRunById(run.id))(event);
 });
 $('stop-active-run')?.addEventListener('click', action(() => {
   const run = composerControlRun(); if (run) return stopRunById(run.id);
@@ -5303,10 +5339,6 @@ $('stop-active-run')?.addEventListener('click', action(() => {
 $('pause-current-run')?.addEventListener('click', action(() => {
   const run = currentPauseRun(), sessionId = state.session?.id;
   if (run) { $('run-control-more').open = false; return pauseRunById(run.id, sessionId); }
-}));
-$('resume-active-run')?.addEventListener('click', action(() => {
-  const run = state.session?.runs?.at(-1);
-  if (run && ['paused','interrupted'].includes(run.status) && run.canResume) return resumeRunById(run.id);
 }));
 $('prompt').addEventListener('input', () => setSendMode(state.busy));
 const MODEL_PROVIDER_PRESETS = [

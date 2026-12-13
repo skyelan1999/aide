@@ -87,7 +87,7 @@
 .stage-label{font-size:11px;color:var(--muted);margin:0 0 5px}
 
 /* Run status and controls sit inline in the composer toolbar. */
-.composer-run-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;color:var(--muted);font-size:11px;line-height:1.4}
+.composer-run-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;color:var(--muted);font-size:11px;line-height:1.4}
 .composer-run-controls[hidden],.composer-run-controls [hidden]{display:none!important}
 #run-control-status{min-width:0;overflow-wrap:anywhere}
 .composer-run-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}

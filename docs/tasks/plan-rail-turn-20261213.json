@@ -1,0 +1,94 @@
+{
+  "id": "plan-rail-turn-20261213",
+  "request": "停止本轮和更多操作之类的东西还是放倒原来的位置吧，右边的计划只显示本轮的，之前的通过三个点进行折叠和展开，默认状态下是折叠的，点击展开后在开新一轮会重新折叠。这个对勾和X做的再厚重一点，如果在整个流程中的效果，背景做成右边贴边的弧形，，动态效果增强。计划在主体的视觉效果减弱一些，这不是核心展示内容，只是为了凸显当前状态安排",
+  "baseline": "ebf47516e4deea40cc870c65244aa859ae3332c6",
+  "initial_status": "M internal/server/knowledge_map.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n M internal/server/web/workbench.css\n?? docs/tasks/aide-init-recovery-20261212.json",
+  "acceptance": [
+    "主会话右缘默认仅本轮计划，点三点可切换历史，同轮刷新保持，新轮自动收起。",
+    "弱化常态显示，贴边弧形、清晰粗线勾叉，动效聚焦当前状态，支持减弱动态效果。",
+    "停止和更多回到输入框上方，保留原位播放按钮，不增加当前步骤卡片。",
+    "前端回归测试和原生 Aide 实测。"
+  ],
+  "scope": [
+    "internal/server/web/session-plan-rail.{ts,js,css}",
+    "internal/server/web/{index.html,app.ts,app.js,conversation.css,workbench.css}",
+    "scripts/{session-plan,session-run-controls}.test.cjs",
+    "docs/architecture.md",
+    "docs/tasks/plan-rail-turn-20261213.json",
+    "scripts/{plugin-plans,bootstrap-file-recovery}.test.cjs（对齐已有续跑和启动恢复流程的测试环境）"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "保持正文为主，按轮次展示计划，恢复操作区位置。",
+      "evidence": [
+        "用户要求和原生 Aide 截图"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用会话与最后一轮运行标识管理展开状态，按步骤复用节点，控制条与计划导航独立。",
+      "evidence": [
+        "internal/server/web/session-plan-rail.ts",
+        "internal/server/web/index.html"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "普通会话右侧按最近一次运行归组，复用按钮，收起历史后仅渲染本轮。同轮刷新保留开合与滚动，新一轮重置。右侧浅色弧形背景、粗线 SVG 图标，当前步骤轻微呼吸。无边框操作行移到输入框上方，保留原位播放和审批层。",
+      "evidence": [
+        "internal/server/web/session-plan-rail.ts 6c5a3ba8dc18cce7",
+        "internal/server/web/session-plan-rail.css 2896b5c99a87006a",
+        "internal/server/web/index.html 1ae0a76455a4fb24",
+        "internal/server/web/app.ts e8aeb12fb7a85bee",
+        "internal/server/web/conversation.css 224f9ae87f15b1ff",
+        "internal/server/web/workbench.css f782202c5d4dc0c8"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "已通过定向测试、原生源码构建、WebKit 离线交互检查及本机原生会话验收。首轮 quick 发现启动和续跑两处旧测试与现代码不符，更新了测试环境和断言，单测复跑通过。最终 quick 365/365 通过。",
+      "evidence": [
+        "npm run build:web，npm run typecheck（含 check:ts-sources，129 个文件），node --check internal/server/web/{app,session-plan-rail}.js，git diff --check",
+        "node scripts/{session-plan,session-run-controls,pause-session-isolation,task-action-hub,experience-runtime,session-summary-rail,plugin-plans,bootstrap-file-recovery}.test.cjs 各自运行通过",
+        ".agent-state/toolchain/go/bin/go build ./internal/...，go vet ./internal/server，go test ./internal/server -run ^TestPlan(TaskLifecycleDependenciesAndExport|MirrorsAgentStepsAndClosesOutcome|ShowsEveryRunButKeepsAutomaticStepsOutOfTaskContextAndExport|ContextCarriesOpenTasksAndApprovals)$ -count=1，4.767s",
+        "本地 WebKit 组件测试使用实际 HTML/CSS 和编译后的计划脚本，合成测试数据。390/640/721/760/1024/1080/1410 px，浅色、深色、减弱动画，检查三点开合、Alt+Tab、Escape、弹层、动作和状态过渡。760px 时正文留白 3px，轨道右缘与会话重合。93 步滚动后刷新保持位置，新一轮计划尚未生成时只显示历史入口。",
+        ".agent-state/plan-rail-turn-preview-light.png，.agent-state/plan-rail-turn-preview-dark.png，.agent-state/plan-rail-turn-preview-expanded.png，.agent-state/plan-rail-turn-narrow-final.png",
+        "AIDE_OPEN_BROWSER=0 bash build.command，.agent-state/plan-rail-turn-build.log，原生源码指纹 be5a02e8a772690f62a2d0e29aeeb107ce06b694a436fc7157bc1ff4a9acf545，运行镜像 6db3f053a684576457b912d72115151f5243a10f9dd6ddf4306d0dcca9461a41",
+        "python3 scripts/build-macos-desktop.py --root . --open-existing，已签名的 Aide.app 打开。服务页面的 CSS、JS 5 个资源与工作区逐字节一致。原生会话实际 2 轮，默认 3 个完成，三点展开增加 3 个历史失败，再次点击恢复 3 个完成。未发起真实新模型调用，也未停止任何用户任务。",
+        "python3 scripts/agent-route.py verify quick，最终 365/365，exit 0，.agent-state/verify-20261213T091707541933Z.log，指纹 957d1fa62ea268916323e0f7d12bce1152b897154f16dc5d975b19ad4d57c2f0"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新普通会话任务轨道、状态动效和操作区布局。",
+      "evidence": [
+        "docs/architecture.md",
+        "docs/tasks/plan-rail-turn-20261213.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "离线 WebKit 测试环境已关闭。启动恢复用时约 65 秒，启动器首次自动回收遇到健康检查滞后。健康后按本安装的范围和镜像指纹核验并重试，回收已失去引用的旧镜像 1 个，保留当前运行实例。既有工作树差异保持。",
+      "evidence": [
+        "git status --short --branch",
+        "git diff --check",
+        ".aide-data/build/recycle-last.json",
+        "docker inspect 显示单个健康 aide-aide-1，更新后 RestartCount=0"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅授权合并推送到 main，未创建发行版。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅回退本轮计划导航和操作条相关差异，保留已有改动，重新生成 JS 并原生构建。",
+  "handoff": "原生 Aide 已打开，保留原会话默认收起状态。开启下一轮自动收起及运行时控制在测试环境覆盖，未额外调用真实模型。",
+  "integration": {
+    "request": "合并push",
+    "target": "main",
+    "excluded": "此前启动恢复及知识索引改动留在本地。"
+  }
+}

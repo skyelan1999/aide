@@ -56,7 +56,7 @@ button,select,input,textarea{touch-action:manipulation}
 .starter>span{margin-bottom:16px}
 .starter small{line-height:1.5;margin-top:auto;padding-top:9px}
 .composer-wrap{padding:12px clamp(16px,3vw,40px) 16px}
-.composer,.composer-note,#attachment-chips,#queue-bar{max-width:var(--wb-reading);margin-inline:auto}
+.composer,.composer-note,.composer-run-controls,#attachment-chips,#queue-bar{max-width:var(--wb-reading);margin-inline:auto}
 .composer{border-radius:14px;box-shadow:0 4px 18px var(--shadow-1)}
 .composer textarea{font-size:14px;line-height:1.7;padding:16px 16px 8px}
 .composer-toolbar{min-height:48px;padding:8px 10px;gap:8px}
@@ -273,9 +273,9 @@ main,.conversation,.composer-wrap,.top-actions{min-width:0}
 .context-card .context-usage-detail-body .context-card-actual{white-space:normal;overflow-wrap:anywhere;font-size:9px;line-height:1.6;margin-top:5px}
 #context-compaction-slot{position:relative}.context-card .context-compaction-status strong{white-space:normal;overflow-wrap:anywhere}
 
-/* Keep run actions inline with the composer toolbar instead of in a card above it. */
+/* A single unboxed action row above the input, aligned with its edges. */
 .composer-wrap{padding-top:6px;padding-bottom:8px}
-.composer-run-controls{align-self:center;flex:0 1 auto;max-width:100%;margin:0;padding:0;gap:6px 10px;border:0;border-radius:0;background:transparent}
+.composer-run-controls{box-sizing:border-box;width:100%;margin-bottom:6px;padding:0 2px;gap:6px 10px;border:0;border-radius:0;background:transparent}
 .task-control-heading{flex-direction:row;align-items:center;gap:6px;min-width:0;overflow:hidden}
 #run-control-task{flex:0 1 auto;max-width:0;min-height:0;padding:0;border:0;background:none;box-shadow:none}
 #run-control-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
@@ -622,6 +622,19 @@ button.primary:hover{box-shadow:0 4px 12px var(--shadow-1)}
   background:var(--brand-hi);
   color:var(--on-brand);
 }
+.composer .input-actions>#send.resume-mode{
+  background:linear-gradient(135deg,var(--brand-hi),color-mix(in srgb,var(--brand-hi) 86%,#151d2b));
+  color:var(--on-brand);
+  box-shadow:0 1px 0 #ffffff22 inset,0 4px 12px var(--shadow-1);
+}
+.composer .input-actions>#send{position:relative;overflow:hidden}
+.send-fab .send-icon{position:absolute;left:50%;top:50%;width:18px;height:18px;display:grid;place-items:center;transition:opacity .18s ease,transform .24s cubic-bezier(.2,.8,.2,1);transform:translate(-50%,-50%)}
+.send-fab .send-icon-send{font-size:18px;line-height:1;opacity:1;transform:translate(-50%,-50%) scale(1)}
+.send-fab .send-icon-play{opacity:0;transform:translate(-42%,-50%) scale(.65) rotate(-22deg)}
+.send-fab.resume-mode .send-icon-send{opacity:0;transform:translate(-50%,-62%) scale(.65) rotate(22deg)}
+.send-fab.resume-mode .send-icon-play{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}
+.send-fab.resume-mode:hover{filter:brightness(1.08)}
+@media(prefers-reduced-motion:reduce){.send-fab .send-icon{transition:none}}
 .composer-note{margin-top:6px;font-size:10.5px;line-height:1.5;color:var(--text-faint)}
 .assistant-empty {text-align:center}
 .assistant-empty-title {font-size:20px;line-height:1.35}

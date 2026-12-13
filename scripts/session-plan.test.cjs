@@ -12,6 +12,16 @@ class Node {
   append(...items) { for (const item of items) if (item != null) this.children.push(item); }
   replaceChildren(...items) { this.children = []; this.append(...items); }
   setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
+  insertBefore(child, before) {
+    child.remove();
+    child.parentNode = this;
+    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+  }
+  remove() {
+    if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(n=>n!==this);
+    this.parentNode = null;
+  }
   addEventListener(name, fn) { (this.listeners ||= {})[name] = fn; }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   querySelectorAll(selector) {
@@ -89,32 +99,106 @@ async function mount(plan, runs=[{id:'ordinary', status:'completed', prompt:'ord
   assert.equal(planRail.glyph('completed'), '✓');
   assert.equal(planRail.glyph('failed'), '✕');
   assert.equal(planRail.glyph('pending'), '');
+  // A cancelled turn must not bleed into a later one, even if its plan is
+  // unfinished, interleaved with the new steps, or the new plan is not here yet.
+  const plan = [
+    {id:'fail',title:'早先失败',runId:'old',source:'aide',status:'failed'},
+    {id:'first',title:'已检查',runId:'now',source:'aide',status:'completed'},
+    {id:'old-live',title:'早先中断',runId:'old',source:'aide',status:'in_progress'},
+    {id:'second',title:'执行中',runId:'now',source:'aide',status:'in_progress'},
+    {id:'third',title:'准备核验',runId:'now',source:'aide',status:'pending'},
+    {id:'nested',title:'子步骤',runId:'now',source:'aide',status:'pending',parentId:'third'},
+  ];
+  const run = {id:'now',status:'running'};
+  const session = {id:'s',runs:[{id:'old',status:'cancelled'},run],plan};
+  const entries = planRail.buildEntries(session);
+  assert.deepEqual(planRail.buildView(entries,false,run).visible.map(i=>i.id), ['first','second','third']);
+  assert.deepEqual(planRail.buildView(entries,false,{id:'later'}).visible, []);
+  assert.deepEqual(planRail.buildView(entries,true,run).visible.map(i=>i.id), ['fail','old-live','first','second','third']);
+  assert.deepEqual(planRail.buildView(railEntries,false,{id:'manual',planTaskId:'live'}).visible.map(i=>i.id), ['live']);
+
+  const doc = new Node('document');
+  doc.body = new Node('body');
+  doc.createElement = tag => new Node(tag);
+  doc.createElementNS = (namespaceURI, tag) => Object.assign(new Node(tag), {namespaceURI});
+  const win = new Node('window');
+  vm.runInNewContext(fs.readFileSync('internal/server/web/session-plan-rail.js','utf8'), {
+    document:doc,window:win,requestAnimationFrame:()=>1,cancelAnimationFrame(){},
+  });
+  let opened;
+  const refresh = () => win.AideSessionPlanRail.render({session,conversation:doc,t:(k,n)=>k.replace('{0}',n),open:item=>opened=item});
+  const ids = () => doc.body.querySelectorAll('.session-plan-marker').map(node=>node.dataset.planId);
+  refresh();
+  const toggle = doc.body.querySelector('.session-plan-history');
+  assert.equal(toggle['aria-expanded'],'false');
+  assert.equal(toggle['aria-label'],'展开 2 项历史任务');
+  assert.deepEqual(ids(), ['first','second','third']);
+  const live = doc.body.querySelector('.current');
+  assert.equal(live['aria-current'],'step');
+  assert.equal(live.dataset.planId,'second');
+  toggle.listeners.click();
+  refresh();
+  assert.equal(toggle['aria-expanded'],'true');
+  assert.deepEqual(ids(), ['fail','old-live','first','second','third']);
+  assert.equal(doc.body.querySelectorAll('.current').length,1);
+  assert.equal(doc.body.querySelector('.current'),live, 'same-turn refresh keeps the current node');
+  doc.body.querySelector('.historical').onclick();
+  assert.equal(opened.id,'fail');
+  toggle.listeners.click();
+  assert.deepEqual(ids(),['first','second','third']);
+  toggle.listeners.click();
+  plan[3].status = 'completed';
+  plan[4].status = 'completed';
+  run.status = 'completed';
+  refresh();
+  assert.equal(toggle['aria-expanded'],'true', 'ending this run is not a new turn');
+  assert.equal(live['aria-current'],undefined);
+  assert.equal(live.children[0].children[0].tagName,'SVG');
+  const changedIcon = live.children[0];
+  refresh();
+  assert.equal(live.children[0],changedIcon,'a poll must not restart the checkmark animation');
+  session.runs.push({id:'new',status:'running'});
+  refresh();
+  assert.equal(toggle['aria-expanded'],'false');
+  assert.deepEqual(ids(),[],'no previous steps while the new plan is loading');
+  session.plan.push({id:'next-turn',title:'新一轮',runId:'new',source:'aide',status:'pending'});
+  refresh();
+  assert.deepEqual(ids(),['next-turn']);
+  toggle.listeners.click();
+  session.id='s2';
+  refresh();
+  assert.equal(toggle['aria-expanded'],'false','changing sessions also resets history');
+  win.AideSessionPlanRail.clear();
+  assert.deepEqual(ids(),[]);
   const app = fs.readFileSync('internal/server/web/app.ts','utf8');
   assert.ok(app.includes('window.AideSessionPlanRail?.clear()'));
   assert.ok(app.includes('window.AideSessionPlanRail?.render({'));
   assert.ok(app.includes('openSessionPlan();'), 'task circles open the original full plan');
   const html = fs.readFileSync('internal/server/web/index.html','utf8');
-  assert.ok(html.includes('/session-plan-rail.css?v=2'));
-  assert.ok(html.includes('/session-plan-rail.js?v=4'));
-  assert.ok(html.includes('/conversation.css?v=31'));
-  assert.ok(html.includes('/workbench.css?v=context-28'));
+  assert.ok(html.includes('/session-plan-rail.css?v=3'));
+  assert.ok(html.includes('/session-plan-rail.js?v=5'));
+  assert.ok(html.includes('/conversation.css?v=32'));
+  assert.ok(html.includes('/workbench.css?v=context-30'));
   assert.ok(!html.includes('id="plan-toggle"'), 'the superseded plan side-panel toggle stays reverted');
   const composerStart = html.indexOf('<form id="task-form"');
   const composerToolbar = html.indexOf('<div class="composer-toolbar">', composerStart);
-  const runControls = html.indexOf('<div id="run-controls"', composerToolbar);
-  const sendGroup = html.indexOf('<div class="send-group">', composerToolbar);
-  assert.ok(composerStart < composerToolbar && composerToolbar < runControls && runControls < sendGroup,
-    'run status and actions stay in the composer toolbar below the text input');
-  assert.ok(html.slice(composerStart, composerToolbar).indexOf('id="run-controls"') < 0,
-    'no task status card is inserted above the prompt field');
+  const runControls = html.indexOf('<div id="run-controls"');
+  const actionSlot = html.indexOf('<div id="run-action-content"');
+  assert.ok(html.indexOf('id="queue-bar"') < runControls && runControls < actionSlot && actionSlot < composerStart && composerStart < composerToolbar,
+    'actions sit above the composer in the original control row');
+  assert.ok(html.slice(runControls, actionSlot).includes('id="stop-active-run"'));
+  assert.ok(html.slice(runControls, actionSlot).includes('id="run-control-more"'));
+  assert.equal(html.match(/id="run-controls"/g).length,1);
+  assert.ok(!html.includes('id="resume-active-run"'), 'resume uses the send position only');
   assert.ok(html.includes('id="run-control-task" class="quiet sr-only"'),
     'the run title remains an accessible label without a visible card');
   const css = fs.readFileSync('internal/server/web/session-plan-rail.css','utf8');
   const generated = fs.readFileSync('internal/server/web/session-plan-rail.js','utf8');
   assert.ok(css.includes('.session-plan-history-dots'));
   assert.ok(css.includes('flex-direction:column'));
-  assert.ok(css.includes('.session-plan-history-count'));
-  assert.ok(!css.includes('.session-plan-history::after'), 'history count stays centered below the vertical dots');
+  assert.ok(css.includes('border-right:0') && css.includes('translateX(-100%)'), 'arc meets the right edge');
+  assert.ok(css.includes('stroke-width:3.8'));
+  assert.ok(css.includes('@media(prefers-reduced-motion:reduce)'));
   assert.ok(generated.includes("className = 'session-plan-history-dots'"));
   assert.ok(generated.includes('index < 3'), 'history control renders exactly three vertical dots');
   assert.ok(css.includes('@media(max-width:720px)'));
@@ -128,7 +212,7 @@ async function mount(plan, runs=[{id:'ordinary', status:'completed', prompt:'ord
   const composerCSS = fs.readFileSync('internal/server/web/conversation.css','utf8') +
     fs.readFileSync('internal/server/web/workbench.css','utf8');
   assert.match(composerCSS, /\.composer-run-controls\{[^}]*border:0[^}]*background:transparent/,
-    'run controls are unboxed in the toolbar');
+    'run controls stay unboxed above the composer');
   const verbosePrompt = '# ' + '数学任务标题'.repeat(20) + '\n\n超长正文不应作为卡片标题显示。';
   const concise = await mount([{id:'auto',title:'',source:'aide',status:'in_progress',runId:'run'}], [
     {id:'run',number:7,status:'completed',prompt:verbosePrompt},

@@ -1,0 +1,110 @@
+{
+  "id": "draft-recovery-ui-20261213",
+  "request": "其他恢复稿的UI不行，一并改下也",
+  "baseline": "ebf47516e4deea40cc870c65244aa859ae3332c6",
+  "initial_status": "M docs/architecture.md\n M internal/server/knowledge_map.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/conversation.css\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/session-plan-rail.css\n M internal/server/web/session-plan-rail.js\n M internal/server/web/session-plan-rail.ts\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n M internal/server/web/workbench.css\n M scripts/bootstrap-file-recovery.test.cjs\n M scripts/plugin-plans.test.cjs\n M scripts/session-plan.test.cjs\n M scripts/session-run-controls.test.cjs\n?? docs/tasks/aide-init-recovery-20261212.json\n?? docs/tasks/plan-rail-turn-20261213.json",
+  "acceptance": [
+    "无其他草稿时隐藏入口，有草稿时默认收起，多条可见预览、时间和附件信息，不挤压输入框。",
+    "恢复先保存当前草稿，保持附件和光标，避免自动发送及跨会话覆盖，忽略仅对选定草稿生效。",
+    "深浅色、键盘、小窗口、原生 Aide 验收。"
+  ],
+  "scope": [
+    "internal/server/web/app-core.ts",
+    "internal/server/web/app-core.js",
+    "internal/server/web/index.html",
+    "internal/server/web/style.css",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "internal/server/web/i18n.ts",
+    "internal/server/web/i18n.js",
+    "scripts/test_ui_click_latency.cjs",
+    "docs/architecture.md",
+    "docs/tasks/draft-recovery-ui-20261213.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "优化其他恢复草稿，让对话和输入始终处于主位。",
+      "evidence": [
+        "用户提供的 Aide 原生深色截图"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "输入栏的草稿计数入口打开浮层，逐条展示预览、时间和适用的附件数，复用现有保存逻辑。",
+      "evidence": [
+        "internal/server/web/app-core.ts",
+        "internal/server/web/style.css"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "把其他草稿入口移入排队键旁，按需展示计数和可滚动浮层。每条预览均可恢复或忽略，保留原来的保存顺序和会话检查。",
+      "evidence": [
+        "internal/server/web/app-core.ts",
+        "internal/server/web/style.css",
+        "internal/server/web/index.html",
+        "internal/server/web/locales/en.ts",
+        "scripts/test_ui_click_latency.cjs"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归 365/365，通过 WebKit 深浅色与交互、隔离存储和本机原生 Aide 窗口验收。",
+      "evidence": [
+        "npm run build:web",
+        "npm run typecheck",
+        "node --check internal/server/web/app-core.js",
+        "node scripts/test_ui_click_latency.cjs",
+        "node scripts/test_i18n.cjs",
+        "node scripts/test_i18n_coverage.cjs",
+        "node --test scripts/i18n-lazy.test.cjs",
+        "node scripts/session-plan.test.cjs",
+        "node scripts/session-run-controls.test.cjs",
+        "node scripts/workspace-scene-transition.test.cjs",
+        ".agent-state/toolchain/go/bin/go build ./internal/...",
+        ".agent-state/toolchain/go/bin/go vet ./internal/server",
+        "git diff --check",
+        "python3 scripts/agent-route.py verify quick — 365/365, fingerprint fa8b5a471c7b96fee0debd74b967b109e4477ab7b4361d15e96666905b789a88",
+        ".agent-state/verify-20261213T105205311022Z.log",
+        "WebKit 27.2，使用最终 CSS 的 11 种视口，含 320×568、810×390、1410×798。开关无位移，列表无横向溢出。测试 32 条滚动、键盘和外部点击。",
+        "隔离 WebKit IndexedDB 读写往返，真实 continuity.js 配合样例草稿验证当前文字、附件和选区还原、单条忽略、刷新保留、零发送。",
+        ".agent-state/draft-recovery-dark.png",
+        ".agent-state/draft-recovery-light.png",
+        "AIDE_OPEN_BROWSER=0 bash build.command — .agent-state/draft-recovery-build.log",
+        "python3 scripts/build-macos-desktop.py --root . --open-existing",
+        "aide-aide-1 sha256:d11e555c7d99a2c6e6ef2e8404ba34a03d531ea390fb09fe2a0f78fbf31f00a6 healthy。已核对本机提供的 app-core.js、style.css、i18n.js、locales/en.js 与本地编译输出逐字节相同。",
+        "原生 Aide #421 默认收起，草稿计数 1，点开预览、时间和两项操作正常，Esc 后收起并保留输入。未恢复、忽略或发送真实草稿。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "在输入区说明中记录了草稿入口、退出与保留行为。",
+      "evidence": [
+        "docs/architecture.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已关闭临时浏览器。服务初始化完成后通过本安装自带清理程序重试，清理 1 个未引用的过时镜像。",
+      "evidence": [
+        "scripts/launcher.py Launcher.recycle_build_artifacts 校验运行中镜像和健康状态，保留当前镜像和业务数据。",
+        "保留 .agent-state/ 验收截图、构建和回归记录。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅授权合并推送到 main，未创建发行版。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅撤回本任务对应变更并按原生流程重建，保留既有工作和本地草稿。",
+  "handoff": "原生 Aide 已打开并停留在原会话，草稿入口已收起。仅在隔离页面实测恢复和忽略，原生窗口只验收展开和关闭。",
+  "integration": {
+    "request": "合并push",
+    "target": "main",
+    "excluded": "此前启动恢复及知识索引改动留在本地。"
+  }
+}

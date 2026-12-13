@@ -2,9 +2,9 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=require('./fixtures/app-source.cjs').readAppSource();
 function fn(name){const start=source.search(new RegExp('^function '+name+'\\(','m'));assert(start>=0,name);const eol=source.indexOf('\n',start);return source.slice(start,source[eol-1]==='}'?eol:source.indexOf('\n}',start)+2);}
-const nodes=new Map();function $(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,dataset:{},attrs:{},classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)}
+const nodes=new Map();function $(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,dataset:{},attrs:{},querySelector:selector=>selector==='.send-icon-send'?{}:null,classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)}
 const run={id:'r',status:'running',canResume:true};const state={session:{id:'s',runs:[run]},attachments:[],busy:true,queueMode:source.match(/queueMode: (true|false)/)[1]==='true'};
-const ctx={state,$,stopRequests:new Set(),recoveryScope:()=> 'workspace',t:s=>s,TextEncoder,PROMPT_MAX_BYTES:20000,composerPromptValue:()=>$('prompt').value};vm.createContext(ctx);
+const ctx={state,$,stopRequests:new Set(),resumeRequests:new Set(),recoveryScope:()=> 'workspace',t:s=>s,TextEncoder,PROMPT_MAX_BYTES:20000,composerPromptValue:()=>$('prompt').value};vm.createContext(ctx);
 vm.runInContext(['currentPauseRun','syncPauseControl','composerControlRun','composerHasDraft','composerByteLength','canAutoAttachComposerPrompt','setSendMode'].map(fn).join('\n'),ctx);
 function sync(){ctx.setSendMode(state.busy)}
 sync();assert.equal(state.queueMode,true,'fresh page defaults to queued addition');assert.equal($('queue-toggle').attrs['aria-pressed'],'true');assert.equal($('send').dataset.action,'stop');assert($('send').hidden,'empty draft uses the named stop in the task strip');assert(!$('stop-active-run').hidden,'task controls always expose a named stop action');assert(!$('run-controls').hidden);
@@ -16,7 +16,11 @@ state.session={id:'empty',runs:[]};state.attachments=[{path:'large.md'}];sync();
 state.previewOverLimit=false;run.status='awaiting_clarification';sync();assert.equal($('send').dataset.action,'stop');assert($('pause-current-run').hidden);assert.equal($('run-control-status').textContent,'等待你的回答或审批');
 run.status='running';run.pauseRequested=true;sync();assert(!$('send').disabled,'stop may supersede a pending pause');assert($('run-control-more').hidden);
 run.pauseRequested=false;ctx.stopRequests.add(JSON.stringify(['workspace','s','r']));sync();assert($('send').disabled);assert.match($('run-control-status').textContent,/停止/);ctx.stopRequests.clear();
-run.status='paused';sync();assert.equal($('send').dataset.action,'send');assert(!$('resume-active-run').hidden);
+for(const status of ['paused','interrupted']){
+ run.status=status;sync();assert.equal($('send').dataset.action,'resume');assert.equal($('send').attrs['aria-label'],'继续任务');
+ assert(!$('send').hidden);assert($('stop-active-run').hidden);assert($('run-control-more').hidden);
+ ctx.resumeRequests.add(JSON.stringify(['workspace','s','r']));sync();assert($('send').disabled);ctx.resumeRequests.clear();
+}
 state.session={id:'b',runs:[]};sync();assert($('run-controls').hidden);assert.equal($('send').dataset.action,'send');
 state.session={id:'s',runs:[run]};run.status='running';state.runPhase={r:{done:true}};sync();assert($('send').disabled);assert.equal($('run-control-status').textContent,'正在同步结果…');state.runPhase={};state.pendingSessionId='b';sync();assert($('run-controls').hidden);assert.equal($('send').dataset.action,'send');
 

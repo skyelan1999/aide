@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const app=require('./fixtures/app-source.cjs').readAppSource();
+const {readAppSource,sourceFunction}=require('./fixtures/app-source.cjs');
+const app=readAppSource();
 const code=app.slice(app.indexOf('function fileListRequestKey()'),app.indexOf('function currentFileTarget()'));
 class Element {
   constructor(){this.children=[];this.open=false;}
@@ -46,7 +47,7 @@ const response=(status,data)=>({ok:status===200,status,headers:{get:()=>null},js
     let reject;const f=fixture(()=>new Promise((_,r)=>reject=r));const loading=f.context.loadInitialFilePanel();change(f);reject(new Error('stale failure'));await loading;
     assert.equal(f.state.fileEntries[0].path,'stale.md');assert.equal(f.state.fileListError,undefined);assert.equal(f.nodes['login-dialog'].open,false);
   }
-  const init=app.slice(app.indexOf('async function initialize()'),app.indexOf('\ninitialize()'));
+  const init=sourceFunction(app,'initialize');
   const f=fixture(async()=>response(400,{error:'source unavailable'}));let events=0,choices=0;
   Object.assign(f.context,{syncPanelButtons(){},refreshConfig:async()=>{},window:{},loadSessions:async()=>{},loadProfiles:async()=>{},loadWorkspaceConfig:async()=>{},loadSourcesList:async()=>{},recoveryReady:false,refreshChatDraftChoices(){choices++;},setupGlobalEvents(){events++;}});
   vm.runInContext(init,f.context);await f.context.initialize();

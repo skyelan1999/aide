@@ -84,46 +84,84 @@ function scheduleChatRecovery(cacheImmediately = true) { if (cacheImmediately)
     cacheEmergencyChatDraft(); clearTimeout(recoveryTimer); recoveryTimer = setTimeout(persistChatDraft, 180); }
 let chatRecoverySeq = 0;
 const chatContent = (d) => JSON.stringify([d?.text || '', d?.attachments || []]);
+function chatDraftIcon(path) {
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), shape = document.createElementNS(ns, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    shape.setAttribute('d', path);
+    svg.append(shape);
+    return svg;
+}
+function chatDraftMenu() {
+    const existing = $('chat-recovery');
+    if (existing)
+        return existing;
+    const panel = el('details', 'chat-recovery');
+    panel.id = 'chat-recovery';
+    $('queue-toggle').before(panel);
+    const outside = (event) => { if (panel.open && !panel.contains(event.target))
+        panel.open = false; };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside, true);
+    panel.addEventListener('keydown', event => {
+        if (!panel.open || event.key !== 'Escape')
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        panel.open = false;
+        panel.querySelector('summary')?.focus();
+    });
+    return panel;
+}
 async function refreshChatDraftChoices() {
     const seq = ++chatRecoverySeq, scope = recoveryScope(), id = state.session?.id || '';
-    let panel = $('chat-recovery');
-    if (!panel) {
-        panel = el('details', 'chat-recovery');
-        panel.id = 'chat-recovery';
-        $('task-form').prepend(panel);
-    }
+    const panel = chatDraftMenu();
+    panel.open = false;
     panel.hidden = true;
     panel.replaceChildren();
     if (!window.AideContinuity?.listChatDrafts || lockScreen.locked)
         return;
     const drafts = await AideContinuity.listChatDrafts(scope, id).catch((e) => { recoveryFailure(e); return []; });
-    if (seq !== chatRecoverySeq || scope !== recoveryScope() || id !== (state.session?.id || '') || lockScreen.locked)
+    const active = () => seq === chatRecoverySeq && scope === recoveryScope() && id === (state.session?.id || '') && !lockScreen.locked;
+    if (!active())
         return;
-    const current = () => ({ text: composerPromptValue(), attachments: state.attachments });
-    const choices = drafts.filter((d) => chatContent(d) !== chatContent(current()));
+    const current = () => chatContent({ text: composerPromptValue(), attachments: state.attachments });
+    const content = current(), choices = drafts.filter((d) => chatContent(d) !== content);
     if (!choices.length)
         return;
-    const summary = el('summary', '', t('其他恢复草稿 · {0}', choices.length));
-    const body = el('div', 'chat-recovery-body'), hint = el('p', 'muted', t('选择恢复仅替换输入区，不会发送任务；当前草稿会先保留。'));
-    const select = el('select');
-    select.setAttribute('aria-label', t('选择恢复草稿'));
-    choices.forEach((d, i) => { const option = el('option', '', t('{0} · {1} 个附件 · {2}', String(d.text || '').replace(/\s+/g, ' ').slice(0, 60) || t('仅附件'), d.attachments?.length || 0, d.updated ? new Date(d.updated).toLocaleString() : t('较早草稿'))); option.value = String(i); select.append(option); });
-    const restore = el('button', 'quiet', t('恢复到输入区')), dismiss = el('button', 'quiet', t('忽略此草稿'));
-    restore.type = dismiss.type = 'button';
-    const valid = () => seq === chatRecoverySeq && scope === recoveryScope() && id === (state.session?.id || '') && !lockScreen.locked && !state.submitting;
-    restore.onclick = action(async () => {
-        if (!valid())
+    const summary = el('summary', 'chat-recovery-trigger');
+    summary.title = t('其他恢复草稿 · {0}', choices.length);
+    summary.setAttribute('aria-label', summary.title);
+    summary.append(chatDraftIcon('M3 11a9 9 0 1 1 2.3 7M3 5v6h6M12 7v5l3 2'), el('span', 'chat-recovery-label', t('草稿')), el('span', 'chat-recovery-count', choices.length));
+    const body = el('div', 'chat-recovery-body'), head = el('div', 'chat-recovery-head');
+    const close = el('button', 'chat-recovery-close');
+    close.type = 'button';
+    close.title = t('关闭草稿列表');
+    close.setAttribute('aria-label', close.title);
+    close.append(chatDraftIcon('M6 6l12 12M18 6L6 18'));
+    close.onclick = () => { panel.open = false; summary.focus(); };
+    head.append(el('strong', '', t('恢复草稿')), close);
+    const list = el('ul', 'chat-recovery-list');
+    const valid = () => active() && !state.submitting;
+    let pending = false;
+    async function choose(d, restore) {
+        if (pending || !valid())
             return;
-        const d = choices[Number(select.value)], before = chatContent(current());
-        restore.disabled = dismiss.disabled = true;
+        pending = true;
+        list.querySelectorAll('button').forEach((button) => { button.disabled = true; });
         try {
+            if (!restore) {
+                await AideContinuity.dismissChatDraft(scope, id, d);
+                return;
+            }
+            const before = current();
             await persistChatDraft(true);
-            if (!valid() || chatContent(current()) !== before)
+            if (!valid() || current() !== before)
                 return;
             await AideContinuity.adoptChatDraft(scope, id, d);
             if (!valid())
                 return;
-            if (chatContent(current()) !== before) {
+            if (current() !== before) {
                 await persistChatDraft(true);
                 return;
             }
@@ -132,21 +170,49 @@ async function refreshChatDraftChoices() {
             renderAttachments();
             restoreChatSelection(d);
             await persistChatDraft();
-            $('prompt').focus();
-            scheduleContextPreview();
+            if (valid()) {
+                $('prompt').focus();
+                scheduleContextPreview();
+            }
         }
         finally {
-            await refreshChatDraftChoices();
+            if (active())
+                await refreshChatDraftChoices();
         }
-    });
-    dismiss.onclick = action(async () => { if (!valid())
-        return; restore.disabled = dismiss.disabled = true; try {
-        await AideContinuity.dismissChatDraft(scope, id, choices[Number(select.value)]);
     }
-    finally {
-        await refreshChatDraftChoices();
-    } });
-    body.append(hint, select, restore, dismiss);
+    const now = new Date(), lang = document.documentElement.lang || 'zh-CN';
+    for (const d of choices) {
+        const row = el('li', 'chat-recovery-row'), info = el('div', 'chat-recovery-info'), meta = el('div', 'chat-recovery-meta');
+        const first = d.attachments?.[0], filename = first?.name || String(first?.path || '').split(/[\\/]/).pop();
+        const text = String(d.text || '').slice(0, 300).replace(/\s+/g, ' ').trim() || filename || t('仅附件');
+        const preview = el('div', 'chat-recovery-preview', text);
+        preview.dir = 'auto';
+        preview.title = text;
+        const when = new Date(d.updated);
+        const time = d.updated && Number.isFinite(when.getTime()) ? when.toLocaleString(lang, {
+            year: when.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        }) : t('较早草稿');
+        meta.append(el('span', '', time));
+        if (d.attachments?.length) {
+            const files = el('span', 'chat-recovery-files');
+            files.title = t('附件');
+            files.setAttribute('aria-label', t('附件') + ' ' + d.attachments.length);
+            files.append(chatDraftIcon('M20 12l-8 8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8'), el('span', '', d.attachments.length));
+            meta.append(files);
+        }
+        info.append(preview, meta);
+        const dismiss = el('button', 'chat-recovery-dismiss', t('忽略')), restore = el('button', 'chat-recovery-restore', t('恢复'));
+        dismiss.type = restore.type = 'button';
+        dismiss.title = t('忽略此草稿');
+        restore.title = t('恢复到输入区');
+        dismiss.setAttribute('aria-label', dismiss.title + ' · ' + text.slice(0, 60));
+        restore.setAttribute('aria-label', restore.title + ' · ' + text.slice(0, 60));
+        dismiss.onclick = action(() => choose(d, false));
+        restore.onclick = action(() => choose(d, true));
+        row.append(info, dismiss, restore);
+        list.append(row);
+    }
+    body.append(head, list, el('div', 'chat-recovery-hint', t('会保留当前草稿，恢复后不会自动发送。')));
     panel.append(summary, body);
     panel.hidden = false;
 }
