@@ -7,7 +7,7 @@ static void check(bool value,const char* message){if(!value)throw std::runtime_e
 static int dockerFixture(int argc,wchar_t** argv){
  Args args;for(int i=1;i<argc;i++)args.push_back(argv[i]);auto mode=env(L"AIDE_FIXTURE_STOP_CASE");
  if(args.empty())return 90;
- if(args[0]==L"info"){if(mode==L"engine-off")return 1;std::cout<<json({{"OSType","linux"},{"Architecture","amd64"},{"MemTotal",uint64_t(8)*1024*1024*1024}}).dump();return 0;}
+ if(args[0]==L"info"){if(mode==L"engine-off")return 1;std::cout<<json({{"OSType","linux"},{"Architecture","amd64"},{"MemTotal",uint64_t(8)*1024*1024*1024},{"NCPU",uint64_t(4)}}).dump();return 0;}
  if(args[0]==L"compose"){
   if(args.size()>1&&args[1]==L"version"){std::cout<<"Docker Compose fixture";return 0;}
   if(args.size()>1&&args[1]==L"config"){std::cout<<R"({"name":"aide-fixture","services":{"aide":{"volumes":[]}}})";return 0;}

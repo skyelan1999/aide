@@ -2,11 +2,12 @@
   "id": "windows-issue-parity-20261214",
   "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue。",
   "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
-  "content_fingerprint": "sha256:5d121101fb688ccfbbb0ff2ebfdeaaf54189ad2bc9a7b09086f9c2f8c03bf385",
+  "content_fingerprint": "sha256:fe14774d4ba06396ff1d13816395d6aa1bf0d572c5cc0919492c71307aee841f",
   "fingerprinted_files": [
     "docs/architecture/windows-desktop.md",
     "native/windows-launcher/computer_bridge.hpp",
-    "native/windows-launcher/computer_bridge_test.cpp"
+    "native/windows-launcher/computer_bridge_test.cpp",
+    "scripts/windows_stop_recovery.cpp"
   ],
   "initial_status": "?? .aide-update-agent.lock/",
   "acceptance": [
@@ -17,6 +18,7 @@
   ],
   "scope": [
     "Computer Bridge #932 / UIA #924：前台应用身份、快照文字位置、输入边界、资源串行化、性能与故障注入。",
+    "修复 Windows stop-recovery 合成 Docker 资源报告，保持故障注入夹具与生产验证字段一致。",
     "现有 Windows 截屏草稿 #922、离线听写 #918、独立图形窗口 #1044、DPI/外观 #925 与 DeepSeek 恢复 #1079 的源码和验收状态复核。",
     "Windows 架构说明、自动化夹具和任务证据；不改动 macOS/Linux 实现，不清理未跟踪用户文件。"
   ],
@@ -33,8 +35,8 @@
     },
     "implementation": {
       "status": "complete",
-      "summary": "Windows snapshot 以 4 秒有界只读 UIA 名称填充 textLocations，不读取字段值；夹具加入可访问控件、重复快照计时及拖拽按下后的失败注入。",
-      "evidence": ["native/windows-launcher/computer_bridge.hpp", "native/windows-launcher/computer_bridge_test.cpp"]
+      "summary": "Windows snapshot 以 4 秒有界只读 UIA 名称填充 textLocations，不读取字段值；夹具加入可访问控件、重复快照计时及拖拽按下后的失败注入。stop-recovery Docker double 现提供生产要求的 NCPU 字段。",
+      "evidence": ["native/windows-launcher/computer_bridge.hpp", "native/windows-launcher/computer_bridge_test.cpp", "scripts/windows_stop_recovery.cpp"]
     },
     "verification": {
       "status": "in_progress",
