@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -76,6 +78,9 @@ void require(bool value, const char* message) { if (!value) throw std::runtime_e
 std::pair<int, json> request(const char* method, const char* route, const json& input = json::object()) {
     SOCKET client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     require(client != INVALID_SOCKET, "test client socket failed");
+    DWORD timeout = 10000;
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
     sockaddr_in address{}; address.sin_family = AF_INET; address.sin_port = htons(17778); address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (connect(client, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) { closesocket(client); throw std::runtime_error("cannot connect to local bridge"); }
     std::string body = input.dump();
@@ -95,6 +100,7 @@ int fixture() {
     RegisterClassW(&klass);
     HWND window = CreateWindowExW(0, klass.lpszClassName, kTitle, WS_OVERLAPPEDWINDOW, 80, 80, 480, 320, nullptr, nullptr, klass.hInstance, nullptr);
     if (!window) return 2;
+    if (!CreateWindowExW(0, L"STATIC", L"Aide accessible fixture label", WS_CHILD | WS_VISIBLE, 40, 40, 300, 28, window, nullptr, klass.hInstance, nullptr)) { DestroyWindow(window); return 3; }
     ShowWindow(window, SW_SHOW); UpdateWindow(window); SetForegroundWindow(window);
     MSG message{}; while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
     return 0;
@@ -108,8 +114,23 @@ void run() {
     ChildProcess child; STARTUPINFOW startup{}; startup.cb = sizeof(startup);
     auto health = request("GET", "/healthz"); require(health.first == 200 && health.second.value("platform", "") == "windows", "Windows health route failed");
     if (!health.second.value("desktopAvailable", false)) {
+        require(health.second.value("applications", json::array()).empty(), "locked desktop exposed application identities");
+        std::vector<long long> lockedHealthMilliseconds;
+        for (int i = 0; i < 5; ++i) {
+            const auto started = std::chrono::steady_clock::now();
+            auto sample = request("GET", "/healthz");
+            lockedHealthMilliseconds.push_back(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+            require(sample.first == 200 && !sample.second.value("desktopAvailable", true) && sample.second.value("applications", json::array()).empty(), "locked health check exposed an app or changed desktop state");
+        }
+        std::sort(lockedHealthMilliseconds.begin(), lockedHealthMilliseconds.end());
+        const auto lockedHealthP95 = lockedHealthMilliseconds.back();
+        require(lockedHealthP95 <= 1000, "locked Windows bridge health p95 exceeded its 1000 ms budget");
+        std::cout << "PASS locked Windows bridge health p95=" << lockedHealthP95 << "ms samples=" << lockedHealthMilliseconds.size() << std::endl;
+        auto denied = request("POST", "/v1/resolve-app", {{"app", "notepad.exe"}});
+        require(denied.first == 502 && denied.second.value("error", std::string{}).find("locked or unavailable") != std::string::npos,
+                "locked desktop did not reject app discovery before reading or controlling an app");
         bridge.stop(); WSACleanup();
-        std::cout << "NOT_RUN: no interactive Windows desktop is available" << std::endl;
+        std::cout << "PASS locked desktop denies app discovery; NOT_RUN: real foreground screenshot/input acceptance requires an unlocked desktop" << std::endl;
         return;
     }
     std::wstring command = L"\"" + executable + L"\" --fixture";
@@ -153,6 +174,30 @@ void run() {
     auto snapshot = request("POST", "/v1/snapshot", {{"allowedApps", json::array({app})}, {"expectedPid", child.info.dwProcessId}, {"expectedAppRule", rule}});
     require(snapshot.first == 200 && snapshot.second.contains("windowId") && snapshot.second.contains("window") && snapshot.second.contains("pixelWidth") && snapshot.second.value("imageBase64", std::string{}).size() > 100, "snapshot omitted bounded window-coordinate evidence");
     require(snapshot.second["pixelWidth"].get<int>() == snapshot.second["window"]["width"].get<int>() && snapshot.second["pixelHeight"].get<int>() == snapshot.second["window"]["height"].get<int>(), "snapshot image pixels and desktop bounds do not map one-to-one");
+    bool foundTextLocation = false;
+    const auto textLocations = snapshot.second.value("textLocations", json::array());
+    require(textLocations.is_array() && textLocations.size() <= 160, "snapshot text locations exceeded the node budget");
+    const auto& snapshotWindow = snapshot.second["window"];
+    for (const auto& location : textLocations) {
+        if (location.value("text", std::string{}) != "Aide accessible fixture label") continue;
+        const auto x = location.value("x", int64_t(-1)), y = location.value("y", int64_t(-1));
+        const auto left = snapshotWindow.value("x", int64_t(0)), top = snapshotWindow.value("y", int64_t(0));
+        const auto width = snapshotWindow.value("width", int64_t(0)), height = snapshotWindow.value("height", int64_t(0));
+        foundTextLocation = location.value("source", std::string{}) == "uia" && location.contains("rect") && !location.contains("value") &&
+                            x >= left && x < left + width && y >= top && y < top + height;
+    }
+    require(foundTextLocation, "snapshot omitted the accessible fixture text location");
+    std::vector<long long> snapshotMilliseconds;
+    for (int i = 0; i < 5; ++i) {
+        const auto started = std::chrono::steady_clock::now();
+        auto measured = request("POST", "/v1/snapshot", {{"allowedApps", json::array({app})}, {"expectedPid", child.info.dwProcessId}, {"expectedAppRule", rule}});
+        snapshotMilliseconds.push_back(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+        require(measured.first == 200 && measured.second.value("imageBase64", std::string{}).size() > 100, "repeated Windows snapshot failed");
+    }
+    std::sort(snapshotMilliseconds.begin(), snapshotMilliseconds.end());
+    const auto snapshotP95 = snapshotMilliseconds.back();
+    require(snapshotP95 <= 4000, "Windows snapshot p95 exceeded its 4000 ms budget");
+    std::cout << "PASS Windows snapshot performance p95=" << snapshotP95 << "ms samples=" << snapshotMilliseconds.size() << std::endl;
     RECT rect{}; GetWindowRect(window, &rect);
     POINT dragStart{rect.left + 80, rect.top + 100}, dragEnd{rect.left + 240, rect.top + 180};
     require(SetCursorPos(dragStart.x, dragStart.y) != FALSE, "cannot position isolated pointer fixture");
@@ -168,6 +213,12 @@ void run() {
     POINT afterDrag{}; GetCursorPos(&afterDrag); require(afterDrag.x == dragEnd.x && afterDrag.y == dragEnd.y, "drag did not finish at its approved endpoint");
     for (int i = 0; i < 20; ++i) { wchar_t title[128]{}; GetWindowTextW(window, title, 128); if (std::wstring(title) == L"Aide fixture drag completed") break; Sleep(25); }
     { wchar_t title[128]{}; GetWindowTextW(window, title, 128); require(std::wstring(title) == L"Aide fixture drag completed", "drag input did not reach the isolated target window"); }
+    SetWindowTextW(window, L"Aide fixture awaiting failed drag release");
+    auto failedDrag = request("POST", "/v1/drag", {{"allowedApps", json::array({app})}, {"expectedPid", child.info.dwProcessId}, {"expectedAppRule", rule}, {"expectedWindowId", snapshot.second.value("windowId", uint64_t(0))}, {"approved", true}, {"x", dragStart.x}, {"y", dragStart.y}, {"toX", dragEnd.x}, {"toY", dragEnd.y}, {"durationMs", 120}, {"injectDragFailureAfterPress", true}});
+    require(failedDrag.first == 502, "injected drag failure was not returned to the caller");
+    for (int i = 0; i < 20; ++i) { wchar_t title[128]{}; GetWindowTextW(window, title, 128); if (std::wstring(title) == L"Aide fixture drag completed") break; Sleep(25); }
+    { wchar_t title[128]{}; GetWindowTextW(window, title, 128); require(std::wstring(title) == L"Aide fixture drag completed", "failed drag did not release its mouse button"); }
+    require((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0, "injected drag failure left the left mouse button down");
     POINT scrollPoint{rect.left + 280, rect.top + 200};
     auto scroll = request("POST", "/v1/scroll", {{"allowedApps", json::array({app})}, {"expectedPid", child.info.dwProcessId}, {"expectedAppRule", rule}, {"expectedWindowId", snapshot.second.value("windowId", uint64_t(0))}, {"approved", true}, {"x", scrollPoint.x}, {"y", scrollPoint.y}, {"deltaX", 40}, {"deltaY", 80}});
     require(scroll.first == 200 && scroll.second.value("scrolled", false), "approved Windows scroll route failed");

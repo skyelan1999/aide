@@ -1,0 +1,71 @@
+{
+  "id": "windows-issue-parity-20261214",
+  "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue。",
+  "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
+  "content_fingerprint": "sha256:5d121101fb688ccfbbb0ff2ebfdeaaf54189ad2bc9a7b09086f9c2f8c03bf385",
+  "fingerprinted_files": [
+    "docs/architecture/windows-desktop.md",
+    "native/windows-launcher/computer_bridge.hpp",
+    "native/windows-launcher/computer_bridge_test.cpp"
+  ],
+  "initial_status": "?? .aide-update-agent.lock/",
+  "acceptance": [
+    "以当前 Windows 主机源码对照 Mac 电脑控制能力，记录可用路由、Windows 替代方案及有意不支持项。",
+    "Windows 截图返回有界窗口/像素元数据与可访问 UIA 文字位置；验证焦点变化会丢弃结果。",
+    "运行 Windows 原生编译、Issue 相关回归、性能预算与输入失败释放注入；未实际运行的交互流程标为 NOT_RUN。",
+    "推送并合并通过 CI 的 Windows 补齐；只关闭满足各 Issue 全部验收条件的条目。"
+  ],
+  "scope": [
+    "Computer Bridge #932 / UIA #924：前台应用身份、快照文字位置、输入边界、资源串行化、性能与故障注入。",
+    "现有 Windows 截屏草稿 #922、离线听写 #918、独立图形窗口 #1044、DPI/外观 #925 与 DeepSeek 恢复 #1079 的源码和验收状态复核。",
+    "Windows 架构说明、自动化夹具和任务证据；不改动 macOS/Linux 实现，不清理未跟踪用户文件。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "complete",
+      "summary": "确认当前宿主是 Windows，刷新 skyelan1999/aide 的 7 个 open Issues，并对照其完整验收条件和已有评论；没有以源码存在代替真实桌面验收。",
+      "evidence": ["GitHub Issues #1079 #1044 #932 #925 #924 #922 #918 已刷新；全部仍 open。"]
+    },
+    "design": {
+      "status": "complete",
+      "summary": "Mac 使用 Vision OCR 与 Safari 页面均衡；Windows 采用前台 UIA 标签位置、显式 app/PID 规则和锁屏拒绝，并记录有意不支持后台输入及 Safari 专属路由。",
+      "evidence": ["docs/architecture/windows-desktop.md：Windows/macOS 电脑控制能力矩阵。"]
+    },
+    "implementation": {
+      "status": "complete",
+      "summary": "Windows snapshot 以 4 秒有界只读 UIA 名称填充 textLocations，不读取字段值；夹具加入可访问控件、重复快照计时及拖拽按下后的失败注入。",
+      "evidence": ["native/windows-launcher/computer_bridge.hpp", "native/windows-launcher/computer_bridge_test.cpp"]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "本机锁屏守卫、锁屏健康路由延迟、原生编译、UIA、SAPI、截屏草稿合同和桌面策略回归通过；真实前台截图延迟与拖拽释放注入须由可交互 Windows 桌面执行。",
+      "evidence": [
+        "python -X utf8 scripts/ci/windows_computer_bridge.py：PASS 锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN。",
+        "python -X utf8 scripts/test_windows_desktop.py：3/3 PASS。",
+        "python -X utf8 scripts/test_windows_computer_uia.py：PASS，未返回密码控件值。",
+        "python -X utf8 scripts/test_windows_speech_bridge.py：PASS，合成生命周期通过，麦克风未启用。",
+        "node scripts/desktop-capture.test.cjs：PASS；node scripts/plugin-workbench.test.cjs：36/36 PASS。",
+        "python -X utf8 scripts/test_windows_launcher_compile.py --native-only：PASS；完整 launcher/BAT suite：PASS。",
+        "python -X utf8 scripts/agent-route.py verify quick：未通过；Windows 缺少 python3 命令（exit 9009），Codex host-control 测试因创建符号链接返回 EPERM。"
+      ]
+    },
+    "documentation": {
+      "status": "complete",
+      "summary": "补充 Windows/macOS 能力矩阵，详细记录 UIA 文字位置和 Safari/后台操作的 Windows 边界。",
+      "evidence": ["docs/architecture/windows-desktop.md"]
+    },
+    "cleanup": {
+      "status": "complete",
+      "summary": "仅保留新增源码、测试、文档和任务记录；不删除未跟踪锁文件或其他工作树内容。",
+      "evidence": ["初始未跟踪 .aide-update-agent.lock/ 已保留。"]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "等待 build.bat、分支 push、Windows CI 与授权合并。真实桌面验收未完成前保持相应 Issue 开放。",
+      "evidence": ["build.bat 经补齐 Windows PowerShell PATH 后已编译 14,333,440 字节 Windows launcher（SHA256 e2b008567a7af41c22e663d5e6aea60b85b5c76579a9bf78cb4947988df2ac08），但 Docker BuildKit 停在 OCI sending tarball；本次构建被中断，镜像结果未通过验收。"]
+    }
+  },
+  "release_authorization": "用户明确要求将修复 push 并合并。",
+  "rollback": "如合并后发现回归，revert 本任务 PR 的合并提交；保留既有 .aide-update-agent.lock/ 和其他工作树。",
+  "handoff": "当前 Windows 输入桌面为 Screen-saver；锁屏 health p95=1 ms 且应用解析被拒绝。真实截图性能、拖拽释放故障注入、麦克风、DPI 截图和独立 viewer 实测仍待可交互桌面。build.bat 的 launcher 编译成功，但 Docker OCI 导出长时间停滞后中断，镜像未验收。"
+}
