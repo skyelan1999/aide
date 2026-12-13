@@ -45,7 +45,7 @@
       "evidence": [
         "Commit 5421c478077dc4751b1da33c2a5b07b1e477beb6 replaces test-only std::iostream output with std::puts after the host MinGW runtime reproduced access violation 0xC0000005.",
         "Issue #1079 source correction is already in main through merged PR #1100 (commit 5e2aaac7); no new duplicate repair was made.",
-        "Branch codex/windows-desktop-policy-test is pushed; final recorded head c2b0e3141218ec22470dd7dcd969e060714b7d5c."
+        "Test-harness source commit 5421c478077dc4751b1da33c2a5b07b1e477beb6 is pushed on codex/windows-desktop-policy-test; final task-record head is 0540738862f24de054abdfae569a3610c6a0192d."
       ]
     },
     "verification": {
@@ -64,7 +64,8 @@
         "Official Terminal Docker X11 live harness on skyelan1999/aide-pkg-terminal commit 524413238986586d0ed5857b042afc3545411db5: PASS, 2/2 direct SSH and TLS-relay/copied Xvfb sessions rendered actual xmessage windows.",
         "Windows Desktop Check run 49117294121: PASS amd64, arm64, and native-ui synthetic jobs.",
         "Aide CI run 49118156031 on main 284dcb64: PASS.",
-        "Final Aide CI run 49130370380 on branch head c2b0e3141218ec22470dd7dcd969e060714b7d5c: PASS go, quick, and required gate.",
+        "Aide CI run 49130370380 on branch head c2b0e3141218ec22470dd7dcd969e060714b7d5c: PASS go, quick, and required gate.",
+        "Final Aide CI run 49131957383 on task-record head 0540738862f24de054abdfae569a3610c6a0192d: PASS go, quick, and required gate.",
         "Codex Bridge /v1/models returned HTTP 200 with eight GPT models. No inference request was sent; no DeepSeek Flash key/model was configured.",
         "Computer Use desktop inspection returned GetCursorPos access denied. No actual foreground-window screenshot, detached WebView2 viewer, real-app UIA flow, DPI/theme device screenshots, or microphone transcription was verified."
       ]
@@ -90,8 +91,8 @@
       "status": "not_run",
       "summary": "The authorized review branch push completed. No PR was opened, no merge or release was performed, and no production service was deployed.",
       "evidence": [
-        "origin/codex/windows-desktop-policy-test tracks final head c2b0e3141218ec22470dd7dcd969e060714b7d5c.",
-        "Aide CI run 49130370380 concluded success."
+        "origin/codex/windows-desktop-policy-test tracks final task-record head 0540738862f24de054abdfae569a3610c6a0192d.",
+        "Aide CI run 49131957383 concluded success on the task-record head."
       ]
     }
   },
