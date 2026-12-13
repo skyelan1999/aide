@@ -458,8 +458,8 @@
     },
     {
       "id": "ttft-stats",
-      "title": "TTFT 首 Token 时延",
-      "description": "按模型查看逐调用首 Token 时延曲线。",
+      "title": "TTFT",
+      "description": "",
       "controls": [
         {
           "id": "ttft-stats",
@@ -471,8 +471,8 @@
     },
     {
       "id": "tpot-stats",
-      "title": "TPOT 输出 Token 时延",
-      "description": "按模型查看逐调用每输出 Token 时延曲线。",
+      "title": "TPOT",
+      "description": "",
       "controls": [
         {
           "id": "tpot-stats",

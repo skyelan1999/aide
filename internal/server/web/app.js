@@ -10582,12 +10582,12 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && 
 function renderLatencyStats(control) {
     const field = control?.metric === 'tpotMillis' ? 'tpotMillis' : 'ttftMillis';
     const isTpot = field === 'tpotMillis';
-    const title = isTpot ? t('TPOT（毫秒 / token）') : t('TTFT（毫秒）');
+    const title = isTpot ? 'TPOT' : 'TTFT';
+    const unit = isTpot ? 'ms / token' : 'ms';
     const wrap = el('div', 'settings-control latency-stats');
-    const section = el('section', 'token-latency');
-    const note = el('p', 'token-latency-note', t(isTpot
-        ? '仅统计保留的逐调用流式 TPOT 记录；输出 token 数可能为估算。'
-        : '仅统计保留的逐调用流式 TTFT 记录；缺少首 Token 时间的调用不纳入。'));
+    const section = el('section', `token-latency ${isTpot ? 'is-tpot' : 'is-ttft'}`);
+    const heading = el('div', 'token-latency-heading');
+    heading.append(el('h3', '', title), el('span', 'token-latency-unit', unit));
     const controls = el('div', 'token-latency-controls');
     const periodLabel = el('label', '', t('时间范围'));
     const period = el('select', '');
@@ -10604,48 +10604,72 @@ function renderLatencyStats(control) {
     endDate.type = 'date';
     endDate.setAttribute('aria-label', t('结束日期'));
     const dateLabel = (label, input) => { const node = el('label', '', label); node.append(input); return node; };
-    const modelLabel = el('label', '', t('模型'));
-    const modelSelect = el('select', '');
-    modelSelect.multiple = true;
-    modelSelect.setAttribute('aria-label', t('筛选模型'));
-    modelLabel.append(modelSelect);
-    controls.append(periodLabel, dateLabel(t('从'), startDate), dateLabel(t('到'), endDate), modelLabel);
+    const modelFilter = el('div', 'token-latency-model-filter');
+    modelFilter.append(el('span', 'token-latency-filter-label', t('模型')));
+    const modelOptions = el('div', 'token-latency-model-options');
+    modelFilter.append(modelOptions);
+    controls.append(periodLabel, dateLabel(t('从'), startDate), dateLabel(t('到'), endDate), modelFilter);
     const charts = el('div', 'token-latency-charts');
     const failBox = el('p', 'task-error', '');
-    section.append(el('h3', '', title), note, controls, charts, failBox);
+    section.append(heading, controls, charts, failBox);
     wrap.append(section);
     const localDay = (date) => {
         const d = date || new Date();
         return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
     };
     let callRecords = [];
+    let modelKeys = [];
+    const selectedModels = new Set();
+    const colors = ['#4285f4', '#ec6b45', '#28a879', '#9b6be8', '#d6a321', '#df5475', '#159eaa', '#64748b'];
+    const modelColors = new Map();
+    const modelName = (key) => key.split('\u0000')[1] || key;
+    const providerName = (key) => {
+        const raw = key.split('\u0000')[0] || '';
+        try {
+            return new URL(raw).host || raw;
+        }
+        catch {
+            return raw;
+        }
+    };
+    const modelLabel = (key) => {
+        const name = modelName(key);
+        return modelKeys.filter((candidate) => modelName(candidate) === name).length > 1
+            ? `${name} · ${providerName(key)}` : name;
+    };
+    const colorFor = (key) => modelColors.get(key) || colors[0];
     const draw = () => {
-        const selected = new Set([...modelSelect.selectedOptions].map((option) => option.value));
-        const fromMs = startDate.value ? new Date(`${startDate.value}T00:00:00`).getTime() : 0;
-        const toMs = endDate.value ? new Date(`${endDate.value}T23:59:59.999`).getTime() : Infinity;
+        const fromMs = startDate.value ? new Date(`${startDate.value}T00:00:00`).getTime() : Date.now() - 30 * 86400000;
+        const toMs = endDate.value ? new Date(`${endDate.value}T23:59:59.999`).getTime() : Date.now();
         const hourly = toMs - fromMs <= 2 * 86400000;
         const samples = callRecords.filter((call) => {
             const time = Date.parse(call.time || '');
             const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
-            return Number.isFinite(time) && time >= fromMs && time <= toMs && selected.has(key);
+            return Number.isFinite(time) && time >= fromMs && time <= toMs && selectedModels.has(key);
         });
         charts.replaceChildren();
         const panel = el('div', 'token-latency-chart');
-        panel.append(el('h4', '', title));
         const grouped = {};
+        const bucketMeta = {};
         for (const call of samples) {
             const value = Number(call[field]);
             if (!Number.isFinite(value) || value <= 0)
                 continue;
             const date = new Date(call.time);
+            if (hourly)
+                date.setMinutes(0, 0, 0);
+            else
+                date.setHours(0, 0, 0, 0);
             const bucket = hourly ? `${localDay(date)} ${String(date.getHours()).padStart(2, '0')}:00` : localDay(date);
+            const ordinal = hourly ? Math.floor(date.getTime() / 3600000) : Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
             const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
             grouped[key] ||= {};
             grouped[key][bucket] ||= [];
             grouped[key][bucket].push({ value, estimated: !!call.estimated });
+            bucketMeta[bucket] ||= { time: date.getTime(), ordinal };
         }
         const seriesKeys = Object.keys(grouped).sort();
-        const buckets = [...new Set(seriesKeys.flatMap((key) => Object.keys(grouped[key])))].sort();
+        const buckets = Object.keys(bucketMeta).sort((a, b) => bucketMeta[a].time - bucketMeta[b].time);
         if (!buckets.length) {
             panel.append(el('p', 'token-latency-empty', t(isTpot ? '所选时段暂无 TPOT 样本' : '所选时段暂无 TTFT 样本')));
             charts.append(panel);
@@ -10670,81 +10694,112 @@ function renderLatencyStats(control) {
         }
         const svgNS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(svgNS, 'svg');
-        svg.setAttribute('viewBox', '0 0 720 220');
+        svg.setAttribute('viewBox', '0 0 760 260');
         svg.setAttribute('role', 'img');
-        svg.setAttribute('aria-label', title);
-        const colors = ['#69b7ff', '#ff9f68', '#8ed081', '#d58bff', '#f0d264', '#ff7185', '#68d8cf', '#a9b0be'];
-        const x = (index) => 42 + (buckets.length < 2 ? 0 : index * 660 / (buckets.length - 1));
-        const y = (value) => 188 - value / max * 160;
-        for (let grid = 0; grid <= 4; grid++) {
-            const yy = 188 - grid * 40;
+        svg.setAttribute('aria-label', `${title} (${unit})`);
+        const plotLeft = 58, plotRight = 748, plotTop = 18, plotBottom = 218;
+        const plotWidth = plotRight - plotLeft, plotHeight = plotBottom - plotTop;
+        const rawStep = Math.max(max, 1) * 1.08 / 4;
+        const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+        const normalized = rawStep / magnitude;
+        const niceFactor = [1, 2, 2.5, 5, 10].find((candidate) => candidate >= normalized) || 10;
+        const step = niceFactor * magnitude;
+        const scaleMax = Math.ceil((max * 1.08) / step) * step || step;
+        const tickCount = Math.round(scaleMax / step);
+        const y = (value) => plotBottom - value / scaleMax * plotHeight;
+        const x = (time) => plotLeft + Math.max(0, Math.min(1, (time - fromMs) / Math.max(1, toMs - fromMs))) * plotWidth;
+        const formatValue = (value) => value >= 1000 || Number.isInteger(value)
+            ? Math.round(value).toLocaleString() : String(Number(value.toPrecision(2)));
+        for (let tick = 0; tick <= tickCount; tick++) {
+            const value = tick * step, yy = y(value);
             const line = document.createElementNS(svgNS, 'line');
-            line.setAttribute('x1', '40');
-            line.setAttribute('x2', '710');
+            line.setAttribute('x1', String(plotLeft));
+            line.setAttribute('x2', String(plotRight));
             line.setAttribute('y1', String(yy));
             line.setAttribute('y2', String(yy));
             line.setAttribute('class', 'latency-gridline');
             svg.append(line);
             const label = document.createElementNS(svgNS, 'text');
-            label.setAttribute('x', '2');
+            label.setAttribute('x', String(plotLeft - 10));
             label.setAttribute('y', String(yy + 4));
-            label.textContent = (max * grid / 4).toFixed(max < 10 ? 1 : 0);
+            label.textContent = formatValue(value);
             label.setAttribute('class', 'latency-axis-label');
+            label.setAttribute('text-anchor', 'end');
             svg.append(label);
         }
-        seriesKeys.forEach((key, seriesIndex) => {
-            const color = colors[seriesIndex % colors.length];
+        seriesKeys.forEach((key) => {
+            const color = colorFor(key);
             const points = dataBySeries[key];
             let segment = [];
+            let previousOrdinal = null;
             const flush = () => { if (segment.length > 1) {
                 const path = document.createElementNS(svgNS, 'path');
                 path.setAttribute('d', segment.join(' '));
                 path.setAttribute('stroke', color);
                 path.setAttribute('class', 'latency-line');
                 svg.append(path);
-            } segment = []; };
+            } segment = []; previousOrdinal = null; };
             points.forEach((point, index) => {
-                if (!point) {
-                    flush();
+                if (!point)
                     return;
-                }
-                const cx = x(index), cy = y(point.value);
+                const meta = bucketMeta[buckets[index]];
+                if (previousOrdinal !== null && meta.ordinal - previousOrdinal > 1)
+                    flush();
+                const cx = x(meta.time), cy = y(point.value);
                 segment.push(`${segment.length ? 'L' : 'M'} ${cx} ${cy}`);
+                previousOrdinal = meta.ordinal;
                 const dot = document.createElementNS(svgNS, 'circle');
                 dot.setAttribute('cx', String(cx));
                 dot.setAttribute('cy', String(cy));
-                dot.setAttribute('r', '3.5');
+                dot.setAttribute('r', '5');
                 dot.setAttribute('fill', color);
                 dot.setAttribute('class', 'latency-dot');
                 dot.setAttribute('tabindex', '0');
-                dot.setAttribute('aria-label', `${key.split('\u0000').join(' · ')} · ${buckets[index]} · ${point.value.toFixed(1)} ${isTpot ? 'ms/token' : 'ms'} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
+                dot.setAttribute('aria-label', `${modelLabel(key)} · ${buckets[index]} · ${point.value.toFixed(1)} ${unit} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
                 const titleNode = document.createElementNS(svgNS, 'title');
                 titleNode.textContent = dot.getAttribute('aria-label') || '';
                 dot.append(titleNode);
                 svg.append(dot);
             });
             flush();
-            const [provider, model] = key.split('\u0000');
-            const legend = el('span', 'token-latency-series', `${provider} · ${model}`);
+            const legend = el('span', 'token-latency-series', modelLabel(key));
             legend.style.setProperty('--series-color', color);
             panel.append(legend);
         });
         const axis = el('div', 'token-latency-axis');
-        axis.append(el('span', '', buckets[0]), el('span', '', hourly ? buckets[Math.floor(buckets.length / 2)] : ''), el('span', '', buckets[buckets.length - 1]));
+        const start = new Date(fromMs), end = new Date(toMs), middle = new Date(fromMs + (toMs - fromMs) / 2);
+        const formatDate = (date) => hourly
+            ? `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:00`
+            : `${date.getMonth() + 1}/${date.getDate()}`;
+        axis.append(el('span', '', formatDate(start)), el('span', '', formatDate(middle)), el('span', '', formatDate(end)));
         panel.append(svg, axis);
         charts.append(panel);
     };
     const refreshModels = () => {
-        const selected = new Set([...modelSelect.selectedOptions].map((option) => option.value));
-        const keys = [...new Set(callRecords.filter((call) => call.model).map((call) => `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`))].sort();
-        modelSelect.replaceChildren();
-        for (const key of keys) {
-            const [provider, model] = key.split('\u0000');
-            const option = el('option', '', `${provider} · ${model}`);
-            option.value = key;
-            option.selected = selected.size === 0 || selected.has(key);
-            modelSelect.append(option);
-        }
+        const previous = new Set(selectedModels);
+        modelKeys = [...new Set(callRecords.filter((call) => call.model).map((call) => `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`))].sort();
+        modelOptions.replaceChildren();
+        selectedModels.clear();
+        modelColors.clear();
+        modelKeys.forEach((key, index) => {
+            modelColors.set(key, colors[index % colors.length]);
+            if (!previous.size || previous.has(key))
+                selectedModels.add(key);
+            const option = el('label', 'token-latency-model-option');
+            const checkbox = el('input', '');
+            checkbox.type = 'checkbox';
+            checkbox.checked = selectedModels.has(key);
+            const swatch = el('span', 'token-latency-model-swatch');
+            swatch.style.setProperty('--series-color', colorFor(key));
+            option.append(checkbox, swatch, el('span', '', modelLabel(key)));
+            checkbox.onchange = () => { if (checkbox.checked)
+                selectedModels.add(key);
+            else
+                selectedModels.delete(key); draw(); };
+            modelOptions.append(option);
+        });
+        if (!modelKeys.length)
+            modelOptions.append(el('span', 'token-latency-no-models', t('暂无模型记录')));
     };
     const syncRange = () => {
         if (period.value !== 'custom') {
@@ -10759,7 +10814,6 @@ function renderLatencyStats(control) {
     period.onchange = syncRange;
     startDate.onchange = () => { period.value = 'custom'; draw(); };
     endDate.onchange = () => { period.value = 'custom'; draw(); };
-    modelSelect.onchange = draw;
     action(async () => {
         try {
             const data = await api('/token-stats');
