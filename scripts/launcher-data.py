@@ -16,7 +16,7 @@ import time
 import uuid
 
 
-def manifest(root):
+def manifest(root, include_mode=True):
     records = []
     if not root.is_dir() or root.is_symlink():
         raise RuntimeError('Legacy mount is not a real directory')
@@ -25,11 +25,13 @@ def manifest(root):
             path = Path(directory) / name
             info = path.lstat()
             rel = path.relative_to(root).as_posix()
-            mode = stat.S_IMODE(info.st_mode)
             if stat.S_ISLNK(info.st_mode):
                 records.append([rel, 'link', os.readlink(path)])
             elif stat.S_ISDIR(info.st_mode):
-                records.append([rel, 'dir', mode])
+                record = [rel, 'dir']
+                if include_mode:
+                    record.append(stat.S_IMODE(info.st_mode))
+                records.append(record)
             elif stat.S_ISREG(info.st_mode):
                 digest = hashlib.sha256()
                 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -39,7 +41,11 @@ def manifest(root):
                     after = os.fstat(source.fileno())
                 if (info.st_ino, info.st_size, info.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
                     raise RuntimeError('Legacy files changed during import; leave source intact and retry while idle')
-                records.append([rel, 'file', mode, info.st_size, digest.hexdigest()])
+                record = [rel, 'file']
+                if include_mode:
+                    record.append(stat.S_IMODE(info.st_mode))
+                record.extend((info.st_size, digest.hexdigest()))
+                records.append(record)
             # Sockets/FIFOs/devices are transient execution objects, not portable data.
     return sorted(records)
 
@@ -69,7 +75,7 @@ def prepare_auth_directory(target, uid, gid, platform):
             auth.mkdir(mode=0o700)
         # Windows also executes this helper in Linux. Newly added private
         # directories must receive the configured container user's ownership.
-        if platform in ('linux', 'windows') and (auth.stat().st_uid, auth.stat().st_gid) != (uid, gid):
+        if platform == 'linux' and (auth.stat().st_uid, auth.stat().st_gid) != (uid, gid):
             os.chown(auth, uid, gid)
 
 
@@ -92,13 +98,19 @@ def prepare_locked(root, sources, uid=1000, gid=1000, platform='linux'):
         for name in ('data', 'home'):
             if (target / name).is_symlink() or not (target / name).is_dir():
                 raise RuntimeError('Storage directory is missing or symbolic; refuse empty reinitialization')
-        if platform in ('linux', 'windows') and (target.stat().st_uid, target.stat().st_gid) != (uid, gid):
+        if platform == 'linux' and (target.stat().st_uid, target.stat().st_gid) != (uid, gid):
             set_owner(target, uid, gid)
         prepare_auth_directory(target, uid, gid, platform)
         return {'status': 'existing', 'root': str(target)}
     stage = root / ('.storage-import-' + uuid.uuid4().hex)
     stage.mkdir(mode=0o700)
-    proof = {'format': 1, 'status': 'complete', 'createdAt': int(time.time()), 'sources': {}}
+    proof = {
+        'format': 1,
+        'status': 'complete',
+        'createdAt': int(time.time()),
+        'permissionPolicy': 'windows-host-acl' if platform == 'windows' else 'posix-modes',
+        'sources': {},
+    }
     for name in ('data', 'home'):
         destination = stage / name
         source = sources.get(name)
@@ -106,12 +118,16 @@ def prepare_locked(root, sources, uid=1000, gid=1000, platform='linux'):
             source = Path(source)
             before = manifest(source)
             shutil.copytree(source, destination, symlinks=True, ignore=transient)
-            if manifest(source) != before or manifest(destination) != before:
+            preserve_modes = platform != 'windows'
+            expected_destination = before if preserve_modes else manifest(source, include_mode=False)
+            if (manifest(source) != before
+                    or manifest(destination, include_mode=preserve_modes) != expected_destination):
                 raise RuntimeError('Import checksum/mode/link comparison failed; source and staging preserved')
         else:
             destination.mkdir(mode=0o700)
             before = []
-        destination.chmod(0o700)
+        if platform != 'windows':
+            destination.chmod(0o700)
         digest = hashlib.sha256(json.dumps(before, ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()
         proof['sources'][name] = {'imported': bool(source), 'entries': len(before), 'manifestSHA256': digest}
     receipt = stage / 'migration.json'
@@ -120,10 +136,13 @@ def prepare_locked(root, sources, uid=1000, gid=1000, platform='linux'):
         output.write('\n')
         output.flush()
         os.fsync(output.fileno())
-    receipt.chmod(0o600)
-    # Windows launchers also run this helper inside a Linux container. Docker
-    # Desktop can preserve POSIX ownership on bind mounts, including mode 0700.
-    if platform in ('linux', 'windows'):
+    if platform != 'windows':
+        receipt.chmod(0o600)
+    # The Windows native launcher protects .aide-data with a current-user-only
+    # ACL before this helper runs. NTFS virtual shares do not preserve Linux
+    # ownership or mode bits, so Windows verifies content and links and relies
+    # on that host ACL instead of pretending chmod/chown succeeded.
+    if platform == 'linux':
         set_owner(stage, uid, gid)
     # A single rename commits both trees and their receipt together. Interrupted
     # imports remain separate staging folders; never resume by mixing old/new data.

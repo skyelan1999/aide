@@ -71,12 +71,65 @@ class LauncherDataTests(unittest.TestCase):
         result = self.prepare()
         self.assertEqual(result['status'], 'imported')
         self.assertEqual([r for r in storage.manifest(self.persist / 'storage/data') if r[0] != 'cad-auth'], before)
-        self.assertEqual(stat.S_IMODE((self.persist / 'storage/data').stat().st_mode), 0o700)
+
+    def test_windows_import_accepts_mode_normalization_and_records_acl_policy(self):
+        original = storage.shutil.copytree
+
+        def normalize_modes(source, target, *arguments, **options):
+            result = original(source, target, *arguments, **options)
+            if Path(source) != self.source:
+                return result
+            for path in [Path(target), *Path(target).rglob('*')]:
+                if path.is_symlink():
+                    continue
+                path.chmod(0o777 if path.is_dir() else 0o755)
+            return result
+
+        with mock.patch.object(storage.shutil, 'copytree', side_effect=normalize_modes):
+            result = storage.prepare(self.persist, {'data': self.source}, platform='windows')
+        self.assertEqual(result['status'], 'imported')
+        expected = storage.manifest(self.source, include_mode=False)
+        actual = storage.manifest(self.persist / 'storage/data', include_mode=False)
+        self.assertEqual([r for r in actual if r[0] != 'cad-auth'], expected)
         receipt = json.loads((self.persist / 'storage/migration.json').read_text())
+        self.assertEqual(receipt['permissionPolicy'], 'windows-host-acl')
         self.assertNotIn('synthetic-private-value', json.dumps(receipt))
-        shutil.rmtree(self.source)
-        self.assertEqual(self.prepare()['status'], 'existing')
-        self.assertEqual([r for r in storage.manifest(self.persist / 'storage/data') if r[0] != 'cad-auth'], before)
+
+    def test_windows_import_still_rejects_content_changes_after_mode_normalization(self):
+        original = storage.shutil.copytree
+
+        def corrupt_and_normalize(source, target, *arguments, **options):
+            result = original(source, target, *arguments, **options)
+            if Path(source) != self.source:
+                return result
+            copied = Path(target) / 'auth/access-token'
+            copied.write_text('changed-content')
+            for path in [Path(target), *Path(target).rglob('*')]:
+                if path.is_symlink():
+                    continue
+                path.chmod(0o777 if path.is_dir() else 0o755)
+            return result
+
+        with mock.patch.object(storage.shutil, 'copytree', side_effect=corrupt_and_normalize):
+            with self.assertRaisesRegex(RuntimeError, 'comparison failed'):
+                storage.prepare(self.persist, {'data': self.source}, platform='windows')
+        self.assertFalse((self.persist / 'storage').exists())
+        self.assertEqual((self.source / 'auth/access-token').read_text(), 'synthetic-private-value')
+
+    def test_non_windows_import_still_rejects_mode_changes(self):
+        original = storage.shutil.copytree
+
+        def change_mode(source, target, *arguments, **options):
+            result = original(source, target, *arguments, **options)
+            if Path(source) == self.source:
+                (Path(target) / 'auth/access-token').chmod(0o755)
+            return result
+
+        with mock.patch.object(storage.shutil, 'copytree', side_effect=change_mode):
+            with self.assertRaisesRegex(RuntimeError, 'comparison failed'):
+                self.prepare()
+        self.assertFalse((self.persist / 'storage').exists())
+        self.assertEqual((self.source / 'auth/access-token').read_text(), 'synthetic-private-value')
 
     def test_fresh_auth_mount_is_prepared_without_user_data_access(self):
         storage.prepare(self.persist, {}, platform='fixture')
@@ -99,29 +152,20 @@ class LauncherDataTests(unittest.TestCase):
         self.assertFalse((self.persist / 'storage/data/pipe').exists())
         self.assertFalse((self.persist / 'storage/data/socket').exists())
 
-    def test_windows_import_sets_container_user_ownership(self):
-        # Force an ownership mismatch independently of the executor's UID/GID.
+    def test_windows_import_relies_on_host_acl_not_posix_chown(self):
         uid, gid = os.getuid() + 1, os.getgid() + 1
         with mock.patch.object(storage, 'set_owner') as owner, mock.patch.object(storage.os, 'chown') as direct_owner:
             storage.prepare(self.persist, {}, uid=uid, gid=gid, platform='windows')
-        owner.assert_called_once()
-        self.assertEqual(owner.call_args.args[1:], (uid, gid))
-        self.assertEqual({call.args[0].name for call in direct_owner.call_args_list}, {'auth','cad-auth'})
-        self.assertTrue(all(call.args[1:] == (uid, gid) for call in direct_owner.call_args_list))
-
-    def test_windows_matching_auth_ownership_does_not_chown(self):
-        with mock.patch.object(storage, 'set_owner'), mock.patch.object(storage.os, 'chown') as direct_owner:
-            storage.prepare(self.persist, {}, uid=os.getuid(), gid=os.getgid(), platform='windows')
+        owner.assert_not_called()
         direct_owner.assert_not_called()
 
-    def test_windows_existing_storage_repairs_root_ownership(self):
+    def test_windows_existing_storage_does_not_attempt_posix_chown(self):
         self.prepare()
-        info = (self.persist / 'storage').stat()
-        uid, gid = info.st_uid + 1, info.st_gid + 1
+        uid, gid = os.getuid() + 1, os.getgid() + 1
         with mock.patch.object(storage, 'set_owner') as owner, mock.patch.object(storage.os, 'chown') as direct_owner:
             storage.prepare(self.persist, {}, uid=uid, gid=gid, platform='windows')
-        owner.assert_called_once_with(self.persist / 'storage', uid, gid)
-        self.assertEqual({call.args[0].name for call in direct_owner.call_args_list}, {'auth','cad-auth'})
+        owner.assert_not_called()
+        direct_owner.assert_not_called()
 
     def test_unverified_existing_destination_is_never_overwritten(self):
         target = self.persist / 'storage'
