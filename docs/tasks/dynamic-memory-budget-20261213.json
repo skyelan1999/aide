@@ -86,25 +86,23 @@
       ]
     },
     "verification": {
-      "status": "pass",
-      "summary": "All focused local checks pass after merging origin/main. The final Aide CI run on code commit b54d9545 passed both the Go compile/regression job and repository quick gate; the earlier localization failure was fixed before this run.",
+      "status": "in_progress",
+      "summary": "The code commit before the latest upstream chart update passed both jobs in Aide CI. After merging the newly fetched origin/main at 1f22471b, local web build/typecheck, task/composer UI, i18n, documentation, controller, launcher, offline-bundle and Compose checks all pass; the newest integrated tip will be pushed for final CI.",
       "evidence": [
-        "Aide CI run 49064038076 — overall success: https://github.com/skyelan1999/aide/actions/runs/49064038076",
-        "Aide CI Go job — PASS: compile every package and run basic critical regressions",
-        "Aide CI quick job — PASS: repository quick gate and CI contracts",
-        "npm run build:web — PASS",
+        "Aide CI run 49064038076 on code commit b54d9545 — Go job and quick gate both PASS",
+        "npm run build:web — PASS after merging origin/main 1f22471b",
         "npm run typecheck — PASS",
-        "node scripts/test_i18n.cjs — PASS",
-        "node --test scripts/i18n-lazy.test.cjs — 1 passed",
-        "node scripts/test_i18n_coverage.cjs — PASS: 3984 explicit UI translation sites",
         "node scripts/session-plan.test.cjs — PASS",
         "node scripts/session-run-controls.test.cjs — PASS",
+        "node scripts/test_i18n.cjs — PASS",
+        "node --test scripts/i18n-lazy.test.cjs — 1 passed",
+        "node scripts/test_i18n_coverage.cjs — PASS: 3978 explicit UI translation sites",
         "python3 scripts/test_memory_controller.py — 8 passed",
         "python3 scripts/test_resource_guard.py — 11 passed",
-        "python3 scripts/test_launcher_contract.py — 43 passed after origin/main integration",
+        "python3 scripts/test_launcher_contract.py — 43 passed",
         "python3 scripts/test_offline_bundle.py — 15 passed",
-        "AIDE_IMAGE=aide:test AIDE_MEMORY_LIMIT=2g docker compose config --quiet — PASS (online and offline)",
         "python3 scripts/check_docs.py — PASS: 608 Markdown files, 3394 local links, JPEG signatures, FR-01..100",
+        "Online/offline docker compose config — PASS",
         "git diff --check — PASS",
         "Browser — isolated production-HTML/CSS fixture visually inspected; production instance not rebuilt or restarted"
       ]
@@ -130,14 +128,15 @@
       ]
     },
     "release": {
-      "status": "pass",
-      "summary": "Feature branch fix/dynamic-memory-budget-20261213 was pushed, the fetched origin/main at 0528b08f was merged cleanly, and the final code commit passed Aide CI. The user authorized branch push and remote integration inspection; no PR merge, release or production deployment was performed.",
+      "status": "in_progress",
+      "summary": "The feature branch was pushed and upstream main at 0528b08f was integrated and tested. During verification, main advanced again to 1f22471b; that latest commit was fetched and merged locally without conflicts and the focused suite passes. Push the newest integration and check its CI. No PR merge, release or production deployment is authorized or planned.",
       "evidence": [
-        "Final code commit: b54d9545196a423174970aaa7900579835ad1948",
-        "Origin main integrated: 0528b08f2ce21e292d2d7ecf4a86272a8a7d4495",
-        "Aide CI run 49064038076 succeeded on final code commit",
-        "Merge-tree reported no conflicts; overlapping locale, stylesheet and launcher-test paths auto-merged",
-        "Production Aide instance was not rebuilt, restarted or deployed"
+        "Feature branch: fix/dynamic-memory-budget-20261213",
+        "Initial feature commit: 133cc9b164972c869cd0b70c1df3c68e7836e632",
+        "Previously integrated origin/main: 0528b08f2ce21e292d2d7ecf4a86272a8a7d4495",
+        "Latest fetched origin/main: 1f22471b1d411d9fed3a76fa77a8c922c0f44fd2 (Polish TTFT and TPOT charts)",
+        "git merge-tree --write-tree HEAD origin/main — exit 0, no conflicts",
+        "Latest remote main auto-merged app.ts/app.js, locales/en.ts/en.js, settings-schema.json and style.css"
       ]
     }
   },
