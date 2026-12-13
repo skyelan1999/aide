@@ -5900,6 +5900,7 @@ window.aideEnglish = {
   "结束日期": "End date",
   "筛选模型": "Filter models",
   "未知提供商": "Unknown provider",
+  "暂无模型记录": "No model records",
   "从": "From",
   "到": "To",
   "TTFT（毫秒）": "TTFT (ms)",
