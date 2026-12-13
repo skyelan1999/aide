@@ -135,13 +135,19 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # Explicit Windows build/release target. It never runs during ordinary start or
 # enters the slim application image. Go, Python and the pinned C++ toolchain stay
 # inside the user's dedicated build environment.
-FROM toolchain AS native-launcher
+FROM toolchain AS native-launcher-build
 WORKDIR /src
 COPY . .
 ARG AIDE_LAUNCHER_ARCH=amd64
 RUN --mount=type=cache,target=/toolchain \
     --mount=type=cache,target=/root/.cache/go-build \
     python3 scripts/build-windows-launcher.py --in-container --arch "${AIDE_LAUNCHER_ARCH}" --output /out/aide-launcher.exe
+
+# The Windows bootstrap only copies this executable out of the image. Keep the
+# 600+ MB compiler/source layer in BuildKit's cache instead of exporting it to
+# the Docker engine with every local build.
+FROM scratch AS native-launcher
+COPY --from=native-launcher-build /out/aide-launcher.exe /out/aide-launcher.exe
 
 # ── runtime stage：运行时镜像 ──────────────────────────────────────────────────
 # 层缓存优化（#46）：把「稳定层」（系统用户 + pip 依赖）放在 COPY 业务二进制【之前】，
