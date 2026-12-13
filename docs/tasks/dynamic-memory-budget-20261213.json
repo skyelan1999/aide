@@ -86,24 +86,24 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "Local focused verification is passing: web build/typecheck, task plan and run control tests, memory controller (8), resource guard (11), launcher contract (41), offline bundle (15), Python/shell syntax, Compose config and diff whitespace. Opened the isolated production-HTML/CSS fixture in a browser and confirmed the prompt is no longer preceded by the run card. Repository-wide docs checker still exits 1 on unrelated pre-existing broken/nonportable links; no diagnostics mention the changed docs. Go is not installed locally, so Go tests await remote CI after push.",
+      "status": "pass",
+      "summary": "Post-integration checks passed after merging origin/main at 0528b08f. Web build/typecheck, trajectory/composer UI tests, memory and resource tests, all 43 launcher contract tests, offline bundle tests, syntax, Compose configuration and the repository docs checker pass. The remote Aide CI for the integrated tip will be checked after pushing it. Go is unavailable locally.",
       "evidence": [
-        "npm run build:web — PASS",
-        "npm run typecheck — PASS",
+        "npm run build:web — PASS after origin/main integration",
+        "npm run typecheck — PASS after origin/main integration",
         "node scripts/session-plan.test.cjs — PASS",
         "node scripts/session-run-controls.test.cjs — PASS",
         "python3 scripts/test_memory_controller.py — 8 passed",
         "python3 scripts/test_resource_guard.py — 11 passed",
-        "python3 scripts/test_launcher_contract.py — 41 passed",
+        "python3 scripts/test_launcher_contract.py — 43 passed after origin/main integration",
         "python3 scripts/test_offline_bundle.py — 15 passed",
         "python3 -m py_compile scripts/memory-controller.py scripts/test_memory_controller.py scripts/test_resource_guard.py — PASS",
         "bash -n scripts/aide.sh scripts/aide-maintenance.sh scripts/resource-guard.sh scripts/package-release-assets.sh — PASS",
         "AIDE_IMAGE=aide:test AIDE_MEMORY_LIMIT=2g docker compose config --quiet — PASS (online and offline)",
+        "python3 scripts/check_docs.py — PASS: 608 Markdown files, 3394 local links, JPEG signatures, FR-01..100",
         "git diff --check — PASS",
-        "python3 scripts/check_docs.py — FAIL: repository-wide unrelated broken/nonportable links; no changed doc path in diagnostics",
-        "Go tests — NOT_RUN locally; go executable unavailable",
-        "Browser — local fixture visually inspected; production instance not rebuilt or restarted"
+        "Go tests — NOT_RUN locally; go executable unavailable; remote CI pending for integrated tip",
+        "Browser — isolated production-HTML/CSS fixture visually inspected; production instance not rebuilt or restarted"
       ]
     },
     "documentation": {
@@ -128,10 +128,13 @@
     },
     "release": {
       "status": "in_progress",
-      "summary": "User authorized pushing the feature branch and fetching remote latest for integration inspection. Commit and push are next; no merge, release or deployment is authorized or planned.",
+      "summary": "Feature commit 133cc9b1 was pushed. Fetched origin/main at 0528b08f (12 commits beyond the original base), inspected overlapping paths, and merged it into the feature branch cleanly; post-merge local checks passed. Push the integrated tip and inspect its CI. No PR merge, release or deployment is authorized or planned.",
       "evidence": [
-        "fix/dynamic-memory-budget-20261213 based on 165dea07a198e417d2c0a50dcf3c2008b463dd79",
-        "Remote branch did not exist at initial read-only check"
+        "Feature branch: fix/dynamic-memory-budget-20261213",
+        "Initial pushed feature commit: 133cc9b164972c869cd0b70c1df3c68e7836e632",
+        "Fetched origin/main: 0528b08f",
+        "git merge-tree --write-tree HEAD origin/main — exit 0, no conflicts",
+        "git merge --no-edit origin/main — clean ort merge; overlapping paths: internal/server/web/locales/en.js, internal/server/web/locales/en.ts, internal/server/web/style.css, scripts/test_launcher_contract.py"
       ]
     }
   },
