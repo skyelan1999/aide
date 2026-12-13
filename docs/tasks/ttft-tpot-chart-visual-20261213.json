@@ -1,0 +1,77 @@
+{
+  "id": "ttft-tpot-chart-visual-20261213",
+  "request": "简化设置中的 TTFT 与 TPOT 延迟图表视觉：页签只显示 TTFT 和 TPOT，重做图表刻度、日期定位与模型筛选标签；通过 CI 并合并。",
+  "baseline": "0528b08f2ce21e292d2d7ecf4a86272a8a7d4495",
+  "initial_status": "M docs/INDEX.md\n M internal/server/web/app.ts\n M internal/server/web/settings-schema.json\n M internal/server/web/style.css\n?? docs/reviews/2026-12-12-aide-dynamic-perf-fault/\n?? docs/tasks/aide-desktop-session-20261213.json\n?? docs/tasks/aide-dynamic-perf-fault-20261212.json\n?? docs/tasks/terminal-bench-41-luna-max-20261212.json\n?? docs/tasks/update-build-20261212.json",
+  "acceptance": [
+    "设置数据分析导航中的两个页签名称仅显示 TTFT 与 TPOT。",
+    "两个页面使用一致、简洁的图表视觉，纵轴采用易读刻度，横轴按所选日期范围定位样本。",
+    "模型筛选支持同时选择多个模型，标签和图例显示清晰的模型名，不展示冗长服务地址。",
+    "保留近 7/30/90 天与自定义日期筛选、按日/小时汇总和逐点明细；不改统计数据与后端接口。",
+    "桌面 AIDE 中实际查看 TTFT 与 TPOT 两页，并完成前端源码检查和 CI。"
+  ],
+  "scope": [
+    "仅修改设置页面 schema、延迟图表渲染、相关样式、生成的前端 JS 和本任务记录。",
+    "保留现有 token-stats API、模型分组和估算标记语义，不改本地统计数据。",
+    "保留工作区原有 docs/INDEX.md、动态性能报告及其他任务记录的未提交改动，不暂存或推送。",
+    "用户授权本项提交、推送、通过 CI 后合并；不发 Release、不创建 Issue。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户指出 TTFT/TPOT 图表视觉不佳，要求页面只写 TTFT 与 TPOT、简化视觉，并在完成后通过 CI 合并。",
+      "evidence": [
+        "本轮用户消息：“这个图表感觉不是很好看视觉效果。”",
+        "本轮用户消息：“然后你就写TTFT和 TPOT就行，不用写这么复杂，这两个都要修一下。”",
+        "本轮用户消息：“做完了之后直接走一遍 CI合进去就可以了。”"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "沿用一个共享 SVG 图表渲染器，简化页签、单位、模型过滤与图例；样本点按完整日期范围绘制，纵轴使用整齐刻度并仅连接相邻桶。",
+      "evidence": [
+        "internal/server/web/app.ts 的 renderLatencyStats 同时服务 TTFT 与 TPOT。",
+        "settings-schema.json 是设置页签标题和描述的事实源；CSS 作用域位于 .token-latency。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "TTFT/TPOT 页签已简化为缩写；两页共用按所选日期范围定位、规整动态纵轴刻度的曲线图，并用模型标签替代原生多选框和服务 URL 图例。",
+      "evidence": [
+        "internal/server/web/app.ts 与生成的 app.js 实现动态刻度、完整区间定位、点位中位数和模型 chip；settings-schema.json 将页签名称收为 TTFT/TPOT。",
+        "internal/server/web/style.css 为筛选、图例和图表增加紧凑层次、响应式布局与可见焦点状态。"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "桌面构建与前端 TypeScript 构建通过，已在 AIDE 设置中实际查看 TTFT 和 TPOT 两页；正在做提交前检查，随后等待 GitHub CI。",
+      "evidence": [
+        "bash build.command：最终退出码 0；前端 TS 源覆盖检查 129 个运行文件，TypeScript 全量生成检查通过，Docker 源码镜像 Go 编译与 go vet ./... 通过，AIDE 服务健康并启动。构建配置 AIDE_RUN_TESTS=0，本地未跑 Go 测试。",
+        "AIDE 桌面实测：数据分析页签仅显示 TTFT、TPOT；TTFT 图为 0–10,000 ms 的规整刻度，横轴显示 11/14、11/28、12/13，单样本落在所选区间末端；TPOT 显示 ms / token 单位及 0/10/20/30 刻度；模型筛选显示 gpt-6-luna 标签，不再出现服务地址。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "这是统计页视觉与导航标题调整，没有新增数据或 API 行为；页面名称来源于 schema，本任务记录验收范围。",
+      "evidence": [
+        "internal/server/web/settings-schema.json 的 TTFT/TPOT 标题改为简短缩写；用户指南和 API 文档无需变更。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅暂存并审阅本项四个运行文件和任务记录；原有文档、报告与任务改动仍未暂存。",
+      "evidence": [
+        "git diff --cached --check：退出码 0；暂存范围只有 app.ts、生成的 app.js、settings-schema.json、style.css 与本任务记录。",
+        "docs/INDEX.md、docs/reviews/2026-12-12-aide-dynamic-perf-fault/ 及其他未跟踪任务记录仍保持未暂存。"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "本地 AIDE 已重建并验收；接下来提交、推送分支，创建 PR，等待 CI 全部通过后合并。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户本轮明确授权：“做完了之后直接走一遍 CI合进去就可以了。”仅用于本项代码合并，不包含 Release。",
+  "rollback": "回退本项提交可恢复原有图表与页签标题，不触碰历史统计数据。",
+  "handoff": ""
+}
