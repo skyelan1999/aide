@@ -13,7 +13,9 @@
         if (!host || host.dataset.mounted)
             return;
         host.dataset.mounted = 'true';
-        const pluginInstalled = document.getElementById('plugin-installed-view'), skillInstalled = document.getElementById('skill-installed-view'), skillHost = document.getElementById('skill-market'), modeButton = document.getElementById('plugin-library-mode'), pluginModeIcon = document.getElementById('plugin-mode-plugin-icon'), skillModeIcon = document.getElementById('plugin-mode-skill-icon'), panelTitle = document.getElementById('plugin-panel-title'), refreshButton = document.getElementById('refresh-plugins');
+        // Keep the plugin market mountable by lightweight hosts that predate the
+        // optional Skill views. The full Aide page provides these nodes in HTML.
+        const pluginInstalled = document.getElementById('plugin-installed-view') || node('div'), skillInstalled = document.getElementById('skill-installed-view') || node('div'), skillHost = document.getElementById('skill-market') || node('div'), modeButton = document.getElementById('plugin-library-mode') || node('button'), pluginModeIcon = document.getElementById('plugin-mode-plugin-icon') || node('span'), skillModeIcon = document.getElementById('plugin-mode-skill-icon') || node('span'), panelTitle = document.getElementById('plugin-panel-title') || node('span'), refreshButton = document.getElementById('refresh-plugins') || node('button');
         const installedTab = document.getElementById('plugin-mode-installed'), marketTab = document.getElementById('plugin-mode-market'), pluginCount = document.getElementById('plugin-count');
         let mode = panel.dataset.libraryMode === 'skill' ? 'skill' : 'plugin', skillRefs = null, systemSkills = null, systemSkillsLoading = false, skillInstalledEpoch = 0, skillInstalledLoading = false, skillSearchTimer = 0, skillMarketEpoch = 0, skillMarketController = null, skillMarketQuery = '', skillMarketData = null, prepareBusy = new Set();
         panel.dataset.libraryMode = mode;

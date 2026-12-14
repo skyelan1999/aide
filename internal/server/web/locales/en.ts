@@ -4145,6 +4145,8 @@ window.aideEnglish = {
   "图像生成": "Image generation",
   "通过 Aide 原生图像生成能力制作并核对文字生成的图片。": "Create and verify text-generated images through Aide's native image generation path.",
   "刷新 Skill": "Refresh Skills",
+  "已安装 Skill": "Installed Skills",
+  "Skill 市场": "Skill Marketplace",
   "搜索已安装 Skill": "Search installed Skills",
   "搜索公开 Skills": "Search public Skills",
   "搜索 Skill": "Search Skills",
