@@ -52,7 +52,7 @@
     },
     "verification": {
       "status": "in_progress",
-      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。本轮使用已授权仓库根目录完整重跑 build.bat，exit 0，Aide 服务健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。 追加 Terminal 1.8.14 Docker 浏览器图形 viewer 10/10 通过和版本/市场溯源；真实 Windows WebView2 + SSH/X11 操作仍 NOT_RUN，#1044 保持 open。",
+      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。本轮使用已授权仓库根目录完整重跑 build.bat，exit 0，Aide 服务健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。 追加 Terminal 1.8.14 Docker 浏览器图形 viewer 10/10 通过和版本/市场溯源；真实 Windows WebView2 + SSH/X11 操作仍 NOT_RUN，#1044 保持 open。 最新 main 959dfad2 的 build.bat 首次因两个同项目 created 容器而拒绝启动；核验归属后仅删除这两个未启动重复容器，再次 build.bat exit 0，source 镜像和 Aide 服务健康。",
       "evidence": [
         "python -X utf8 scripts/ci/windows_computer_bridge.py：本机 Aide 服务运行时因其已占用固定 bridge 端口 17778 而中止；使用 launcher 停止本任务的本地服务后重跑 PASS，锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN，随后已重启 Aide 并确认健康。",
         "python -X utf8 scripts/test_windows_desktop.py：3/3 PASS。",
@@ -73,7 +73,9 @@
         "Issue #1117 已在 PR #1118 合并、导出和 bootstrap 验收通过后关闭；七个原有功能 Issues 仍开放，等待真实目标应用或模型验收。",
         "2026-12-14：在 D:/git/aide-pkg-terminal（main，PR #60 merge SHA 524413238986586d0ed5857b042afc3545411db5，manifest 1.8.14）使用 test/Dockerfile.test 构建 Debian QA 镜像；运行 npx playwright install --with-deps chromium、npm run build、node test/browser-graphical-window.cjs，exit 0，10/10 PASS（legacy/popup/blocked/shared viewer、两个 X11 设备隔离与恢复、relay 输出/作用域/轮询回退、pending input 时 trusted detach gesture）。测试镜像已移除，插件 clone 工作区 clean。",
         "2026-12-14：Terminal 1.8.14 的官方市场 catalog 记录位于 skyelan1999/aide-pkg-shop/catalog.json，包 SHA256 5cc214d274d7ccbdc97129bd0b5526fcf8e8ad33bf09c121e8ab0f9dc2ac4ccc；条目 platforms 仍为 linux，发布说明记载 Windows physical test 未运行。",
-        "2026-12-14：已在 Aide #1044 留验收与追踪评论 https://github.com/skyelan1999/aide/issues/1044#issuecomment-7695671832，关联 Aide PR #1043/#1052、Terminal PR #60、v1.8.14 Release 与市场 catalog；真实 Windows WebView2 + 已认证 SSH/X11 independent-viewer 流程仍 NOT_RUN，Issue 保持 open。"
+        "2026-12-14：已在 Aide #1044 留验收与追踪评论 https://github.com/skyelan1999/aide/issues/1044#issuecomment-7695671832，关联 Aide PR #1043/#1052、Terminal PR #60、v1.8.14 Release 与市场 catalog；真实 Windows WebView2 + 已认证 SSH/X11 independent-viewer 流程仍 NOT_RUN，Issue 保持 open。",
+        "2026-12-14 最新主线 959dfad2f98745c69656e957e15859a6329e6ba3：首次 build.bat 完整启动 exit 1，原因是 Compose 对当前 D:/git/aide 的 aide 服务返回两个 created 容器和一个 exited 容器，launcher 的唯一 runtime 防护拒绝激活。逐个核验两个 created 容器的 project、service、working_dir、oneoff=false 与 Pid=0 后，只移除这两个精确容器（726dee1ccd1b、5d1228b1f570）；保留原 stopped 容器及全部 bind mounts/数据卷。",
+        "2026-12-14：清理已确认的未启动重复容器后再次运行 build.bat（PATH 补入 Windows PowerShell，AIDE_LOCAL_ROOT=D:/git/aide，AIDE_OPEN_BROWSER=0，BUILDKIT_PROGRESS=plain），exit 0。BuildKit tarball 0.8 s；launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20；当前 source image sha256:a4c98a3b17273211ed3da92ab0346f63b81592eb83029b751b0c29f0e153029f。容器 aide-native-7971c40e191256dd-aide-1 healthy；GET https://localhost:8097/healthz 返回 service=aide,status=ok。"
       ]
     },
     "documentation": {
@@ -92,7 +94,7 @@
     },
     "release": {
       "status": "in_progress",
-      "summary": "PR #1116 与 PR #1118 均已 squash 合并；PR #1118 的 Aide CI quick/Go/gate 全部通过。构建导出 Issue #1117 已验收关闭。原有七个功能 Issue 仍未满足各自的真实桌面/模型验收条件，因此本 task 保持 in_progress。 #1044 的插件端自动化补充验收通过，但终端市场目录仍限 platforms=linux，真实 Windows 独立窗口验收未运行，因此不关闭。",
+      "summary": "PR #1116 与 PR #1118 均已 squash 合并；PR #1118 的 Aide CI quick/Go/gate 全部通过。构建导出 Issue #1117 已验收关闭。原有七个功能 Issue 仍未满足各自的真实桌面/模型验收条件，因此本 task 保持 in_progress。 #1044 的插件端自动化补充验收通过，但终端市场目录仍限 platforms=linux，真实 Windows 独立窗口验收未运行，因此不关闭。 任务证据 PR #1124 已合并为 959dfad2；本地 main 已同步最新，最新完整 build.bat 重试通过且服务 healthy。",
       "evidence": [
         "基线构建在 Dockerfile 修改前已编译 14,333,440 字节 Windows launcher（SHA256 e2b008567a7af41c22e663d5e6aea60b85b5c76579a9bf78cb4947988df2ac08），但 OCI sending tarball 停滞并中断；Issue #1117 跟踪该问题，当前修复结果见后续证据。",
         "PR #1116: https://github.com/skyelan1999/aide/pull/1116；合并 SHA 704cca67b677230f8fdbcc8ba23b441d9c914247。",
@@ -101,11 +103,13 @@
         "PR #1118: https://github.com/skyelan1999/aide/pull/1118；squash merge SHA 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f。",
         "Aide CI run 49157740626：quick、Go、gate 全部 success。",
         "Issue #1117 已关闭（completed），评论交叉链接 PR #1118、启动器 SHA256、tarball 时间与 CI 结果。",
-        "Issue #1044 follow-up：https://github.com/skyelan1999/aide/issues/1044#issuecomment-7695671832；Terminal 1.8.14 Docker browser suite 10/10 PASS；官方 catalog 与 Release 均注明 Linux 平台/Windows physical test NOT_RUN。"
+        "Issue #1044 follow-up：https://github.com/skyelan1999/aide/issues/1044#issuecomment-7695671832；Terminal 1.8.14 Docker browser suite 10/10 PASS；官方 catalog 与 Release 均注明 Linux 平台/Windows physical test NOT_RUN。",
+        "任务记录 PR #1124：https://github.com/skyelan1999/aide/pull/1124，squash merge SHA 959dfad2f98745c69656e957e15859a6329e6ba3；CI runs 49267809094 与 49267858498 的 quick/go/gate 均 success。",
+        "最新 main build.bat 重试 exit 0，launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20，source image sha256:a4c98a3b17273211ed3da92ab0346f63b81592eb83029b751b0c29f0e153029f，容器 healthy，/healthz service=aide/status=ok。"
       ]
     }
   },
   "release_authorization": "用户明确要求将修复 push 并合并。",
   "rollback": "如合并后发现回归，revert 本任务 PR 的合并提交；保留既有 .aide-update-agent.lock/ 和其他工作树。",
-  "handoff": "本地 main 已快进到 PR #1118/#1119 的合并提交；PR #1116、#1118 和 #1119 均已合并，构建导出 Issue #1117 已关闭。本轮 build.bat 在补齐 PowerShell PATH、设置 AIDE_LOCAL_ROOT=D:\\git\\aide 后 exit 0，完整镜像构建和启动成功，https://localhost:8097/ 健康；本机 performance fixture 在锁屏会话中只验收拒绝访问和 health p95=1ms，真实桌面截图/输入 NOT_RUN。当前容器的 /local 和 /workspace 指向 D:\\git\\aide，/context 指向 D:\\git\\Harness 且只读；数据仍保留在 .aide-data。Computer Use 的窗口状态采集返回 GetCursorPos access denied，DPI、麦克风、草稿捕获、独立 viewer 和 DeepSeek Flash 请求仍未验收。Issues #1079、#1044、#932、#925、#924、#922、#918 全部保持开放。保留初始未跟踪 .aide-update-agent.lock/。 补充：Terminal 插件 1.8.14 在 Debian QA 镜像的 browser graphical-window suite 为 10/10 PASS，官方市场记录确认当前平台仍为 Linux；Aide #1044 评论已关联 PR #1043/#1052、插件 PR #60、Release 和 catalog。真实 Windows WebView2 + SSH/X11 图形 viewer 流程仍 NOT_RUN，#1044 保持 open。"
+  "handoff": "本地 main 已快进到 PR #1118/#1119 的合并提交；PR #1116、#1118 和 #1119 均已合并，构建导出 Issue #1117 已关闭。本轮 build.bat 在补齐 PowerShell PATH、设置 AIDE_LOCAL_ROOT=D:\\git\\aide 后 exit 0，完整镜像构建和启动成功，https://localhost:8097/ 健康；本机 performance fixture 在锁屏会话中只验收拒绝访问和 health p95=1ms，真实桌面截图/输入 NOT_RUN。当前容器的 /local 和 /workspace 指向 D:\\git\\aide，/context 指向 D:\\git\\Harness 且只读；数据仍保留在 .aide-data。Computer Use 的窗口状态采集返回 GetCursorPos access denied，DPI、麦克风、草稿捕获、独立 viewer 和 DeepSeek Flash 请求仍未验收。Issues #1079、#1044、#932、#925、#924、#922、#918 全部保持开放。保留初始未跟踪 .aide-update-agent.lock/。 补充：Terminal 插件 1.8.14 在 Debian QA 镜像的 browser graphical-window suite 为 10/10 PASS，官方市场记录确认当前平台仍为 Linux；Aide #1044 评论已关联 PR #1043/#1052、插件 PR #60、Release 和 catalog。真实 Windows WebView2 + SSH/X11 图形 viewer 流程仍 NOT_RUN，#1044 保持 open。 最新 main 已同步至 959dfad2，PR #1124 的任务证据已合并。该 main 的 build.bat 初次启动因两个同项目 created 容器而安全拒绝；确认它们均属 D:/git/aide 且未启动后只移除那两个容器，保留原 exited runtime 与数据卷；第二次 build.bat exit 0，source 镜像 a4c98a3b1727 与 launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20 已运行，/healthz healthy。"
 }
