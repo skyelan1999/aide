@@ -20,6 +20,7 @@ const (
 	sourcesSecretsFN = "sources-secrets.json"
 	maxSources       = 20
 	systemDocsSource = "system-docs"
+	systemSkillsSource = "aide-system-skills"
 	// contextSource 是内置只读 /context 来源（AIDE_CONTEXT 常驻挂载）：
 	// 恒存在、不可移除、不被 Docs.Path/工作区切换覆盖。Config.Path 恒空，
 	// localSourceRoot 据此回落 a.reference（真实 /context）。
@@ -105,7 +106,7 @@ func (a *App) loadSources() error {
 	if errors.Is(err, os.ErrNotExist) {
 		// 全新部署：注册表为空，先补内置来源（#53）
 		a.ensureBuiltinSources()
-		return nil
+		return a.ensureBundledSystemSkills()
 	}
 	if err != nil {
 		return err
@@ -123,20 +124,21 @@ func (a *App) loadSources() error {
 	// vault 已在启动时由 access-token 自动解锁：立即把旧明文来源凭据密封入 vault，
 	// 成功后清掉明文。vault 未解锁时静默保留明文，待后续 unlock 时重试（幂等）。
 	a.migrateLegacySourceSecretsLocked()
-	// 内置来源常驻兜底：/context（只读参考根）+ 自动系统文档（Docs.Path 读写挂载）
+	// 内置来源常驻兜底：/context、自动系统文档、Aide 系统 Skills。
 	a.ensureBuiltinSources()
-	return nil
+	return a.ensureBundledSystemSkills()
 }
 
-// ensureBuiltinSources 保证两个内置来源常驻且语义正确（#53）：
+// ensureBuiltinSources 保证内置来源常驻且语义正确（#53）：
 //   - contextSource：只读、内置、路径恒空 → localSourceRoot 回落 a.reference（真实 /context）。
 //     任何工作区切换/Docs.Path 改动都不改变它，用户不可删除。
 //   - systemDocsSource：读写、内置、路径跟随 wsConfig.Docs.Path（空路径亦回落 /context）。
+//   - systemSkillsSource：Aide 随应用内置的只读 Skill 目录，不受工作区路径影响。
 //
 // 新增/缺失时补回；已存在时就地校正为内置标记。调用方负责并发（loadSources 启动单线程；
 // updateSources 已持 a.mu）。
 func (a *App) ensureBuiltinSources() {
-	hasCtx, hasSys := false, false
+	hasCtx, hasSys, hasSkills := false, false, false
 	for i := range a.sourceRegistry.Sources {
 		switch a.sourceRegistry.Sources[i].ID {
 		case contextSource:
@@ -161,6 +163,16 @@ func (a *App) ensureBuiltinSources() {
 				s.Type = "local"
 			}
 			s.Config.Path = a.wsConfig.Docs.Path // Docs.Path 叠加为读写来源
+		case systemSkillsSource:
+			hasSkills = true
+			s := &a.sourceRegistry.Sources[i]
+			s.Name = "Aide 系统 Skills"
+			s.Type = "skill"
+			s.Enabled = true
+			s.RW = false
+			s.Builtin = true
+			s.AIHiddenWorkspaces = nil
+			s.Config = SourceConfig{Path: systemSkillsPath}
 		}
 	}
 	if !hasSys {
@@ -175,6 +187,9 @@ func (a *App) ensureBuiltinSources() {
 		entry := Source{ID: contextSource, Name: "引用", Type: "local", Enabled: true, RW: false, Builtin: true}
 		// 路径恒空 → 回落 a.reference（/context）；置顶
 		a.sourceRegistry.Sources = append([]Source{entry}, a.sourceRegistry.Sources...)
+	}
+	if !hasSkills {
+		a.sourceRegistry.Sources = append(a.sourceRegistry.Sources, Source{ID: systemSkillsSource, Name: "Aide 系统 Skills", Type: "skill", Enabled: true, RW: false, Builtin: true, Config: SourceConfig{Path: systemSkillsPath}})
 	}
 }
 

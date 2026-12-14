@@ -1,0 +1,91 @@
+{
+  "id": "skill-library-plugin-views-20261213",
+  "request": "在插件的已安装和市场里面同样规划出skill的显示",
+  "baseline": "de803efa2ff810ff0769c93527b70c06ec1d9780",
+  "initial_status": "M internal/server/knowledge_map.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n?? docs/tasks/aide-init-recovery-20261212.json\n?? docs/tasks/native-aide-main-rebuild-20261213.json",
+  "acceptance": [
+    "插件侧栏继续保留“已安装 / 市场”主导航；在“工作台面板”按钮的右侧增加插件 / Skills 模式切换按钮。",
+    "插件模式显示图标 A，Skills 模式显示图标 B；按钮标题和无障碍名称说明当前模式及可切换目标；点击后已安装/市场内容同步切换，跨主导航时保留当前模式。",
+    "“工作台面板”按钮及图标保持不变，独立打开原工作台面板。",
+    "已安装 + Skills 展示当前工作空间 Skill 引用的名称、说明、来源仓库/路径、固定提交及可用/只读状态；详情可跳转到现有引用管理。",
+    "市场 + Skills 按用户输入关键词检索配置的公开仓库，展示来源、摘要、固定提交与目录状态；不把公开目录结果称作 Aide 官方插件。",
+    "Skill 的主要操作使用“查看 / 准备添加”；添加沿用待人工确认的引用提案，确认后才显示为已安装/已引用；不直接安装 ZIP、不执行 Skill 内脚本或安装依赖。",
+    "插件已有搜索、分类、安装、升级与状态交互保持不变；Skills 有独立的空、加载、离线/过期、无结果、权限不足状态，计数不与插件混算。",
+    "中英文文案、键盘可达性、屏幕阅读器标签与窄屏布局覆盖两个 Skills 视图。"
+  ],
+  "scope": [
+    "internal/server/web/index.html：在插件侧栏工作台图标右侧加入插件 / Skills 模式切换按钮；保留“已安装 / 市场”导航与工作台原按钮",
+    "internal/server/web/plugin-market.ts：模式状态、图标 A/B、可访问名称及已安装 Skills 列表接入",
+    "internal/server/web/plugin-market.ts 与 plugin-market.css：市场 Skills 搜索、筛选、卡片与详情交互",
+    "internal/server/skill_library.go 与 skill_catalog.go：受限 Skills 列表/搜索/准备引用 UI 接口（实现阶段确认最小 API）",
+    "内部 i18n locale 文件：新增用户可见文案",
+    "docs/tasks/skill-library-plugin-views-20261213.json：需求和设计交接记录",
+    "internal/server/routes_agent.go：注册仅供认证工作台使用的 Skill 列表、搜索和准备接口"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "需求范围为在插件侧栏的“已安装”和“市场”两处都纳入 Skills 展示；该轮交付界面规划，尚未要求实现。",
+      "evidence": [
+        "用户请求：“在插件的已安装和市场里面同样规划出skill的显示”。",
+        "Product Design 上下文预检结果：未保存额外的用户产品设计参考；以 Aide 当前代码、既有界面与技能库实现为准。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留“已安装 / 市场”主导航。在“工作台面板”按钮右侧增加独立的插件 / Skills 模式切换按钮：插件视图显示图标 A，Skills 视图显示图标 B；按钮状态与无障碍名称同步，原工作台图标及打开行为不变。模式跨“已安装 / 市场”切换时保留。已安装 Skills 显示本工作空间的 Skill 引用、来源、固定提交和只读/可用状态；市场 Skills 按关键词检索已配置的公开 GitHub 仓库，提供来源详情和“准备添加”操作。登记仍复用待人工确认的只读引用提案。",
+      "evidence": [
+        "internal/server/web/index.html：插件面板顶部现有“工作台面板”网格图标位于“已安装 / 市场”标签左侧；新增模式按钮规划放在工作台图标右侧，不替换原按钮。",
+        "internal/server/web/plugin-market.ts：市场已有独立的插件目录搜索、类别筛选、详情卡和插件安装流程；Skill 模式应复用视图容器，但与插件 ZIP 安装动作分开。",
+        "internal/server/skill_library.go：现有 Skill 库提供 installed/search/prepare；installed 当前只列工作空间中 AI 可见的 Skill 引用，search 需要关键词，prepare 生成待人工确认提案。",
+        "internal/server/skill_catalog.go 与 docs/plugin-protocol.md：公开仓库目录按提交固定、候选受索引上限和缓存限制；结果是不可信内容，下载不执行脚本/安装依赖。",
+        "plugins/skill/README.md：技能确认后作为只读引用登记，与安装 Skill Library 插件本身是不同操作。",
+        "用户最新说明：模式按钮位于工作台面板按钮右侧；插件/Skill 分别使用图标 A/B，工作台面板图标不变。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已实现插件/Skill 双模式侧栏和同风格 SVG 图标，并接入 Skill 已安装/市场视图；模式切换保留当前主标签，市场准备操作复用原生 Skill 库并创建待人工确认的只读引用提案。",
+      "evidence": [
+        "用户明确授权自行生成插件与 Skill 两种同风格图标。",
+        "已更新 internal/server/web/index.html、plugin-market.ts/.css、plugin-workbench-launcher.css 与 en.ts。",
+        "已新增 GET /api/skills 与 POST /api/skill-library/{search,prepare}；准备动作仍受 Aide 引用管理权限、工作台锁定状态与沙箱限制。",
+        "图标 A 使用插头线性 SVG，图标 B 使用书页与星点线性 SVG；原工作台网格图标及其独立入口未改。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "最终前端构建和原生 Aide Docker 构建通过；容器健康检查为 healthy。重启后的桌面界面验证了插件与 Skill 模式、已安装/市场视图及修正后的缓存说明；跨模式切换保留市场页签和搜索结果。未运行自动化测试套件；窄屏仅做样式源码检查。",
+      "evidence": [
+        "文案修正后 npm run build:web 与本地 Aide 官方 ./build.command 均成功；构建明确记录 AIDE_RUN_TESTS=0，Go vet 与 Go build 成功。",
+        "最终 aide-aide-1 状态为 running/healthy，启动日志记录 stage=ready 与 stage=ready-integrity；本地 Aide 桌面已载入重建版本。",
+        "原生 Aide 中插件已安装页显示 36/36；切换到 Skill 后已安装页显示当前工作空间无 Skill 引用的空状态。",
+        "Skill 市场用 pdf 搜索得到 4 条目录结果；最终构建中确认提示会先缓存固定版本，再创建待确认的只读引用，不执行脚本或安装依赖。",
+        "跨模式切回插件后原官方市场列表显示 29/29；再次切回 Skill 后保留市场页签、pdf 搜索词和结果。",
+        "插件模式下原官方市场列表正常显示 29/29；git diff --check 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "将页面结构、数据边界、操作语义和验收条件记录在任务文件中。",
+      "evidence": [
+        "docs/tasks/skill-library-plugin-views-20261213.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留现有工作区改动；未安装 Skill、未创建引用提案或改变工作区来源状态。原生构建只更新当前本地 Aide 服务。",
+      "evidence": [
+        "界面验证只执行公开 Skill 市场搜索；未触发准备添加、插件安装/升级或任何会话发送。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未提交、合并、推送或发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本任务相关的插件侧栏源代码、生成的前端资源、路由和 Skill 库 UI API；保留本任务开始前已存在的 knowledge_map.go、app.ts/js、startup-progress.ts/js 及其他任务记录差异。",
+  "handoff": "实现已在本地原生 Aide 中运行。插件图标为插头 SVG、Skill 图标为书页/星点 SVG；原工作台网格按钮不变。两种模式共享“已安装 / 市场”导航；Skill 准备添加会先缓存固定版本并创建待人工确认的只读引用提案。未提交、合并或推送。"
+}

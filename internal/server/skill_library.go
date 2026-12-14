@@ -386,6 +386,110 @@ func skillLibraryTool() any {
 func (a *App) skillLibraryEnabledLocked() bool {
 	return !toolDeniedIn(a.settings.DisabledTools, "skill_library")
 }
+
+// listSkillReferences returns workspace Skill references for the native panel.
+// It deliberately exposes only source metadata and a verified cache receipt;
+// Skill instructions and cached files remain behind the existing reference API.
+func (a *App) listSkillReferences(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	items := make([]Source, 0)
+	for _, source := range a.sourceRegistry.Sources {
+		if source.Type == "skill" && source.ID != systemSkillsSource {
+			items = append(items, source)
+		}
+	}
+	workspace := a.wsID()
+	a.mu.Unlock()
+
+	result := make([]map[string]any, 0, len(items))
+	for _, source := range items {
+		item := map[string]any{
+			"id": source.ID, "name": source.Name, "path": source.Config.Path,
+			"enabled": source.Enabled, "rw": source.RW,
+			"aiVisible": sourceAIVisible(source, workspace),
+		}
+		if receipt, ok := a.skillReceiptForReference(source.Config.Path); ok {
+			item["repository"] = receipt.Repository
+			item["skillPath"] = receipt.Path
+			item["commit"] = receipt.Commit
+			item["description"] = receipt.Description
+		}
+		result = append(result, item)
+	}
+	jsonOut(w, http.StatusOK, map[string]any{"skills": result})
+}
+
+// Bundled system Skills contain product-authored guidance and are safe to
+// display while the workspace is locked. Workspace Skill names remain behind
+// the existing lock-aware /api/skills path.
+func (a *App) listSystemSkills(w http.ResponseWriter, r *http.Request) {
+	jsonOut(w, http.StatusOK, map[string]any{"skills": a.bundledSystemSkills(true)})
+}
+
+func (a *App) skillReceiptForReference(referencePath string) (SkillCacheReceipt, bool) {
+	var receipt SkillCacheReceipt
+	key := strings.TrimPrefix(referencePath, skillCachePrefix+"/")
+	if key == referencePath || !skillKeyPattern.MatchString(key) {
+		return receipt, false
+	}
+	data, err := os.OpenRoot(a.dataPath)
+	if err != nil {
+		return receipt, false
+	}
+	defer data.Close()
+	root, err := data.OpenRoot("cache/skills/installed/" + key)
+	if err != nil {
+		return receipt, false
+	}
+	defer root.Close()
+	contents, err := skillReadCache(root, ".aide-skill.json", 256<<10)
+	if err != nil || json.Unmarshal(contents, &receipt) != nil || receipt.Key != key || skillReceiptKey(receipt) != key || !skillCommitPattern.MatchString(receipt.Commit) {
+		return SkillCacheReceipt{}, false
+	}
+	return receipt, true
+}
+
+// skillLibraryAPI serves the same bounded search/prepare workflow as the
+// conversation tool. Prepare caches the pinned Skill files and creates a
+// pending human-confirmation proposal; it never executes scripts or installs dependencies.
+func (a *App) skillLibraryAPI(w http.ResponseWriter, r *http.Request) {
+	action := r.PathValue("action")
+	if action != "search" && action != "prepare" {
+		fail(w, http.StatusNotFound, errors.New("不支持的技能库动作"))
+		return
+	}
+	var in struct {
+		Query      string `json:"query,omitempty"`
+		URL        string `json:"url,omitempty"`
+		Repository string `json:"repository,omitempty"`
+		Path       string `json:"path,omitempty"`
+		Ref        string `json:"ref,omitempty"`
+		Reason     string `json:"reason,omitempty"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	arguments, err := json.Marshal(map[string]any{
+		"action": action, "query": in.Query, "url": in.URL,
+		"repository": in.Repository, "path": in.Path, "ref": in.Ref, "reason": in.Reason,
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, errors.New("Skill 请求无效"))
+		return
+	}
+	var call ToolCall
+	call.Function.Name = "skill_library"
+	call.Function.Arguments = string(arguments)
+	result := a.executeSkillLibrary(r.Context(), call, nil, "")
+	var payload any
+	if err := json.Unmarshal([]byte(result), &payload); err != nil {
+		fail(w, http.StatusConflict, errors.New(result))
+		return
+	}
+	jsonOut(w, http.StatusOK, payload)
+}
+
 func (a *App) skillProposalCurrentLocked(p ManagementProposal) error {
 	if p.Skill == nil {
 		return nil
@@ -446,11 +550,14 @@ func (a *App) executeSkillLibrary(parent context.Context, call ToolCall, task *T
 	if in.Action == "installed" {
 		items := []map[string]any{}
 		for _, s := range a.sourceRegistry.Sources {
-			if s.Type == "skill" && sourceAIVisible(s, ws) {
+			if s.Type == "skill" && s.ID != systemSkillsSource && sourceAIVisible(s, ws) {
 				items = append(items, map[string]any{"id": s.ID, "name": s.Name, "config": s.Config, "rw": s.RW})
 			}
 		}
 		a.mu.Unlock()
+		for _, skill := range systemSkillDocuments() {
+			items = append(items, map[string]any{"id": "system-" + skill.Slug, "name": skill.Name, "description": skill.Description, "source": systemSkillsSource, "path": skill.Path, "builtin": true, "rw": false})
+		}
 		return skillJSON(map[string]any{"skills": items, "managementAllowed": allowed})
 	}
 	if in.Action != "search" && in.Action != "prepare" {

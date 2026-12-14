@@ -1,6 +1,7 @@
 interface Window {
   aideExperience?: any;
   AidePluginMarket?: any;
+  AideManagement?: { refresh: () => Promise<void> };
 }
 /* Official catalog data is untrusted text. Mutations use existing server install transactions. */
 (() => {
@@ -8,10 +9,76 @@ interface Window {
  const names: Record<string, string>={all:'全部',uninstalled:'未安装',updates:'待升级',creation:'创作与专业',workspace:'工作空间',communication:'连接与通信',planning:'规划与协作',utilities:'日常工具'};
  const paths: Record<string, string>={creation:'M12 3v18M3 12h18M5 5l14 14M19 5L5 19',workspace:'M3 7h7l2 2h9v11H3ZM3 7V4h7l2 3',communication:'M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4',planning:'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',utilities:'M12 3v3m0 12v3M3 12h3m12 0h3M8 8l8 8m0-8-8 8'};
  function icon(category: any,node: any): any{const box=node('span','market-icon');box.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[category]||paths.creation)+'"/></svg>';return box;}
+ function skillIcon(node: any): any{const box=node('span','market-icon skill-market-icon');box.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5c-2.5-2-5.5-2-8-1.5v13c2.5-.5 5.5-.5 8 1.5 2.5-2 5.5-2 8-1.5V5c-2.5-.5-5.5-.5-8 1.5Z"/><path d="M12 6.5v13"/></svg>';return box;}
  function stateOf(p: any): any{if(p.distribution==='private')return p.commerce?.status==='available'?'授权安装':'付费筹备中';return !p.compatible?'不兼容':p.newerInstalled?'已安装较新版本':p.updateAvailable?'更新':p.installedVersion?'已安装':'安装';}
  function mount(services: any): void{
-  const {api,raw,t,el:node,refreshInstalled,blocked}=services,host: any=document.getElementById('plugin-market'),panel: any=document.getElementById('plugin-panel');
+  const {api,raw,t,el:node,refreshInstalled,refreshSkillSource,blocked}=services,host: any=document.getElementById('plugin-market'),panel: any=document.getElementById('plugin-panel');
   if(!host||host.dataset.mounted)return;host.dataset.mounted='true';
+  // Keep the plugin market mountable by lightweight hosts that predate the
+  // optional Skill views. The full Aide page provides these nodes in HTML.
+  const pluginInstalled: any=document.getElementById('plugin-installed-view')||node('div'),skillInstalled: any=document.getElementById('skill-installed-view')||node('div'),skillHost: any=document.getElementById('skill-market')||node('div'),modeButton: any=document.getElementById('plugin-library-mode')||node('button'),pluginModeIcon: any=document.getElementById('plugin-mode-plugin-icon')||node('span'),skillModeIcon: any=document.getElementById('plugin-mode-skill-icon')||node('span'),panelTitle: any=document.getElementById('plugin-panel-title')||node('span'),refreshButton: any=document.getElementById('refresh-plugins')||node('button');
+  const installedTab: any=document.getElementById('plugin-mode-installed'),marketTab: any=document.getElementById('plugin-mode-market'),pluginCount: any=document.getElementById('plugin-count');
+  let mode=panel.dataset.libraryMode==='skill'?'skill':'plugin',skillRefs: any[]|null=null,systemSkills: any[]|null=null,systemSkillsLoading=false,skillInstalledEpoch=0,skillInstalledLoading=false,skillSearchTimer: any=0,skillMarketEpoch=0,skillMarketController: AbortController|null=null,skillMarketQuery='',skillMarketData: any=null,prepareBusy=new Set<string>();
+  panel.dataset.libraryMode=mode;panel.dataset.marketView=panel.dataset.marketView||'installed';
+  const installedSearch=node('input'),installedStatus=node('p','market-status'),installedList=node('div','skill-reference-list');
+  installedSearch.type='search';installedSearch.placeholder=t('搜索已安装 Skill');installedSearch.setAttribute('aria-label',t('搜索已安装 Skill'));installedSearch.autocomplete='off';installedStatus.setAttribute('role','status');installedStatus.setAttribute('aria-live','polite');skillInstalled.append(installedSearch,installedStatus,installedList);
+  const skillControls=node('div','skill-market-controls'),skillSearch=node('input'),skillSearchButton=node('button','primary',t('搜索 Skill'));
+  const skillStatus=node('p','market-status'),skillSyncStatus=node('small','market-status'),skillList=node('div','market-list');
+  skillSearch.type='search';skillSearch.placeholder=t('搜索公开 Skills');skillSearch.setAttribute('aria-label',t('搜索公开 Skills'));skillSearch.autocomplete='off';skillSearchButton.type='button';skillStatus.setAttribute('role','status');skillStatus.setAttribute('aria-live','polite');skillControls.append(skillSearch,skillSearchButton);skillHost.append(skillControls,skillStatus,skillSyncStatus,skillList);
+  function renderSkillReferences(): void{
+   const all=[...(systemSkills||[]).map((x: any)=>({...x,system:true})),...(skillRefs||[]).map((x: any)=>({...x,system:false}))],query=installedSearch.value.trim().toLowerCase(),items=all.filter((x: any)=>!query||[x.name,x.id,x.description,x.repository,x.skillPath,x.path].join(' ').toLowerCase().includes(query));
+   installedList.replaceChildren();pluginCount.textContent=items.length+' / '+all.length;
+   if(!all.length){installedStatus.textContent=systemSkills===null?t('正在读取 Aide 系统 Skills…'):t('当前没有可显示的 Skill');if(systemSkillsLoading)installedList.append(node('p','muted',t('正在读取 Aide 系统 Skills…')));return;}
+   installedStatus.textContent=t('包含 Aide 系统 Skills 与当前工作空间 Skill 引用；系统项只读。');
+   if(!items.length){installedList.append(node('p','muted',t('没有匹配的 Skill')));return;}
+   for(const item of items){
+    const card=node('article','plugin-card skill-reference-card'),head=node('div','plugin-card-head'),name=node('span','plugin-name',item.system?t(item.name||item.id):(item.name||item.id)),badge=node('span','plugin-badge',item.system?t('系统 Skill'):'Skill');
+    head.append(name,badge);card.append(head);
+    if(item.description)card.append(node('p','plugin-desc',item.system?t(item.description):item.description));
+    const source=node('p','skill-reference-source');
+    if(item.system)source.textContent=t('Aide 内置 · 只读 · 可由 Aide 助理读取')+' · '+item.path;
+    else if(item.repository){source.textContent=item.repository+'/'+(item.skillPath||'')+' · '+t('固定提交')+' '+String(item.commit||'').slice(0,12);}
+    else source.textContent=item.path||'';
+    card.append(source);
+    if(item.system&&item.content){const details=node('details','skill-reference-details'),summary=node('summary','',t('查看使用指引')),content=node('pre','',item.content);details.append(summary,content);card.append(details);}
+    const foot=node('div','plugin-card-foot'),statusParts=item.system?[t('Aide 内置'),t('只读'),t('对 AI 可见')]:[item.rw?t('读写'):t('只读'),item.enabled?t('已启用'):t('已停用'),item.aiVisible?t('对 AI 可见'):t('对 AI 隐藏')];
+    foot.append(node('small','',statusParts.join(' · ')));
+    if(item.repository&&item.commit){const link=node('a','skill-reference-link',t('查看来源'));link.href='https://github.com/'+item.repository+'/tree/'+item.commit+(item.skillPath?'/'+item.skillPath:'');link.target='_blank';link.rel='noopener noreferrer';foot.append(link);}
+    if(!item.system){
+     const actions=node('div','skill-reference-actions'),toggleLabel=node('label','skill-reference-toggle'),toggle=node('input'),toggleTrack=node('span','skill-reference-switch'),toggleText=node('span','',t('启用'));
+     toggle.type='checkbox';toggle.checked=!!item.enabled;toggle.setAttribute('role','switch');toggle.setAttribute('aria-label',t(item.enabled?'停用 Skill {0}':'启用 Skill {0}',item.name||item.id));toggle.title=t(item.enabled?'停用 Skill {0}':'启用 Skill {0}',item.name||item.id);toggleTrack.setAttribute('aria-hidden','true');toggleLabel.append(toggle,toggleTrack,toggleText);actions.append(toggleLabel);
+     toggle.onchange=async()=>{if(blocked()){toggle.checked=!!item.enabled;installedStatus.textContent=t('请解锁后管理工作区 Skills');return;}toggle.disabled=true;try{await api('/skills/'+encodeURIComponent(item.id),{method:'PATCH',body:JSON.stringify({enabled:toggle.checked})});const source=skillRefs?.find((x: any)=>x.id===item.id);if(source)source.enabled=toggle.checked;item.enabled=toggle.checked;toggle.setAttribute('aria-label',t(item.enabled?'停用 Skill {0}':'启用 Skill {0}',item.name||item.id));toggle.title=t(item.enabled?'停用 Skill {0}':'启用 Skill {0}',item.name||item.id);renderSkillReferences();installedStatus.textContent=t(item.enabled?'Skill 已启用':'Skill 已停用');}catch(e: any){toggle.checked=!!item.enabled;installedStatus.textContent=e.message||t('Skill 状态更新失败');toggle.disabled=false;}};
+     const remove=node('button','skill-reference-delete',t('删除')),label=t('删除 Skill 引用「{0}」？不会删除原目录或文件。',item.name||item.id);remove.type='button';remove.title=label;remove.setAttribute('aria-label',label);remove.onclick=async()=>{if(blocked()){installedStatus.textContent=t('请解锁后管理工作区 Skills');return;}if(!confirm(label))return;remove.disabled=true;try{await api('/skills/'+encodeURIComponent(item.id),{method:'DELETE'});skillRefs=(skillRefs||[]).filter((x: any)=>x.id!==item.id);let refreshFailed=false;try{await refreshSkillSource?.(item.id);}catch(_){refreshFailed=true;}renderSkillReferences();installedStatus.textContent=t(refreshFailed?'Skill 引用已移除；工作区来源列表刷新失败':'Skill 引用已移除');}catch(e: any){installedStatus.textContent=e.message||t('Skill 删除失败');remove.disabled=false;}};actions.append(remove);card.append(actions);
+    }
+    card.append(foot);installedList.append(card);
+   }
+  }
+  async function loadSystemSkills(force=false): Promise<void>{
+   if(systemSkillsLoading||systemSkills&&!force)return;systemSkillsLoading=true;if(!systemSkills)installedStatus.textContent=t('正在读取 Aide 系统 Skills…');
+   try{const data=await api('/system-skills');systemSkills=Array.isArray(data.skills)?data.skills:[];renderSkillReferences();}
+   catch(e: any){if(!systemSkills)installedStatus.textContent=e.message||t('Aide 系统 Skill 加载失败');}
+   finally{systemSkillsLoading=false;}
+  }
+  async function loadSkillReferences(force=false): Promise<void>{
+   if(skillInstalledLoading)return;if(blocked()){renderSkillReferences();return;}skillInstalledLoading=true;const captured=++skillInstalledEpoch;if(!skillRefs||force)installedStatus.textContent=t('正在读取工作空间 Skills…');
+   try{const data=await api('/skills');if(captured!==skillInstalledEpoch||blocked())return;skillRefs=Array.isArray(data.skills)?data.skills:[];renderSkillReferences();}
+   catch(e: any){if(captured!==skillInstalledEpoch||blocked())return;if(!skillRefs){skillRefs=[];renderSkillReferences();}installedStatus.textContent=e.message||t('Skill 列表加载失败');}
+   finally{skillInstalledLoading=false;}
+  }
+  installedSearch.oninput=()=>renderSkillReferences();
+  function visibleView(): void{
+   const market=panel.dataset.marketView==='market',isSkill=mode==='skill';pluginInstalled.hidden=isSkill||market;host.hidden=isSkill||!market;skillInstalled.hidden=!isSkill||market;skillHost.hidden=!isSkill||!market;
+   installedTab.setAttribute('aria-selected',String(!market));marketTab.setAttribute('aria-selected',String(market));installedTab.setAttribute('aria-controls',isSkill?'skill-installed-view':'plugin-installed-view');marketTab.setAttribute('aria-controls',isSkill?'skill-market':'plugin-market');
+   modeButton.dataset.mode=mode;modeButton.setAttribute('aria-pressed',String(isSkill));const modeTitle=t(isSkill?'当前显示 Skill，点击切换到插件':'当前显示插件，点击切换到 Skill');modeButton.setAttribute('aria-label',modeTitle);modeButton.title=modeTitle;pluginModeIcon.hidden=isSkill;skillModeIcon.hidden=!isSkill;
+   panelTitle.textContent=t(isSkill?'技能':'插件');refreshButton.setAttribute('aria-label',t(isSkill?'刷新 Skill':'刷新插件'));refreshButton.title=t(isSkill?'刷新 Skill':'刷新插件');
+  }
+  function setMode(next: string): void{
+   if(next===mode)return;mode=next;panel.dataset.libraryMode=mode;visibleView();
+   if(mode==='skill'){if(panel.dataset.marketView==='market')void searchSkills(false);else{void loadSystemSkills();void loadSkillReferences();}}
+   else if(panel.dataset.marketView==='market'){void initRouting();void load(false);}else{pluginCount.textContent='';services.paintInstalled();}
+   window.aideExperience?.revealContent(panel.dataset.marketView==='market'?(mode==='skill'?skillHost:host):(mode==='skill'?skillInstalled:pluginInstalled));
+  }
+  modeButton.addEventListener('click',(event: MouseEvent)=>{event.preventDefault();setMode(mode==='plugin'?'skill':'plugin');});
   const controls=node('div','market-controls'),search=node('input'),select=node('select'),status=node('p','market-status'),syncStatus=node('small','market-status'),list=node('div','market-list'),more=node('button','quiet',t('显示更多'));
   search.type='search';search.placeholder=t('搜索官方插件');search.setAttribute('aria-label',t('搜索官方插件'));select.setAttribute('aria-label',t('插件分类'));
   for(const[id,label]of Object.entries(names)){const o=node('option','',t(label));o.value=id;select.append(o);}
@@ -24,9 +91,8 @@ interface Window {
   window.AidePluginMarket.renderSettings=()=>{void initRouting();return routing;};
   more.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');controls.append(search,select);host.append(controls,status,syncStatus,list,more);
   let snapshot: any=null,category='all',limit=24,busy=false,loading=false,epoch=0,dialog: any=null;
-  const installedTab: any=document.getElementById('plugin-mode-installed'),marketTab: any=document.getElementById('plugin-mode-market');
-  function tab(market: boolean): void{panel!.dataset.marketView=market?'market':'installed';host.hidden=!market;marketTab.setAttribute('aria-selected',String(market));installedTab.setAttribute('aria-selected',String(!market));if(market){void initRouting();if(snapshot)paint();void load(false);}else{document.getElementById('plugin-count')!.textContent='';services.paintInstalled();}window.aideExperience?.revealContent(market?host:document.getElementById('plugin-list'));}
-  installedTab.onclick=()=>tab(false);marketTab.onclick=()=>tab(true);
+  function tab(market: boolean): void{panel!.dataset.marketView=market?'market':'installed';visibleView();if(market){if(mode==='plugin'){void initRouting();if(snapshot)paint();void load(false);}else void searchSkills(false);}else if(mode==='plugin'){pluginCount.textContent='';services.paintInstalled();}else{void loadSystemSkills();void loadSkillReferences();}window.aideExperience?.revealContent(market?(mode==='skill'?skillHost:host):(mode==='skill'?skillInstalled:pluginInstalled));}
+  installedTab.onclick=()=>tab(false);marketTab.onclick=()=>tab(true);visibleView();
   function paint(): void{if(!snapshot)return;list.replaceChildren();const q=search.value.trim().toLowerCase(),items=snapshot.plugins.filter((p: any)=>(category==='all'||category==='uninstalled'&&!p.installedVersion||category==='updates'&&!!p.updateAvailable||category===p.category)&&(!q||(p.name+' '+p.id+' '+p.description+' '+(p.routing?.keywords||[]).join(' ')).toLowerCase().includes(q)));
    if(panel!.dataset.marketView==='market')document.getElementById('plugin-count')!.textContent=items.length+' / '+snapshot.plugins.length;
    if(!items.length)list.append(node('p','muted',t('没有匹配的插件')));
@@ -34,6 +100,42 @@ interface Window {
    more.hidden=items.length<=limit;
   }
   search.oninput=()=>{limit=24;paint();};select.onchange=()=>{category=select.value;limit=24;paint();};more.onclick=()=>{limit+=24;paint();};
+  function paintSkillResults(): void{
+   const items=Array.isArray(skillMarketData?.results)?skillMarketData.results:[];skillList.replaceChildren();pluginCount.textContent=items.length+' / '+Number(skillMarketData?.indexed||items.length);
+   if(!items.length){skillList.append(node('p','muted',skillMarketQuery?t('没有匹配的 Skill'):t('输入关键词搜索已配置的公开仓库')));return;}
+   for(const candidate of items.slice(0,60)){
+    const key=String(candidate.repository||'')+'/'+String(candidate.path||''),card=node('article','market-card skill-market-card'),head=node('div','market-card-head'),title=node('div','market-card-title'),foot=node('div','market-card-foot'),actions=node('div','skill-market-actions'),notice=node('p','market-status skill-proposal-status');
+    title.append(node('strong','',candidate.name||candidate.path||t('未命名 Skill')),node('small','',candidate.repository+' · '+candidate.path));head.append(skillIcon(node),title);
+    card.append(head,node('p','market-description',candidate.description||t('此 Skill 尚未提供简介。')));
+    const commit=node('small','skill-commit',t('固定提交')+' '+String(candidate.commit||'').slice(0,12));
+    const source=node('a','skill-reference-link',t('查看 GitHub 来源'));if(/^https:\/\/github\.com\//.test(String(candidate.url||''))){source.href=candidate.url;source.target='_blank';source.rel='noopener noreferrer';}else source.removeAttribute('href');
+    const prepare=node('button','quiet',t('准备添加'));prepare.type='button';prepare.disabled=prepareBusy.has(key)||blocked();prepare.onclick=()=>void prepareSkill(candidate,key,prepare,notice);
+    actions.append(source,prepare);foot.append(commit);card.append(foot,actions,notice);skillList.append(card);
+   }
+  }
+  async function prepareSkill(candidate: any,key: string,button: HTMLButtonElement,notice: HTMLElement): Promise<void>{
+   if(prepareBusy.has(key)||blocked())return;prepareBusy.add(key);button.disabled=true;notice.textContent=t('正在校验来源并准备待确认提案…');
+   try{
+    const data=await api('/skill-library/prepare',{method:'POST',body:JSON.stringify({repository:candidate.repository,path:candidate.path,ref:candidate.commit,reason:t('由插件面板 Skill 市场发起')})});
+    if(blocked())return;notice.textContent=data.status==='pending_human_confirmation'?t('已准备为只读引用，等待人工确认；脚本和依赖不会自动执行。')+' · '+t('提案')+' '+data.proposalId:t('此 Skill 已存在于工作空间。');button.textContent=data.status==='pending_human_confirmation'?t('等待人工确认'):t('已在工作空间');
+    if(data.status==='pending_human_confirmation'){await window.AideManagement?.refresh();document.getElementById('management-proposals')?.scrollIntoView?.({behavior:'smooth',block:'nearest'});}
+   }catch(e: any){notice.textContent=e.message||t('Skill 准备失败');button.disabled=false;}
+   finally{prepareBusy.delete(key);}
+  }
+  async function searchSkills(force: boolean): Promise<void>{
+   const query=skillSearch.value.trim();if(!query){skillMarketController?.abort();skillMarketEpoch++;skillMarketQuery='';skillMarketData=null;skillStatus.textContent=t('输入关键词搜索已配置的公开仓库');skillSyncStatus.textContent=t('只显示技能目录信息；Skill 内容按需准备为待确认的只读引用。');skillList.replaceChildren();pluginCount.textContent='';return;}
+   if(blocked()){skillStatus.textContent=t('请解锁后搜索公开 Skills');skillSyncStatus.textContent=t('Aide 内置系统 Skills 仍可在已安装页查看。');skillList.replaceChildren();pluginCount.textContent='';return;}
+   if(!force&&query===skillMarketQuery&&skillMarketData){paintSkillResults();return;}
+   skillMarketController?.abort();const controller=new AbortController();skillMarketController=controller;const captured=++skillMarketEpoch;skillStatus.textContent=t('正在搜索公开 Skill 仓库…');skillList.replaceChildren();
+   try{
+    const data=await api('/skill-library/search',{method:'POST',body:JSON.stringify({query}),signal:controller.signal});if(captured!==skillMarketEpoch||blocked())return;
+    skillMarketQuery=query;skillMarketData=data;skillStatus.textContent=Array.isArray(data.warnings)&&data.warnings.length?t('搜索完成，部分仓库不可用：')+data.warnings.join(' · '):t('搜索完成')+' · '+Number(data.indexed||0)+' '+t('个目录项');skillSyncStatus.textContent=t('来源为已配置的公开 GitHub 仓库；简介未经审核。准备添加会先缓存固定版本并创建待确认的只读引用，不执行脚本或安装依赖。');paintSkillResults();
+   }catch(e: any){if(captured!==skillMarketEpoch||blocked()||e.name==='AbortError')return;skillMarketData=null;skillMarketQuery=query;skillStatus.textContent=e.message||t('Skill 市场搜索失败');skillList.replaceChildren(node('p','muted',t('请检查连接后重试。')));pluginCount.textContent='';}
+  }
+  skillSearchButton.onclick=()=>void searchSkills(true);
+  skillSearch.onkeydown=(event: any)=>{if(event.key==='Enter'){event.preventDefault();if(skillSearchTimer)clearTimeout(skillSearchTimer);void searchSkills(true);}};
+  skillSearch.oninput=()=>{if(skillSearchTimer)clearTimeout(skillSearchTimer);skillSearchTimer=setTimeout(()=>{if(mode==='skill'&&panel.dataset.marketView==='market')void searchSkills(false);},450);};
+  skillSyncStatus.textContent=t('只显示技能目录信息；Skill 内容按需准备为待确认的只读引用。');
   function showSync(data: any): void{
    const stamp=Number(data.fetched);syncStatus.textContent=Number.isFinite(stamp)&&stamp>0?t('上次成功同步：')+new Date(stamp*1000).toLocaleString():t('尚未成功同步，当前显示随 Aide 提供的离线目录。');
    syncStatus.title=t('市场目录独立更新，无需升级 Aide。');
@@ -42,7 +144,7 @@ interface Window {
   async function load(force: boolean,onOpen=false): Promise<void>{if(loading||blocked())return;loading=true;let refreshNext=false;const captured=++epoch;if(!snapshot||force)status.textContent=t('正在读取官方目录…');try{const data=await api('/plugin-market'+(force?'?refresh=1':''));if(captured!==epoch||blocked())return;snapshot=data;refreshNext=(onOpen||data.stale)&&!force&&!(Number(data.retryAfter)>0);paint();showSync(data);}catch(e: any){if(captured!==epoch||blocked())return;status.textContent=snapshot?t('刷新失败，保留可用目录：')+(e.message||t('目录加载失败，请刷新重试')):(e.message||t('目录加载失败，请刷新重试'));}finally{loading=false;if(refreshNext&&!blocked())void load(true);}}
   // Reopening and visible-page checks ask the server about freshness. Its bounded
   // cache avoids a GitHub request per tab click; offline failures back off.
-  const checkVisible=()=>{if(panel!.getClientRects&&!panel!.getClientRects().length)return;if(panel!.dataset.marketView==='market'&&!document.hidden&&!blocked())void load(false);};
+  const checkVisible=()=>{if(panel!.getClientRects&&!panel!.getClientRects().length)return;if(panel!.dataset.marketView==='market'&&!document.hidden&&!blocked()){if(mode==='skill')void searchSkills(false);else void load(false);}};
   setInterval(checkVisible,60000);
   document.addEventListener?.('visibilitychange',checkVisible);
   window.addEventListener?.('online',checkVisible);
@@ -79,8 +181,8 @@ interface Window {
    actions.append(download,install);modal.append(notice,actions);document.body.append(modal);modal.addEventListener('close',()=>{modal.remove();focus?.focus();},{once:true});modal.showModal();
   }
   window.AidePluginMarket.close=()=>dialog?.close();
-  window.AidePluginMarket.open=async()=>{if(blocked())return;await refreshInstalled();await load(false,true);};
-  window.AidePluginMarket.refresh=()=>panel!.dataset.marketView==='market'?load(true):refreshInstalled();
+  window.AidePluginMarket.open=async()=>{if(blocked()){if(mode==='skill'&&panel!.dataset.marketView==='installed'){void loadSystemSkills();renderSkillReferences();}return;}await refreshInstalled();if(mode==='skill'){if(panel!.dataset.marketView==='market')await searchSkills(false);else{await loadSystemSkills(true);await loadSkillReferences(true);}}else await load(false,true);};
+  window.AidePluginMarket.refresh=()=>{if(mode==='skill')return panel!.dataset.marketView==='market'?searchSkills(true):Promise.all([loadSystemSkills(true),loadSkillReferences(true)]).then(()=>undefined);return panel!.dataset.marketView==='market'?load(true):refreshInstalled();};
   window.AidePluginMarket.syncInstalled=(items: any)=>{if(!snapshot)return;const byID=new Map<any, any>(items.map((p: any)=>[p.id,p]));for(const p of snapshot.plugins){const local=byID.get(p.id);p.installedVersion=local?.version||'';p.enabled=local?.enabled;p.updateAvailable=!!local&&versionOlder(local.version,p.version);p.newerInstalled=!!local&&versionOlder(p.version,local.version);}paint();};
  }
  function versionOlder(a: any,b: any): boolean{

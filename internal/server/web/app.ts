@@ -6949,6 +6949,7 @@ const controlRenderers: any = { keybindings: () => {const onCleanup=(unsub?: any
   "markdown-history": renderMarkdownHistoryControl,
   'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'latency-stats': renderLatencyStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights!.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
 
+
 function renderSystemLogsControl() {
   const wrap = el('div', 'settings-control system-logs-control');
   const toolbar = el('div', 'system-logs-toolbar');
@@ -7098,7 +7099,12 @@ function renderControlsInto(host?: any, controls?: any, description?: any) {
       const details=el('details','settings-advanced'), summary=el('summary','',control.label), body=el('div','settings-advanced-body');
       details.append(summary,body); let initialized=false;
       details.addEventListener('toggle',()=>{if(details.open&&!initialized){initialized=true;renderControlsInto(body,[{...control,advanced:false}]);requestAnimationFrame(()=>settingsPanel.refreshers.forEach((r?: any)=>r.apply()));}});
-      host.append(details); continue;
+      host.append(details);
+      if (control.id === 'managed-worktrees' && settingsPanel.openManagedWorktrees) {
+        settingsPanel.openManagedWorktrees = false;
+        details.open = true;
+      }
+      continue;
     }
     let node: any;
     try {
@@ -9308,7 +9314,7 @@ $('plugins-toggle').onclick = action(async () => {
   });
   await window.AidePluginMarket!.open();
 });
-window.AidePluginMarket!.mount({api,raw:(path?: any,options: any={})=>fetch('/api'+path,{...options,headers:{Authorization:'Bearer '+state.token,...options.headers}}),t,el,refreshInstalled:loadPluginsPanel,paintInstalled:renderPluginList,blocked:()=>lockScreen.locked||!state.token});
+window.AidePluginMarket!.mount({api,raw:(path?: any,options: any={})=>fetch('/api'+path,{...options,headers:{Authorization:'Bearer '+state.token,...options.headers}}),t,el,refreshInstalled:loadPluginsPanel,refreshSkillSource:async(id?: string)=>{await loadSourcesList();if(state.source===id){state.source=defaultContextSourceID();state.dir='.';await loadFiles();}},paintInstalled:renderPluginList,blocked:()=>lockScreen.locked||!state.token});
 window.AidePluginWorkbenchLauncher!.mount({api,t,el,plugins:()=>state.plugins,displayName:trPlugin,fileFirst:(id: string)=>window.AidePluginGuide!.fileFirst(id),openGuide:(plugin: any)=>window.AidePluginGuide!.open(plugin,pluginGuideServices()),openWorkbench:(plugin: any)=>window.AidePluginWorkbench!.open(plugin,pluginWorkbenchServices()),refreshPlugins:loadPluginsPanel,blocked:()=>lockScreen.locked||!state.token,toast});
 $('refresh-plugins').onclick = action(()=>window.AidePluginMarket!.refresh());
 $('plugin-search').addEventListener('input', renderPluginList);
@@ -13166,17 +13172,52 @@ async function finishStartup() {
   await openRoutedPluginWorkbench();
   window.AideStartupProgress?.finish();
 }
-initialize()
-  .then(finishStartup)
-  .catch((error?: any) => {
-    if (error.status !== 401 && !$('login-dialog').open) {
-      window.AideStartupProgress?.fail();
-      return;
+let startupAttempt = 0;
+let startupRunning = false;
+function retryableStartupError(error?: any): boolean {
+  return !!error?.network || [502, 503, 504].includes(error?.status);
+}
+async function runStartup(): Promise<void> {
+  if (startupRunning) return;
+  startupRunning = true;
+  const attempt = ++startupAttempt;
+  const backoff = [1000, 2000, 4000, 8000, 8000];
+  try {
+    for (let retry = 0; ; retry++) {
+      try {
+        await initialize();
+        if (attempt === startupAttempt) await finishStartup();
+        return;
+      } catch (error: any) {
+        if (error.status === 401 || $('login-dialog').open) {
+          window.AideStartupProgress?.finish();
+          if (!$('login-dialog').open) $('login-dialog').showModal();
+          $('login-error').textContent = state.token ? error.message : '';
+          return;
+        }
+        if (!retryableStartupError(error) || retry >= backoff.length) {
+          window.AideStartupProgress?.fail();
+          return;
+        }
+        await new Promise<void>(resolve => setTimeout(resolve, backoff[retry]));
+        if (attempt !== startupAttempt) return;
+      }
     }
-    window.AideStartupProgress?.finish();
-    if (!$('login-dialog').open) $('login-dialog').showModal();
-    $('login-error').textContent = state.token ? error.message : '';
-  });
+  } finally {
+    if (attempt === startupAttempt) startupRunning = false;
+  }
+}
+window.AideStartupProgress?.setRetry(() => {
+  // The watchdog can expose Retry while a startup request is still pending.
+  // Reloading closes that request before starting a fresh page initialization;
+  // do not race two initialize() flows against shared UI state.
+  if (startupRunning) {
+    window.location.reload();
+    return;
+  }
+  void runStartup();
+});
+void runStartup();
 
 /* Compact-window navigation. Keeps session navigation reachable on iPhone/iPad. */
 function closeSidebarNavigation() {

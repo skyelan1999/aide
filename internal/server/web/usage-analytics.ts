@@ -217,124 +217,177 @@ interface Window {
   }
 
   const storageLabels: Record<string, string> = {
-    sessions: '会话与运行记录', memory: '记忆数据', knowledge: '知识索引', config: '配置', stats: '统计数据', audit: '审计日志', plugins: '插件', messages: '消息与协作', market: '插件市场数据', assistant: '小秘数据', '_root': '根目录文件',
+    sessions: '聊天存储空间', active: '活动聊天', archived: '已归档的聊天', assistant: '子智能体聊天',
+    memory: '记忆数据', knowledge: '知识索引', config: '配置', stats: '统计数据', audit: '审计日志',
+    plugins: '插件', messages: '消息与协作', market: '插件市场数据', '_root': '根目录文件',
   };
-  function storageGroup(id: string): string { const source = storageLabels[id] || id; return t(source); }
-  const storageColors = ['#4f7cff', '#20a77a', '#f59e42', '#a06ee1', '#e15b78', '#27a9c7', '#8b9a46', '#d67fbf'];
+  function storageGroup(id: string): string { return t(storageLabels[id] || id); }
+  // Retained as a compatibility helper for callers which still inspect legacy snapshots.
   function selectStorageDisks(data: any): any[] {
     if (Array.isArray(data?.disks)) return data.disks;
     const capacity = data?.capacity || {};
     const disks = [{ id: 'aide-data', logicalBytes: data?.data?.logicalBytes, files: data?.data?.files, errors: data?.data?.errors, availableBytes: capacity.dataAvailableBytes }];
-    if (data?.workspaceAudit?.reason !== 'ssh-source') disks.push({ id: 'current-workspace', logicalBytes: data?.workspace?.logicalBytes, files: data?.workspace?.files, errors: data?.workspace?.errors, availableBytes: capacity.workspaceAvailableBytes });
+    if (data?.workspaceAudit?.reason === 'ssh-source') return disks;
+    if (Number(data?.workspace?.logicalBytes) > 0) disks.push({ id: 'current-workspace', logicalBytes: data.workspace.logicalBytes, files: data.workspace.files, errors: data.workspace.errors, availableBytes: capacity.workspaceAvailableBytes });
     return disks;
-  }
-  function storagePercent(value: any, total: number): string {
-    const percent = total > 0 ? Math.max(0, Number(value) || 0) / total * 100 : 0;
-    return `${percent.toFixed(percent > 0 && percent < 1 ? 1 : 0)}%`;
-  }
-  function storageShareStrip(items: any[], className: string, label: string, labelFor: (item: any) => string = item => storageGroup(String(item.id))): HTMLElement {
-    const strip = document.createElement('div'); strip.className = `storage-share-strip ${className}`; strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', label);
-    const total = items.reduce((sum, item) => sum + Math.max(0, Number(item.logicalBytes) || 0), 0);
-    items.forEach((item, index) => {
-      const bytes = Math.max(0, Number(item.logicalBytes) || 0);
-      if (!bytes || !total) return;
-      const segment = document.createElement('span'); segment.style.setProperty('--share-color', storageColors[index % storageColors.length]); segment.style.width = `${bytes / total * 100}%`;
-      segment.title = `${labelFor(item)} ${formatBytes(bytes)} ${storagePercent(bytes, total)}`; strip.append(segment);
-    });
-    return strip;
-  }
-  function storageDiskLabel(id: string): string {
-    if (id === 'aide-data') return t('Aide 数据磁盘');
-    if (id === 'current-workspace') return t('工作区磁盘');
-    return id;
   }
 
   function renderStorage(options: any): HTMLElement {
     translate = options.t || translate;
     const api = options.api;
     const control = document.createElement('div'); control.className = 'control-value usage-analytics storage-usage-analytics';
-    const actions = document.createElement('div'); actions.className = 'analytics-toolbar is-end';
-    const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'analytics-refresh'; refresh.textContent = t('重新扫描'); refresh.addEventListener('click', () => { void start(); }); actions.append(refresh);
-    const status = statusNode(); const content = document.createElement('div'); content.className = 'analytics-content';
-    control.append(actions, status, content);
-    const timestamp = statusNode();
-    const preview = document.createElement('details'); preview.hidden = true;
+    const content = document.createElement('div'); content.className = 'analytics-content';
+    const status = statusNode(); status.classList.add('storage-scan-status');
+    const timestamp = statusNode(); timestamp.className = 'analytics-status storage-updated-at';
+    const preview = document.createElement('details'); preview.className = 'storage-scan-preview'; preview.hidden = true;
     const previewHeading = document.createElement('summary'); previewHeading.textContent = t('本次扫描预览：Aide 数据主要分类（最多 8 项）');
     const previewItems = document.createElement('ul'); preview.append(previewHeading, previewItems);
-    control.insertBefore(preview, content); control.insertBefore(timestamp, content);
+    control.append(content, status, timestamp, preview);
+
     let previewKey = '';
+    let renderedKey = '';
     let displayedAt = '';
     let busy = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let refreshButton: HTMLButtonElement | undefined;
+    let updateBadge: HTMLElement | undefined;
+    let worktreeUpdating: HTMLElement | undefined;
 
-    function setBusy(value: boolean): void {
-      busy = value;
-      refresh.disabled = value;
-    }
-    function errorText(error: unknown): string {
-      return error instanceof Error ? error.message : String(error);
-    }
-    function renderSnapshot(data: any): void {
-      content.replaceChildren();
-      const disks = selectStorageDisks(data);
-      const diskTotal = disks.reduce((sum, item) => sum + Math.max(0, Number(item.logicalBytes) || 0), 0);
-      const sshExcluded = data.workspaceAudit?.reason === 'ssh-source';
-      const metrics = document.createElement('div'); metrics.className = 'analytics-metrics';
-      metrics.append(
-        metric(t('Aide 数据'), formatBytes(data.data?.logicalBytes), t('{0} 个文件', Number(data.data?.files) || 0), 'is-total'),
-        metric(t('当前工作区'), sshExcluded ? '—' : formatBytes(data.workspace?.logicalBytes), sshExcluded ? t('SSH 来源未计入审计') : t('{0} 个文件', Number(data.workspace?.files) || 0)),
-        metric(t('存储位置'), t('{0} 个磁盘', disks.length), t('按本地审计位置分别统计')),
-      );
-      content.append(metrics, sectionTitle(t('多磁盘占比')));
-      content.append(storageShareStrip(disks, 'storage-disk-strip', t('各存储位置审计文件占比'), item => storageDiskLabel(String(item.id))));
-      const diskList = document.createElement('div'); diskList.className = 'storage-disk-list';
-      disks.forEach((item, index) => {
-        const row = document.createElement('div'); row.className = 'storage-disk-row'; row.style.setProperty('--share-color', storageColors[index % storageColors.length]);
-        const name = document.createElement('strong'); name.textContent = storageDiskLabel(String(item.id));
-        const share = document.createElement('span'); share.textContent = `${storagePercent(item.logicalBytes, diskTotal)} · ${t('{0} 个文件', Number(item.files) || 0)}`;
-        const size = document.createElement('b'); size.textContent = formatBytes(item.logicalBytes);
-        const available = document.createElement('small'); available.textContent = Number(item.availableBytes) >= 0 ? `${t('可用')} ${formatBytes(item.availableBytes)}` : t('容量不可用');
-        row.append(name, share, size, available); diskList.append(row);
-      });
-      content.append(diskList, sectionTitle(t('Aide 数据构成')));
-      const children = Array.isArray(data.data?.children) ? data.data.children : [];
-      if (!children.length) {
-        const empty = document.createElement('p'); empty.className = 'analytics-empty'; empty.textContent = t('还没有可统计的 Aide 数据。'); content.append(empty);
-      } else {
-        const dataTotal = children.reduce((sum: number, item: any) => sum + Math.max(0, Number(item.logicalBytes) || 0), 0);
-        content.append(storageShareStrip(children, 'storage-category-strip', t('Aide 数据分类占比')));
-        const list = document.createElement('div'); list.className = 'storage-category-list';
-        children.forEach((item: any, index: number) => {
-          const row = document.createElement('div'); row.className = 'storage-category-row'; row.style.setProperty('--share-color', storageColors[index % storageColors.length]);
-          const head = document.createElement('div'); head.className = 'storage-category-head';
-          const label = document.createElement('strong'); label.textContent = storageGroup(String(item.id));
-          const files = document.createElement('span'); files.textContent = `${storagePercent(item.logicalBytes, dataTotal)} · ${t('{0} 个文件', Number(item.files) || 0)}`;
-          const size = document.createElement('b'); size.textContent = formatBytes(item.logicalBytes);
-          head.append(label, files, size);
-          const track = document.createElement('div'); track.className = 'storage-category-track'; track.setAttribute('aria-hidden', 'true');
-          const bar = document.createElement('span'); bar.style.width = `${Math.max(1, (Number(item.logicalBytes) || 0) / Math.max(1, dataTotal) * 100)}%`; track.append(bar);
-          row.append(head, track); list.append(row);
-        });
-        content.append(list);
+    function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
+    function folderRows(items: any[], host: HTMLElement, includeFiles: boolean): void {
+      host.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement('p'); empty.className = 'analytics-empty'; empty.textContent = t('没有可显示的文件夹明细。'); host.append(empty); return;
       }
-      const note = document.createElement('p'); note.className = 'analytics-note'; note.textContent = t('按文件逻辑大小统计，不跟随符号链接，不读取文件内容，也不会自动清理任何数据。工作区不重复计入 .aide-data；可用空间来自对应文件系统。SSH 来源不计入本地存储审计。'); content.append(note);
-      if (sshExcluded) { const warning = document.createElement('p'); warning.className = 'analytics-warning'; warning.textContent = t('当前工作区来自 SSH，未扫描远端文件，也未将无关的本地工作区文件计入。'); content.append(warning); }
-      const errors = (Number(data.data?.errors) || 0) + (Number(data.workspace?.errors) || 0);
+      items.forEach(item => {
+        const row = document.createElement('div'); row.className = 'storage-folder-row';
+        const name = document.createElement('strong'); name.textContent = storageGroup(String(item.id));
+        const meta = document.createElement('span'); meta.textContent = includeFiles ? t('{0} 个文件', Number(item.files) || 0) : '';
+        const size = document.createElement('b'); size.textContent = formatBytes(item.logicalBytes);
+        row.append(name, meta, size); host.append(row);
+      });
+    }
+    function makeFolderDialog(data: any, dataDirectory: string): HTMLDialogElement {
+      const dialog = document.createElement('dialog'); dialog.className = 'storage-folder-dialog';
+      const header = document.createElement('div'); header.className = 'storage-folder-dialog-head';
+      const title = document.createElement('h3'); title.textContent = t('应用数据文件夹');
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'analytics-refresh'; close.textContent = t('关闭'); close.addEventListener('click', () => dialog.close());
+      header.append(title, close);
+      const path = document.createElement('code'); path.className = 'storage-folder-path'; path.textContent = dataDirectory || t('路径不可用');
+      const list = document.createElement('div'); list.className = 'storage-folder-list';
+      folderRows(Array.isArray(data?.data?.children) ? data.data.children : [], list, true);
+      const note = document.createElement('p'); note.className = 'analytics-note'; note.textContent = t('仅显示目录名称、逻辑大小和文件数；不读取文件内容，也不执行文件操作。');
+      dialog.append(header, path, list, note);
+      dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+      dialog.addEventListener('close', () => dialog.remove(), { once: true });
+      return dialog;
+    }
+    function renderSnapshot(data: any, dataDirectory: string): void {
+      content.replaceChildren();
+      refreshButton = undefined; updateBadge = undefined; worktreeUpdating = undefined;
+      const appDataBytes = Math.max(0, Number(data?.data?.logicalBytes) || 0);
+      const children: any[] = Array.isArray(data?.data?.children) ? data.data.children : [];
+      const sessionsFolder = children.find(item => item.id === 'sessions');
+      const chatBytes = Math.max(0, Number(data?.chatStorage?.logicalBytes ?? sessionsFolder?.logicalBytes) || 0);
+      const worktreeBytes = Math.max(0, Number(data?.worktrees?.logicalBytes) || 0);
+      const visualizationBytes = Math.max(0, Number(data?.visualizations?.logicalBytes) || 0);
+      const otherBytes = Math.max(0, appDataBytes - chatBytes - visualizationBytes);
+      const totalBytes = appDataBytes + worktreeBytes;
+      const categories = [
+        { id: 'chat', label: t('聊天存储空间'), bytes: chatBytes },
+        { id: 'worktrees', label: t('工作树'), bytes: worktreeBytes },
+        { id: 'visualizations', label: t('可视化内容'), bytes: visualizationBytes },
+        { id: 'other', label: t('其他'), bytes: otherBytes },
+      ];
+      const summary = document.createElement('section'); summary.className = 'storage-device-usage';
+      const totalHead = document.createElement('div'); totalHead.className = 'storage-total-heading';
+      const totalLabel = document.createElement('strong'); totalLabel.className = 'storage-total-label'; totalLabel.textContent = t('Aide 占用');
+      const total = document.createElement('b'); total.className = 'storage-total-value'; total.textContent = data ? formatBytes(totalBytes) : '—';
+      updateBadge = document.createElement('span'); updateBadge.className = 'storage-update-badge'; updateBadge.hidden = true;
+      const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'analytics-refresh storage-rescan'; refresh.textContent = t('重新扫描'); refresh.addEventListener('click', () => { void start(); }); refreshButton = refresh;
+      totalHead.append(totalLabel, total, updateBadge, refresh);
+      const strip = document.createElement('div'); strip.className = 'storage-device-bar'; strip.setAttribute('role', 'img');
+      strip.setAttribute('aria-label', t('Aide 存储分类占比'));
+      categories.forEach(item => {
+        const segment = document.createElement('span'); segment.className = `storage-device-segment is-${item.id}`;
+        segment.style.width = totalBytes > 0 ? `${item.bytes / totalBytes * 100}%` : '0%';
+        segment.title = `${item.label} · ${formatBytes(item.bytes)}`; strip.append(segment);
+      });
+      const legend = document.createElement('div'); legend.className = 'storage-device-legend';
+      categories.forEach(item => {
+        const entry = document.createElement('div'); entry.className = `storage-device-category is-${item.id}`;
+        const label = document.createElement('span'); label.className = 'storage-device-category-label'; label.textContent = item.label;
+        const value = document.createElement('strong'); value.className = 'storage-device-category-value'; value.textContent = formatBytes(item.bytes);
+        entry.append(label, value);
+        if (item.id === 'worktrees') {
+          worktreeUpdating = document.createElement('small'); worktreeUpdating.className = 'storage-worktree-updating'; worktreeUpdating.textContent = t('正在更新…'); worktreeUpdating.hidden = true; entry.append(worktreeUpdating);
+        }
+        legend.append(entry);
+      });
+      summary.append(totalHead, strip, legend);
+
+      const chatDetails = document.createElement('details'); chatDetails.className = 'storage-chat-details';
+      const chatSummary = document.createElement('summary'); chatSummary.textContent = t('聊天存储空间占用明细');
+      const chatList = document.createElement('div'); chatList.className = 'storage-chat-breakdown';
+      const chatChildren = Array.isArray(data?.chatStorage?.children) ? data.chatStorage.children : [];
+      folderRows(chatChildren.length ? chatChildren : (sessionsFolder ? [sessionsFolder] : []), chatList, true);
+      chatDetails.append(chatSummary, chatList);
+
+      const folders = document.createElement('section'); folders.className = 'storage-folders-section';
+      folders.append(sectionTitle(t('各文件夹的存储用量')));
+      const folderRow = document.createElement('div'); folderRow.className = 'storage-application-folder-row';
+      const folderCopy = document.createElement('div'); folderCopy.className = 'storage-management-copy';
+      const folderTitle = document.createElement('strong'); folderTitle.textContent = t('应用数据文件夹');
+      const folderPath = document.createElement('code'); folderPath.className = 'storage-folder-path-inline'; folderPath.textContent = dataDirectory || t('路径不可用');
+      folderCopy.append(folderTitle, folderPath);
+      const folderSize = document.createElement('span'); folderSize.className = 'storage-application-folder-size'; folderSize.textContent = data ? formatBytes(appDataBytes) : t('等待扫描');
+      const browse = document.createElement('button'); browse.type = 'button'; browse.className = 'storage-management-action'; browse.textContent = t('浏览');
+      browse.disabled = !data;
+      browse.addEventListener('click', () => {
+        const dialog = makeFolderDialog(data, dataDirectory); control.append(dialog);
+        if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
+      });
+      folderRow.append(folderCopy, folderSize, browse); folders.append(folderRow);
+
+      content.append(summary, chatDetails, folders);
+      if (data && Number(data.version) < 3) {
+        const legacy = document.createElement('p'); legacy.className = 'analytics-warning'; legacy.textContent = t('此快照来自旧版；重新扫描后才会包含已登记工作树与可视化内容。'); content.append(legacy);
+      }
+      const note = document.createElement('p'); note.className = 'analytics-note'; note.textContent = t('按文件逻辑大小统计，不跟随符号链接、不读取文件内容，也不会自动删除数据。工作树仅统计 Aide 登记的本机副本；当前工作区源文件不计入总量。'); content.append(note);
+      const errors = (Number(data?.data?.errors) || 0) + (Number(data?.worktrees?.errors) || 0) + (Number(data?.chatStorage?.errors) || 0);
       if (errors) { const warning = document.createElement('p'); warning.className = 'analytics-warning'; warning.textContent = t('有 {0} 个项目无法读取，未计入上述总量。', errors); content.append(warning); }
     }
     function renderPreview(items: any): void {
       const categories: any[] = Array.isArray(items) ? items.slice(0, 8) : [];
       const key = JSON.stringify(categories);
       if (key === previewKey) return;
-      previewKey = key;
-      previewItems.replaceChildren();
-      preview.hidden = categories.length === 0;
+      previewKey = key; previewItems.replaceChildren(); preview.hidden = categories.length === 0;
       if (preview.hidden) preview.open = false;
       categories.forEach(item => {
         const li = document.createElement('li');
-        li.textContent = t('{0}：{1} 个文件，{2}', storageGroup(String(item.id)), Number(item.files) || 0, formatBytes(item.logicalBytes));
-        previewItems.append(li);
+        li.textContent = t('{0}：{1} 个文件，{2}', storageGroup(String(item.id)), Number(item.files) || 0, formatBytes(item.logicalBytes)); previewItems.append(li);
       });
+    }
+    function updateScanState(result: any): void {
+      const scan = result?.scan || {};
+      const running = scan.state === 'running';
+      busy = running; control.setAttribute('data-scanning', String(running)); control.setAttribute('aria-busy', String(running));
+      if (refreshButton) refreshButton.disabled = running;
+      if (updateBadge) { updateBadge.hidden = !running; updateBadge.textContent = t('正在更新…'); }
+      if (worktreeUpdating) worktreeUpdating.hidden = !(running && scan.phase === 'worktrees');
+      if (running) {
+        const phase = scan.phase === 'worktrees' ? t('工作树') : t('应用数据文件夹');
+        const message = t('正在扫描 {0}：已读取 {1} 个文件（{2}，尚未完成）。', phase, Number(scan.files) || 0, formatBytes(scan.logicalBytes));
+        const complete = scan.completedData && scan.phase === 'worktrees' ? ` ${t('Aide 数据已扫描：{0} 个文件，{1}。', Number(scan.completedData.files) || 0, formatBytes(scan.completedData.logicalBytes))}` : '';
+        status.textContent = message + complete;
+        renderPreview(scan.completedData?.categories);
+        timer = setTimeout(() => { timer = undefined; if (control.isConnected) void load(); }, 1200);
+        return;
+      }
+      renderPreview(null);
+      if (scan.state === 'failed') status.textContent = displayedAt ? t('本次存储扫描未完成，仍显示上次扫描快照。') : t('本次存储扫描未完成，请重试。');
+      else if (result?.snapshotUnavailable) status.textContent = t('上次存储快照不可读取，请重新扫描。');
+      else status.textContent = displayedAt ? '' : t('暂无存储快照。选择「重新扫描」生成第一份。');
     }
     async function load(): Promise<void> {
       try {
@@ -342,55 +395,38 @@ interface Window {
         if (!control.isConnected) return;
         const snapshot = result.snapshot;
         const nextAt = String(snapshot?.generatedAt || '');
-        if (nextAt !== displayedAt) {
-          displayedAt = nextAt;
-          if (snapshot) renderSnapshot(snapshot);
-          else content.replaceChildren();
+        const nextKey = `${nextAt}\u0000${String(result.dataDirectory || '')}`;
+        if (nextKey !== renderedKey) {
+          renderedKey = nextKey; displayedAt = nextAt;
+          renderSnapshot(snapshot, String(result.dataDirectory || ''));
         }
         timestamp.textContent = displayedAt ? t('上次扫描完成于 {0}', formatTime(displayedAt)) : '';
-        const scan = result.scan;
-        if (scan?.state === 'running') {
-          setBusy(true);
-          renderPreview(scan.completedData?.categories);
-          const running = t('正在扫描 {0}：已读取 {1} 个文件（{2}，尚未完成）。',
-            storageDiskLabel(String(scan.phase)), Number(scan.files) || 0, formatBytes(scan.logicalBytes));
-          const complete = scan.completedData && scan.phase === 'current-workspace'
-            ? ' ' + t('Aide 数据已扫描：{0} 个文件，{1}。', Number(scan.completedData.files) || 0, formatBytes(scan.completedData.logicalBytes))
-            : '';
-          if (status.textContent !== running + complete) status.textContent = running + complete;
-          timer = setTimeout(() => { if (control.isConnected) void load(); }, 1200);
-          return;
-        }
-        setBusy(false); renderPreview(null);
-        if (scan?.state === 'failed') {
-          status.textContent = displayedAt ? t('本次存储扫描未完成，仍显示上次扫描快照。') : t('本次存储扫描未完成，请重试。');
-        } else if (result.snapshotUnavailable) {
-          status.textContent = t('上次存储快照不可读取，请重新扫描。');
-        } else {
-          status.textContent = displayedAt ? '' : t('暂无存储快照。选择「重新扫描」生成第一份。');
-        }
+        timestamp.hidden = !displayedAt;
+        updateScanState(result);
       } catch (error) {
         if (!control.isConnected) return;
-        setBusy(false); renderPreview(null);
+        busy = false; control.removeAttribute('aria-busy'); control.setAttribute('data-scanning', 'false');
+        if (refreshButton) refreshButton.disabled = false;
         status.textContent = `${t('无法读取存储扫描状态')}：${errorText(error)}`;
       }
     }
     async function start(): Promise<void> {
       if (busy) return;
       if (timer !== undefined) clearTimeout(timer);
-      setBusy(true);
-      status.textContent = t('正在扫描存储占用，大型工作区可能需要一些时间…');
-      try {
-        await api('/storage-usage', { method: 'POST', body: '{}' });
-      } catch (error) {
+      busy = true; status.textContent = t('正在扫描存储占用…');
+      if (refreshButton) refreshButton.disabled = true;
+      if (updateBadge) { updateBadge.hidden = false; updateBadge.textContent = t('正在更新…'); }
+      control.setAttribute('data-scanning', 'true'); control.setAttribute('aria-busy', 'true');
+      try { await api('/storage-usage', { method: 'POST', body: '{}' }); }
+      catch (error) {
         if (!control.isConnected) return;
-        setBusy(false);
-        status.textContent = `${t('存储扫描失败')}：${errorText(error)}`;
-        return;
+        busy = false; if (refreshButton) refreshButton.disabled = false;
+        control.setAttribute('data-scanning', 'false'); control.removeAttribute('aria-busy');
+        if (updateBadge) updateBadge.hidden = true;
+        status.textContent = `${t('存储扫描失败')}：${errorText(error)}`; return;
       }
       void load();
     }
-    setBusy(true);
     queueMicrotask(() => { if (control.isConnected) void load(); });
     return control;
   }

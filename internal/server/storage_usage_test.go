@@ -56,6 +56,7 @@ type storageTestResponse struct {
 	Snapshot            *storageSnapshot
 	Scan                storageScanProgress
 	SnapshotUnavailable bool
+	DataDirectory       string
 }
 
 func readStorageForTest(t *testing.T, a *App) storageTestResponse {
@@ -69,8 +70,8 @@ func readStorageForTest(t *testing.T, a *App) storageTestResponse {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(response.Body.String(), a.dataPath) || strings.Contains(response.Body.String(), a.workPath) {
-		t.Fatalf("storage response exposed a local path: %s", response.Body.String())
+	if body.DataDirectory != a.dataPath || strings.Contains(response.Body.String(), a.workPath) {
+		t.Fatalf("storage response path scope = %q", body.DataDirectory)
 	}
 	return body
 }
@@ -118,20 +119,20 @@ func TestStorageUsageHandlerSnapshotsPersistAndReadNeverScans(t *testing.T) {
 	}
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	actual := waitStorageForTest(t, a).Snapshot
-	if actual == nil || actual.Version != 2 || actual.Measurement != "logical-file-bytes" || actual.Workspace.LogicalBytes != 44 ||
-		len(actual.Disks) != 2 || actual.WorkspaceAudit["included"] != true {
+	if actual == nil || actual.Version != 3 || actual.Measurement != "logical-file-bytes" || actual.Workspace.LogicalBytes != 0 ||
+		len(actual.Disks) != 1 || actual.WorkspaceAudit["included"] != false || actual.Data.LogicalBytes != 33 || actual.ChatStorage.LogicalBytes != 33 {
 		t.Fatalf("storage snapshot = %+v", actual)
 	}
 	writeSizedFile(t, fixture, 80)
 	// Drop runtime state to exercise the persisted result, as after a restart.
 	a.storageScan = storageScanManager{}
 	cached := readStorageForTest(t, a).Snapshot
-	if cached == nil || !cached.GeneratedAt.Equal(actual.GeneratedAt) || cached.Workspace.LogicalBytes != 44 {
+	if cached == nil || !cached.GeneratedAt.Equal(actual.GeneratedAt) || cached.Workspace.LogicalBytes != 0 {
 		t.Fatalf("GET did not reuse the last completed snapshot: %+v", cached)
 	}
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	fresh := waitStorageForTest(t, a).Snapshot
-	if fresh == nil || fresh.Workspace.LogicalBytes != 80 || !fresh.GeneratedAt.After(actual.GeneratedAt) {
+	if fresh == nil || fresh.Workspace.LogicalBytes != 0 || !fresh.GeneratedAt.After(actual.GeneratedAt) {
 		t.Fatalf("explicit rescan did not replace snapshot: %+v", fresh)
 	}
 	if fresh.Data.LogicalBytes != actual.Data.LogicalBytes {
@@ -149,16 +150,16 @@ func TestStorageUsageProgressAndFailureKeepSnapshot(t *testing.T) {
 	scope := a.storageScanScope()
 	a.storageScan.mu.Lock()
 	a.storageScan.key, a.storageScan.active = scope.key, true
-	a.storageScan.progress = storageScanProgress{State: "running", Phase: "current-workspace", Files: 321, LogicalBytes: 9812}
+	a.storageScan.progress = storageScanProgress{State: "running", Phase: "worktrees", Files: 321, LogicalBytes: 9812}
 	a.storageScan.mu.Unlock()
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	running := readStorageForTest(t, a)
 	if running.Snapshot == nil || !running.Snapshot.GeneratedAt.Equal(previous.GeneratedAt) ||
-		running.Scan.State != "running" || running.Scan.Phase != "current-workspace" || running.Scan.Files != 321 {
+		running.Scan.State != "running" || running.Scan.Phase != "worktrees" || running.Scan.Files != 321 {
 		t.Fatalf("scan progress replaced or hid snapshot: %+v", running)
 	}
-	// A workspace root that disappears during scan must retain the prior snapshot.
-	scope.workPath = filepath.Join(scope.workPath, "missing-root")
+	// A data root that disappears during scan must retain the prior snapshot.
+	scope.dataPath = filepath.Join(scope.dataPath, "missing-root")
 	a.storageScan.scan(context.Background(), scope)
 	failed := readStorageForTest(t, a)
 	if failed.Snapshot == nil || !failed.Snapshot.GeneratedAt.Equal(previous.GeneratedAt) || failed.Scan.State != "failed" {
@@ -166,13 +167,13 @@ func TestStorageUsageProgressAndFailureKeepSnapshot(t *testing.T) {
 	}
 }
 
-func TestStorageUsageHandlerExcludesSSHWorkspaceAndScopesSnapshot(t *testing.T) {
+func TestStorageUsageHandlerExcludesWorkspaceAndScopesDeviceData(t *testing.T) {
 	a := testApp(t)
 	writeSizedFile(t, filepath.Join(a.dataPath, "sessions", "active", "usage-fixture.json"), 33)
 	writeSizedFile(t, filepath.Join(a.workPath, "local-file-that-is-not-the-ssh-workspace.bin"), 4096)
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	local := waitStorageForTest(t, a).Snapshot
-	if local == nil || local.Workspace.LogicalBytes != 4096 {
+	if local == nil || local.Workspace.LogicalBytes != 0 || local.Data.LogicalBytes != 33 {
 		t.Fatalf("local snapshot mismatch: %+v", local)
 	}
 	a.mu.Lock()
@@ -180,24 +181,24 @@ func TestStorageUsageHandlerExcludesSSHWorkspaceAndScopesSnapshot(t *testing.T) 
 	a.wsConfig.Workspace.Host = "example.test"
 	a.wsConfig.Workspace.Username = "one"
 	a.mu.Unlock()
-	if got := readStorageForTest(t, a); got.Snapshot != nil || got.Scan.State != "idle" {
-		t.Fatalf("local results leaked to SSH scope: %+v", got)
+	if got := readStorageForTest(t, a); got.Snapshot == nil || !got.Snapshot.GeneratedAt.Equal(local.GeneratedAt) || got.Scan.State != "idle" {
+		t.Fatalf("device data snapshot changed with workspace mode: %+v", got)
 	}
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	body := waitStorageForTest(t, a).Snapshot
-	if body == nil || body.Workspace.LogicalBytes != 0 || body.Workspace.Files != 0 {
-		t.Fatalf("SSH workspace was scanned or no snapshot: %+v", body)
+	if body == nil || body.Workspace.LogicalBytes != 0 || body.Workspace.Files != 0 || body.Data.LogicalBytes != local.Data.LogicalBytes {
+		t.Fatalf("workspace was counted or no device snapshot: %+v", body)
 	}
-	if body.WorkspaceAudit["included"] != false || body.WorkspaceAudit["reason"] != "ssh-source" {
+	if body.WorkspaceAudit["included"] != false || body.WorkspaceAudit["reason"] != "not-included" {
 		t.Fatalf("workspace audit = %+v", body.WorkspaceAudit)
 	}
-	if len(body.Disks) != 1 || body.Disks[0].ID != "aide-data" || body.Capacity["workspaceAvailableBytes"] != -1 {
+	if len(body.Disks) != 1 || body.Disks[0].ID != "aide-data" {
 		t.Fatalf("SSH capacities = %+v / %+v", body.Disks, body.Capacity)
 	}
 	a.mu.Lock()
 	a.wsConfig.Workspace.Username = "two"
 	a.mu.Unlock()
-	if got := readStorageForTest(t, a); got.Snapshot != nil {
-		t.Fatalf("cached results crossed SSH account boundaries: %+v", got)
+	if got := readStorageForTest(t, a); got.Snapshot == nil || !got.Snapshot.GeneratedAt.Equal(local.GeneratedAt) {
+		t.Fatalf("device snapshot changed with SSH account metadata: %+v", got)
 	}
 }

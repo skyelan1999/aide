@@ -190,6 +190,9 @@ func (a *App) resolveHostPath(p string) (string, string, error) {
 	if p == "" {
 		return "", "", nil
 	}
+	if resolved, matched, err := a.resolveAideSystemSkillsPath(p); matched {
+		return resolved, p, err
+	}
 	if resolved, _, matched, err := a.mountHostPath(p); matched {
 		return resolved, p, err
 	}

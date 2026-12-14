@@ -1,0 +1,58 @@
+{
+  "id": "native-aide-main-rebuild-20261213",
+  "request": "拉取 origin/main 最新代码，并使用原生 Aide 本机环境重新编译；保留现有未提交改动，不使用或遗留非原生 Aide 环境。",
+  "baseline": "4cf1271559147ae678d7f2cf58c1f55c1b882edd",
+  "initial_status": "M internal/server/knowledge_map.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n?? docs/tasks/aide-init-recovery-20261212.json",
+  "acceptance": [
+    "本地 main 与当前构建分支快进到 origin/main 最新提交 44e73331。",
+    "保留开始前的 5 个已修改源码文件、1 个未跟踪任务账本和既有 stash。",
+    "只使用与此仓库绑定的原生 Aide 安装和官方 build.command 构建入口；编译并验证源码镜像与桌面宿主构建指纹。",
+    "不删除本机 Aide 运行所依赖的 Docker 服务或其他项目环境；若存在独立非原生 Aide 实例，仅在确认归属后清理。"
+  ],
+  "scope": [
+    "Git fetch/快进 origin/main 到本地构建分支与 main",
+    "与当前仓库绑定的原生 Aide 安装：/Users/skyelan/Applications/Aide.app",
+    "官方构建入口：build.command / scripts/launcher.py build",
+    "docs/tasks/native-aide-main-rebuild-20261213.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求同步 origin/main 并重新编译，同时沿用此前明确的约束：使用仓库绑定的原生 Aide，保留现有本地改动。",
+      "evidence": ["用户本轮指令及此前原生 Aide 构建约束。"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "先 fetch/快进代码，再由仓库官方 build.command 入口执行 macOS 与源码镜像构建；该入口会请求运行中的原生 Aide 正常退出后再激活新构建。",
+      "evidence": ["scripts/launcher.py build 的实际实现：TypeScript 编译、Docker 源码构建、原生桌面宿主编译、安装并启动。"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "origin/main 已快进至 44e73331；原有未提交源码和任务文件均保留。",
+      "evidence": ["git fetch origin main 收到 4cf12715..44e73331。", "git merge --ff-only origin/main 将 codex/native-aide-20261213 快进到 44e73331。", "本地 main 与 origin/main 均指向 44e7333169d4fecb8a7f2d6824fffe7ae248db1e。", "构建前后 git status 保持五个已修改源码文件及既有未跟踪任务文件；两个原有 stash 未动。"]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "从本仓库 macOS 主机通过官方 build.command 完整构建并激活与该仓库绑定的原生 Aide 安装。TypeScript、Docker 源码镜像和 macOS 桌面构建均完成；镜像启动后健康检查转为 healthy，Aide 桌面重新打开，原会话输入草稿及 1 条其他恢复草稿均保留。",
+      "evidence": ["Aide 内置命令面板实测运行于 LinuxKit，缺少 Docker/Swift/Xcode；因此该面板无法承担 macOS 桌面宿主构建。", "使用本仓库官方 ./build.command 在 macOS 主机执行；npm run build:ts 完成，TS 源码覆盖 129 个运行时 JS 文件，另构建 18 个独立生成文件。", "官方 launcher 为源码计算 SHA-256 5ceb0fecc053b73ebbc76b87dfc47bd3c5e6ca291e486ea7e1dfff1928cb5eb5；Docker 构建中的 Go vet 通过，ARM64 源码镜像完成并由 launcher 校验。", "官方构建正常请求原生桌面退出；用户会话草稿已由应用恢复机制保存，退出确认后由原生 Aide 正常退出，没有强制结束进程。", "官方 launcher 输出：Source build verified; starting this installation from aide:source-0653b625c3392f1386bd；aide-aide-1 重建并启动，服务初始化后输出 aide 已就绪：https://localhost:9999/；build.command 退出码 0。", "复核 docker ps 与 docker inspect：aide-aide-1 使用 aide:source-0653b625c3392f1386bd，健康状态 healthy；进程为 /Users/skyelan/Applications/Aide.app/Contents/MacOS/AideDesktop --root <本仓库>。", "原生 Aide UI 重开后仍在会话 #421 / math-eval-grader 原题续接核验，任务输入框仍为“继续”，其他恢复草稿计数为 1；没有发送或更改草稿。"]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "已将同步、构建、激活、健康状态和草稿保留情况写入此任务账本。",
+      "evidence": ["docs/tasks/native-aide-main-rebuild-20261213.json"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未发现可确认归属为非原生 Aide 的实例或环境，因此未删除任何环境；保留原生实例及其 Docker/BuildKit 资源。",
+      "evidence": ["宿主进程检查只发现 /Users/skyelan/Applications/Aide.app/Contents/MacOS/AideDesktop，--root 指向本仓库。", "运行容器为 aide-aide-1（aide:source-0653b625c3392f1386bd）及该安装的 buildx_buildkit_aide-0653b625c3392f1386bd0；另有与 Aide 无关的 ros2-humble-ubuntu22-ssh。未对任何容器或镜像执行删除。"]
+    },
+    "release": {
+      "status": "pass",
+      "summary": "新版源码镜像与桌面宿主已在原生 Aide 安装中运行；未创建提交或推送代码。",
+      "evidence": ["build.command 退出码 0。", "aide-aide-1 健康状态 healthy。", "原生 Aide 桌面进程已重新打开并指向本仓库。"]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "官方构建入口会先构建并校验新镜像，再请求 Aide 桌面宿主正常退出并激活；失败时脚本保留原运行配置，重新运行 build.command 可恢复。",
+  "handoff": "origin/main 与本地 main/构建分支均为 44e7333169d4fecb8a7f2d6824fffe7ae248db1e。官方 build.command 已在 macOS 主机完成构建并激活原生 /Users/skyelan/Applications/Aide.app；aide-aide-1 当前 healthy，Aide 桌面已重开，当前输入草稿和 1 条恢复草稿保留。未发现非原生 Aide 实例或环境，因此没有删除环境。原有五个源码改动、既有未跟踪账本与 stash 保持；没有提交或推送。"
+}

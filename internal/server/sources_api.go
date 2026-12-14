@@ -27,6 +27,77 @@ func (a *App) listSources(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, map[string]any{"sources": items})
 }
 
+// manageSkillReference changes only a user-managed workspace Skill reference.
+// Bundled system Skills and other built-in sources are never editable here.
+func (a *App) manageSkillReference(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !sourceIDPattern.MatchString(id) {
+		fail(w, http.StatusBadRequest, errors.New("无效的 Skill 引用 id"))
+		return
+	}
+	var update struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if r.Method == http.MethodPatch {
+		if err := decode(w, r, &update); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if update.Enabled == nil {
+			fail(w, http.StatusBadRequest, errors.New("需要提供 enabled 状态"))
+			return
+		}
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := managementGuardLocked(a, r); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	index := -1
+	for i := range a.sourceRegistry.Sources {
+		if a.sourceRegistry.Sources[i].ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		fail(w, http.StatusNotFound, errors.New("Skill 引用不存在"))
+		return
+	}
+	source := a.sourceRegistry.Sources[index]
+	if source.Builtin || id == systemSkillsSource {
+		fail(w, http.StatusForbidden, errors.New("系统 Skill 为只读，不能修改或删除"))
+		return
+	}
+	if source.Type != "skill" {
+		fail(w, http.StatusBadRequest, errors.New("该来源不是工作区 Skill 引用"))
+		return
+	}
+
+	previous := append([]Source(nil), a.sourceRegistry.Sources...)
+	switch r.Method {
+	case http.MethodPatch:
+		a.sourceRegistry.Sources[index].Enabled = *update.Enabled
+	case http.MethodDelete:
+		a.sourceRegistry.Sources = append(a.sourceRegistry.Sources[:index], a.sourceRegistry.Sources[index+1:]...)
+	default:
+		fail(w, http.StatusMethodNotAllowed, errors.New("不支持的 Skill 引用操作"))
+		return
+	}
+	if err := a.saveSources(); err != nil {
+		a.sourceRegistry.Sources = previous
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if r.Method == http.MethodPatch {
+		jsonOut(w, http.StatusOK, map[string]any{"ok": true, "id": id, "enabled": *update.Enabled})
+		return
+	}
+	jsonOut(w, http.StatusOK, map[string]any{"ok": true, "id": id, "deleted": true})
+}
+
 func defaultSourceName(s Source) string {
 	switch s.Type {
 	case "local", "skill":
@@ -72,7 +143,13 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	if len(in.Sources) > maxSources {
+	configuredSources := 0
+	for _, source := range in.Sources {
+		if source.ID != systemSkillsSource {
+			configuredSources++
+		}
+	}
+	if configuredSources > maxSources {
 		fail(w, 400, fmt.Errorf("来源最多 %d 个", maxSources))
 		return
 	}
