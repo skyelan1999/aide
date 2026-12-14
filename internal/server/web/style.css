@@ -568,6 +568,7 @@ button.workspace-label{padding:11px 10px;text-align:left;width:100%}.ws-label-te
 .token-latency-heading{display:flex;align-items:center;gap:10px;margin-bottom:4px}
 .token-latency-heading h3{margin:0;color:var(--text);font-size:22px;line-height:1.25;font-weight:680;letter-spacing:-.35px}
 .token-latency-unit{padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.token-latency-granularity{padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
 .token-latency-controls{display:grid;grid-template-columns:repeat(3,minmax(120px,.8fr)) minmax(200px,1.8fr);align-items:end;gap:12px;margin-bottom:14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .token-latency-controls>label,.token-latency-filter-label{display:flex;min-width:0;flex-direction:column;gap:6px;color:var(--muted);font-size:10px}
 .token-latency-controls select,.token-latency-controls input[type=date]{box-sizing:border-box;width:100%;min-width:0;min-height:36px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:11px;font-variant-numeric:tabular-nums}
