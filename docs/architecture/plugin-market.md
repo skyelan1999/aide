@@ -54,6 +54,17 @@ RC6 候选的离线目录和冻结清单锁定至市场 `5d8971fdadb58a0e7b57044
 - `GET /api/plugin-market/{id}/download?revision=<sha>&version=<version>&sha256=<digest>` 下载时返回 ZIP 与 `X-Content-SHA256`。目录刷新后，当前官方目录的插件 ID、版本和包摘要均与已核对的包一致时，仍可下载。仅提供目录修订号的客户端沿用原有的严格修订号匹配。
 - `POST /api/plugin-market/{id}/install`：请求包含 `revision/version/sha256/workspace/workspaceRevision`，不接受外部下载 URL。服务端重新匹配目录及工作空间，执行下载、校验与安装/更新。
 
+## Skill 引用管理
+
+插件/Skill 侧栏的 Skill 已安装页同时显示 Aide 随附的系统 Skill 和当前工作空间的 Skill 引用。系统 Skill 是只读项，不提供状态切换或删除操作；工作空间 Skill 可通过启停开关控制是否启用，也可移除引用。移除引用只更新来源注册表，不删除引用路径上的原目录或文件。
+
+- `GET /api/system-skills` 返回随 Aide 发布的系统 Skill 说明；该列表可以在工作区锁定时浏览。
+- `GET /api/skills` 返回当前工作空间 Skill 引用的名称、路径和状态。工作区 Skill 名称仍受锁定保护。
+- `PATCH /api/skills/{id}` 只接受 `{"enabled": true|false}`，只允许更新非内置的 `skill` 来源。
+- `DELETE /api/skills/{id}` 移除一个非内置的 `skill` 来源；服务端仍执行管理权限检查，系统 Skill 及其他内置来源不可修改。
+
+Skill 卡片在删除前提示原目录和文件会保留。UI/API 状态更新只变更来源 `enabled` 字段，不扩大引用的读写权限或 AI 可见范围。实现及本地验收记录见 `docs/tasks/skill-toggle-system-skills-20261214.json`。
+
 目录来源固定为 `skyelan1999/aide-pkg-shop`。服务端先取得 main 的提交 SHA，再从同一 SHA 读取目录和包；不会逐文件跟随移动的 main。目录最多200项/2MiB；包最多24MiB，继续沿用现有 ZIP 路径、文件数、展开大小、manifest/入口校验。
 
 目录校验仍是原子操作。发现无效条目时，刷新只更新错误状态，不替换上一次验证成功的完整目录；修正后再次刷新即可恢复。错误提示包括安全格式的插件 ID（无效 ID 只显示条目序号）、字段或校验类别；使用说明和更新日志分别以 UTF-8 字节计算，上限各 32 KiB，超限时提示实际字节数与上限，不回显被拒绝的字段内容。此限制不影响 ZIP 大小上限，市场发布侧也会执行相同的字节限制。

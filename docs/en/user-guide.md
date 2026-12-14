@@ -426,7 +426,9 @@ flowchart TD
 ```
 
 
-In **Settings → Data analysis → Storage usage**, Aide shows the most recent snapshot for the selected workspace on this server without starting a fresh scan. Select **Rescan** to see current progress and a preview of the largest Aide data categories after that stage finishes. The previous snapshot stays visible until the scan succeeds and remains available if it fails. The scanner measures local file metadata only and does not traverse SSH workspaces.
+In **Settings → Data analysis → Device Storage**, Aide shows usage for its local data directory and registered managed worktrees. Arbitrary project source files in the current workspace are excluded. The device total uses logical file sizes and is split into chat storage, managed worktrees, a dedicated visual-content directory, and other Aide data. Chat details break down active chats, archived chats, and subagent directories. Expand **Chat storage details** or open the read-only application-data-folder breakdown under **Storage by folder**. **Browse** shows directory names, logical sizes, and file counts in Aide; it does not launch Finder, read file contents, or perform file operations.
+
+The storage page does not scan automatically. Select **Rescan** to see the current phase, progress, and a preview of Aide data categories. A successful scan replaces the snapshot; a failed scan keeps the previous one. Scanning reads local file metadata only, does not follow symbolic links, does not scan SSH workspaces, and never deletes data automatically. Worktree usage is limited to local managed copies registered by Aide.
 
 ## 8. Usage and pricing
 

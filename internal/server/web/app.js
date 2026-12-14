@@ -9761,6 +9761,10 @@ function renderControlsInto(host, controls, description) {
                 requestAnimationFrame(() => settingsPanel.refreshers.forEach((r) => r.apply()));
             } });
             host.append(details);
+            if (control.id === 'managed-worktrees' && settingsPanel.openManagedWorktrees) {
+                settingsPanel.openManagedWorktrees = false;
+                details.open = true;
+            }
             continue;
         }
         let node;
@@ -12678,7 +12682,11 @@ $('plugins-toggle').onclick = action(async () => {
     });
     await window.AidePluginMarket.open();
 });
-window.AidePluginMarket.mount({ api, raw: (path, options = {}) => fetch('/api' + path, { ...options, headers: { Authorization: 'Bearer ' + state.token, ...options.headers } }), t, el, refreshInstalled: loadPluginsPanel, paintInstalled: renderPluginList, blocked: () => lockScreen.locked || !state.token });
+window.AidePluginMarket.mount({ api, raw: (path, options = {}) => fetch('/api' + path, { ...options, headers: { Authorization: 'Bearer ' + state.token, ...options.headers } }), t, el, refreshInstalled: loadPluginsPanel, refreshSkillSource: async (id) => { await loadSourcesList(); if (state.source === id) {
+        state.source = defaultContextSourceID();
+        state.dir = '.';
+        await loadFiles();
+    } }, paintInstalled: renderPluginList, blocked: () => lockScreen.locked || !state.token });
 window.AidePluginWorkbenchLauncher.mount({ api, t, el, plugins: () => state.plugins, displayName: trPlugin, fileFirst: (id) => window.AidePluginGuide.fileFirst(id), openGuide: (plugin) => window.AidePluginGuide.open(plugin, pluginGuideServices()), openWorkbench: (plugin) => window.AidePluginWorkbench.open(plugin, pluginWorkbenchServices()), refreshPlugins: loadPluginsPanel, blocked: () => lockScreen.locked || !state.token, toast });
 $('refresh-plugins').onclick = action(() => window.AidePluginMarket.refresh());
 $('plugin-search').addEventListener('input', renderPluginList);
@@ -17711,18 +17719,59 @@ async function finishStartup() {
     await openRoutedPluginWorkbench();
     window.AideStartupProgress?.finish();
 }
-initialize()
-    .then(finishStartup)
-    .catch((error) => {
-    if (error.status !== 401 && !$('login-dialog').open) {
-        window.AideStartupProgress?.fail();
+let startupAttempt = 0;
+let startupRunning = false;
+function retryableStartupError(error) {
+    return !!error?.network || [502, 503, 504].includes(error?.status);
+}
+async function runStartup() {
+    if (startupRunning)
+        return;
+    startupRunning = true;
+    const attempt = ++startupAttempt;
+    const backoff = [1000, 2000, 4000, 8000, 8000];
+    try {
+        for (let retry = 0;; retry++) {
+            try {
+                await initialize();
+                if (attempt === startupAttempt)
+                    await finishStartup();
+                return;
+            }
+            catch (error) {
+                if (error.status === 401 || $('login-dialog').open) {
+                    window.AideStartupProgress?.finish();
+                    if (!$('login-dialog').open)
+                        $('login-dialog').showModal();
+                    $('login-error').textContent = state.token ? error.message : '';
+                    return;
+                }
+                if (!retryableStartupError(error) || retry >= backoff.length) {
+                    window.AideStartupProgress?.fail();
+                    return;
+                }
+                await new Promise(resolve => setTimeout(resolve, backoff[retry]));
+                if (attempt !== startupAttempt)
+                    return;
+            }
+        }
+    }
+    finally {
+        if (attempt === startupAttempt)
+            startupRunning = false;
+    }
+}
+window.AideStartupProgress?.setRetry(() => {
+    // The watchdog can expose Retry while a startup request is still pending.
+    // Reloading closes that request before starting a fresh page initialization;
+    // do not race two initialize() flows against shared UI state.
+    if (startupRunning) {
+        window.location.reload();
         return;
     }
-    window.AideStartupProgress?.finish();
-    if (!$('login-dialog').open)
-        $('login-dialog').showModal();
-    $('login-error').textContent = state.token ? error.message : '';
+    void runStartup();
 });
+void runStartup();
 /* Compact-window navigation. Keeps session navigation reachable on iPhone/iPad. */
 function closeSidebarNavigation() {
     document.body.classList.remove('sidebar-open');

@@ -1,0 +1,99 @@
+{
+  "id": "skill-toggle-system-skills-20261214",
+  "request": "你这个切换的图标点完了之后没变化啊，另外不是应该还有几个系统skill吗，也需要现实，另外看下codex的系统skill，没有的也给aide做一下",
+  "baseline": "de803efa2ff810ff0769c93527b70c06ec1d9780",
+  "initial_status": "M internal/server/knowledge_map.go\n M internal/server/routes_agent.go\n M internal/server/skill_library.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/plugin-market.css\n M internal/server/web/plugin-market.js\n M internal/server/web/plugin-market.ts\n M internal/server/web/plugin-workbench-launcher.css\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n?? docs/tasks/aide-init-recovery-20261212.json\n?? docs/tasks/native-aide-main-rebuild-20261213.json\n?? docs/tasks/skill-library-plugin-views-20261213.json",
+  "acceptance": [
+    "插件/Skill 切换控件仅显示当前模式图标：插件模式显示插件图标，Skill 模式显示 Skill 图标；点击后四种安装/市场视图按状态切换。",
+    "Aide 自带的系统 Skills 在已安装视图显示名称、用途、内置只读状态和可展开的使用指引；锁定时可浏览系统 Skills，但不加载工作区 Skill 名称。",
+    "Aide 助理可通过现有只读来源工具读取系统 Skill 文件；系统 Skill 不改变工具权限，也不自动执行其中命令。",
+    "对照本机 Codex 的 7 个系统 Skill，提供符合 Aide 实际工具、官方文档和协议边界的适配版；Codex 专属协议不伪称可直接运行于 Aide。",
+    "保留插件/Skill 市场、原工作台按钮、既有引用确认流程和中英文界面。",
+    "系统 Skill 在已安装页明确标记只读且不显示启停、删除控件；服务端对系统/内置来源的修改与删除请求返回拒绝。",
+    "非系统工作区 Skill 提供可访问的启停开关和删除控件；状态持久化，删除只移除引用，不删除原目录或文件，并刷新来源列表。"
+  ],
+  "scope": [
+    "internal/server/web/index.html、plugin-market.ts/.css 与 locale TS：增强模式按钮的可见状态、无障碍名称、锁定状态下系统 Skill 展示与说明展开",
+    "internal/server/system_skills.go 及 internal/server/system_skills/*/SKILL.md：内置只读系统 Skill 目录、启动时受限缓存、Codex 能力适配内容",
+    "internal/server/sources.go、skill_library.go、workspace_config.go、routes_agent.go：注册 Skill 只读来源、系统 Skill 列表 API、路径约束和 Agent 发现入口",
+    "docs/tasks/skill-toggle-system-skills-20261214.json：任务需求、适配映射和验收证据",
+    "internal/server/sources_api.go、routes_agent.go：为单个工作区 Skill 引用增加受权限保护的启停/移除接口，拒绝内置来源。",
+    "internal/server/web/plugin-market.ts/.css、app.ts 与生成资源、en.ts：系统项只读呈现；其他 Skill 增加开关、确认删除及来源列表同步。",
+    "docs/architecture/plugin-market.md 与 docs/INDEX.md：记录 Skill 引用管理接口和删除边界。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认用户指出的切换反馈不足，并确认当前锁定状态会阻止加载工作区 Skill 列表。已划定隐私边界：系统 Skill 是产品随附的静态内容，可在锁定时显示；工作区 Skill 名称仍由原有锁定检查保护。",
+      "evidence": [
+        "用户请求：修复切换点击无可见变化、显示 Aide 系统 Skills，并把本机 Codex 系统 Skills 中缺少且适合 Aide 的能力补齐。",
+        "初始代码中插件/Skill 模式只切换图标和容器，窄图标没有当前模式文字；Skill 列表读取被 blocked() 在锁定期间直接跳过。",
+        "Codex 系统 Skill 目录包含 review-agent、create-statusline、match-settings-to-the-task、skill-creator、skill-installer、openai-docs、imagegen 共 7 项。",
+        "后续明确反馈：模式切换按钮应仅显示对应图标，插件模式显示插件图标，Skill 模式显示 Skill 图标；移除可见模式文字。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "模式切换控件只显示当前模式的图标，使用 aria-label/title 提供无障碍和悬浮提示；系统 Skill 以独立只读 Aide 来源接入 reference/read_file，并由静态 API 在锁定时展示。Codex 能力需逐项对照 Aide 当前源码和文档改写。 后续明确了系统 Skill 的只读边界，并为工作区 Skill 选择独立的单项 PATCH/DELETE 接口，避免客户端回传整个来源注册表。",
+      "evidence": [
+        "Aide 已有原生图像生成和 Skill Library；系统状态指示器没有 Codex CLI MCP statusline 协议的兼容实现，故适配为检查 Aide 插件协议、必要时提出核心 UI 修改的指引。",
+        "Aide 项目文档中心位于 docs/README.md，项目 GitHub 仓库 README 链接到文档中心；公开网站与当前源码/Release 可能不同，Skill 要求核对版本。",
+        "管理设计：PATCH 只修改 Skill 来源的 enabled 字段；DELETE 只移除非内置 skill 来源。系统 Skills 仍由 aide-system-skills 内置来源提供。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "模式切换按钮只显示当前模式图标，点击同步切换插件/Skill 图标、四种视图和 aria-pressed；删除了可见文字标签。系统文档指引已替换为 Aide 官方文档 Skill，其余六项已按 Aide 当前协议、工具与源码边界校对。 已补充 Skill 管理：系统项不渲染控件；工作区引用提供可访问开关和确认删除，后端按单项来源验证类型、内置状态与管理权限。",
+      "evidence": [
+        "前端源与生成文件均无 plugin-mode-label；图标由 visibleView 根据当前模式互斥显示。",
+        "system_skills/aide-docs/SKILL.md 以项目 docs/README.md 与 docs/INDEX.md 为入口，要求核对源码、版本与发布范围；替换原 OpenAI 文档 Skill。",
+        "Aide 系统 Skill 共 7 项：review-agent、create-statusline、match-settings-to-the-task、skill-creator、skill-installer、aide-docs、imagegen。",
+        "internal/server/routes_agent.go 注册 PATCH/DELETE /api/skills/{id}；internal/server/sources_api.go 只允许变更非内置 skill 来源，并在写入失败时恢复原注册表。",
+        "internal/server/web/plugin-market.ts 为工作区 Skill 增加 switch 与删除按钮；确认文案明确删除引用不会删除源文件；删除后同步 Aide 来源列表和当前选中目录。",
+        "docs/architecture/plugin-market.md 记录 GET/PATCH/DELETE Skill 接口、锁定保护和移除引用不删除原文件的语义。"
+      ]
+    },
+    "verification": {
+      "status": "partial",
+      "summary": "TypeScript/前端源覆盖检查、Go vet/编译、文档索引校验及差异格式检查均通过；本地原生 Aide 源码容器已重建并 healthy。插件面板实机验收仍受会话锁定阻挡，未运行测试套件。",
+      "evidence": [
+        "npm run build:web 与 build.command 中 TypeScript 源覆盖检查通过。",
+        "原生 Docker 构建使用 AIDE_RUN_TESTS=0；go vet -mod=vendor ./... 及 go build -mod=vendor 均完成。",
+        "docker inspect 与 docker compose ps 最终显示 aide-aide-1 running/healthy。",
+        "原生 Aide 已显示当前会话界面；点击插件面板后出现“请先解锁小秘会话”。已恢复原“文件”面板；未输入凭证或绕过锁定。",
+        "最终原生重建命令：AIDE_RUN_TESTS=0 AIDE_OPEN_BROWSER=0 ./build.command；自动测试按项目要求显式关闭。",
+        "最终容器 aide-aide-1：running/healthy；镜像 aide:source-0653b625c3392f1386bd，image ID sha256:1a50f328542b7be4cfc5f644efd9aadf81dd6e5a5ff66cb63ba78019f0d985f8，aide.srcsha=94c3fe0457bcf4ef7b2503c252941bdb5a653f1d73deb5173207bf6381264d23。",
+        "最终 git diff --check、docs-index.py --check、plugin-market.js/app.js/locales/en.js 的 node --check 均通过。",
+        "最终原生 Aide 窗口已载入 localhost:9999；插件/Skill 面板的交互验收未执行，锁定会话要求先解锁小秘。未解锁或绕过锁定。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "已按实际能力校对全部七份新增系统 Skill，替换 OpenAI 文档方向为 Aide 项目文档，并避免把 Codex CLI 协议、外部来源或历史验收说成 Aide 当前能力。 本轮另在插件市场架构文档说明 Skill 引用启停、只读系统项和删除语义。",
+      "evidence": [
+        "对照 docs/README.md、docs/documentation-map.md、docs/plugin-protocol.md、docs/user-guide.md 与当前工具/API 源码校订。",
+        "只修改 internal/server 下随应用嵌入的 Skill 文档，没有新增或重命名 docs/ 下的 Markdown 页面，因此未改动生成索引 docs/INDEX.md。",
+        "Aide 官方仓库 README 链接其文档中心；公开站点、main、Release 与本地构建仍要求单独核对版本。",
+        "已更新 docs/architecture/plugin-market.md，并按生成规则同步 docs/INDEX.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "无临时运行文件；保留工作区原有未提交修改，没有执行提交或推送。",
+      "evidence": [
+        "git diff --check 通过；原先已有的修改和任务记录均保留。"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "本轮未提交或推送代码。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "若需回退，仅回退本任务对应的前端切换、system_skills.go 与新增 system_skills 目录、Skill API/source 注册及本任务 ledger 文件；保留 initial_status 中列出的既有修改。 本次追加功能的回退范围为 sources_api.go、routes_agent.go、plugin-market/app/locale 的 TypeScript 源及生成资源、plugin-market.css 和架构文档/任务账本；不回退本任务之前已经存在的系统 Skill 与其他工作区更改。",
+  "handoff": "本地 Aide 源码服务已重建并 healthy。插件/Skill 面板的实机点击验收和截图需先由用户解锁“小秘会话”；锁定状态下没有尝试绕过。",
+  "follow_up_requests": [
+    "系统 Skill 标记为只读；其他工作区 Skill 可以选择启用、停用和删除。"
+  ]
+}

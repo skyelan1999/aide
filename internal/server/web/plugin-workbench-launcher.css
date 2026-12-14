@@ -1,7 +1,9 @@
-#plugin-mode-tabs{grid-template-columns:32px minmax(0,1fr) minmax(0,1fr);gap:4px}
+#plugin-mode-tabs{grid-template-columns:32px 32px minmax(0,1fr) minmax(0,1fr);gap:4px}
 #plugin-mode-tabs button{min-width:0;padding:6px 7px;font-size:11px}
 .plugin-workbench-entry{display:flex;align-items:center;justify-content:center;width:30px;padding:6px 0!important}
 .plugin-workbench-entry svg{flex:none;width:15px;height:15px}
+.plugin-library-mode{display:flex;align-items:center;justify-content:center;width:30px;padding:6px 0!important}
+.plugin-library-mode svg{flex:none;width:16px;height:16px}
 .plugin-workbench-launcher{width:min(860px,calc(100vw - 32px));height:min(680px,calc(100dvh - 32px));max-width:none;max-height:none;box-sizing:border-box;padding:0;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:var(--text);overflow:hidden}
 .plugin-workbench-launcher::backdrop{background:#0009}
 .workbench-launcher-shell{position:relative;z-index:1;display:flex;flex-direction:column;height:100%}

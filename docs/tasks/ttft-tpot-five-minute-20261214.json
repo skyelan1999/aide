@@ -74,18 +74,18 @@
       "evidence": []
     }
   },
-  "release_authorization": "用户明确要求：合并推送。",
+  "release_authorization": "",
   "rollback": "回退本项前端桶聚合、粒度标签、数据布局说明及本任务记录；不改统计数据。",
-  "handoff": "原生 Aide 已完成构建并在 TTFT 页验证近 1 天滚动范围。本 PR 分支以最新 main 为基线，仅携带时延图表粒度与范围改动。",
+  "handoff": "原生 Aide 已构建并在 TTFT 页验证近 1 天滚动范围。TTFT/TPOT 五分钟分桶与近一天范围已由 PR #1121 合并至 main（259612e33a5eae883f12cdb529d6855c0e03c10a）。",
   "follow_up_requests": [
     "时间范围可以支持到近一天。"
   ],
   "release": {
-    "status": "authorized",
-    "summary": "用户已明确授权合并并推送；该记录保留此授权事实。",
+    "status": "merged",
+    "summary": "用户明确授权合并推送；TTFT/TPOT 五分钟分桶已由 PR #1121 合并至 main。",
     "evidence": [
       "用户明确要求：合并推送。",
-      "改动在独立的 main-based worktree 中准备，避免夹带原工作区的其他未提交内容。"
+      "PR #1121 已合并至 main，merge commit 259612e33a5eae883f12cdb529d6855c0e03c10a。"
     ]
   }
 }
