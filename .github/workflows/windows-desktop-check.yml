@@ -91,6 +91,7 @@ jobs:
         shell: cmd
         run: |
           python scripts/ci/windows_computer_bridge.py || exit /b 1
+          python scripts/test_windows_desktop_capture.py || exit /b 1
           python scripts/test_windows_computer_uia.py || exit /b 1
           python scripts/test_windows_speech_bridge.py || exit /b 1
       - name: Actual isolated WebView2 app tabs, sandbox port, dialogs and auth guard
