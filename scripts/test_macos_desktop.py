@@ -73,6 +73,7 @@ class DesktopTests(unittest.TestCase):
         self.cert = self.root / '.aide-data/storage/data/certs/cert.pem'
         self.cert.parent.mkdir(parents=True)
         self.cert.write_text('-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n')
+        (self.root / '.aide-data/compose-project').write_text('aide-fixture\n')
         self.calls = []
         self.foreign = False
         self.bad_token = False
@@ -81,6 +82,8 @@ class DesktopTests(unittest.TestCase):
         self.calls.append(command)
         self.assertEqual(root, self.root)
         args = command[1:]
+        if args[:3] == ['compose', '--project-name', 'aide-fixture']:
+            args = [args[0], *args[3:]]
         if args[:2] == ['compose', 'ps']:
             return 'a' * 64
         if args[0] == 'inspect':
@@ -104,6 +107,13 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(value['origin'], 'https://localhost:9999')
         self.assertEqual(value['certificateSHA256'], hashlib.sha256(b'fake').hexdigest())
         self.assertEqual(value['token'], 'f' * 64)
+        self.assertTrue(any(call[1:4] == ['compose', '--project-name', 'aide-fixture'] for call in self.calls))
+
+    def test_invalid_compose_project_identity_is_rejected_before_docker(self):
+        (self.root / '.aide-data/compose-project').write_text('../foreign\n')
+        with self.assertRaisesRegex(ValueError, 'Invalid Compose identity'):
+            session.session(self.root, command=self.command, health=self.health)
+        self.assertEqual(self.calls, [])
 
     def test_sip_gateway_failure_keeps_the_verified_session(self):
         (self.root/'scripts/aide_sip_service.py').write_text('# fixture\n')

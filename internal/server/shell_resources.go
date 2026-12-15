@@ -17,7 +17,17 @@ import (
 type shellMemoryBudgetKey struct{}
 type shellTimeoutOverrideKey struct{}
 
-const maxShellCommandTimeoutSec = 7200
+const (
+	maxShellCommandTimeoutSec         = 7200
+	maxTerminalBenchCommandTimeoutSec = 300
+)
+
+func terminalBenchShellTimeoutError(ctx context.Context) error {
+	if timeout, ok := shellTimeoutOverride(ctx); ok && timeout > maxTerminalBenchCommandTimeoutSec {
+		return fmt.Errorf("Terminal-Bench 单条 run_shell 命令最多运行 %d 秒；请优化或拆分计算后重试", maxTerminalBenchCommandTimeoutSec)
+	}
+	return nil
+}
 
 func shellTimeoutContext(ctx context.Context, value any) (context.Context, error) {
 	if value == nil {

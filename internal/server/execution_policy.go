@@ -14,6 +14,7 @@ import (
 )
 
 const toolMaxRoundsLimit = 10000
+const maxTaskExecutionBudgetSec = 28800
 
 // ExecutionPolicy controls the agent loop, never tool authorization. Each task
 // stores its own value so a settings edit cannot change a paused run's contract.
@@ -50,8 +51,8 @@ func (p ExecutionPolicy) validate() error {
 	if p.Version != 1 {
 		return errors.New("execution policy version must be 1")
 	}
-	if p.ChatBudgetSec < 30 || p.ChatBudgetSec > 7200 || p.WorkflowBudgetSec < 30 || p.WorkflowBudgetSec > 7200 {
-		return errors.New("execution budgets must be 30..7200 seconds")
+	if p.ChatBudgetSec < 30 || p.ChatBudgetSec > maxTaskExecutionBudgetSec || p.WorkflowBudgetSec < 30 || p.WorkflowBudgetSec > maxTaskExecutionBudgetSec {
+		return fmt.Errorf("execution budgets must be 30..%d seconds", maxTaskExecutionBudgetSec)
 	}
 	if p.ToolMaxRounds < 1 || p.ToolMaxRounds > toolMaxRoundsLimit {
 		return errors.New("toolMaxRounds must be 1..10000")

@@ -8,9 +8,66 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 )
+
+const (
+	terminalBenchPlanUpdateNudgeAfter = 3
+	terminalBenchPlanUpdatePauseAfter = 5
+	terminalBenchReadFileNudgeAfter   = 4
+	terminalBenchReadFilePauseAfter   = 8
+)
+
+// terminalBenchPlanUpdateStreak returns the count of consecutive plan-only
+// records at the end of the run. Callers must hold a.mu while reading ToolUses.
+func terminalBenchPlanUpdateStreak(task *Task) int {
+	if task == nil || !task.TerminalBenchBridgeRequired {
+		return 0
+	}
+	count := 0
+	for i := len(task.ToolUses) - 1; i >= 0; i-- {
+		if task.ToolUses[i].Tool != "update_plan" {
+			break
+		}
+		count++
+	}
+	return count
+}
+
+// terminalBenchReadFileStreak returns the number of consecutive read_file
+// records at the end of the run. Callers must hold a.mu while reading ToolUses.
+func terminalBenchReadFileStreak(task *Task) int {
+	if task == nil || !task.TerminalBenchBridgeRequired {
+		return 0
+	}
+	count := 0
+	for i := len(task.ToolUses) - 1; i >= 0; i-- {
+		if task.ToolUses[i].Tool != "read_file" {
+			break
+		}
+		count++
+	}
+	return count
+}
+
+const maxProviderRequestRetries = 2
+const maxPartialProviderStreamContinuations = 2
+
+const partialProviderStreamContinuationPrompt = "【系统】上一次模型流式响应因临时上游错误中断；它留下的正文可能不完整。失败响应中的工具调用片段没有执行，也没有对应工具回执。请以现有工具回执和当前文件状态为准，从最后一项已核实进度继续；不要盲目重放已成功的副作用，不要绕过 AIDE 审批。需要继续操作时，重新提交完整、可审查的工具调用；任务完成后再给出结果。"
+
+func retryableProviderFailure(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var providerErr *providerHTTPError
+	if errors.As(err, &providerErr) {
+		return providerErr.status == http.StatusRequestTimeout || providerErr.status == http.StatusTooManyRequests || providerErr.status >= http.StatusInternalServerError
+	}
+	_, _, retryable := incidentClass(err, 0)
+	return retryable
+}
 
 // toolLoop 与模型交互并执行工具调用（≤10 轮）；写操作只生成提案（P2/P3 原则保留）。
 // 返回最终答复与该步骤的完整对话链（含工具调用与原始结果，R05 证据链跨步骤保留）。
@@ -156,6 +213,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	clarificationCorrections := 0     // Bound prose-question repair to one extra model round.
 	coverageCorrections := 0
 	researchContinuations := 0 // Repair immediate read commitments at most twice.
+	partialStreamContinuations := 0
+	planStagnationNudged := false
+	readFileStagnationNudged := false
 	partialResult := func(round int, out string, chain []Message, err error) (string, []Message, error) {
 		if errors.Is(err, errIncompleteProviderStream) {
 			err = errors.Join(errDeliveryIncomplete, err)
@@ -517,6 +577,20 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return partialResult(round, out, input, fmt.Errorf("%w：连续 %d 次请求没有返回正文或工具调用。可从检查点继续。%w", errDeliveryIncomplete, emptyFallback, err))
 			}
 			if strings.TrimSpace(out) != "" {
+				if retryableProviderFailure(err) && partialStreamContinuations < maxPartialProviderStreamContinuations && round+1 < maxRounds {
+					if saveErr := a.saveOutputSegment(task, stepIndex, round, out); saveErr != nil {
+						return partialResult(round, out, input, errors.Join(err, saveErr))
+					}
+					partialStreamContinuations++
+					a.endSteerRound(task)
+					input = append(input,
+						Message{Role: "assistant", Content: out},
+						Message{Role: "user", Content: partialProviderStreamContinuationPrompt},
+					)
+					saveCheckpoint()
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "上游流式响应中断，已保留进度，正在从检查点安全续接…", Round: round})
+					continue
+				}
 				return partialResult(round, out, input, err)
 			}
 			// A recovery request has already spent its one automatic attempt.
@@ -534,31 +608,61 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err))
 			}
-			// (c) 真·上游/网络错误（HTTP 5xx、断连、超时）：盲重试一次应对抖动，
-			// 仍失败则把真实错误连同对话链返回，前端显示具体原因而非笼统“未返回回答”。
-			if checkpointErr := a.checkpointExecution(task, stepName, input, "model_retry", nil, ""); checkpointErr != nil {
-				return "", input, checkpointErr
+			// (c) 上游/网络错误（HTTP 5xx、断连、超时）：有限重试应对网关抖动。
+			// 这些请求尚未执行工具，因此重试不会重复工作区副作用；最多初次请求加两次重试。
+			if !retryableProviderFailure(err) {
+				return partialResult(round, out, input, err)
 			}
-			requestStarted = time.Now()
-			out, calls, usage, finish, err = requestModel()
-			flushReasoning(true)
-			prose, unissuedTools = markSnapshotComplete(requestStarted, time.Now(), usage, finish, err, out, calls)
-			if err != nil {
-				a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
-			}
-			a.mu.Lock()
-			task.Usage = addUsage(task.Usage, usage)
-			a.mu.Unlock()
-			if retry, recoverErr := recoverLength(); recoverErr != nil {
-				return partialResult(round, out, input, recoverErr)
-			} else if retry {
-				continue
-			}
-			if err != nil {
+			recoveredAfterRetry := false
+			for retryAttempt := 1; retryAttempt <= maxProviderRequestRetries; retryAttempt++ {
+				if checkpointErr := a.checkpointExecution(task, stepName, input, "model_retry", nil, ""); checkpointErr != nil {
+					return "", input, checkpointErr
+				}
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: fmt.Sprintf("上游模型请求失败，正在自动重试 %d/%d…", retryAttempt, maxProviderRequestRetries), Round: round})
+				backoff := time.NewTimer(time.Second * time.Duration(1<<(retryAttempt-1)))
+				select {
+				case <-ctx.Done():
+					backoff.Stop()
+					return partialResult(round, out, input, ctx.Err())
+				case <-roundCtx.Done():
+					backoff.Stop()
+					return partialResult(round, out, input, roundCtx.Err())
+				case <-backoff.C:
+				}
+				requestStarted = time.Now()
+				out, calls, usage, finish, err = requestModel()
+				flushReasoning(true)
+				prose, unissuedTools = markSnapshotComplete(requestStarted, time.Now(), usage, finish, err, out, calls)
+				if err != nil {
+					a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
+				}
+				a.mu.Lock()
+				task.Usage = addUsage(task.Usage, usage)
+				a.mu.Unlock()
+				if retry, recoverErr := recoverLength(); recoverErr != nil {
+					return partialResult(round, out, input, recoverErr)
+				} else if retry {
+					recoveredAfterRetry = true
+					break
+				}
+				if err == nil {
+					break
+				}
+				if strings.TrimSpace(out) != "" {
+					return partialResult(round, out, input, err)
+				}
 				if ctx.Err() != nil {
 					return partialResult(round, out, input, ctx.Err())
 				}
-				return partialResult(round, out, input, err)
+				if roundCtx.Err() != nil {
+					return partialResult(round, out, input, roundCtx.Err())
+				}
+				if !retryableProviderFailure(err) || retryAttempt == maxProviderRequestRetries {
+					return partialResult(round, out, input, err)
+				}
+			}
+			if recoveredAfterRetry {
+				continue
 			}
 		}
 		a.endSteerRound(task)
@@ -1058,6 +1162,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			task.ToolUses = append(task.ToolUses, tu)
 			recordID := len(task.ToolUses)
+			planStreak := terminalBenchPlanUpdateStreak(task)
+			readFileStreak := terminalBenchReadFileStreak(task)
 			a.mu.Unlock()
 			if checkpointEffects != nil && !outputLimitAlwaysFreshRead(tu.Tool, tu.Args) {
 				checkpointEffects[outputLimitCallKey(tu.Tool, tu.Args)] = tu
@@ -1076,6 +1182,46 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			saveCheckpoint()
 			a.publishStream(task.ID, streamEvent{Event: "tool", Tool: call.Function.Name, Preview: display, CallID: call.ID, OK: !isErr})
+			if task.TerminalBenchBridgeRequired && call.Function.Name == "update_plan" {
+				if planStreak >= terminalBenchPlanUpdateNudgeAfter && !planStagnationNudged {
+					msg := "【AIDE 执行控制】连续多次只更新计划，没有调用任务工具。计划已保存；请停止重复更新计划，立即执行一项与题目相关的读取、计算、验证或交付操作；若已完成或确有阻碍，直接给出带证据的结果。不要为重置此提醒而调用无关工具。"
+					input = append(input, Message{Role: "user", Content: msg})
+					planStagnationNudged = true
+					saveCheckpoint()
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提示模型停止重复更新计划并推进题目", Round: round})
+				}
+				if planStreak >= terminalBenchPlanUpdatePauseAfter && callIndex == len(calls)-1 {
+					msg := "Terminal-Bench 运行已暂停：连续 5 次只更新计划，没有推进题目。计划和工具记录已保留；恢复时请先执行一项相关任务操作或报告具体阻碍。"
+					for _, skipped := range calls[callIndex+1:] {
+						input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
+					}
+					saveCheckpoint()
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+					return msg, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+				}
+			} else if task.TerminalBenchBridgeRequired {
+				planStagnationNudged = false
+			}
+			if task.TerminalBenchBridgeRequired && call.Function.Name == "read_file" {
+				if readFileStreak >= terminalBenchReadFileNudgeAfter && !readFileStagnationNudged {
+					msg := "【AIDE 执行控制】已连续读取多个文件但尚未执行任务操作。复用已读证据，停止继续浏览实现细节；现在用一条最小命令验证核心假设，随后生成并核验要求的产物。只有具体验证错误指出缺失依赖时才继续读取该依赖。"
+					input = append(input, Message{Role: "user", Content: msg})
+					readFileStagnationNudged = true
+					saveCheckpoint()
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提示模型停止连续浏览文件并转入最小验证", Round: round})
+				}
+				if readFileStreak >= terminalBenchReadFilePauseAfter && callIndex == len(calls)-1 {
+					msg := "Terminal-Bench 运行已暂停：连续读取 8 个文件仍未执行任务操作。工具记录已保留；恢复时请基于现有证据执行最小验证，或说明具体缺失依赖。"
+					for _, skipped := range calls[callIndex+1:] {
+						input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
+					}
+					saveCheckpoint()
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+					return msg, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+				}
+			} else if task.TerminalBenchBridgeRequired {
+				readFileStagnationNudged = false
+			}
 			if lengthRetryUsed && !isErr && repeats == 1 && repeatCounts.emptyCollections == 0 {
 				// Allow a new recovery after fresh tool progress. Reused
 				// receipts and identical or failed calls cannot re-arm it.

@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,31 +23,204 @@ import (
 )
 
 const maxText = 32 << 10
+const maxRangeText = 12 << 10
+const maxInspectableFile = 256 << 20
 const resolve = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
 
 type request struct {
-	Op      string
-	Path    string
-	Version string
-	Content string
+	Op         string
+	Path       string
+	Version    string
+	Content    string
+	Offset     *int64
+	Limit      *int64
+	ByteOffset *int64
+	ByteLimit  *int64
 }
 type snapshot struct {
-	Image   []byte `json:"Image,omitempty"`
-	Exists  bool
-	Version string
-	Hash    string
-	Content string
-	Error   string
-	mode    uint32
+	Image          []byte `json:"Image,omitempty"`
+	Exists         bool
+	Version        string
+	Hash           string
+	Content        string
+	FileSize       int64  `json:"FileSize,omitempty"`
+	RangeKind      string `json:"RangeKind,omitempty"`
+	NextOffset     int64  `json:"NextOffset,omitempty"`
+	NextByteOffset int64  `json:"NextByteOffset,omitempty"`
+	More           bool   `json:"More"`
+	Error          string
+	mode           uint32
 }
 
 func readAt(dir int, name string) (snapshot, error) { return loadAt(dir, name, false) }
+
+func rangeVersion(st *unix.Stat_t) string {
+	return fmt.Sprintf("range:%d:%d:%d:%d:%o:%d:%d:%d:%d:%d:%d:%d", st.Dev, st.Ino, st.Uid, st.Gid, st.Mode, st.Nlink, st.Size, st.Mtim.Sec, st.Mtim.Nsec, st.Ctim.Sec, st.Ctim.Nsec, st.Mode&0777)
+}
+
+func readRangeAt(dir int, name string, r request) (snapshot, error) {
+	lineRange := r.Offset != nil || r.Limit != nil
+	byteRange := r.ByteOffset != nil || r.ByteLimit != nil
+	if lineRange == byteRange {
+		return snapshot{}, errors.New("provide exactly one bounded read range")
+	}
+	if lineRange && (r.Offset == nil || r.Limit == nil || *r.Offset < 0 || *r.Limit < 1 || *r.Limit > 512) {
+		return snapshot{}, errors.New("invalid line range")
+	}
+	if byteRange && (r.ByteOffset == nil || r.ByteLimit == nil || *r.ByteOffset < 0 || *r.ByteLimit < 1 || *r.ByteLimit > maxRangeText) {
+		return snapshot{}, errors.New("invalid byte range")
+	}
+	fd, err := openBeneath(dir, name, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve})
+	if errors.Is(err, unix.ENOENT) {
+		return snapshot{Version: "missing"}, nil
+	}
+	if err != nil {
+		return snapshot{}, err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	defer f.Close()
+	var before unix.Stat_t
+	if err = unix.Fstat(fd, &before); err != nil {
+		return snapshot{}, err
+	}
+	if before.Mode&unix.S_IFMT != unix.S_IFREG || before.Nlink != 1 || before.Mode&07000 != 0 || before.Size < 0 || before.Size > maxInspectableFile {
+		return snapshot{}, fmt.Errorf("requires a single-link regular text file up to %d bytes", maxInspectableFile)
+	}
+	var content []byte
+	var nextOffset, nextByteOffset int64
+	var more bool
+	rangeKind := ""
+	if lineRange {
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return snapshot{}, err
+		}
+		content, nextOffset, nextByteOffset, more, err = readLineRange(f, *r.Offset, *r.Limit)
+		rangeKind = "lines"
+	} else {
+		offset, limit := *r.ByteOffset, *r.ByteLimit
+		if offset > before.Size {
+			return snapshot{}, errors.New("byteOffset exceeds file size")
+		}
+		if offset < before.Size {
+			var first [1]byte
+			if _, err = f.ReadAt(first[:], offset); err != nil {
+				return snapshot{}, err
+			}
+			if first[0]&0xC0 == 0x80 {
+				return snapshot{}, errors.New("byteOffset must be at a UTF-8 character boundary")
+			}
+		}
+		buf := make([]byte, limit)
+		n, readErr := f.ReadAt(buf, offset)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return snapshot{}, readErr
+		}
+		end := n
+		for at := 0; at < end; {
+			_, size := utf8.DecodeRune(buf[at:end])
+			if size == 1 && buf[at] >= utf8.RuneSelf {
+				if !utf8.FullRune(buf[at:end]) {
+					end = at
+					break
+				}
+				return snapshot{}, errors.New("file range is not valid UTF-8 text")
+			}
+			at += size
+		}
+		if end == 0 && n > 0 {
+			return snapshot{}, errors.New("byteLimit is too small for the next UTF-8 character")
+		}
+		content = buf[:end]
+		if bytes.IndexByte(content, 0) >= 0 || !utf8.Valid(content) {
+			return snapshot{}, errors.New("file range is binary or invalid UTF-8")
+		}
+		nextByteOffset = offset + int64(end)
+		more = nextByteOffset < before.Size
+		rangeKind = "bytes"
+	}
+	if err != nil {
+		return snapshot{}, err
+	}
+	if bytes.IndexByte(content, 0) >= 0 || !utf8.Valid(content) {
+		return snapshot{}, errors.New("file range is binary or invalid UTF-8")
+	}
+	var after unix.Stat_t
+	if err = unix.Fstat(fd, &after); err != nil {
+		return snapshot{}, err
+	}
+	if rangeVersion(&before) != rangeVersion(&after) {
+		return snapshot{}, errors.New("file changed during bounded read; read the range again")
+	}
+	return snapshot{
+		Exists: true, Version: rangeVersion(&before), Hash: fmt.Sprintf("%x", sha256.Sum256(content)), Content: string(content),
+		FileSize: before.Size, RangeKind: rangeKind, NextOffset: nextOffset, NextByteOffset: nextByteOffset, More: more,
+		mode: before.Mode & 0777,
+	}, nil
+}
+
+func readLineRange(f *os.File, offset, limit int64) ([]byte, int64, int64, bool, error) {
+	reader := bufio.NewReaderSize(f, 16<<10)
+	var output bytes.Buffer
+	var lineNumber, selected, byteOffset int64
+	for {
+		capture := lineNumber >= offset && selected < limit
+		lineStartByte := byteOffset
+		var line []byte
+		eof := false
+		for {
+			fragment, err := reader.ReadSlice('\n')
+			byteOffset += int64(len(fragment))
+			if capture {
+				if output.Len()+len(line)+len(fragment) > maxRangeText {
+					if output.Len() == 0 {
+						return nil, 0, 0, false, fmt.Errorf("line exceeds bounded read size; use byteOffset=%d and byteLimit", lineStartByte)
+					}
+					return output.Bytes(), lineNumber, lineStartByte, true, nil
+				}
+				line = append(line, fragment...)
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
+			if err != nil && !errors.Is(err, io.EOF) {
+				return nil, 0, 0, false, err
+			}
+			if errors.Is(err, io.EOF) && len(fragment) == 0 {
+				eof = true
+				break
+			}
+			if capture {
+				output.Write(line)
+				selected++
+			}
+			lineNumber++
+			if errors.Is(err, io.EOF) {
+				eof = true
+			}
+			break
+		}
+		if eof {
+			if offset > lineNumber {
+				return nil, 0, 0, false, errors.New("line offset exceeds file length")
+			}
+			return output.Bytes(), lineNumber, byteOffset, false, nil
+		}
+		if selected >= limit || output.Len() >= maxRangeText {
+			_, err := reader.Peek(1)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return nil, 0, 0, false, err
+			}
+			return output.Bytes(), lineNumber, byteOffset, err == nil, nil
+		}
+	}
+}
+
 func loadAt(dir int, name string, image bool) (snapshot, error) {
 	limit := int64(maxText)
 	if image {
 		limit = 4 << 20
 	}
-	fd, err := unix.Openat2(dir, name, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve})
+	fd, err := openBeneath(dir, name, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve})
 	if errors.Is(err, unix.ENOENT) {
 		return snapshot{Version: "missing"}, nil
 	}
@@ -80,6 +254,98 @@ func loadAt(dir int, name string, image bool) (snapshot, error) {
 	version := fmt.Sprintf("%d:%d:%d:%d:%o:%d:%d:%s", st.Dev, st.Ino, st.Uid, st.Gid, st.Mode, st.Mtim.Sec, st.Mtim.Nsec, hash)
 	return snapshot{Exists: true, Version: version, Hash: hash, Content: string(b), mode: st.Mode & 0777}, nil
 }
+
+// openBeneath uses openat2 when the kernel exposes it. Some container hosts
+// filter that syscall as ENOSYS, so retain the same path guarantees with an
+// openat walk: every component is opened relative to an already-open directory
+// with O_NOFOLLOW, and mount IDs (or device IDs on older kernels) are checked
+// against the starting directory.
+func openBeneath(dir int, name string, how *unix.OpenHow) (int, error) {
+	fd, err := unix.Openat2(dir, name, how)
+	if !errors.Is(err, unix.ENOSYS) {
+		return fd, err
+	}
+	return openBeneathFallback(dir, name, how)
+}
+
+func openBeneathFallback(dir int, name string, how *unix.OpenHow) (int, error) {
+	if name == "" || strings.HasPrefix(name, "/") || path.Clean(name) != name ||
+		strings.ContainsAny(name, "\\\x00\r\n") ||
+		how.Resolve&unix.RESOLVE_BENEATH == 0 || how.Resolve&unix.RESOLVE_NO_SYMLINKS == 0 || how.Resolve&unix.RESOLVE_NO_XDEV == 0 {
+		return -1, unix.EINVAL
+	}
+	parts := strings.Split(name, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return -1, unix.EINVAL
+		}
+	}
+	var rootStat unix.Stat_t
+	if err := unix.Fstat(dir, &rootStat); err != nil {
+		return -1, err
+	}
+	rootMount, hasRootMount := mountID(dir)
+	cur, err := unix.Dup(dir)
+	if err != nil {
+		return -1, err
+	}
+	unix.CloseOnExec(cur)
+	owned := true
+	closeCurrent := func() {
+		if owned {
+			_ = unix.Close(cur)
+			owned = false
+		}
+	}
+	for i, part := range parts {
+		final := i == len(parts)-1
+		flags := int(how.Flags) | unix.O_NOFOLLOW | unix.O_CLOEXEC
+		mode := uint32(how.Mode)
+		if !final {
+			flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY
+			mode = 0
+		}
+		next, openErr := unix.Openat(cur, part, flags, mode)
+		if openErr != nil {
+			closeCurrent()
+			return -1, openErr
+		}
+		if hasRootMount {
+			if mount, ok := mountID(next); !ok || mount != rootMount {
+				_ = unix.Close(next)
+				closeCurrent()
+				return -1, unix.EXDEV
+			}
+		} else {
+			var st unix.Stat_t
+			if statErr := unix.Fstat(next, &st); statErr != nil || st.Dev != rootStat.Dev {
+				_ = unix.Close(next)
+				closeCurrent()
+				if statErr != nil {
+					return -1, statErr
+				}
+				return -1, unix.EXDEV
+			}
+		}
+		if final {
+			closeCurrent()
+			return next, nil
+		}
+		closeCurrent()
+		cur, owned = next, true
+	}
+	closeCurrent()
+	return -1, unix.EINVAL
+}
+
+func mountID(fd int) (uint64, bool) {
+	var st unix.Statx_t
+	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH|unix.AT_STATX_SYNC_AS_STAT, unix.STATX_MNT_ID, &st); err != nil || st.Mask&unix.STATX_MNT_ID == 0 {
+		return 0, false
+	}
+	return st.Mnt_id, true
+}
+
 func operate(root int, r request) (snapshot, error) {
 	if path.Clean(r.Path) != r.Path || strings.ContainsAny(r.Path, "\\\x00\r\n") ||
 		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/")) {
@@ -90,7 +356,7 @@ func operate(root int, r request) (snapshot, error) {
 			return snapshot{}, errors.New("hidden paths are outside the file bridge")
 		}
 	}
-	dir, err := unix.Openat2(root, strings.TrimPrefix(path.Dir(r.Path), "/"), &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve})
+	dir, err := openBeneath(root, strings.TrimPrefix(path.Dir(r.Path), "/"), &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve})
 	if err != nil {
 		return snapshot{}, fmt.Errorf("unsafe or missing parent directory: %w", err)
 	}
@@ -98,6 +364,13 @@ func operate(root int, r request) (snapshot, error) {
 	name := path.Base(r.Path)
 	if r.Op == "image" {
 		return loadAt(dir, name, true)
+	}
+	ranged := r.Offset != nil || r.Limit != nil || r.ByteOffset != nil || r.ByteLimit != nil
+	if ranged {
+		if r.Op != "read" {
+			return snapshot{}, errors.New("bounded ranges are supported only for reads")
+		}
+		return readRangeAt(dir, name, r)
 	}
 	before, err := readAt(dir, name)
 	if err != nil || r.Op == "read" {

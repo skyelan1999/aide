@@ -64,7 +64,10 @@ def _password() -> str:
 
 PROTOCOL = 2
 MAX_TEXT = 32 * 1024
+MAX_RANGE_TEXT = 12 * 1024
 MAX_OUTPUT = 12 * 1024
+TASK_TIMEOUT_SECONDS = 28_700
+TASK_TOKEN_BUDGET = 8_000_000
 ACTIVE = {"running", "queued", "awaiting_approval", "awaiting_clarification"}
 TERMINAL = {"completed", "failed", "cancelled", "canceled", "stopped", "interrupted", "paused"}
 
@@ -73,14 +76,28 @@ def compact_output(value: str) -> str:
     if not value:
         return ""
     raw = value.encode("utf-8", "replace")
+    if b"\0" in raw:
+        return f"[Harbor omitted binary-like output, {len(raw)} bytes. Inspect file metadata or request a small textual summary.]"
+    # Long nucleotide strings are task data, not encoded file dumps. Replace
+    # just the sequence so surrounding coordinates and diagnostics remain
+    # useful to the model while the potentially huge payload stays bounded.
+    def omit_dna(match: re.Match[bytes]) -> bytes:
+        sequence = match.group(0)
+        if len(set(sequence.upper())) < 3:
+            return sequence
+        return f"[Harbor omitted DNA sequence, {len(sequence)} bases]".encode("ascii")
+
+    compacted, dna_runs = re.subn(rb"[ACGTNacgtn]{1536,}", omit_dna, raw)
+    if dna_runs:
+        raw = compacted
     # Do not recycle image/file dumps into every later model request.
-    if b"\0" in raw or re.search(rb"[A-Za-z0-9+/]{1536,}", raw) or (
+    if re.search(rb"[A-Za-z0-9+/]{1536,}", raw) or (
         len(raw) > 2048 and re.fullmatch(rb"[A-Za-z0-9+/=\s]+", raw) and
         sum(len(line) in (64, 76, 80) for line in raw.splitlines()) >= 20
     ):
         return f"[Harbor omitted binary/base64-like output, {len(raw)} bytes. Inspect file metadata or request a small textual summary.]"
     if len(raw) <= MAX_OUTPUT:
-        return value
+        return raw.decode("utf-8", "replace") if dna_runs else value
     return (raw[:8192].decode("utf-8", "ignore") +
             f"\n[Harbor omitted middle of {len(raw)} bytes. Narrow the query.]\n" +
             raw[-3072:].decode("utf-8", "ignore"))
@@ -194,6 +211,27 @@ class HarborCommandBroker:
         path = payload.get("path")
         self._guard_path(path)
         data = {"Op": payload["op"], "Path": path}
+        line_range = any(key in payload for key in ("offset", "limit"))
+        byte_range = any(key in payload for key in ("byteOffset", "byteLimit"))
+        if line_range and byte_range:
+            raise ValueError("choose either line ranges or byte ranges")
+        if data["Op"] == "read" and line_range:
+            if not all(key in payload for key in ("offset", "limit")):
+                raise ValueError("offset and limit must be provided together")
+            offset, limit = payload["offset"], payload["limit"]
+            if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 512:
+                raise ValueError("invalid line range")
+            data.update(Offset=offset, Limit=limit)
+        elif data["Op"] == "read" and byte_range:
+            if not all(key in payload for key in ("byteOffset", "byteLimit")):
+                raise ValueError("byteOffset and byteLimit must be provided together")
+            offset, limit = payload["byteOffset"], payload["byteLimit"]
+            if (type(offset) is not int or offset < 0 or type(limit) is not int
+                    or not 1 <= limit <= MAX_RANGE_TEXT):
+                raise ValueError("invalid byte range")
+            data.update(ByteOffset=offset, ByteLimit=limit)
+        elif line_range or byte_range:
+            raise ValueError("ranges are supported only by read_file")
         if data["Op"] == "write":
             content, version = payload.get("content"), payload.get("version")
             if (not isinstance(content, str) or len(content.encode()) > MAX_TEXT or "\0" in content
@@ -241,7 +279,37 @@ class HarborCommandBroker:
             async with asyncio.timeout(timeout + 2):
                 result = await self.environment.exec(command, timeout_sec=timeout)
         except TimeoutError:
-            return {"return_code": 124, "stdout": "", "stderr": f"Trial command timeout after {timeout}s"}
+            return {"return_code": 124, "stdout": "", "stderr": f"Trial command timed out after {timeout}s"}
+        except RuntimeError as exc:
+            # Harbor's Docker executor reports its own command timeout as a
+            # RuntimeError, rather than asyncio.TimeoutError. Preserve that
+            # distinction so AIDE can shorten the computation or set a
+            # realistic timeout instead of misdiagnosing the bridge as HTTP 500.
+            timeout_match = re.search(r"command timed out after (\d+) seconds", str(exc), re.IGNORECASE)
+            if timeout_match:
+                seconds = int(timeout_match.group(1))
+                return {"return_code": 124, "stdout": "", "stderr": f"Trial command timed out after {seconds}s"}
+            return {
+                "return_code": 125,
+                "stdout": "",
+                "stderr": (
+                    "Harbor trial execution failed before returning a complete result "
+                    f"({type(exc).__name__}); command completion may be partial. "
+                    "Do not replay it. Use one short read-only probe through this bridge; "
+                    "if that probe fails, stop."
+                ),
+            }
+        except Exception as exc:
+            return {
+                "return_code": 125,
+                "stdout": "",
+                "stderr": (
+                    "Harbor trial execution failed before returning a complete result "
+                    f"({type(exc).__name__}); command completion may be partial. "
+                    "Do not replay it. Use one short read-only probe through this bridge; "
+                    "if that probe fails, stop."
+                ),
+            }
         response = {"return_code": int(result.return_code)}
         for stream in ("stdout", "stderr"):
             raw = getattr(result, stream) or ""
@@ -362,6 +430,12 @@ class TerminalBenchAideAgent(BaseAgent):
         return await asyncio.to_thread(self._api_sync, method, path, payload)
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        model_name = (self._get_env("AIDE_TERMINAL_BENCH_MODEL") or "gpt-6.1-terra").strip()
+        reasoning_effort = (self._get_env("AIDE_TERMINAL_BENCH_REASONING_EFFORT") or "auto").strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", model_name):
+            raise RuntimeError("Invalid AIDE Terminal-Bench model configuration")
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", reasoning_effort):
+            raise RuntimeError("Invalid AIDE Terminal-Bench reasoning configuration")
         data_dir = Path(self._get_env("AIDE_DATA_DIR") or ".aide-data/storage/data").expanduser()
         token_path = data_dir / "auth" / "access-token"
         self._api_token = token_path.read_text(encoding="utf-8").strip()
@@ -374,8 +448,11 @@ class TerminalBenchAideAgent(BaseAgent):
                 raise RuntimeError("Invalid AIDE session ID")
             existing = await self._api("GET", f"/api/sessions/{reuse_id}")
             selection = existing.get("modelSelection") or {}
-            if existing.get("runs") or existing.get("messages") or existing.get("approvalMode") != "assisted_auto" or selection.get("model") != "gpt-6.1-terra":
-                raise RuntimeError("AIDE reuse session is not Terra with current-session assisted approval")
+            if (existing.get("runs") or existing.get("messages") or
+                    existing.get("approvalMode") != "assisted_auto" or
+                    selection.get("model") != model_name or
+                    selection.get("reasoningEffort") != reasoning_effort):
+                raise RuntimeError("AIDE reuse session does not match the configured model, reasoning, and assisted approval")
             session_id = reuse_id
         else:
             created = await self._api(
@@ -395,9 +472,11 @@ class TerminalBenchAideAgent(BaseAgent):
         started_at = time.monotonic()
         metadata: dict[str, Any] = {
             "harness": "AIDE RunDriver through local Harbor bridge",
-            "model": "gpt-6.1-terra",
+            "model": model_name,
+            "reasoning_effort": reasoning_effort,
             "bridge_protocol": PROTOCOL,
             "approval_mode": "assisted_auto",
+            "token_budget": TASK_TOKEN_BUDGET,
             "score_source": "Harbor verifier only",
             "session_id": session_id,
             "bridge_scope": "one AIDE session to one Harbor task container",
@@ -409,7 +488,7 @@ class TerminalBenchAideAgent(BaseAgent):
                 await self._api(
                     "PUT",
                     f"/api/sessions/{session_id}/model-selection",
-                    {"strategy": "auto", "profile": "default", "model": "gpt-6.1-terra", "reasoningEffort": "auto", "revision": 0},
+                    {"strategy": "auto", "profile": "default", "model": model_name, "reasoningEffort": reasoning_effort, "revision": 0},
                 )
                 verified = await self._api(
                     "POST",
@@ -435,9 +514,12 @@ class TerminalBenchAideAgent(BaseAgent):
             prompt = (
                 "请在当前独立的 Harbor trial 中完成下方原始任务，只访问题目授权的资源。"
                 + _harbor_scope_summary(environment)
-                + "\n先确认工作目录、必要依赖、输入和输出路径。文本编辑使用 read_file 读取已有文件，再用 write_file 提交完整正文，独立复核后自动回读。"
-                "命令使用 run_shell，执行入口与依赖要有可复核证据。根据实际需要设置 timeoutSec，图像使用 view_image 查看，不输出大段二进制或 Base64。"
-                "遵守网络、依赖、授权与资源限制。审批未通过时先查缺失证据，不得绕过、重复被拒操作或访问宿主与凭据。"
+                + "\n先确认工作目录、必要依赖、输入和输出路径。文本编辑使用 read_file 读取已有文件，再用 write_file 提交完整正文，独立复核后自动回读；单个写入文件最大 32 KiB。"
+                "命令使用 run_shell，执行入口与依赖要有可复核证据。题目提供的本地程序或脚本（包括 --help）在执行前先用 read_file 读取完整入口正文；超过单次读取上限时，使用 read_file 的 offset+limit 或 byteOffset+byteLimit 按顺序分段，每段最多 12 KiB，并准确使用返回的 nextOffset/nextByteOffset 作为下一段起点，直到 more=false。若单行过长，按错误提示切换到 byteOffset/byteLimit。分段读取期间若文件版本变化，从零重读。只读分段不会授权写入。若入口加载会写文件、缓存或联网的直接依赖，再只读检查相关实现。根据实际需要设置 timeoutSec，图像使用 view_image 查看，不输出大段二进制或 Base64。"
+                "先制定简短执行顺序；每个任务开始时只调用一次 update_plan。此后仅在完成真实里程碑或执行方向发生实质变化时更新；两次计划更新之间必须先调用一项与题目相关的任务工具，不要把计划更新当作进度消息。工具失败后根据具体错误改变下一步，不要只重写计划。初始勘察最多用 30 次工具调用，之后转入主要计算并尽早生成可验证结果。避免重复读取、重复目录清单和无目标探测。满足必要安全证据后执行一次最小验证，再按真实结果修正。"
+                "源码阅读要聚焦：读完题目输入和程序入口后，最多再读 3 个直接相关依赖；不要递归浏览整套库。连续读取多个文件后应复用已有证据，先执行一个最小验证；仅当具体验证错误指出缺失依赖时再补读该文件。"
+                "长任务只读取大型源码的必要片段并复用已验证结果，避免重复打印完整文件或长序列；先核对输入映射和命令参数，再批量处理。运行计算前估算复杂度，避免对大输入做 O(n²) 全量比对，优先使用有界、线性、哈希、索引或分块算法。Harbor 单条 run_shell 命令上限为 300 秒，通常设 120 秒；超时后先检查部分输出、缩小或优化计算，不得延长上限或原样重跑。辅助审核指出缺少具体入口/依赖证据时，先用 read_file 补齐该证据，再重新评估一次；若风险仍无法消除，应停止并报告，不要原样重试被拒命令、换工具绕过或反复探索无关文件。Python 只读探测使用 python3 -B，避免写入字节码缓存；运行任务指定的程序前先审阅实际会触达的入口与依赖初始化代码。"
+                "遵守网络、依赖、授权与资源限制。审批未通过时先查清缺失证据，不得绕过审核或访问宿主与凭据。"
                 "缺少必要 GPU、无法满足依赖、审批或桥接失效时，明确说明阻碍后结束。"
                 "结束前核对实际产物和题目要求，运行允许的检查。不要操作评分器或声称未经验证的结果。\n\n原始任务\n"
                 + instruction
@@ -450,10 +532,10 @@ class TerminalBenchAideAgent(BaseAgent):
                     "prompt": prompt,
                     "mode": "chat",
                     "parallelism": 1,
-                    "allowedTools": ["run_shell", "read_file", "write_file", "view_image"],
-                    "maxTurns": 120,
-                    "maxTokens": 2000000,
-                    "timeoutSec": 7200,
+                    "allowedTools": ["run_shell", "read_file", "write_file", "view_image", "update_plan"],
+                    "maxTurns": 240,
+                    "maxTokens": TASK_TOKEN_BUDGET,
+                    "timeoutSec": TASK_TIMEOUT_SECONDS,
                     "networkAccess": _aide_network_access(environment),
                 },
             )
@@ -463,7 +545,7 @@ class TerminalBenchAideAgent(BaseAgent):
             broker.bind_run(str(run_id))
             metadata["run_id"] = run_id
             metadata["run_status"] = run.get("status")
-            deadline = time.monotonic() + 7200
+            deadline = time.monotonic() + TASK_TIMEOUT_SECONDS
             pending = PendingReview()
             while time.monotonic() < deadline:
                 session = await self._api("GET", f"/api/sessions/{session_id}")
@@ -479,7 +561,7 @@ class TerminalBenchAideAgent(BaseAgent):
                 pending.check(latest, time.monotonic())
                 await asyncio.sleep(2)
             else:
-                raise TimeoutError("AIDE Terminal-Bench run exceeded 7200 seconds")
+                raise TimeoutError(f"AIDE Terminal-Bench run exceeded {TASK_TIMEOUT_SECONDS} seconds")
             if status != "completed":
                 raise RuntimeError(f"AIDE run ended with status {status or 'unknown'}")
         finally:
@@ -521,7 +603,7 @@ class TerminalBenchAideAgent(BaseAgent):
             context.n_input_tokens = int(usage.get("prompt", 0) or 0)
             context.n_output_tokens = int(usage.get("completion", 0) or 0)
             context.model_usage = {
-                "gpt-6.1-terra": ModelUsage(
+                model_name: ModelUsage(
                     n_input_tokens=context.n_input_tokens,
                     n_output_tokens=context.n_output_tokens,
                     cost_usd=None,

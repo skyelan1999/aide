@@ -213,7 +213,7 @@ type streamChunk struct {
 // 后者可能意味着工具调用 arguments 还没写完——需要续写补全而不是执行半成品。
 // 部分兼容网关会拒绝 stream_options（OpenAI 可选扩展）：HTTP 400 时去掉该字段重试一次，仍失败则按错误返回。
 func completeStream(ctx context.Context, cfg Settings, messages []Message, params ProfileParams, tools []any, rec func(body []byte), onDelta func(textDelta string), onReasoning func(reasoningDelta string)) (string, []ToolCall, TokenUsage, string, error) {
-	return completeStreamWithIdleTimeout(ctx, cfg, messages, params, tools, rec, onDelta, onReasoning, providerStreamIdleTimeout)
+	return completeStreamWithIdleTimeout(ctx, cfg, messages, params, tools, rec, onDelta, onReasoning, providerStreamIdleTimeoutFor(cfg))
 }
 
 func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages []Message, params ProfileParams, tools []any, rec func(body []byte), onDelta func(textDelta string), onReasoning func(reasoningDelta string), idleTimeout time.Duration) (string, []ToolCall, TokenUsage, string, error) {

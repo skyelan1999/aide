@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const terminalBenchAssistedShellDenialGuidance = "不要原样重复被拒绝的命令。若拒绝原因可通过补证据或收窄范围解决，先用只读工具核实缺失内容，再提出实质不同的新命令供独立复核；每条命令仍须单独审核。禁止换工具绕过拒绝。只有审核要求人工确认或风险无法消除时才停止并说明阻塞。"
+
 func taskHarnessConfig(task *Task) HarnessConfig {
 	if task.HarnessConfig != nil {
 		return *task.HarnessConfig
@@ -15,8 +17,25 @@ func taskHarnessConfig(task *Task) HarnessConfig {
 	return defaultHarnessConfig()
 }
 func taskToolDenied(task *Task, name string) bool {
-	if task != nil && task.TerminalBenchBridgeRequired && name != "run_shell" && name != "read_file" && name != "write_file" && name != "view_image" {
-		return true
+	if task != nil && task.TerminalBenchBridgeRequired {
+		switch name {
+		case "run_shell", "read_file", "write_file", "view_image":
+		case "update_plan":
+			allowed := false
+			if task.AgentToolsSet {
+				for _, tool := range task.AgentTools {
+					if tool == name {
+						allowed = true
+						break
+					}
+				}
+			}
+			if !allowed {
+				return true
+			}
+		default:
+			return true
+		}
 	}
 	for _, tool := range taskHarnessConfig(task).DenyTools {
 		if tool == name {
@@ -61,15 +80,19 @@ func filterTaskTools(task *Task, tools []any) []any {
 				case "view_image":
 					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app or /output (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
 				case "read_file":
-					functionCopy["description"] = "Read UTF-8 text and bind its version in this Harbor trial only. Up to 32 KiB. Required before editing an existing file."
+					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. Partial reads are read-only and do not authorize edits to existing files."
+					props["offset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based line offset; pair with limit"}
+					props["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 512, "description": "Optional line count; pair with offset; response is capped at 12 KiB"}
+					props["byteOffset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based UTF-8 byte offset for a long line; pair with byteLimit"}
+					props["byteLimit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 12288, "description": "Optional UTF-8 byte count; pair with byteOffset; maximum 12 KiB"}
 				case "write_file":
-					functionCopy["description"] = "Propose complete UTF-8 text (up to 32 KiB) for one file in this Harbor trial. Independent review, version check and readback apply immediately. A refusal leaves the file unchanged. Execution requires separate approval."
+					functionCopy["description"] = "Create or edit one UTF-8 text file (up to 32 KiB) in this Harbor trial using complete content. Read an existing file first. In assisted-auto mode, independent review is the approval; if it passes, AIDE immediately writes with a version check and verifies by readback. No second manual approval is needed. If refused, the file is unchanged: address the review reason and submit a revised write_file proposal. Never use run_shell or another writer to bypass a refusal."
 					props["content"] = map[string]any{"type": "string"}
 					required = append(required, "content")
 				case "run_shell":
-					functionCopy["description"] = "Run one command in this Harbor trial. Changes and network remain subject to approval. For text edits use read_file and write_file. Stop on bridge loss. Keep output small."
+					functionCopy["description"] = "Run one command in this Harbor trial for inspection, tests, builds, or computation. Use only paths named by the task; don't probe alternate output roots. Before running a task-provided script or binary, inspect its exact entry point and source with a bounded read-only command, then prefer its narrow help/version/test mode. Keep stdout/stderr to concise summaries (about 12 KiB maximum); don't print long sequences or binary data. Estimate work before running it; avoid quadratic full comparisons on large inputs and prefer bounded, linear, indexed, or chunked methods. Harbor commands are capped at 300 seconds; normally use 120 seconds. After a timeout, inspect partial outputs and optimize or split the computation; never extend the limit or repeat the same command unchanged. If Harbor returns HTTP 5xx with no result, do not replay the command: one short read-only probe through this same bridge is allowed only while the session remains active; stop if it fails. If bridge credentials, session binding, or connectivity are lost, stop immediately. For text edits, read existing files with read_file and use write_file for complete content. Do not use shell commands or scripts to bypass a write_file refusal. Other changes and network access remain subject to independent review; never fall back to the AIDE workspace."
 					required = []string{"command"}
-					props = map[string]any{"command": map[string]any{"type": "string"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": maxShellCommandTimeoutSec}}
+					props = map[string]any{"command": map[string]any{"type": "string"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": maxTerminalBenchCommandTimeoutSec}}
 				}
 				if schema, ok := fn["parameters"].(map[string]any); ok {
 					if original, ok := schema["properties"].(map[string]any); ok && original[approvalPurposeField] != nil {
@@ -309,7 +332,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		default:
 			if strings.HasPrefix(answer, assistedShellDenied) {
 				if terminalBench {
-					answer += "。不要重复被拒的命令。任务需要文本编辑时，请先 read_file 再用 write_file 提交完整提案供独立复核。其他操作必须补足证据，无法继续就说明原因。"
+					answer += "。" + terminalBenchAssistedShellDenialGuidance + "任务需要文本编辑时，请先 read_file 再用 write_file 提交完整提案供独立复核。"
 				}
 				return answer, false
 			}
@@ -331,6 +354,9 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 	}
 	if err != nil || code != 0 {
 		fb := analyzeShellFailure(command, out, code, err)
+		if terminalBench {
+			fb = analyzeTerminalBenchShellFailure(command, out, code, err)
+		}
 		if strings.TrimSpace(out) != "" {
 			fb += "\n\n--- 原始输出 ---\n" + out
 		}

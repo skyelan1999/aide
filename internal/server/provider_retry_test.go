@@ -1,0 +1,180 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestToolLoopRetriesTransientProviderFailureTwice(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) < 3 {
+			http.Error(w, "workspace routing discovery failed", http.StatusServiceUnavailable)
+			return
+		}
+		flusher, _ := w.(http.Flusher)
+		sseSeq(w, flusher, []string{
+			`{"choices":[{"delta":{"content":"done"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		})
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
+	if err != nil {
+		t.Fatalf("toolLoop err = %v", err)
+	}
+	if out != "done" {
+		t.Fatalf("toolLoop output = %q, want done", out)
+	}
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("provider attempts = %d, want initial request plus two retries", got)
+	}
+	if strings.Contains(out, "workspace routing discovery failed") {
+		t.Fatalf("upstream error leaked into successful output: %q", out)
+	}
+}
+
+func TestToolLoopStopsRetryingAfterPermanentProviderFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		statuses  []int
+		wantCalls int32
+	}{
+		// completeStream makes one compatibility request without stream_options
+		// after HTTP 400. Keep both responses permanent so this test measures the
+		// outer toolLoop retry policy rather than that provider compatibility path.
+		{name: "permanent first response", statuses: []int{http.StatusBadRequest, http.StatusBadRequest}, wantCalls: 2},
+		{name: "permanent response after transient", statuses: []int{http.StatusServiceUnavailable, http.StatusBadRequest, http.StatusBadRequest}, wantCalls: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				index := int(attempts.Add(1)) - 1
+				if index >= len(tc.statuses) {
+					t.Errorf("unexpected provider retry %d", index+1)
+					http.Error(w, "unexpected retry", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "invalid request", tc.statuses[index])
+			}))
+			defer provider.Close()
+
+			a := testApp(t)
+			task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+			registerHarnessFixtureTask(t, a, task)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
+			if err == nil {
+				t.Fatal("toolLoop unexpectedly accepted a permanent provider error")
+			}
+			if got := attempts.Load(); got != tc.wantCalls {
+				t.Fatalf("provider attempts = %d, want %d", got, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestToolLoopContinuesPartialTransientStreamWithoutExecutingFragment(t *testing.T) {
+	var attempts atomic.Int32
+	var continuationContext atomic.Bool
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []Message `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if attempts.Add(1) == 1 {
+			flusher, _ := w.(http.Flusher)
+			sseSeq(w, flusher, []string{
+				`{"choices":[{"delta":{"content":"partial progress","tool_calls":[{"index":0,"id":"unfinished","type":"function","function":{"name":"run_shell","arguments":"{\"command\":\"touch /tmp/aide-partial-tool-must-not-run\""}}]}}]}`,
+				`{"error":{"message":"Codex request timed out","type":"bridge_error"}}`,
+			})
+			return
+		}
+		foundPartial, foundContinuation := false, false
+		for _, message := range body.Messages {
+			if message.Role == "assistant" && strings.Contains(message.Content, "partial progress") {
+				foundPartial = true
+			}
+			if message.Role == "user" && strings.Contains(message.Content, "工具调用片段没有执行") {
+				foundContinuation = true
+			}
+		}
+		continuationContext.Store(foundPartial && foundContinuation)
+		flusher, _ := w.(http.Flusher)
+		sseSeq(w, flusher, []string{
+			`{"choices":[{"delta":{"content":"completed after safe continuation"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		})
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "Continue the task and report completion.", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "parameters": map[string]any{"type": "object"}}}}
+
+	out, chain, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, tools, task, nil, 0)
+	if err != nil {
+		t.Fatalf("toolLoop err = %v", err)
+	}
+	if out != "completed after safe continuation" {
+		t.Fatalf("toolLoop output = %q", out)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("provider attempts = %d, want one continuation request", got)
+	}
+	if !continuationContext.Load() {
+		t.Fatal("continuation request did not include the saved partial output and safe-recovery instruction")
+	}
+	if len(task.ToolUses) != 0 {
+		t.Fatalf("fragmented tool call was executed: %+v", task.ToolUses)
+	}
+	if len(chain) < 3 {
+		t.Fatalf("continuation chain lost partial output: %+v", chain)
+	}
+}
+
+func TestToolLoopDoesNotContinuePartialNonTransientStream(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		flusher, _ := w.(http.Flusher)
+		sseSeq(w, flusher, []string{
+			`{"choices":[{"delta":{"content":"partial output"}}]}`,
+			`{"error":{"message":"workspace state conflict","type":"bridge_error"}}`,
+		})
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "Continue safely.", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, nil, task, nil, 0)
+	if err == nil || !strings.Contains(err.Error(), "workspace state conflict") {
+		t.Fatalf("toolLoop err = %v, want the original non-transient failure", err)
+	}
+	if out != "partial output" || attempts.Load() != 1 {
+		t.Fatalf("out=%q provider attempts=%d, want saved partial output and no retry", out, attempts.Load())
+	}
+}

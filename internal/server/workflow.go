@@ -197,6 +197,8 @@ type AgentRoot struct {
 type Task struct {
 	TerminalBenchBridgeRequired bool              `json:"terminalBenchBridgeRequired,omitempty"`
 	benchVersions               map[string]string // run-specific, never copied into a later trial
+	benchReadFull               map[string]bool   // an existing file must be fully read before write_file
+	benchRangeRestart           map[string]bool   // a changed file requires a new range sequence from offset zero
 
 	Spec                *TaskSpec                     `json:"spec,omitempty"`
 	TurnFileSnapshots   []TurnFileSnapshot            `json:"turnFileSnapshots,omitempty"`
@@ -386,7 +388,7 @@ var builtinTools = append(append(append([]any{
 	recordResearchTool,
 	map[string]any{"type": "function", "function": map[string]any{"name": "list_sources", "description": "List enabled reference source IDs and capabilities, without credentials. Use source ID in list_files/read_file to access file references, or mcp_call for a discovered read-only MCP tool.", "parameters": map[string]any{"type": "object", "properties": map[string]any{}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "list_files", "description": "List a directory. Optional glob finds regular files by case-insensitive basename pattern (* ? []), with recursive=true for descendants. Filename lookup reads no file contents, follows no symlinks, returns explicit completeness and bounded results; local workspace/local references only. Without glob, existing directory listing behavior is unchanged.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "Optional reference source ID from list_sources; omitted means workspace"}, "path": map[string]any{"type": "string", "description": "Relative directory, default ."}, "glob": map[string]any{"type": "string", "description": "Optional basename wildcard, not regex or a path; e.g. *world* or *.step"}, "recursive": map[string]any{"type": "boolean", "description": "With glob, include descendants; default false"}, "maxResults": map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "description": "With glob, default 100; complete=false must not be interpreted as absence"}}}}},
-	map[string]any{"type": "function", "function": map[string]any{"name": "read_file", "description": "读取工作目录内文本文件内容（UTF-8）。大文件使用 offset(0 起始行号)/limit(行数) 分段；超长单行使用 byteOffset(0 起始 UTF-8 字节位置)/byteLimit(字节数) 分段。默认和每段读取都会流式计算完整文件 SHA-256，不把整个大文件载入内存；写入提案前需完整覆盖行或字节范围，系统校验所有段来自同一版本。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "Optional reference source ID from list_sources; omitted means workspace"}, "path": map[string]any{"type": "string", "description": "相对路径"}, "offset": map[string]any{"type": "integer", "description": "可选：起始行号（0 起始），仅工作区文件支持"}, "limit": map[string]any{"type": "integer", "description": "可选：最多返回行数，仅工作区文件支持；单段最多约 48 KiB"}, "byteOffset": map[string]any{"type": "integer", "description": "可选：长行/字节模式的起始 UTF-8 字节位置（0 起始），仅工作区文件支持"}, "byteLimit": map[string]any{"type": "integer", "description": "可选：字节模式最多返回字节数，单段最多 48 KiB"}}, "required": []string{"path"}}}},
+	map[string]any{"type": "function", "function": map[string]any{"name": "read_file", "description": "读取当前工作目录内文本文件（UTF-8）。大文件用 offset(0 起始行号)+limit 分段；超长单行用 byteOffset(0 起始 UTF-8 字节位置)+byteLimit 分段。Terminal-Bench 每段最多 12 KiB，按返回的 nextOffset/nextByteOffset 与 more 连续读取；工作区每段最多约 48 KiB。Terminal-Bench 读取每段期间及同文件连续分段间会校验版本；分段只读不能授权覆盖现有文件，write_file 前仍需一次完整读取。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "Optional reference source ID from list_sources; omitted means workspace"}, "path": map[string]any{"type": "string", "description": "相对路径"}, "offset": map[string]any{"type": "integer", "description": "可选：起始行号（0 起始），与 limit 配对；Terminal-Bench 每段最多约 12 KiB"}, "limit": map[string]any{"type": "integer", "description": "可选：最多返回行数，与 offset 配对；工作区最多约 48 KiB/段"}, "byteOffset": map[string]any{"type": "integer", "description": "可选：长行的 UTF-8 字节位置（0 起始），与 byteLimit 配对"}, "byteLimit": map[string]any{"type": "integer", "description": "可选：字节模式最多返回字节数；Terminal-Bench 最大 12 KiB，工作区最大 48 KiB"}}, "required": []string{"path"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "mcp_call", "description": "Call one discovered read-only MCP tool from a reference source. First call list_sources. Never use this for a tool not marked readOnly.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "Enabled MCP reference source ID from list_sources"}, "tool": map[string]any{"type": "string", "description": "Discovered MCP tool name marked readOnly"}, "arguments": map[string]any{"type": "object", "description": "Arguments accepted by that MCP tool"}}, "required": []string{"source", "tool"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_structure", "description": "读取 .docx 的结构（标题层级/段落前50字/表格行列数/原生批注数）。处理 Word 文档时先调用本工具了解结构，再用 docx_list_comments 读批注。支持本地/SSH 工作区和已授权引用来源；路径相对所选来源。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string", "description": "工作区相对路径，如 方案.docx"}}, "required": []string{"path"}}}},
 	map[string]any{"type": "function", "function": map[string]any{"name": "docx_list_comments", "description": "列出 .docx 文件内的原生 Word 批注及精确锚点；支持本地/SSH 工作区及已授权引用；写入需要 RW。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "description": "可选：已启用且对当前工作区 AI 可见的引用来源 ID；写入需要 RW"}, "path": map[string]any{"type": "string"}}, "required": []string{"path"}}}},
@@ -443,8 +445,8 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	if in.MaxTurns < 0 || in.MaxTurns > toolMaxRoundsLimit || in.MaxTokens < 0 || in.MaxTokens > 10000000 || in.TimeoutSec < 0 || in.TimeoutSec > 7200 {
-		fail(w, 400, errors.New("maxTurns 须为 0–10000，maxTokens 须为 0–10000000，timeoutSec 须为 0–7200"))
+	if in.MaxTurns < 0 || in.MaxTurns > toolMaxRoundsLimit || in.MaxTokens < 0 || in.MaxTokens > 10000000 || in.TimeoutSec < 0 || in.TimeoutSec > maxTaskExecutionBudgetSec {
+		fail(w, 400, fmt.Errorf("maxTurns 须为 0–10000，maxTokens 须为 0–10000000，timeoutSec 须为 0–%d", maxTaskExecutionBudgetSec))
 		return
 	}
 	networkAccess, networkErr := normalizeNetworkAccess(in.NetworkAccess)
@@ -3738,6 +3740,14 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	}
 
 	causeTitle, causeFix := "命令以非零退出码结束", "查看下方输出定位具体报错，检查参数、依赖和当前目录；修改后重试"
+	retryAdvice := "你可以修改命令后重试，或告知用户手动执行。"
+	pythonException, pythonMessage := pythonTracebackException(output)
+	if pythonException != "" {
+		summ = pythonException + ": " + pythonMessage
+		if r := []rune(summ); len(r) > 200 {
+			summ = string(r[:200])
+		}
+	}
 	lowCmd := strings.ToLower(command)
 	// #968: a DWG filename/hash in a read-only query is not a failed conversion.
 	// Diagnose the actual process error without inventing unavailable capabilities.
@@ -3745,6 +3755,14 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	case strings.Contains(hay, "command memory budget exceeded"):
 		causeTitle = "本次命令超过作业内存预算，进程已终止"
 		causeFix = "可拆分任务优先按零件或工序拆成更小批次并复用已生成文件；不可分割的模型加载等任务先核对容器/宿主可用内存，再用 run_shell 的 memoryMiB 显式提高本次预算（最高 4864），不得通过 setsid 等方式绕过资源监控；修改后重试并核对输出"
+	case strings.Contains(hay, "harbor trial execution failed before returning a complete result") || strings.Contains(hay, "本地 harbor 任务容器桥接返回 http 5"):
+		causeTitle = "Harbor 隔离容器命令结果未知（HTTP 5xx）"
+		causeFix = "原命令可能已部分执行，禁止原样重试或切换到 AIDE 工作区。仅当当前会话仍在运行时，通过同一 Harbor 桥执行一次短小、无副作用的只读探针；探针失败就停止并报告，成功后先检查部分产物再继续。"
+		retryAdvice = "命令状态未知；只按上方建议做一次同桥只读探测，不要重复原命令。"
+	case strings.Contains(hay, "本地 harbor 桥接连接失败或超时") || strings.Contains(hay, "harbor 桥接未激活或会话已变化"):
+		causeTitle = "Harbor 本地桥接失效，当前命令结果未确认"
+		causeFix = "立即停止本轮并报告桥接失效；不要重试原命令、调用其他环境或切换到 AIDE 工作区。"
+		retryAdvice = "不得重试或旁路；按本轮约束停止并报告桥接失效。"
 	case strings.Contains(lowCmd, "apt-get") || strings.Contains(lowCmd, "apt ") || strings.Contains(lowCmd, "dpkg") || strings.Contains(lowCmd, "sudo"):
 		causeTitle = "容器内无 root 权限，无法用 apt/sudo 安装系统包"
 		causeFix = "不要重复 apt-get install / sudo。需要系统库时告知用户在镜像里预装；Python 能力优先用容器已装的包（如 ezdxf），pip 全局安装通常也无写权限"
@@ -3763,9 +3781,9 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	case strings.Contains(hay, "权限策略拦截") || strings.Contains(hay, "沙箱模式 read-only"):
 		causeTitle = "被沙箱权限策略拦截（破坏性/写操作在当前模式被禁止）"
 		causeFix = "该命令需要你手动在终端运行，或切换到 danger-full-access 模式后重试"
-	case strings.Contains(hay, "超时") || strings.Contains(hay, "context deadline exceeded"):
-		causeTitle = "命令执行超时被终止"
-		causeFix = "可拆分任务先简化或分批；不可分割且已有 checkpoint 的长任务可用 run_shell 的 timeoutSec 显式延长本次受管执行（最高 7200 秒），任务总截止时间和取消仍然生效，不得通过后台脱离绕过超时"
+	case strings.Contains(hay, "超时") || strings.Contains(hay, "context deadline exceeded") || strings.Contains(hay, "command timed out") || strings.Contains(hay, "timed out after"):
+		causeTitle = "命令执行超时；是否完成及是否留下部分产物未知"
+		causeFix = "先只读检查任务输出和阶段产物，不要原样重跑。纯计算可优化或拆分；若任务要求且总时限允许，可为必要长步骤显式提高 run_shell 的 timeoutSec（最高 7200 秒），再检查结果。不得脱离受管执行绕过超时；有副作用的操作先核实状态"
 	case strings.Contains(hay, "command not found"):
 		causeTitle = "命令不存在或不在 PATH 中"
 		causeFix = "检查命令拼写；确认工具已安装（容器内 PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin）；必要时用绝对路径"
@@ -3773,11 +3791,14 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 		causeTitle = "权限不足"
 		causeFix = "对目标文件/目录 chmod，或检查是否对只读路径写；必要时切换沙箱模式"
 	case strings.Contains(hay, "no such file or directory"):
-		causeTitle = "路径不存在（文件或目录写错）"
-		causeFix = "先用 ls/find 确认实际路径，注意工作目录锁定在 workspace 内，使用相对路径"
+		causeTitle = "路径不存在：命令中的文件或目录"
+		causeFix = "从原始输出确定具体缺失路径；确认它与任务相关，再选择当前隔离环境的正确路径，或仅在任务要求时创建目标目录。不要把可选输出路径缺失误判为输入路径错误"
 	case strings.Contains(hay, "syntax error") || strings.Contains(hay, "syntaxerror:") || strings.Contains(hay, "indentationerror:") || strings.Contains(hay, "taberror:") || strings.Contains(hay, "unexpected token") || strings.Contains(hay, "unexpected eof while looking for matching"):
 		causeTitle = "代码或 shell 语法错误"
 		causeFix = "按真实报错检查代码缩进、引号/管道/重定向是否闭合，以及命令是否被错误拆成多行；文件名或扩展名不代表对应工具已经执行"
+	case pythonException != "":
+		causeTitle = "Python 运行时异常（" + pythonException + "）"
+		causeFix = "根据完整 traceback 定位最后一个调用帧及行号，核对该表达式的实际类型、边界或前置条件，并与此前已验证的中间结果对照；只做最小修正或只读诊断，再检查结果，不要原样重跑同一假设"
 	}
 
 	var b strings.Builder
@@ -3788,8 +3809,47 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	}
 	b.WriteString("可能原因分析:\n1. " + causeTitle + "\n")
 	b.WriteString("建议修复:\n- " + causeFix + "\n")
-	b.WriteString("你可以修改命令后重试，或告知用户手动执行。")
+	b.WriteString(retryAdvice)
 	return b.String()
+}
+
+func analyzeTerminalBenchShellFailure(command, output string, code int, err error) string {
+	feedback := analyzeShellFailure(command, output, code, err)
+	if strings.Contains(feedback, "命令执行超时；是否完成及是否留下部分产物未知") {
+		feedback = strings.Replace(feedback,
+			"若任务要求且总时限允许，可为必要长步骤显式提高 run_shell 的 timeoutSec（最高 7200 秒），再检查结果。",
+			"Harbor 单条命令上限为 300 秒。先只读检查部分结果；估算算法复杂度并改用有界、线性、索引或分块计算，再运行较小步骤。不要提高时限或原样重跑。", 1)
+	}
+	return feedback
+}
+
+func pythonTracebackException(output string) (string, string) {
+	marker := "Traceback (most recent call last):"
+	start := strings.LastIndex(output, marker)
+	if start < 0 {
+		return "", ""
+	}
+	lines := strings.Split(output[start+len(marker):], "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		name, message, ok := strings.Cut(line, ":")
+		if !ok || name == "" || strings.ContainsAny(name, " \t") {
+			return "", ""
+		}
+		isException := strings.HasSuffix(name, "Error") || strings.HasSuffix(name, "Exception") || strings.HasSuffix(name, "Warning")
+		switch name {
+		case "BaseException", "GeneratorExit", "KeyboardInterrupt", "StopAsyncIteration", "StopIteration", "SystemExit":
+			isException = true
+		}
+		if !isException {
+			return "", ""
+		}
+		return name, strings.TrimSpace(message)
+	}
+	return "", ""
 }
 
 func browserToolRequiresConfirmation(name string) bool {

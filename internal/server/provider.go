@@ -11,9 +11,19 @@ import (
 
 const providerStreamTimeout = 2 * time.Hour
 const providerStreamIdleTimeout = 3 * time.Minute
+const providerMaxReasoningStreamIdleTimeout = 10 * time.Minute
 const maxChatDeltaBytes = 8 << 20
 
 var errProviderStreamByteLimit = errors.New("provider stream byte limit exceeded")
+
+func providerStreamIdleTimeoutFor(cfg Settings) time.Duration {
+	switch strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort)) {
+	case "max", "xhigh":
+		return providerMaxReasoningStreamIdleTimeout
+	default:
+		return providerStreamIdleTimeout
+	}
+}
 
 // Per-token SSE envelopes can occupy much more space than their decoded delta.
 func chatStreamWireLimit(maxTokens int) int {

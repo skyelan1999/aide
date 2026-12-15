@@ -100,7 +100,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 			history[0].Content += "\n" + guide
 		}
 	}
-	if task != nil && task.AutoReview {
+	if task != nil && task.AutoReview && !terminalBench {
 		history[0].Content += "\n辅助审批已启用：已获用户授权的常规操作直接调用 run_shell 或 write_file，由运行时独立审核。不要先用 ask_user 重复索取同一授权。ask_user 用于缺失的关键输入或新的影响。write_file 返回的是提案，运行结束后由审核器应用；不得为了落实提案再用 shell 重复写入同一文件。审批不代表执行成功，文件提案不代表已落盘。"
 	}
 	// 注入持久记忆
@@ -133,7 +133,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		history[0].Content += harnessInstruction(harness)
 	}
 	if terminalBench {
-		history[0].Content += "\n\n## Terminal-Bench 本轮绑定\n可用工具只连接当前 Harbor trial。文本修改使用 read_file 核对原文、write_file 提交完整内容，路径限定在 /app 或 /output，单文件至多 32 KiB。独立审核通过会立即应用并回读，禁止用 Shell 重定向替代。PNG/JPEG 使用 view_image 查阅，可按原图坐标裁剪，禁止输出编码图片。命令与测试使用 run_shell 单独审批。若桥接失效立即停止，不得回退到 AIDE 工作区。仅报告真实产物与检查，最终评分由 Harbor 验证器给出。"
+		history[0].Content += "\n\n## Terminal-Bench 本轮绑定\n本节是 Harbor 专用执行规则，覆盖通用 write_file 提案说明。所有工具只连接当前 Harbor trial。文本修改使用 write_file 提交完整内容；修改现有文件前先用 read_file 读取。只访问题目明确指定或工具授权的 /app、/output 子路径；输出目录以原题为准，不探测未声明的替代路径。文件单个至多 32 KiB。辅助通过模式下，独立审核就是本次写入审批：审核通过后 AIDE 立即按已读版本写入并回读，不需要第二次人工审批。新增文本文件也使用 write_file。禁止用 shell 重定向、脚本或其他写入方式绕过 write_file 的拒绝。若 read_file 报告安全文件接口或 openat2 不受当前 trial 内核支持，不要重复同一路径；可用 run_shell 做只读检查，若任务必须修改而 write_file 不可用，就停止并如实报告环境阻碍。执行题目提供的脚本或二进制前，必须先用 read_file 完整读取确切入口正文。入口或依赖超过 32 KiB 时，不要反复重读；对入口用少量连续的有界只读片段补齐全文，对直接依赖只检查本次参数会触达的导入初始化、输出、缓存、联网和文件操作代码段，并记录确切路径与行范围。审核证据缺失时，只补读拒绝理由中点名的文件或代码段，不重复目录清单和已确认输入。然后使用范围最窄的帮助、版本或测试参数；仍按独立审核结果执行。若审核拒绝，先按具体理由补足只读证据或修订完整内容，再经 write_file 复核；若要求人工确认、超出任务范围或仍不安全，就停止并如实报告阻碍。run_shell 用于检查、测试、构建和计算；其变更或网络访问仍须单独审核。保持 stdout/stderr 摘要在约 12 KiB 内，优先输出长度、计数和校验摘要，禁止无界打印长序列或二进制内容。CPU 密集型步骤按预计耗时设置 timeoutSec（最长 7200 秒）；超时后先只读检查是否留下部分产物，不原样重复同一命令或短时限，可优化、分批或有依据地延长时限。若本地 Harbor 执行服务返回 HTTP 5xx 且命令结果未知，不重放原命令；只有会话仍运行时，可通过同一桥做一次短小、无副作用的只读探针，成功后先核对部分产物再继续，失败就停止并报告。若桥接凭据、会话绑定或连接失效则立即停止；任何情况下都不得切回 AIDE 工作区。PNG/JPEG 使用 view_image 查阅，可按原图坐标裁剪，禁止输出编码图片。仅报告真实产物与检查，最终评分由 Harbor 验证器给出。"
 	}
 	var bd ContextBreakdown
 	bd.System.addText(history[0].Content)

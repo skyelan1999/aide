@@ -9014,8 +9014,8 @@ function renderExecutionPolicy() {
     file.hidden = true;
     let defaults = null, inputs = {}, busy = false;
     const fields = [
-        ['chatBudgetSec', '聊天执行预算', 30, 7200, '秒', '人工等待不计入'],
-        ['workflowBudgetSec', '工作流执行预算', 30, 7200, '秒', '人工等待不计入'],
+        ['chatBudgetSec', '聊天执行预算', 30, 28800, '秒', '人工等待不计入'],
+        ['workflowBudgetSec', '工作流执行预算', 30, 28800, '秒', '人工等待不计入'],
         ['toolMaxRounds', '工具调用最大轮次', 1, 10000, '轮', '一次模型处理及其后续工具调用计为 1 轮'],
         ['fileApplyFollowupBudgetSec', '落盘后自动续接时间', 0, 7200, '秒', '0 沿用原任务；或设 30–7200 秒，人工等待不计入'],
         ['fileApplyFollowupMaxRounds', '落盘后自动续接工具轮次', 0, 10000, '轮', '0 沿用原任务；或设 1–10000 轮'],

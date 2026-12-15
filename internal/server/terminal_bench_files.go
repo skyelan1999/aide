@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -17,7 +18,14 @@ import (
 type benchFileSnapshot struct {
 	Exists                        bool
 	Version, Hash, Content, Error string
+	FileSize                      int64
+	RangeKind                     string
+	NextOffset, NextByteOffset    int64
+	More                          bool
 }
+
+const maxBenchRangeBytes = 12 << 10
+const maxBenchInspectableFile = 256 << 20
 
 func benchPath(name string) (string, error) {
 	if !strings.HasPrefix(name, "/") {
@@ -36,24 +44,113 @@ func benchPath(name string) (string, error) {
 	}
 	return name, nil
 }
-func (a *App) benchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge, p, version, content string) (benchFileSnapshot, error) {
+func (a *App) benchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge, p, version, content string, ranges map[string]any) (benchFileSnapshot, error) {
 	req := map[string]any{"op": "read", "path": p}
 	if version != "" {
 		req["op"], req["version"], req["content"] = "write", version, content
+	} else {
+		for k, v := range ranges {
+			req[k] = v
+		}
 	}
 	var s benchFileSnapshot
 	if err := a.exchangeBench(ctx, t, b, req, 45, &s); err != nil {
 		return s, err
 	}
 	if s.Error != "" {
+		if strings.Contains(strings.ToLower(s.Error), "function not implemented") {
+			if version == "" {
+				return s, fmt.Errorf("Harbor 文件读取不可用：trial 内核未实现安全文件接口（openat2）；目标 %s 未修改。不要重复读取该路径，也不要用 shell/脚本绕过文件写入审核。可用 run_shell 进行只读检查；若任务必须编辑文件而 write_file 不可用，请停止并报告环境兼容问题", p)
+			}
+			return s, fmt.Errorf("Harbor 文件回读不可用：trial 内核未实现安全文件接口（openat2）；目标 %s 的写入状态未确认。先用 run_shell 只读核对目标状态；未确认前不要再次写入", p)
+		}
 		return s, fmt.Errorf("Harbor 文件操作未确认成功，请核对目标状态。%s", s.Error)
 	}
-	if s.Version == "" || len(s.Content) > 32<<10 || strings.ContainsRune(s.Content, 0) || (s.Exists && (s.Version == "missing" || s.Hash != approvalFingerprint(s.Content))) ||
+	maxContent := 32 << 10
+	wantRange := ""
+	if _, ok := ranges["offset"]; ok {
+		wantRange, maxContent = "lines", maxBenchRangeBytes
+	}
+	if _, ok := ranges["byteOffset"]; ok {
+		wantRange, maxContent = "bytes", maxBenchRangeBytes
+	}
+	if s.Version == "" || len(s.Content) > maxContent || strings.ContainsRune(s.Content, 0) || (s.Exists && (s.Version == "missing" || s.Hash != approvalFingerprint(s.Content))) ||
 		(!s.Exists && (s.Version != "missing" || s.Hash != "" || s.Content != "")) || (version != "" && (!s.Exists || s.Content != content)) {
 		return s, errors.New("Harbor 文件版本或回读内容不匹配，不能确认写入")
 	}
+	if wantRange != "" && s.Exists {
+		if s.RangeKind != wantRange || s.FileSize < 0 || s.FileSize > maxBenchInspectableFile {
+			return s, errors.New("Harbor 分段读取元数据不匹配")
+		}
+		if wantRange == "lines" && s.NextOffset < 0 || wantRange == "bytes" && (s.NextByteOffset < 0 || s.NextByteOffset > s.FileSize) {
+			return s, errors.New("Harbor 分段读取游标无效")
+		}
+	}
 	return s, nil
 }
+
+func terminalBenchReadRanges(op string, args map[string]any) (map[string]any, error) {
+	var ranges = map[string]any{}
+	for k, value := range args {
+		switch k {
+		case "path":
+		case "content":
+			if op != "write_file" {
+				return nil, errors.New("read_file 不接受 content")
+			}
+		case "offset", "limit", "byteOffset", "byteLimit":
+			if op != "read_file" {
+				return nil, errors.New("分段参数只支持 read_file")
+			}
+			ranges[k] = value
+		default:
+			return nil, errors.New("仅支持 path、读取分段参数和写入时的完整 content")
+		}
+	}
+	_, hasOffset := ranges["offset"]
+	_, hasLimit := ranges["limit"]
+	_, hasByteOffset := ranges["byteOffset"]
+	_, hasByteLimit := ranges["byteLimit"]
+	lineMode := hasOffset || hasLimit
+	byteMode := hasByteOffset || hasByteLimit
+	if lineMode && byteMode {
+		return nil, errors.New("请选择行范围或字节范围")
+	}
+	if lineMode {
+		offset, okOffset := benchInteger(ranges["offset"])
+		limit, okLimit := benchInteger(ranges["limit"])
+		if !okOffset || !okLimit || offset > maxBenchInspectableFile || limit < 1 || limit > 512 {
+			return nil, errors.New("offset 和 limit 必须成对提供，且范围有效")
+		}
+		ranges["offset"], ranges["limit"] = offset, limit
+	}
+	if byteMode {
+		offset, okOffset := benchInteger(ranges["byteOffset"])
+		limit, okLimit := benchInteger(ranges["byteLimit"])
+		if !okOffset || !okLimit || offset > maxBenchInspectableFile || limit < 1 || limit > maxBenchRangeBytes {
+			return nil, errors.New("byteOffset 和 byteLimit 必须成对提供，且范围有效")
+		}
+		ranges["byteOffset"], ranges["byteLimit"] = offset, limit
+	}
+	return ranges, nil
+}
+
+func benchInteger(value any) (int64, bool) {
+	switch n := value.(type) {
+	case int:
+		return int64(n), n >= 0
+	case int64:
+		return n, n >= 0
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n >= float64(math.MaxInt64) || math.Trunc(n) != n {
+			return 0, false
+		}
+		return int64(n), true
+	default:
+		return 0, false
+	}
+}
+
 func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args map[string]any) (string, error) {
 	if op == "view_image" {
 		return a.viewBenchImage(ctx, t, args)
@@ -61,10 +158,9 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if op != "read_file" && op != "write_file" {
 		return "", errors.New("Harbor 不支持此工具")
 	}
-	for k := range args {
-		if k != "path" && !(op == "write_file" && k == "content") {
-			return "", errors.New("仅支持 path 和写入时的完整 content")
-		}
+	ranges, err := terminalBenchReadRanges(op, args)
+	if err != nil {
+		return "", err
 	}
 	name, _ := args["path"].(string)
 	p, err := benchPath(name)
@@ -79,7 +175,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if op == "write_file" && (!ok || !utf8.ValidString(content) || len(content) > 32<<10 || strings.ContainsRune(content, 0)) {
 		return "", errors.New("请提供完整 UTF-8 文本，最大 32 KiB")
 	}
-	before, err := a.benchSnapshot(ctx, t, b, p, "", "")
+	before, err := a.benchSnapshot(ctx, t, b, p, "", "", ranges)
 	if err != nil {
 		return "", err
 	}
@@ -91,15 +187,61 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if t.benchVersions == nil {
 		t.benchVersions = map[string]string{}
 	}
+	if t.benchReadFull == nil {
+		t.benchReadFull = map[string]bool{}
+	}
 	if op == "read_file" {
+		partial := len(ranges) != 0 && before.Exists
+		if partial {
+			start := int64(0)
+			if v, ok := ranges["offset"].(int64); ok {
+				start = v
+			} else if v, ok := ranges["byteOffset"].(int64); ok {
+				start = v
+			}
+			if t.benchRangeRestart != nil && t.benchRangeRestart[p] && start != 0 {
+				a.mu.Unlock()
+				return "", errors.New("文件在分段读取期间发生变化；请从 offset=0 或 byteOffset=0 重新读取")
+			}
+			if previous, seen := t.benchVersions[p]; seen && strings.HasPrefix(previous, "range:") && previous != before.Version {
+				if t.benchRangeRestart == nil {
+					t.benchRangeRestart = map[string]bool{}
+				}
+				t.benchRangeRestart[p] = true
+				t.benchReadFull[p] = false
+				delete(t.benchVersions, p)
+				a.mu.Unlock()
+				return "", errors.New("文件在分段读取期间发生变化；请从 offset=0 或 byteOffset=0 重新读取")
+			}
+			if start == 0 && t.benchRangeRestart != nil {
+				delete(t.benchRangeRestart, p)
+			}
+		} else if t.benchRangeRestart != nil {
+			delete(t.benchRangeRestart, p)
+		}
 		t.benchVersions[p] = before.Version
+		t.benchReadFull[p] = !partial
 		a.mu.Unlock()
 		if !before.Exists {
 			return "Harbor file missing: " + p + " (write_file can propose creation)", nil
 		}
+		if partial {
+			meta := fmt.Sprintf("range=%s size=%d", before.RangeKind, before.FileSize)
+			if before.RangeKind == "lines" {
+				meta += fmt.Sprintf(" nextOffset=%d", before.NextOffset)
+			} else {
+				meta += fmt.Sprintf(" nextByteOffset=%d", before.NextByteOffset)
+			}
+			meta += fmt.Sprintf(" more=%t", before.More)
+			return "Harbor file " + p + " SHA256 " + before.Hash + " " + meta + "\n" + before.Content, nil
+		}
 		return "Harbor file " + p + " SHA256 " + before.Hash + "\n" + before.Content, nil
 	}
 	last, seen := t.benchVersions[p]
+	if before.Exists && !t.benchReadFull[p] {
+		a.mu.Unlock()
+		return "", errors.New("现有文件仅做过分段读取；先 read_file 完整读取后再提交 write_file")
+	}
 	if (!seen && before.Exists) || (seen && last != before.Version) {
 		a.mu.Unlock()
 		return "", errors.New("文件未读或版本已变化。先 read_file 重新核对再提交完整内容")
@@ -151,14 +293,18 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		return "", errors.New("审核记录保存失败，文件未写入")
 	}
 	if !approved {
-		return "", errors.New("独立审核未通过，文件未写入。请补充缺失证据或报告阻碍，不要改用命令覆盖。" + reason)
+		return "", errors.New("独立审核未通过，文件未写入。请先理解审核理由；只有补足新的只读证据或实质修订完整内容后，才可再次用 read_file/write_file 复核。不得用 run_shell、脚本、重定向或其他写入方式绕过拒绝。若审核要求人工确认或指出操作超出范围，请停止并报告阻碍。审核理由：" + reason)
 	}
-	after, err := a.benchSnapshot(ctx, t, b, p, before.Version, content)
+	after, err := a.benchSnapshot(ctx, t, b, p, before.Version, content, nil)
 	if err != nil {
 		return "", err
 	}
 	a.mu.Lock()
 	t.benchVersions[p] = after.Version
+	if t.benchReadFull == nil {
+		t.benchReadFull = map[string]bool{}
+	}
+	t.benchReadFull[p] = true
 	a.mu.Unlock()
 	return "Harbor file verified " + p + " SHA256 " + after.Hash, nil
 }
@@ -227,6 +373,39 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 // Rewording the reason for a refused action does not add file evidence.
 // A new successful inspection or changed proposal may be reviewed afresh.
 func benchRetryWithoutEvidence(t *Task, op string, args map[string]any) bool {
+	if t == nil || !t.TerminalBenchBridgeRequired {
+		return false
+	}
+	if op == "read_file" {
+		if len(t.ToolUses) == 0 {
+			return false
+		}
+		u := t.ToolUses[len(t.ToolUses)-1]
+		if u.Tool != "read_file" || !(strings.HasPrefix(u.Result, "Harbor 文件读取不可用") || strings.HasPrefix(u.Result, "Harbor 文件操作未确认成功")) {
+			return false
+		}
+		var old struct{ Path string }
+		if json.Unmarshal([]byte(u.Args), &old) != nil {
+			return false
+		}
+		name, _ := args["path"].(string)
+		current, currentErr := benchPath(name)
+		previous, previousErr := benchPath(old.Path)
+		return currentErr == nil && previousErr == nil && current == previous
+	}
+	if op == "write_file" && len(t.ToolUses) > 0 {
+		u := t.ToolUses[len(t.ToolUses)-1]
+		if u.Tool == "write_file" && strings.HasPrefix(u.Result, "Harbor 文件读取不可用") {
+			var old struct{ Path string }
+			if json.Unmarshal([]byte(u.Args), &old) != nil {
+				return false
+			}
+			name, _ := args["path"].(string)
+			current, currentErr := benchPath(name)
+			previous, previousErr := benchPath(old.Path)
+			return currentErr == nil && previousErr == nil && current == previous
+		}
+	}
 	if t == nil || !t.TerminalBenchBridgeRequired || (op != "run_shell" && op != "write_file") {
 		return false
 	}
