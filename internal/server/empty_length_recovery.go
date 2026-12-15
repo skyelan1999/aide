@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	outputLimitRetrying     = "retrying"
-	outputLimitPaused       = "paused"
-	outputLimitResuming     = "resuming"
-	outputLimitRetryNote    = "模型达到输出上限但未返回正文或工具调用，正在从已保存进度自动续接…"
-	outputLimitPauseMessage = "模型达到输出上限但未返回正文或可执行的工具调用。任务尚未完成，已保存进度，可从检查点继续。"
-	outputLimitNudge        = "【运行时续接】上一轮达到输出上限，没有得到正文或新的工具调用。沿原任务和上方已经保存的工具结果继续，不要从头开始。优先只发出完成任务所需的下一项工具调用；仍有工作就继续调用工具，不要把计划或已有提案写成已交付。不要重复已执行的操作。若文件已变化才重新读取；没有获批的写入提案仍需按原规则审批。"
-	qwenOutputLimitNudge    = "【运行时续接】上一轮达到输出上限，没有得到正文或新的工具调用。本次恢复只输出一段简短正文，概括当前进度和下一步；不要调用工具，不要输出工具调用标记，不要把计划或已有提案写成已交付。后续普通轮次会恢复原推理配置和工具能力，再继续未完成的工作。"
+	volcengineDeepSeekFlashModel = "deepseek-v4-1-flash-261017"
+	outputLimitRetrying          = "retrying"
+	outputLimitPaused            = "paused"
+	outputLimitResuming          = "resuming"
+	outputLimitRetryNote         = "模型达到输出上限但未返回正文或工具调用，正在从已保存进度自动续接…"
+	outputLimitPauseMessage      = "模型达到输出上限但未返回正文或可执行的工具调用。任务尚未完成，已保存进度，可从检查点继续。"
+	outputLimitNudge             = "【运行时续接】上一轮达到输出上限，没有得到正文或新的工具调用。沿原任务和上方已经保存的工具结果继续，不要从头开始。优先只发出完成任务所需的下一项工具调用；仍有工作就继续调用工具，不要把计划或已有提案写成已交付。不要重复已执行的操作。若文件已变化才重新读取；没有获批的写入提案仍需按原规则审批。"
+	qwenOutputLimitNudge         = "【运行时续接】上一轮达到输出上限，没有得到正文或新的工具调用。本次恢复只输出一段简短正文，概括当前进度和下一步；不要调用工具，不要输出工具调用标记，不要把计划或已有提案写成已交付。后续普通轮次会恢复原推理配置和工具能力，再继续未完成的工作。"
 )
 
 type outputLimitReadEvidence struct {
@@ -40,6 +41,12 @@ func supportsExpandedOutputRecovery(cfg Settings) bool {
 	if cfg.Model == "deepseek-flash" && cfg.ReasoningEffort == "high" {
 		return true
 	}
+	// Ark exposes this dated DeepSeek Flash ID separately from the official
+	// DeepSeek and Bailian aliases. Its high-thinking output shares max_tokens.
+	if strings.EqualFold(strings.TrimSpace(cfg.Model), volcengineDeepSeekFlashModel) &&
+		cfg.ReasoningEffort == "high" && isVolcengineArkEndpoint(cfg.BaseURL) {
+		return true
+	}
 	// 百炼/Token Plan 的 qwen4-max 默认输出上限是 32768（思考与正文共享），
 	// Aide 的 8192 会让一次工具调用或总结就吃满预算；恢复时同样放大到默认上限。
 	if qwenExpandedOutputModel(cfg) {
@@ -52,6 +59,14 @@ func supportsExpandedOutputRecovery(cfg Settings) bool {
 	u, err := url.Parse(cfg.BaseURL)
 	return err == nil && u.Scheme == "https" && u.User == nil &&
 		strings.EqualFold(u.Hostname(), "token-plan.cn-beijing.maas.aliyuncs.com")
+}
+
+func isVolcengineArkEndpoint(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && u.Scheme == "https" && u.User == nil &&
+		strings.EqualFold(u.Hostname(), "ark.cn-beijing.volces.com") &&
+		(u.Port() == "" || u.Port() == "443") && u.RawQuery == "" && u.Fragment == "" &&
+		strings.TrimRight(u.EscapedPath(), "/") == "/api/v3"
 }
 
 func qwenExpandedOutputModel(cfg Settings) bool {
