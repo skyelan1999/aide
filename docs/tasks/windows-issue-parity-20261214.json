@@ -2,13 +2,16 @@
   "id": "windows-issue-parity-20261214",
   "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue；补充跟踪 Windows Buildx bootstrap 导出性能 Issue #1117。",
   "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
-  "content_fingerprint": "sha256:7c41e1515798f51b1ca969103f0ed23ee889b6364328d1874c2a74d10589e27e",
+  "content_fingerprint": "sha256:785ab0b613860a619ac277ed055b02ff7b34ed5f14e1f7c2a736ffbf9a2598f4",
   "fingerprinted_files": [
     "Dockerfile",
     "docs/architecture/windows-desktop.md",
     "native/windows-launcher/computer_bridge.hpp",
     "native/windows-launcher/computer_bridge_test.cpp",
-    "scripts/windows_stop_recovery.cpp"
+    "scripts/windows_stop_recovery.cpp",
+    ".github/workflows/windows-desktop-check.yml",
+    "scripts/test_windows_desktop_capture.py",
+    "scripts/windows_desktop_capture_smoke.cpp"
   ],
   "initial_status": "?? .aide-update-agent.lock/",
   "acceptance": [
@@ -27,10 +30,11 @@
   "stages": {
     "requirements": {
       "status": "complete",
-      "summary": "确认当前宿主是 Windows，刷新 skyelan1999/aide 的 7 个 open Issues，并对照其完整验收条件和已有评论；没有以源码存在代替真实桌面验收。 本轮重新确认账号 skyelan1999 的 open Issue 队列仍是七项，无新报告。",
+      "summary": "确认当前宿主是 Windows，刷新 skyelan1999/aide 的 7 个 open Issues，并对照其完整验收条件和已有评论；没有以源码存在代替真实桌面验收。 本轮重新确认账号 skyelan1999 的 open Issue 队列仍是七项，无新报告。 2026-12-15 continuation refresh confirmed authenticated login skyelan1999 and the same seven open Aide issues; no newer authored issue.",
       "evidence": [
         "GitHub Issues #1079 #1044 #932 #925 #924 #922 #918 已刷新；全部仍 open。",
-        "2026-12-14：GitHub 操作账号仍为 skyelan1999；按创建时间从新到旧刷新其 Aide open Issues，仍为 #1079、#1044、#932、#925、#924、#922、#918，没有新报告。#1044 已新增 10/10 Docker browser suite 证据，Windows WebView2 + SSH/X11 实机流程仍未验收。"
+        "2026-12-14：GitHub 操作账号仍为 skyelan1999；按创建时间从新到旧刷新其 Aide open Issues，仍为 #1079、#1044、#932、#925、#924、#922、#918，没有新报告。#1044 已新增 10/10 Docker browser suite 证据，Windows WebView2 + SSH/X11 实机流程仍未验收。",
+        "2026-12-15 continuation: GitHub connector returned authenticated login skyelan1999; author-filtered open queue is #1079, #1044, #932, #925, #924, #922, #918, newest first; gh CLI is unavailable."
       ]
     },
     "design": {
@@ -42,7 +46,7 @@
     },
     "implementation": {
       "status": "complete",
-      "summary": "Windows snapshot 以 4 秒有界只读 UIA 名称填充 textLocations，不读取字段值；夹具加入可访问控件、重复快照计时及拖拽按下后的失败注入。stop-recovery Docker double 现提供生产要求的 NCPU 字段。Dockerfile 已拆分 native-launcher-build 与 scratch 导出目标，使 bootstrap 只需传输启动器。",
+      "summary": "Windows snapshot 以 4 秒有界只读 UIA 名称填充 textLocations，不读取字段值；夹具加入可访问控件、重复快照计时及拖拽按下后的失败注入。stop-recovery Docker double 现提供生产要求的 NCPU 字段。Dockerfile 已拆分 native-launcher-build 与 scratch 导出目标，使 bootstrap 只需传输启动器。 2026-12-15 added an isolated native Win32 capture smoke fixture and wired it into Windows Desktop CI; production capture code is unchanged.",
       "evidence": [
         "native/windows-launcher/computer_bridge.hpp",
         "native/windows-launcher/computer_bridge_test.cpp",
@@ -52,7 +56,7 @@
     },
     "verification": {
       "status": "in_progress",
-      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。本轮使用已授权仓库根目录完整重跑 build.bat，exit 0，Aide 服务健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。 追加 Terminal 1.8.14 Docker 浏览器图形 viewer 10/10 通过和版本/市场溯源；真实 Windows WebView2 + SSH/X11 操作仍 NOT_RUN，#1044 保持 open。 最新 main 959dfad2 的 build.bat 首次因两个同项目 created 容器而拒绝启动；核验归属后仅删除这两个未启动重复容器，再次 build.bat exit 0，source 镜像和 Aide 服务健康。 最新 main 上补跑 Windows policy/UIA/SAPI 与 desktop-capture/workbench 合同回归，均 exit 0；合成测试不替代真实前台应用、截图、草稿和麦克风验收。 2026-12-15 added Ark deepseek-v4-1-flash-261017 recovery budget support and offline regression coverage; one authorized real read-only task succeeded without naturally reproducing empty finish_reason=length, so #1079 remains open. GitHub account skyelan1999 still has the same seven open issues. No saved provider settings were changed.",
+      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。本轮使用已授权仓库根目录完整重跑 build.bat，exit 0，Aide 服务健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。 追加 Terminal 1.8.14 Docker 浏览器图形 viewer 10/10 通过和版本/市场溯源；真实 Windows WebView2 + SSH/X11 操作仍 NOT_RUN，#1044 保持 open。 最新 main 959dfad2 的 build.bat 首次因两个同项目 created 容器而拒绝启动；核验归属后仅删除这两个未启动重复容器，再次 build.bat exit 0，source 镜像和 Aide 服务健康。 最新 main 上补跑 Windows policy/UIA/SAPI 与 desktop-capture/workbench 合同回归，均 exit 0；合成测试不替代真实前台应用、截图、草稿和麦克风验收。 2026-12-15 added Ark deepseek-v4-1-flash-261017 recovery budget support and offline regression coverage; one authorized real read-only task succeeded without naturally reproducing empty finish_reason=length, so #1079 remains open. GitHub account skyelan1999 still has the same seven open issues. No saved provider settings were changed. 2026-12-15 local Win32 fixture captured and decoded a 520x360 PNG from its own foreground test window (7,985 bytes, center pixel checked, 488 ms); an alternate foreground HWND caused stale capture rejection. Docker Node QA reran desktop-capture and workbench contracts; WebView active-draft and microphone device acceptance remain NOT_RUN.",
       "evidence": [
         "python -X utf8 scripts/ci/windows_computer_bridge.py：本机 Aide 服务运行时因其已占用固定 bridge 端口 17778 而中止；使用 launcher 停止本任务的本地服务后重跑 PASS，锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN，随后已重启 Aide 并确认健康。",
         "python -X utf8 scripts/test_windows_desktop.py：3/3 PASS。",
@@ -85,14 +89,22 @@
         "2026-12-15 GitHub queue refresh: GitHub connector authenticated login skyelan1999; the Aide repository has seven open issues (#1079, #1044, #932, #925, #924, #922, #918), with no new open report. gh CLI is unavailable in this Windows session, so identity was confirmed through the connected GitHub account tool.",
         "2026-12-15 #1079 Volcengine model follow-up: the authorized Ark model catalog request returned HTTP 200 and included deepseek-v4-1-flash-261017. Added exact model/HTTPS endpoint matching for default high-reasoning empty-length recovery; 8192 expands to at most 32768 within the remaining context. Custom profiles, explicit budgets, low reasoning, other hosts, paths, and model IDs keep their previous budget.",
         "Docker Go 1.26 offline verification on the changed source: gofmt -d produced no output; go test -count=1 ./internal/server -run \"TestVolcengineFlashRecoveryOutputBudget|TestFlashHighEmptyLengthRetriesWithLargerBudget|TestBailianFlashRecoveryOutputBudget|TestVolcengineFlashLiveEmptyLengthRecovery\" passed (0.547 s; live probe skipped without opt-in env); go vet ./internal/server exit 0; go build ./internal/... exit 0.",
-        "2026-12-15 one authorized real Aide task through Ark deepseek-v4-1-flash-261017, high reasoning, isolated temporary workspace and read-only list_files/read_file tools: the request completed a file-inspection task and returned usable output, but did not naturally produce an empty finish_reason=length, so no recovery request was observed. Live probe exit 1 explicitly reports not reproduced. The key was supplied through hidden input to a temporary process environment only; no Aide provider setting was saved or modified, and no second inference was sent. Issue #1079 remains open pending a real reproduction of the reported condition."
+        "2026-12-15 one authorized real Aide task through Ark deepseek-v4-1-flash-261017, high reasoning, isolated temporary workspace and read-only list_files/read_file tools: the request completed a file-inspection task and returned usable output, but did not naturally produce an empty finish_reason=length, so no recovery request was observed. Live probe exit 1 explicitly reports not reproduced. The key was supplied through hidden input to a temporary process environment only; no Aide provider setting was saved or modified, and no second inference was sent. Issue #1079 remains open pending a real reproduction of the reported condition.",
+        "Windows 11 host, Default input desktop: python -X utf8 scripts/test_windows_desktop_capture.py, exit 0; MSVC compiled and ran the native DesktopCapture::capture path against an isolated foreground Win32 window. Output: PNG/header/IHDR dimensions/app/window/time metadata and known blue fixture pixel PASS; 520x360, 7,985 bytes, 488 ms; after switching to a second HWND in the same child process, stale foreground capture was rejected before pixel access. The fixture restores the prior foreground window and writes no image or user data.",
+        "Docker node:24-bookworm-slim, --network none, --read-only source mount: node scripts/desktop-capture.test.cjs PASS (draft PNG/context, one-use ticket, lock/navigation rejection, upload scope).",
+        "Docker node:24-bookworm-slim, --network none, --read-only source mount: node scripts/plugin-workbench.test.cjs PASS 36/36, including Windows native SAPI lifecycle contracts; no microphone was activated.",
+        "python -X utf8 scripts/test_windows_computer_uia.py exit 0: isolated UIA fixture found editable text and button metadata and excluded password values.",
+        "python -X utf8 scripts/test_windows_speech_bridge.py exit 0: SAPI language/token attributes, worker lifecycle and invalid session rejection passed; microphone remained inactive.",
+        "python -X utf8 scripts/ci/windows_computer_bridge.py --compile-only exit 0: isolated Windows computer bridge integration fixture compiled.",
+        "python -X utf8 scripts/check_docs.py exit 0: 616 Markdown files, 3394 local links, JPEG signatures and FR-01..100 passed; git diff --check exit 0."
       ]
     },
     "documentation": {
       "status": "complete",
-      "summary": "补充 Windows/macOS 能力矩阵，详细记录 UIA 文字位置和 Safari/后台操作的 Windows 边界。",
+      "summary": "补充 Windows/macOS 能力矩阵，详细记录 UIA 文字位置和 Safari/后台操作的 Windows 边界。 新增 Windows 原生截图 smoke 测试范围与限制说明；文档检查通过。",
       "evidence": [
-        "docs/architecture/windows-desktop.md"
+        "docs/architecture/windows-desktop.md",
+        "docs/architecture/windows-desktop.md; python -X utf8 scripts/check_docs.py exit 0 (616 Markdown files, 3394 local links)."
       ]
     },
     "cleanup": {
