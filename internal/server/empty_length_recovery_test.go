@@ -528,3 +528,38 @@ func TestBailianFlashRecoveryOutputBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestVolcengineFlashRecoveryOutputBudget(t *testing.T) {
+	const endpoint = "https://ark.cn-beijing.volces.com/api/v3"
+	input := []Message{{Role: "user", Content: "fixture"}, {Role: "user", Content: outputLimitNudge}}
+	for _, tc := range []struct {
+		name, base, model, effort, profile string
+		budget, remaining, want            int
+	}{
+		{"default high", endpoint, volcengineDeepSeekFlashModel, "high", "default", 8192, 40000, 32768},
+		{"context cap", endpoint, volcengineDeepSeekFlashModel, "high", "default", 8192, 9000, 9000},
+		{"no room to expand", endpoint, volcengineDeepSeekFlashModel, "high", "default", 8192, 8192, 8192},
+		{"custom profile", endpoint, volcengineDeepSeekFlashModel, "high", "custom", 8192, 40000, 8192},
+		{"explicit budget", endpoint, volcengineDeepSeekFlashModel, "high", "default", 16384, 40000, 16384},
+		{"low reasoning", endpoint, volcengineDeepSeekFlashModel, "low", "default", 8192, 40000, 8192},
+		{"wrong endpoint", "https://api.deepseek.com/v1", volcengineDeepSeekFlashModel, "high", "default", 8192, 40000, 8192},
+		{"wrong path", "https://ark.cn-beijing.volces.com/api/v2", volcengineDeepSeekFlashModel, "high", "default", 8192, 40000, 8192},
+		{"wrong model", endpoint, "deepseek-v4-1-flash-economy-261017", "high", "default", 8192, 40000, 8192},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Settings{BaseURL: tc.base, Model: tc.model, ReasoningEffort: tc.effort}
+			window := estimateProviderRequestPromptTokens(cfg, input, nil) + tc.remaining
+			got := recoveryMaxTokens(cfg, tc.profile, tc.budget, window, input, nil)
+			if got != tc.want {
+				t.Fatalf("recovery max_tokens=%d, want %d", got, tc.want)
+			}
+			if tc.name == "default high" {
+				body := buildChatBody(cfg, input, ProfileParams{MaxTokens: got}, nil, true)
+				thinking, ok := body["thinking"].(map[string]string)
+				if body["max_tokens"] != 32768 || body["reasoning_effort"] != "high" || !ok || thinking["type"] != "enabled" {
+					t.Fatalf("Ark request body lost high-thinking recovery settings: %#v", body)
+				}
+			}
+		})
+	}
+}
