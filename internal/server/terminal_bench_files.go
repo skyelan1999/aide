@@ -84,6 +84,10 @@ func benchSkillPath(name, root string) bool {
 }
 
 func (a *App) benchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge, p, version, content string, ranges map[string]any) (benchFileSnapshot, error) {
+	return a.benchSnapshotForReview(ctx, t, b, p, version, content, ranges, false)
+}
+
+func (a *App) benchSnapshotForReview(ctx context.Context, t *Task, b terminalBenchBridge, p, version, content string, ranges map[string]any, reviewRead bool) (benchFileSnapshot, error) {
 	req := map[string]any{"op": "read", "path": p}
 	if version != "" {
 		req["op"], req["version"], req["content"] = "write", version, content
@@ -93,7 +97,7 @@ func (a *App) benchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge,
 		}
 	}
 	var s benchFileSnapshot
-	if err := a.exchangeBench(ctx, t, b, req, 45, &s); err != nil {
+	if err := a.exchangeBenchRequest(ctx, t, b, req, 45, &s, reviewRead); err != nil {
 		return s, err
 	}
 	if s.Error != "" {
@@ -126,6 +130,59 @@ func (a *App) benchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge,
 		}
 	}
 	return s, nil
+}
+
+// Re-read only a previously inspected file through the authenticated,
+// symlink-safe trial bridge. Require identical content and, for ranges, the
+// same whole-file version before reusing a historical snapshot for review.
+func (a *App) revalidateTerminalBenchEvidence(ctx context.Context, t *Task, b terminalBenchBridge, use ToolUse) bool {
+	if ctx.Err() != nil || (use.Tool != "read_file" && use.Tool != "write_file") {
+		return false
+	}
+	var args map[string]any
+	if json.Unmarshal([]byte(use.Args), &args) != nil {
+		return false
+	}
+	name, _ := args["path"].(string)
+	p, err := benchPath(name)
+	if err != nil {
+		return false
+	}
+	ranges := map[string]any{}
+	if use.Tool == "read_file" {
+		ranges, err = terminalBenchReadRanges("read_file", args)
+		if err != nil {
+			return false
+		}
+		// Oversized full reads automatically start at the first byte range.
+		if len(ranges) == 0 && strings.HasPrefix(use.Result, "Harbor file "+p+" rangeSHA256=") {
+			ranges = map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}
+		}
+	}
+	s, err := a.benchSnapshotForReview(ctx, t, b, p, "", "", ranges, true)
+	return err == nil && terminalBenchReviewSnapshotMatches(use, p, s)
+}
+
+func terminalBenchReviewSnapshotMatches(use ToolUse, p string, s benchFileSnapshot) bool {
+	if !s.Exists {
+		return false
+	}
+	if use.Tool == "write_file" {
+		var args struct {
+			Content string `json:"content"`
+		}
+		return json.Unmarshal([]byte(use.Args), &args) == nil &&
+			use.Result == "Harbor file verified "+p+" SHA256 "+s.Hash && s.Content == args.Content
+	}
+	header, content, ok := strings.Cut(use.Result, "\n")
+	if !ok || content != s.Content {
+		return false
+	}
+	if s.RangeKind == "" {
+		return header == "Harbor file "+p+" SHA256 "+s.Hash
+	}
+	return strings.HasPrefix(header, "Harbor file "+p+" rangeSHA256="+s.Hash+" ") &&
+		strings.Contains(header, "snapshotID="+approvalFingerprint(s.Version)+" ")
 }
 
 func terminalBenchReadRanges(op string, args map[string]any) (map[string]any, error) {
