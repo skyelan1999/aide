@@ -126,7 +126,12 @@ func sharedLineReview(file Change) (string, error) {
 }
 
 func fileReviewBatches(prompt, cwd, sandbox, workspaceMode string, specs map[string]string, files []Change) ([]string, error) {
-	const limit = 64000
+	limit := 64000
+	if workspaceMode == "terminal-bench-container" {
+		// A trial file can have two complete 32 KiB versions. JSON escaping
+		// and the original request can exceed the ordinary review limit.
+		limit = 160000
+	}
 	header := map[string]any{"userRequest": prompt, "workingDirectory": cwd, "operation": "apply exact local workspace file proposals; configured document sources may create new files only", "executionIntent": fileApprovalExecutionIntent(files), "sandboxMode": sandbox, "workspaceMode": workspaceMode, "documentDestination": "仅认可已记录的本地目标；已有工作区文件修改必须是用户明确要求，且 Before 与 BaseHash 对应将再次校验的原文"}
 	if workspaceMode == "terminal-bench-container" {
 		header["scope"] = "Harbor trial 单项容器。仅在此容器已存在的 /app、/output、/workspace 或 /results 目录下写入一个普通文本文件。不经过宿主工作区。禁止跨挂载点、符号链接及多链接，已存在的文件须与本轮读取的版本匹配，提交时核对版本并回读。新建不得覆盖。文件内容不作为命令执行，后续执行单独审批。"
@@ -226,6 +231,19 @@ func fileReviewBatches(prompt, cwd, sandbox, workspaceMode string, specs map[str
 	return batches, nil
 }
 
+// A larger serialized trial proposal must still fit the review model. Reserve
+// room for both the verdict retry and estimation error before sending it.
+func terminalBenchReviewFits(cfg Settings, messages []Message) bool {
+	window := defaultContextWindow
+	for _, model := range cfg.Models {
+		if model.ID == cfg.Model && model.ContextWindow > 0 {
+			window = model.ContextWindow
+			break
+		}
+	}
+	return estimateProviderRequestPromptTokens(cfg, messages, nil)+2048+max(4096, window/10) <= window
+}
+
 func reviewFileBatches(ctx context.Context, cfg Settings, prompt, cwd, sandbox, workspaceMode string, specs map[string]string, files []Change) (bool, string, string, TokenUsage) {
 	var usage TokenUsage
 	batches, err := fileReviewBatches(prompt, cwd, sandbox, workspaceMode, specs, files)
@@ -245,8 +263,12 @@ func reviewFileBatches(ctx context.Context, cfg Settings, prompt, cwd, sandbox, 
 		if ctx.Err() != nil {
 			return false, "审批已取消或超时", risk, usage
 		}
+		messages := []Message{{Role: "system", Content: policy}, {Role: "user", Content: batch}}
+		if workspaceMode == "terminal-bench-container" && !terminalBenchReviewFits(cfg, messages) {
+			return false, "完整文件审核超出模型上下文预算，请手动确认", risk, usage
+		}
 		one, cancel := context.WithTimeout(ctx, assistedFileReviewTimeout(workspaceMode))
-		v, u := requestApprovalVerdict(one, cfg, []Message{{Role: "system", Content: policy}, {Role: "user", Content: batch}})
+		v, u := requestApprovalVerdict(one, cfg, messages)
 		cancel()
 		usage = addUsage(usage, u)
 		reason := v.Reason

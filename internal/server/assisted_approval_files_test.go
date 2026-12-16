@@ -521,6 +521,45 @@ func TestFileReviewBatchesSharedLinesPreserveBothVersions(t *testing.T) {
 	}
 }
 
+func TestTerminalBenchFileReviewBudget(t *testing.T) {
+	prompt := strings.Repeat("Authorized task instructions.\n", 400)
+	before := strings.Repeat("old = \"a\"\n", 2700)
+	after := strings.Repeat("new = \"b\"\n", 2700)
+	change := Change{Path: "/app/submission/example.py", Before: before, Content: after, BaseHash: hash([]byte(before)), NoSymlinks: true}
+	if _, err := fileReviewBatches(prompt, "/app", "workspace-write", "local", nil, []Change{change}); err == nil {
+		t.Fatal("ordinary review unexpectedly fit within its budget")
+	}
+	batches, err := fileReviewBatches(prompt, "/app", "workspace-write", "terminal-bench-container", nil, []Change{change})
+	if err != nil || len(batches) != 1 || len(batches[0]) <= 64000 || len(batches[0]) > 160000 {
+		t.Fatalf("bounded trial review failed: %v", err)
+	}
+	var input struct {
+		UserRequest string
+		Files       []Change
+	}
+	if err := json.Unmarshal([]byte(batches[0]), &input); err != nil || input.UserRequest != prompt || len(input.Files) != 1 || input.Files[0] != change {
+		t.Fatal("review lost the original request or full file versions", err)
+	}
+	tooLarge := Change{Path: "/app/submission/large.py", Content: strings.Repeat("\\\"", 90000)}
+	if _, err := fileReviewBatches(prompt, "/app", "workspace-write", "terminal-bench-container", nil, []Change{tooLarge}); err == nil {
+		t.Fatal("unbounded trial proposal was accepted")
+	}
+}
+
+func TestTerminalBenchFileReviewRejectsInsufficientModelContext(t *testing.T) {
+	var requests atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+	}))
+	defer model.Close()
+	cfg := Settings{BaseURL: model.URL, Model: "small", Models: []ModelRef{{ID: "small", ContextWindow: 8192}}}
+	files := []Change{{Path: "/app/submission/example.py", Content: strings.Repeat("value = 1\n", 2000)}}
+	approved, reason, _, _ := reviewFileBatches(context.Background(), cfg, "Create the requested file", "/app", "workspace-write", "terminal-bench-container", nil, files)
+	if approved || requests.Load() != 0 || !strings.Contains(reason, "上下文预算") {
+		t.Fatalf("insufficient context was not held for manual review: %q", reason)
+	}
+}
+
 func TestAssistedAutoFilesApproveContinuationWithStaleFlag(t *testing.T) {
 	a := testApp(t)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
