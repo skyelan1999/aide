@@ -657,6 +657,9 @@ func TestTerminalBenchViewImageUsesTrialBridge(t *testing.T) {
 
 func TestBenchLocalExecutableReviewStaysNarrow(t *testing.T) {
 	for _, want := range []string{
+		"容器内预装的常规编译器、解释器和测试工具",
+		"核对实际解析路径、工具来源、参数、启动配置和读写范围",
+		"无法核实则返回 manual",
 		"不可读的预编译二进制",
 		"原始题面明确要求对这个确切题目二进制做黑盒测试",
 		"静态元数据检查（如 stat/readelf）",
