@@ -104,6 +104,25 @@ func (a *App) callWorkbenchNative(w http.ResponseWriter, r *http.Request, req wo
 				fail(w, 403, e)
 				return
 			}
+			if raw, hasSource := req.Arguments["source"]; hasSource {
+				source, ok := raw.(string)
+				a.mu.Lock()
+				src, found := a.findSource(strings.TrimPrefix(source, "source:"))
+				permitted := ok && strings.HasPrefix(source, "source:") && found && src.Type == "pp365" &&
+					src.Config.PPFile == p && src.Enabled && src.RW && sourceAIVisible(src, a.wsID()) && id == "professional-project"
+				a.mu.Unlock()
+				if !permitted {
+					fail(w, 403, errors.New("pp365 未授权此文件的编辑"))
+					return
+				}
+				next, err := a.writePP365(r.Context(), src, p, version, []byte(content))
+				if err != nil {
+					fail(w, 409, err)
+					return
+				}
+				jsonOut(w, 200, map[string]string{"hash": next})
+				return
+			}
 			body, _ := json.Marshal(map[string]any{"path": p, "content": content, "hash": version, "workspaceId": wsid})
 			next := r.Clone(r.Context())
 			next.Body = io.NopCloser(bytes.NewReader(body))

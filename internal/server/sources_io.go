@@ -15,6 +15,8 @@ import (
 
 func (a *App) listSourceDir(src Source, p string) ([]map[string]any, error) {
 	switch src.Type {
+	case "pp365":
+		return pp365Files(src, p)
 	case "local", "skill":
 		root, err := a.localSourceRoot(src)
 		if err != nil {
@@ -38,6 +40,12 @@ func (a *App) listSourceDir(src Source, p string) ([]map[string]any, error) {
 
 func (a *App) readSourceText(src Source, p string) ([]byte, error) {
 	switch src.Type {
+	case "pp365":
+		data, _, err := a.readPP365(context.Background(), src, p, maxExternalTextFile)
+		if err != nil {
+			return nil, err
+		}
+		return validateTextFileContent(p, data)
 	case "local", "skill":
 		root, err := a.localSourceRoot(src)
 		if err != nil {
@@ -81,6 +89,12 @@ func (a *App) readSourceText(src Source, p string) ([]byte, error) {
 // readSourceRaw 返回来源文件的原始字节（不做文本校验），供 /api/file/raw 查看器使用。
 func (a *App) readSourceRaw(src Source, p string) ([]byte, error) {
 	switch src.Type {
+	case "pp365":
+		data, _, err := a.readPP365(context.Background(), src, p, maxExternalTextFile)
+		if err != nil {
+			return nil, err
+		}
+		return data, nil
 	case "local", "skill":
 		root, err := a.localSourceRoot(src)
 		if err != nil {

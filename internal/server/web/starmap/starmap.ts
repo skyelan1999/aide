@@ -205,6 +205,10 @@ function progressiveSummary(g: any){
  const sources=(g.sources||[]).filter((s: any)=>s.state!=='unavailable'&&s.coverage?.progressive&&(s.coverage.pending>0&&!s.coverage.discoveryBlocked||s.coverage.materialPending>0));
  return sources.length?uiTextStarmap('分批扫描中 · 已载入 ')+g.nodes.length+uiTextStarmap(' 个节点 · 待扫 ')+sources.reduce((sum: any,s: any)=>sum+(s.coverage.pending||0),0)+uiTextStarmap(' 个目录任务 · 待复核 ')+sources.reduce((sum: any,s: any)=>sum+(s.coverage.materialPending||0),0)+uiTextStarmap(' 个条目'):'';
 }
+function updateSummary(update: any){
+ if(update?.provisional)return uiTextStarmap('首次索引尚未完成 · 当前显示已发现内容，将继续扫描');
+ return progressiveSummary(graph)||(update?.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):'');
+}
 function progressiveDelay(g: any,duration: any=0){
  const scanning=(g.sources||[]).some((s: any)=>s.state!=='unavailable'&&s.coverage?.progressive&&(s.coverage.pending>0&&!s.coverage.discoveryBlocked||s.coverage.materialPending>0));
  return scanning?Math.max(350,Math.min(1500,Math.round(duration*.5))):2000;
@@ -1334,7 +1338,7 @@ function applyLiveUpdate(update: any,initial: any=false){
   if(differentWorkspace)aiAbort=null;
   liveGhosts=[];liveAnimationUntil=0;liveStableScenes.clear();liveReconcile=false;liveWireNodes=new Map<any, any>(update.nodes.map((n: any)=>[n.id,JSON.stringify(n)]));
   graph={workspace:update.workspace,nodes:update.nodes,edges:update.edges,sources:Array.isArray(update.sources)?update.sources:null,warnings:update.warnings||[],truncated:!!update.truncated,code:update.code};
-  documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;selected=null;revealPanel($('detail'),false);if(differentWorkspace)settlePanels();region='';layout();syncGraphChrome();search();const progress=progressiveSummary(graph);if(progress)say(()=>progressiveSummary(graph));return;
+  documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;selected=null;revealPanel($('detail'),false);if(differentWorkspace)settlePanels();region='';layout();syncGraphChrome();search();const summary=updateSummary(update);if(summary)say(()=>updateSummary(update));return;
  }
  const incoming=new Map<any, any>(update.nodes.map((n: any)=>[n.id,n])),removed=new Set<any>(update.removedNodes||[]),oldNodes=new Map<any, any>(graph.nodes.map((n: any)=>[n.id,n]));
  if(update.reset)for(const id of oldNodes.keys())if(!incoming.has(id))removed.add(id);
@@ -1352,7 +1356,7 @@ function applyLiveUpdate(update: any,initial: any=false){
  if(documentChanged){documentGeneration++;documentAbort?.abort();}
  if(Array.isArray(update.sources))graph.sources=update.sources;
  graph.warnings=update.warnings||[];graph.truncated=!!update.truncated;graph.code=update.code;syncGraphChrome();
- if(!changed.length&&!removed.size&&!edgesChanged){say(()=>progressiveSummary(graph)||(update.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):uiTextStarmap('已同步')));if(!cosmicScene?.members.length)redraw();return;}
+ if(!changed.length&&!removed.size&&!edgesChanged){say(()=>updateSummary(update)||uiTextStarmap('已同步'));if(!cosmicScene?.members.length)redraw();return;}
  const now=performance.now(),motion=motionEnabled(),selectionID=selected?.id,selectionChanged=changed.some((n: any)=>n.id===selectionID),citation=selected?.documentCitation;
  if(selectionChanged&&incoming.get(selectionID)?.origin!==selected?.origin)filePreview.close();
  if(motion)for(const star of cosmicStars){if(removed.has(star.n.id)&&star.p.onScreen)liveGhosts.push({cosmic:true,x:star.x,y:star.y,z:star.z,color:mapPalette.star,radius:1.3,start:now});}
@@ -1368,7 +1372,7 @@ function applyLiveUpdate(update: any,initial: any=false){
  refreshView();ensureCosmicView();syncGraphChrome();
  if(selected){$('detail-name').textContent=selected.name;$('detail-path').textContent=(selected.path||uiTextStarmap('会话 #')+selected.number)+(selected.line?' : '+selected.line+'–'+selected.endLine:'');$('detail-region').textContent=selected.kind==='symbol'?'CODE / '+selected.language:selected.region==='sessions'?uiTextStarmap('CONVERSATION / 会话'):selected.region==='workspace'?uiTextStarmap('WORKSPACE / 工作区'):uiTextStarmap('REFERENCE / 引用');$('insert').disabled=selected.kind==='directory';$('understand').disabled=selected.kind==='directory';$('neighbors').textContent=uiTextStarmap("{0} 条连接", (edgeAdjacency.get(selected.id)||[]).length);if(selectionChanged){$('detail-text').textContent=nodeDetailText(selected);$('document-insight').hidden=true;delete selected.documentCitation;}renderCodeInsight(selected);}
  liveAnimationUntil=motion?now+(added.length?Math.min(added.length-1,20)*32+680:380):0;
- say(()=>progressiveSummary(graph)||(update.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):uiTextStarmap('已同步'))+(added.length?' · '+added.length+uiTextStarmap(' 颗新星'):'')+(removed.size?' · '+removed.size+uiTextStarmap(' 个节点移出'):'')+(changed.length>added.length?' · '+(changed.length-added.length)+uiTextStarmap(' 个节点更新'):''));redraw();
+ say(()=> (updateSummary(update)||uiTextStarmap('已同步'))+(added.length?' · '+added.length+uiTextStarmap(' 颗新星'):'')+(removed.size?' · '+removed.size+uiTextStarmap(' 个节点移出'):'')+(changed.length>added.length?' · '+(changed.length-added.length)+uiTextStarmap(' 个节点更新'):''));redraw();
 }
 async function load(){
  clearEvidencePath(uiTextStarmap('正在同步星图，请同步完成后查询。'),true);
@@ -1401,7 +1405,7 @@ async function load(){
    if(changedWorkspace){aiExplorer.cancel();aiAbort=null;$('answer').textContent='';$('usage').textContent='';$('question').value='';$('ai-found').replaceChildren();resetDocumentBatch();}
    if(pendingRecoveredView?.version===1&&!params.has('code')&&typeof pendingRecoveredView.codeView==='boolean'&&pendingRecoveredView.codeView!==codeView){codeView=pendingRecoveredView.codeView;graphGeneration++;return;}
   }
-  if(pendingRecoveredView){restoreSkyView(pendingRecoveredView);pendingRecoveredView=null;}liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;scheduleGraphCache();if(update.stale)say(()=>uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
+  if(pendingRecoveredView){restoreSkyView(pendingRecoveredView);pendingRecoveredView=null;}liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;if(!update.provisional)scheduleGraphCache();const summary=updateSummary(update);if(summary)say(()=>updateSummary(update));
  }catch(e: any){if(!locked&&e.name!=='AbortError'){liveFailures++;stellarLogbook.interrupted();sayIndexFailure(e,!!liveCursor);}}
  finally{loading=false;syncCodeView();redraw();if(!locked&&generation!==graphGeneration)load();else scheduleLive(progressiveDelay(graph));}
 }

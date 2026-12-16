@@ -1062,7 +1062,19 @@ func TestKnowledgeUpdatesServePublishedGraphWhileScanIsBusy(t *testing.T) {
 	state.gate <- struct{}{}
 	changed := request(a, "GET", "/api/knowledge-map/updates?cursor="+baseline.Revision, nil)
 	<-state.gate
-	requireStatus(t, changed, 503)
+	requireStatus(t, changed, 200)
+	var bootstrap knowledgeUpdateResponse
+	if err := json.Unmarshal(changed.Body.Bytes(), &bootstrap); err != nil {
+		t.Fatal(err)
+	}
+	if !bootstrap.Provisional || !bootstrap.Reset || !bootstrap.Scanning || bootstrap.Revision == baseline.Revision || len(bootstrap.Edges) != 0 {
+		t.Fatalf("workspace change did not reset to a partial session listing: %+v", bootstrap)
+	}
+	for _, n := range bootstrap.Nodes {
+		if n.Kind != "session" {
+			t.Fatalf("old workspace leaked into bootstrap: %+v", n)
+		}
+	}
 }
 
 func TestKnowledgeUpdatesKeepPublishedGraphWhenRefreshFailsAndResumeCache(t *testing.T) {
