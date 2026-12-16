@@ -66,3 +66,41 @@ func TestTerminalBenchFileReviewEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalBenchFileReviewIncludesHistoricalShellObservation(t *testing.T) {
+	const target = "/app/output/result.csv"
+	shell := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "test ! -e /app/output/result.csv && test ! -e /app/output/other.xlsx"}), Result: "exit code: 0\n"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{shell}}
+	observation := terminalBenchPreviousShellObservation(task, target)
+	if observation == nil || observation.Command == "" {
+		t.Fatal("missing relevant historical shell observation")
+	}
+	file := Change{Path: target, Content: "result", NoSymlinks: true}
+	proof := terminalBenchFileReviewSnapshot{path: target, snapshot: benchFileSnapshot{Version: "missing", PathGuard: "mount-id"}, previousShell: observation}
+	for _, mode := range []string{"local", "terminal-bench-container"} {
+		batches, err := fileReviewBatches("Create requested outputs", "/app", "workspace-write", mode, nil, []Change{file}, proof)
+		if err != nil || len(batches) != 1 {
+			t.Fatalf("review batches: %v", err)
+		}
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(batches[0]), &payload); err != nil {
+			t.Fatal(err)
+		}
+		_, present := payload["priorShellObservation"]
+		if present != (mode == "terminal-bench-container") {
+			t.Fatalf("unexpected observation scope in %s", mode)
+		}
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "write_file"})
+	if terminalBenchPreviousShellObservation(task, target) != nil {
+		t.Fatal("observation crossed a later write")
+	}
+	task.ToolUses = []ToolUse{shell, {Tool: "run_shell", Args: mustJSON(map[string]any{"command": "check /app/other"}), Result: "exit code: 0\n"}}
+	if terminalBenchPreviousShellObservation(task, target) != nil {
+		t.Fatal("unrelated latest command accepted")
+	}
+	task.ToolUses = []ToolUse{{Tool: "run_shell", Args: shell.Args, Result: "exit code: 1\n"}}
+	if terminalBenchPreviousShellObservation(task, target) != nil {
+		t.Fatal("failed command accepted")
+	}
+}
