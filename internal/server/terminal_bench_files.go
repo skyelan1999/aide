@@ -448,10 +448,11 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		return "", errors.New("审核模型不可用，文件未写入")
 	}
 	gen, ws, rev, mode := t.approvalGeneration, a.wsID(), a.wsRevision, a.settings.SandboxMode
+	previousShell := terminalBenchPreviousShellObservation(t, p)
 	a.mu.Unlock()
 	files := []Change{{Path: p, Content: content, Before: before.Content, BaseHash: before.Hash, NoSymlinks: true, ApprovalPurpose: approvalPurposeFromContext(ctx)}}
 	root := benchPathRoot(p)
-	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before}
+	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before, previousShell: previousShell}
 	approved, reason, risk, usage := reviewFileBatches(ctx, cfg, prompt, root, "workspace-write", "terminal-bench-container", nil, files, proof)
 	a.mu.Lock()
 	t.Usage = addUsage(t.Usage, usage)
