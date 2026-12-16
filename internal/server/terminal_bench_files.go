@@ -16,7 +16,9 @@ import (
 // A benchmark file never becomes a workspace Change pending application.
 // Only the self-contained before/after image goes through the ordinary reviewer.
 type benchFileSnapshot struct {
-	Exists                        bool
+	Exists, Regular               bool
+	LinkCount                     uint64
+	PathGuard                     string
 	Version, Hash, Content, Error string
 	FileSize                      int64
 	RangeKind                     string
@@ -443,7 +445,8 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	a.mu.Unlock()
 	files := []Change{{Path: p, Content: content, Before: before.Content, BaseHash: before.Hash, NoSymlinks: true, ApprovalPurpose: approvalPurposeFromContext(ctx)}}
 	root := benchPathRoot(p)
-	approved, reason, risk, usage := reviewFileBatches(ctx, cfg, prompt, root, "workspace-write", "terminal-bench-container", nil, files)
+	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before}
+	approved, reason, risk, usage := reviewFileBatches(ctx, cfg, prompt, root, "workspace-write", "terminal-bench-container", nil, files, proof)
 	a.mu.Lock()
 	t.Usage = addUsage(t.Usage, usage)
 	current, stillAuthorized := a.approvalAuthorizationLocked(t)
