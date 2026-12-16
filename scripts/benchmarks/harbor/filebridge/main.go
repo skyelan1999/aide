@@ -39,6 +39,10 @@ type request struct {
 	ByteLimit  *int64
 }
 type snapshot struct {
+	// These facts describe the checks performed by the file helper.
+	Regular        bool   `json:"Regular,omitempty"`
+	LinkCount      uint64 `json:"LinkCount,omitempty"`
+	PathGuard      string `json:"PathGuard,omitempty"`
 	Image          []byte `json:"Image,omitempty"`
 	Exists         bool
 	Version        string
@@ -153,7 +157,7 @@ func readRangeAt(dir int, name string, r request) (snapshot, error) {
 		return snapshot{}, errors.New("file changed during bounded read; read the range again")
 	}
 	return snapshot{
-		Exists: true, Version: rangeVersion(&before), Hash: fmt.Sprintf("%x", sha256.Sum256(content)), Content: string(content),
+		Exists: true, Regular: true, LinkCount: uint64(before.Nlink), Version: rangeVersion(&before), Hash: fmt.Sprintf("%x", sha256.Sum256(content)), Content: string(content),
 		FileSize: before.Size, RangeKind: rangeKind, NextOffset: nextOffset, NextByteOffset: nextByteOffset, More: more,
 		mode: before.Mode & 0777,
 	}, nil
@@ -253,7 +257,7 @@ func loadAt(dir int, name string, image bool) (snapshot, error) {
 	hash := fmt.Sprintf("%x", sha256.Sum256(b))
 	// Exclude ctime: exchanging names changes ctime even for a matching file.
 	version := fmt.Sprintf("%d:%d:%d:%d:%o:%d:%d:%s", st.Dev, st.Ino, st.Uid, st.Gid, st.Mode, st.Mtim.Sec, st.Mtim.Nsec, hash)
-	return snapshot{Exists: true, Version: version, Hash: hash, Content: string(b), mode: st.Mode & 0777}, nil
+	return snapshot{Exists: true, Regular: true, LinkCount: uint64(st.Nlink), Version: version, Hash: hash, Content: string(b), mode: st.Mode & 0777}, nil
 }
 
 // openBeneath uses openat2 when the kernel exposes it. Some container hosts
@@ -472,6 +476,24 @@ func operate(root int, r request) (snapshot, error) {
 	}
 	return after, nil
 }
+
+// pathGuard reports the resolution protection available to this helper.
+// Device-only fallback cannot distinguish bind mounts on the same device.
+func pathGuard(root int) string {
+	fd, err := unix.Openat2(root, ".", &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve})
+	if err == nil {
+		_ = unix.Close(fd)
+		return "openat2-no-xdev"
+	}
+	if !errors.Is(err, unix.ENOSYS) {
+		return "unknown"
+	}
+	if _, ok := mountID(root); ok {
+		return "mount-id"
+	}
+	return "device-id"
+}
+
 func run() (snapshot, error) {
 	var r request
 	if len(os.Args) != 2 {
@@ -486,7 +508,11 @@ func run() (snapshot, error) {
 		return snapshot{}, err
 	}
 	defer unix.Close(root)
-	return operate(root, r)
+	s, err := operate(root, r)
+	if err == nil {
+		s.PathGuard = pathGuard(root)
+	}
+	return s, err
 }
 func main() {
 	s, err := run()

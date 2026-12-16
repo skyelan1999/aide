@@ -342,6 +342,71 @@ history:
 		}
 		seen[key] = true
 	}
+	// A complete, freshly verified read already contains its matching ranges.
+	// Keeping both can exhaust the evidence budget before a dependency is shown.
+	// Revalidate the complete file before removing any range, even if no shell
+	// boundary was crossed. If it changed, retain and revalidate the ranges.
+	if verify != nil {
+		fullByPath := map[string]int{}
+		for i, item := range items {
+			if item.use.Tool != "read_file" || item.rangeMode != "" {
+				continue
+			}
+			header, content, ok := strings.Cut(item.data, "\n")
+			if ok && header == "Harbor file "+item.path+" SHA256 "+approvalFingerprint(content) {
+				fullByPath[item.path] = i
+			}
+		}
+		checked, valid := map[int]bool{}, map[int]bool{}
+		omit := map[int]bool{}
+		for i, item := range items {
+			if item.use.Tool != "read_file" || item.rangeMode == "" || item.rangeStart < 0 {
+				continue
+			}
+			fullIndex, ok := fullByPath[item.path]
+			if !ok {
+				continue
+			}
+			_, full, _ := strings.Cut(items[fullIndex].data, "\n")
+			_, part, ok := strings.Cut(item.data, "\n")
+			if !ok || part == "" {
+				continue
+			}
+			offset := item.rangeStart
+			if item.rangeMode == "lines" {
+				offset = 0
+				for line := int64(0); line < item.rangeStart && offset < int64(len(full)); line++ {
+					next := strings.IndexByte(full[offset:], '\n')
+					if next < 0 {
+						offset = int64(len(full))
+						break
+					}
+					offset += int64(next + 1)
+				}
+			}
+			if offset > int64(len(full)) || !strings.HasPrefix(full[offset:], part) {
+				continue
+			}
+			if !checked[fullIndex] {
+				checked[fullIndex] = true
+				valid[fullIndex] = verify(items[fullIndex].use)
+			}
+			if valid[fullIndex] {
+				items[fullIndex].historical = false
+				omit[i] = true
+			} else {
+				items[fullIndex].historical = true
+				items[i].historical = true
+			}
+		}
+		kept := items[:0]
+		for i, item := range items {
+			if !omit[i] {
+				kept = append(kept, item)
+			}
+		}
+		items = kept
+	}
 	// Put the exact entrypoint first, then dependencies requested by the most
 	// recent refusal. Order byte/line ranges for each file so reviewers can
 	// reconstruct the source without treating it as approval authority.

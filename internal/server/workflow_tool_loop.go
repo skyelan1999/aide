@@ -20,6 +20,31 @@ const (
 	terminalBenchReadFilePauseAfter   = 8
 )
 
+// Successful reads can legitimately recur after a new command or verified
+// write. Keep the ordinary lifetime count for guidance, while measuring
+// read-only stagnation within the latest period of task progress.
+type terminalBenchReadRepeats struct {
+	counts toolRepeatCounts
+}
+
+func (c *terminalBenchReadRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
+	if ok && lifetime == 1 && ((call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")) ||
+		(call.Function.Name == "write_file" && strings.HasPrefix(result, "Harbor file verified "))) {
+		c.counts = toolRepeatCounts{bySignature: make(map[string]int)}
+	}
+	if !ok || call.Function.Name != "read_file" || !strings.HasPrefix(result, "Harbor file ") {
+		return lifetime
+	}
+	// Intervening work must not permit an unbounded reread loop.
+	if lifetime >= 24 {
+		return lifetime
+	}
+	if c.counts.bySignature == nil {
+		c.counts.bySignature = make(map[string]int)
+	}
+	return c.counts.observe(call, result)
+}
+
 func repeatedToolResultGuidance(toolName, result string, repeats int) string {
 	if toolName == "read_file" {
 		header := result
@@ -224,6 +249,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		environmentPool.toolBudget = maxToolCalls
 	}
 	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
+	benchReadRepeats := terminalBenchReadRepeats{}
 	reflectionAvoidKey, reflectionDiverged := a.toolReflectionRecovery(task)
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
@@ -1157,6 +1183,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			result := execution.Content
 			repeats := repeatCounts.observe(call, result)
+			pauseRepeats := repeats
+			if task.TerminalBenchBridgeRequired {
+				pauseRepeats = benchReadRepeats.observe(call, result, execution.OK, repeats)
+			}
 			if repeats >= 3 && repeatCounts.emptyCollections > 0 {
 				result += "\n\n[系统提示] 连续收取没有就绪的 worker。如果只需等待正在运行的任务，请用 environment_collect_ready(wait=true) 等待下一项结果；如果没有未完成的任务，请继续主任务。"
 			} else if repeats >= 3 {
@@ -1303,7 +1333,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return "", input, ctx.Err()
 				}
 			}
-			if repeats >= 8 && !parallelReadBatch {
+			if pauseRepeats >= 8 && !parallelReadBatch {
 				msg := "同一工具调用的参数与结果已重复 8 次，本步骤已暂停重复探测；请点击「继续」换一种方法，或核查远端路径与命令。"
 				if task.TerminalBenchBridgeRequired {
 					msg = "Terminal-Bench 隔离试次因同一工具调用重复 8 次而暂停；此试次不可继续，runner 会将其记为失败。请用新试次重跑，并按已验证回执改变参数或方法；不得重放相同调用或绕过文件桥接。"

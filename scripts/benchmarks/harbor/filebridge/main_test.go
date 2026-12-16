@@ -250,3 +250,37 @@ func TestOpenBeneathFallbackLifecycleAndSymlinkDenial(t *testing.T) {
 		t.Fatal("fallback accepted parent traversal")
 	}
 }
+
+func TestFileBridgeReviewFacts(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "app", "input.txt"), []byte("original"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	guard := pathGuard(fd)
+	if guard != "openat2-no-xdev" && guard != "mount-id" && guard != "device-id" {
+		t.Fatalf("unexpected path guard %q", guard)
+	}
+	full, err := operate(fd, request{Op: "read", Path: "/app/input.txt"})
+	if err != nil || !full.Exists || !full.Regular || full.LinkCount != 1 {
+		t.Fatalf("full read facts: %+v, %v", full, err)
+	}
+	offset, limit := int64(0), int64(1)
+	partial, err := operate(fd, request{Op: "read", Path: "/app/input.txt", Offset: &offset, Limit: &limit})
+	if err != nil || !partial.Regular || partial.LinkCount != 1 || partial.RangeKind != "lines" {
+		t.Fatalf("range read facts: %+v, %v", partial, err)
+	}
+	if err := os.Link(filepath.Join(root, "app", "input.txt"), filepath.Join(root, "app", "other.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := operate(fd, request{Op: "read", Path: "/app/input.txt"}); err == nil {
+		t.Fatal("accepted a multi-link file")
+	}
+}
