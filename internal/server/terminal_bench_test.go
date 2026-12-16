@@ -428,7 +428,7 @@ func TestTerminalBenchReadRepeatsAfterTaskProgress(t *testing.T) {
 	}
 }
 
-func TestTerminalBenchReadFileStagnationGuard(t *testing.T) {
+func TestTerminalBenchDistinctInputReadsCanComplete(t *testing.T) {
 	a := testApp(t)
 	var reads atomic.Int32
 	var trialRequests atomic.Int32
@@ -450,7 +450,7 @@ func TestTerminalBenchReadFileStagnationGuard(t *testing.T) {
 	defer trial.Close()
 
 	task := &Task{
-		ID: newID(), Prompt: "Inspect the benchmark input and produce the required report.", Mode: "chat", Strategy: "auto", Status: "running",
+		ID: newID(), Prompt: "Read 12 input files and report the count.", Mode: "chat", Strategy: "auto", Status: "running",
 		Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1), TerminalBenchBridgeRequired: true,
 		AgentToolsSet: true, AgentTools: []string{"read_file"}, Model: "fixture",
 	}
@@ -475,10 +475,14 @@ func TestTerminalBenchReadFileStagnationGuard(t *testing.T) {
 		n := int(trialRequests.Add(1))
 		if n == terminalBenchReadFileNudgeAfter+1 {
 			for _, message := range body.Messages {
-				if strings.Contains(message.Content, "AIDE 执行控制") && strings.Contains(message.Content, "停止继续浏览实现细节") {
+				if strings.Contains(message.Content, "AIDE 执行提示") && strings.Contains(message.Content, "继续读取完成任务所需的输入") {
 					nudgeSeen.Store(true)
 				}
 			}
+		}
+		if n > 12 {
+			jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "已读取 12 个输入文件。"}}}})
+			return
 		}
 		args := fmt.Sprintf(`{"path":"/app/data/evidence-%d.txt"}`, n)
 		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", ToolCalls: []ToolCall{readCall("read_file", args)}}}}})
@@ -487,14 +491,14 @@ func TestTerminalBenchReadFileStagnationGuard(t *testing.T) {
 
 	out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"},
 		[]Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
-	if err == nil || !strings.Contains(err.Error(), "连续读取 8 个文件") || !strings.Contains(out, "工具记录已保留") {
-		t.Fatalf("read-only exploration was not paused with a useful reason: out=%q err=%v", out, err)
+	if err != nil || !strings.Contains(out, "12") {
+		t.Fatalf("distinct input reads did not complete: out=%q err=%v", out, err)
 	}
-	if trialRequests.Load() != terminalBenchReadFilePauseAfter || reads.Load() != terminalBenchReadFilePauseAfter || len(task.ToolUses) != terminalBenchReadFilePauseAfter {
-		t.Fatalf("read-only exploration exceeded its bound: requests=%d bridgeReads=%d toolUses=%d", trialRequests.Load(), reads.Load(), len(task.ToolUses))
+	if trialRequests.Load() < 13 || reads.Load() != 12 || len(task.ToolUses) != 12 {
+		t.Fatalf("unexpected read count: requests=%d bridgeReads=%d toolUses=%d", trialRequests.Load(), reads.Load(), len(task.ToolUses))
 	}
 	if !nudgeSeen.Load() {
-		t.Fatal("model did not receive the stagnation nudge after four consecutive file reads")
+		t.Fatal("model did not receive guidance after multiple distinct reads")
 	}
 }
 
