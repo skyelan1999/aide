@@ -328,6 +328,37 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         self.assertIn("one read_file call", write["Error"])
         self.assertNotIn("private engine detail", write["Error"])
 
+    async def test_file_reads_recover_once_from_transient_docker_timeout(self):
+        class IntermittentEnvironment:
+            _host_mounts = []
+
+            def __init__(self):
+                self.calls = []
+
+            async def exec(self, command, timeout_sec):
+                self.calls.append((command, timeout_sec))
+                if len(self.calls) == 1:
+                    raise RuntimeError(f"Command timed out after {timeout_sec} seconds")
+                return SimpleNamespace(return_code=0, stdout=json.dumps({"Exists": True, "Content": "fixture"}))
+
+        env = IntermittentEnvironment()
+        broker = HarborCommandBroker(env, "s", "test-only")
+        broker._ensure_helper = AsyncMock(return_value=("/tmp/helper", "digest"))
+        broker.bind_run("r")
+        request = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 260,
+                   "path": "/app/source.py"}
+        result = await broker._dispatch({**request, "op": "read"})
+        self.assertEqual(result["Content"], "fixture")
+        self.assertEqual(len(env.calls), 2)
+        self.assertEqual(env.calls[0], env.calls[1])
+        self.assertEqual(broker.stats["file_read_retries"], 1)
+
+        env.calls.clear()
+        result = await broker._dispatch({**request, "op": "write", "version": "v1", "content": "fixture"})
+        self.assertIn("write may have partially completed", result["Error"])
+        self.assertEqual(len(env.calls), 1)
+        self.assertEqual(broker.stats["file_read_retries"], 1)
+
     async def test_file_helper_timeout_is_reported_without_http_failure(self):
         class SlowEnvironment:
             _host_mounts = []

@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 )
 
+const terminalBenchFileReadTimeout = 260
+
 // A benchmark file never becomes a workspace Change pending application.
 // Only the self-contained before/after image goes through the ordinary reviewer.
 type benchFileSnapshot struct {
@@ -99,7 +101,11 @@ func (a *App) benchSnapshotForReview(ctx context.Context, t *Task, b terminalBen
 		}
 	}
 	var s benchFileSnapshot
-	if err := a.exchangeBenchRequest(ctx, t, b, req, 45, &s, reviewRead); err != nil {
+	timeout := terminalBenchFileReadTimeout
+	if version != "" {
+		timeout = 45 // A write has an uncertain outcome after a timeout and is never retried.
+	}
+	if err := a.exchangeBenchRequest(ctx, t, b, req, timeout, &s, reviewRead); err != nil {
 		return s, err
 	}
 	if s.Error != "" {
@@ -516,7 +522,7 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 		Hash, Error string
 		Exists      bool
 	}
-	if err := a.exchangeBench(ctx, t, b, map[string]any{"op": "image", "path": p}, 45, &s); err != nil {
+	if err := a.exchangeBench(ctx, t, b, map[string]any{"op": "image", "path": p}, terminalBenchFileReadTimeout, &s); err != nil {
 		return "", err
 	}
 	if s.Error != "" {
