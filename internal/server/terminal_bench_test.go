@@ -641,7 +641,7 @@ func TestBenchReviewEvidenceStopsAtUncertainShellBoundary(t *testing.T) {
 		name, command, result string
 	}{
 		{name: "successful side effect", command: "mkdir /app/generated", result: "exit code: 0\n"},
-		{name: "failed read", command: "sed -n '1,20p' /app/data/source.pm", result: "exit code: 2\n[stderr]\nfile not found"},
+		{name: "failed unknown command", command: "python3 /app/data/source.py", result: "exit code: 2\n[stderr]\nfile not found"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
@@ -652,6 +652,39 @@ func TestBenchReviewEvidenceStopsAtUncertainShellBoundary(t *testing.T) {
 				t.Fatalf("stale source crossed the shell boundary: %s", evidence)
 			}
 		})
+	}
+}
+
+func TestBenchReviewEvidenceSurvivesMetadataAndFailedReads(t *testing.T) {
+	const source = "/app/configs/config.json"
+	for _, tc := range []struct{ command, result string }{
+		{"namei -l /app/model.urdf", "exit code: 0\nregular file"},
+		{"namei -l /app/new.py /app/result.npz", "⚠ 命令执行失败（exit code: 1）"},
+		{"readlink -e /app/model.urdf", "exit code: 0\n/app/model.urdf"},
+		{"sed -n '1,20p' /app/missing.py", "exit code: 2\n[stderr]\nfile not found"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+				{Tool: "read_file", Args: mustJSON(map[string]any{"path": source}), Result: "Harbor file " + source + " SHA256 version\nCURRENT_CONFIG"},
+				{Tool: "run_shell", Args: mustJSON(map[string]any{"command": tc.command}), Result: tc.result},
+			}}
+			if evidence := terminalBenchReadOnlyReviewEvidence(task); !strings.Contains(evidence, "CURRENT_CONFIG") {
+				t.Fatalf("read-only path check lost source evidence: %s", evidence)
+			}
+		})
+	}
+}
+
+func TestBenchMetadataReadRejectsShellEvaluationAndUnboundPaths(t *testing.T) {
+	for _, command := range []string{
+		"namei -l /app/file; touch /app/out", "namei -l /app/file > /app/out",
+		"namei -l /app/$(touch /app/out)", "namei -l /app/../etc/passwd",
+		"namei -l /app/.secrets", "namei -l /etc/passwd", "namei -l relative",
+		"readlink -f /app/file", "namei -l /app/file --help",
+	} {
+		if terminalBenchMetadataRead(command) {
+			t.Errorf("unexpected metadata proof for %q", command)
+		}
 	}
 }
 

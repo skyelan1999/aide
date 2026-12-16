@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"aide/internal/shellcmd"
 )
 
 // ApprovalReview records a decision for one exact command, never a reusable grant.
@@ -123,6 +125,28 @@ const terminalBenchReviewEvidenceMaxItems = 16
 const terminalBenchReviewEvidenceMaxCandidates = 64
 const terminalBenchReviewEvidenceMaxBytes = 48 << 10
 
+// These literal commands inspect path metadata only. This proof is used to
+// retain review evidence, never to authorize execution of a shell command.
+func terminalBenchMetadataRead(command string) bool {
+	commands, joins, ok := shellcmd.LiteralCommands(command)
+	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 3 {
+		return false
+	}
+	words := commands[0]
+	if !(words[0] == "namei" && words[1] == "-l" || words[0] == "readlink" && words[1] == "-e") {
+		return false
+	}
+	for _, p := range words[2:] {
+		if !strings.HasPrefix(p, "/") {
+			return false
+		}
+		if _, err := benchPath(p); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func terminalBenchRequestedReviewPaths(task *Task) map[string]bool {
 	requested := map[string]bool{}
 	if task == nil {
@@ -209,11 +233,18 @@ history:
 			if strings.HasPrefix(u.Result, assistedShellDenied) || strings.HasPrefix(u.Result, "审核模型请求失败") || strings.HasPrefix(u.Result, "Harbor 已拒绝相同操作") {
 				continue
 			}
-			if !strings.HasPrefix(u.Result, "exit code: 0\n") {
+			readOnly := terminalBenchMetadataRead(args.Command)
+			if !readOnly {
+				tier, _ := shellApprovalTier(args.Command)
+				readOnly = tier == ApprovalTierReadOnly
+			}
+			if !readOnly {
 				break history
 			}
-			if tier, _ := shellApprovalTier(args.Command); tier != ApprovalTierReadOnly {
-				break history
+			if !strings.HasPrefix(u.Result, "exit code: 0\n") {
+				// Failed reads can report missing paths without changing files.
+				// Their diagnostics are not source evidence.
+				continue
 			}
 			key = "read command " + args.Command
 			data = u.Result
