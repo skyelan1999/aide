@@ -16,8 +16,7 @@ import (
 const (
 	terminalBenchPlanUpdateNudgeAfter = 3
 	terminalBenchPlanUpdatePauseAfter = 5
-	terminalBenchReadFileNudgeAfter   = 4
-	terminalBenchReadFilePauseAfter   = 8
+	terminalBenchReadFileNudgeAfter   = 8
 )
 
 // Successful reads can legitimately recur after a new command or verified
@@ -84,7 +83,7 @@ func terminalBenchPlanUpdateStreak(task *Task) int {
 
 // terminalBenchReadFileStreak returns the number of distinct files in the
 // consecutive read_file records at the end of the run. Bounded chunks of one
-// large file count once, so safe pagination cannot trip the browsing guard.
+// file count once. Distinct inputs can legitimately require many reads.
 // Callers must hold a.mu while reading ToolUses.
 func terminalBenchReadFileStreak(task *Task) int {
 	if task == nil || !task.TerminalBenchBridgeRequired {
@@ -1270,20 +1269,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			if task.TerminalBenchBridgeRequired && call.Function.Name == "read_file" {
 				if readFileStreak >= terminalBenchReadFileNudgeAfter && !readFileStagnationNudged {
-					msg := "【AIDE 执行控制】已连续读取多个文件但尚未执行任务操作。复用已读证据，停止继续浏览实现细节；现在用一条最小命令验证核心假设，随后生成并核验要求的产物。只有具体验证错误指出缺失依赖时才继续读取该依赖。"
+					msg := "【AIDE 执行提示】已连续读取多个不同文件。复用已有内容，继续读取完成任务所需的输入，避免重复读取。输入齐备后尽快执行计算、生成产物并验证结果。"
 					input = append(input, Message{Role: "user", Content: msg})
 					readFileStagnationNudged = true
 					saveCheckpoint()
-					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提示模型停止连续浏览文件并转入最小验证", Round: round})
-				}
-				if readFileStreak >= terminalBenchReadFilePauseAfter && callIndex == len(calls)-1 {
-					msg := "Terminal-Bench 运行已暂停：连续读取 8 个文件仍未执行任务操作。工具记录已保留；恢复时请基于现有证据执行最小验证，或说明具体缺失依赖。"
-					for _, skipped := range calls[callIndex+1:] {
-						input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
-					}
-					saveCheckpoint()
-					a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
-					return msg, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提示模型复用已读内容并及时执行任务", Round: round})
 				}
 			} else if task.TerminalBenchBridgeRequired {
 				readFileStagnationNudged = false
