@@ -287,7 +287,14 @@ func TestKnowledgeBackgroundFirstBusyRequestIsQueued(t *testing.T) {
 			}
 			r := request(a, "GET", url, nil)
 			<-s.gate
-			requireStatus(t, r, 503)
+			requireStatus(t, r, 200)
+			var initial knowledgeUpdateResponse
+			if err := json.Unmarshal(r.Body.Bytes(), &initial); err != nil {
+				t.Fatal(err)
+			}
+			if !initial.Scanning || !initial.Provisional || !initial.Reset || !initial.Truncated || len(initial.Warnings) == 0 {
+				t.Fatalf("busy scan did not return a provisional view: %+v", initial)
+			}
 			deadline := time.Now().Add(15 * time.Second)
 			for time.Now().Before(deadline) {
 				p := s.published[mode].Load()

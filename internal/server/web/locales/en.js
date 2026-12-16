@@ -1,6 +1,10 @@
 'use strict';
 // Product-owned interface strings only; never use this catalog on user content.
 window.aideEnglish = {
+    "pp365 项目文件": "pp365 project file",
+    "pp365 访问链接": "pp365 access link",
+    "如需更换链接，请重新添加来源。": "To replace the link, add a new source.",
+    "粘贴“分享”生成的访问链接。只读链接不能保存，读写链接可取消勾选以只读打开。": "Paste an access link from Share. Read-only links cannot save. Uncheck write access to open an editable link in read-only mode.",
     "低流量传输": "Low-bandwidth transfer",
     "不影响模型能力的省流选项": "Data-saving options that preserve model capability",
     "只减少网络传输，不降低模型推理强度，不删除正文、工具调用或续接上下文。": "Reduce network transfer only. Reasoning effort, response text, tool calls, and continuation context are preserved.",
@@ -4714,6 +4718,7 @@ window.aideEnglish = {
     "本次结果仅保留在内存": "Current results are available in memory only",
     "索引扫描繁忙 · 正在显示已有星图，将自动重试。": "Index update busy. Showing the available star map; retrying automatically.",
     "索引扫描繁忙 · 当前索引视图尚无快照，将自动重试。": "Index update busy. No snapshot for this view yet; retrying automatically.",
+    "首次索引尚未完成 · 当前显示已发现内容，将继续扫描": "Initial indexing is still in progress. Showing discovered items while scanning continues.",
     "超星系团": "Supercluster",
     "星系团": "Galaxy cluster",
     "本星系群": "Local group",

@@ -1,0 +1,69 @@
+{
+  "id": "pp365-reference-20261216",
+  "baseline": "f7fbf68a099b7bdb0399cc4964e3a30885809ff5",
+  "initial_status": "同一工作区存在多项任务，记录仅覆盖本任务相关文件。",
+  "acceptance": [
+    "添加引用时将凭据保存在保险库，来源配置只保存去除凭据的网址。",
+    "只读链接不能写回。读写链接按基线版本保存，拒绝过期版本。"
+  ],
+  "request": "支持通过 pp365 访问链接添加单文件引用，按授权读取和保存。",
+  "scope": [
+    "internal/server/source_pp365.go",
+    "internal/server/sources_api.go",
+    "internal/server/plugin_sources.go",
+    "internal/server/files_edit.go",
+    "internal/server/web",
+    "docs/pp365-reference.md"
+  ],
+  "rollback": "回退前保留工作区和凭据保险库，停用依赖新接口的引用。",
+  "handoff": "插件需要配套的文件保存能力。远端部署和插件包各自发布。",
+  "release_authorization": "合并到主分支。",
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "支持通过 pp365 访问链接添加单文件引用，按授权读取和保存。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用 HTTPS 和短期票据。工作台按来源能力决定是否显示远程保存。",
+      "evidence": [
+        "internal/server/sources_api.go",
+        "internal/server/web/plugin-workbench.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现授权交换、引用注册、带版本的读写和插件文档桥接。",
+      "evidence": [
+        "internal/server/source_pp365.go",
+        "internal/server/files_edit.go",
+        "internal/server/plugin_sources.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "单文件引用测试通过。隔离环境使用 pp365 v0.1.0 镜像验证连续两次写回、过期版本返回 409、重新读取最新内容。",
+      "evidence": [
+        "internal/server/source_pp365_test.go"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录引用配置、冲突处理、只读限制和自签证书要求。",
+      "evidence": [
+        "docs/pp365-reference.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "去除本机路径、工作区信息和与本任务无关的文件清单。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "本次仅合并 Aide 源码和文档，未发布 Aide 主程序版本。",
+      "evidence": []
+    }
+  }
+}

@@ -16,6 +16,7 @@ function harness(providedNodes){
  c.enterCosmic=key=>{c.cosmicKey=key;c.cosmicScene=c.cosmos.scene(key);c.cosmicStars=c.graph.nodes.map(n=>({n}));};
  Object.assign(c,{clusters:[],cosmicTextureCache:new Map(),cosmicRecords:[],cosmicLinks:[],cosmicStarEdges:[],cosmicFlight:null,projection:[],seeded:()=>.5,tau:Math.PI*2,colors:()=> '#000',cloudTexture:()=>null,applyStellarColor(){},prepareStellarConnections(){}});
  vm.runInContext(source.slice(sourceIndex(source,'function layout('),sourceIndex(source,'function eligibleEdge(')),c);
+ vm.runInContext(source.slice(sourceIndex(source,'function updateSummary('),sourceIndex(source,'function progressiveDelay(')),c);
  const realLayout=c.layout;c.layout=(...args)=>{c.layoutCalls++;return realLayout(...args);};
  vm.runInContext(source.slice(sourceIndex(source,'const nodeFields='),sourceIndex(source,'const sourceTypes=')),c);
  vm.runInContext(source.slice(sourceIndex(source,'function cosmicPath('),sourceIndex(source,'function cosmicPreferred(')),c);

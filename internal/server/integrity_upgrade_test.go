@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func integrityUpgradeFixture(t *testing.T) (string, string, string, []byte, *integrityUpgrade) {
@@ -44,6 +45,36 @@ func integrityUpgradeFixture(t *testing.T) (string, string, string, []byte, *int
 	return data, checksum, digest, previous, u
 }
 
+// A health probe must return while verification is blocked on disk work.
+// Only the subsequent probe should report the freshly verified baseline.
+func checkUpgradeHealth(t *testing.T, a *App) {
+	t.Helper()
+	h := a.Handler()
+	probe := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
+		return w
+	}
+	a.integrityWorkMu.Lock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- probe() }()
+	select {
+	case first := <-done:
+		a.integrityWorkMu.Unlock()
+		a.bgWg.Wait()
+		if first.Code != 200 || !strings.Contains(first.Body.String(), `"integrity":"degraded"`) {
+			t.Fatalf("unexpected initial health: %d %s", first.Code, first.Body.String())
+		}
+	case <-time.After(3 * time.Second):
+		a.integrityWorkMu.Unlock()
+		t.Fatal("health probe blocked waiting for background verification")
+	}
+	w := probe()
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"integrity":"ok"`) {
+		t.Fatalf("health after upgrade: %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestIntegrityUpgradeReadinessAndDataPreservation(t *testing.T) {
 	data, _, _, previous, u := integrityUpgradeFixture(t)
 	sentinel := filepath.Join(data, "sessions", "existing-user-data")
@@ -56,11 +87,7 @@ func TestIntegrityUpgradeReadinessAndDataPreservation(t *testing.T) {
 		t.Fatal("preparation modified baseline before readiness")
 	}
 	a := &App{dataPath: data, integrityRep: VerifyIntegrity(data), integrityUpgrade: u}
-	w := httptest.NewRecorder()
-	a.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"integrity":"ok"`) {
-		t.Fatalf("health: %d %s", w.Code, w.Body.String())
-	}
+	checkUpgradeHealth(t, a)
 	var next baselineManifest
 	b, _ := os.ReadFile(baselinePath(data))
 	json.Unmarshal(b, &next)
@@ -215,11 +242,7 @@ func TestIntegritySourceBuildReadinessAndContentIdentity(t *testing.T) {
 		t.Fatal("preparation changed the old baseline")
 	}
 	a := &App{dataPath: data, integrityRep: VerifyIntegrity(data), integrityUpgrade: u}
-	w := httptest.NewRecorder()
-	a.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"integrity":"ok"`) {
-		t.Fatalf("source readiness: %d %s", w.Code, w.Body.String())
-	}
+	checkUpgradeHealth(t, a)
 	sum := sha256.Sum256(previous)
 	backup, _ := os.ReadFile(filepath.Join(IntegrityDir(data), "baseline-before-"+hex.EncodeToString(sum[:])+".json"))
 	actual, _ := os.ReadFile(sentinel)

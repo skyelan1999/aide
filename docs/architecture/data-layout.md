@@ -134,6 +134,8 @@ flowchart LR
 
 `integrity` 取值：`ok`（正常）/ `degraded`（可降级运行，如程序疑似换版、re-wrap 失败）/ `corrupted`（严重损坏需人工介入）。`GET /api/debug/overview` 顶层同样暴露 `integrity` 字段，无浏览器亦可诊断。
 
+健康探针读取上次发布的完整性摘要。首次镜像基线确认及每 5 分钟的数据树巡检在后台串行进行，磁盘扫描锁与摘要读取锁分离，因此健康探针不会等待长时间的数据完整性检查；检查完成后，后续响应显示新摘要。
+
 ## 六、部署注意事项
 
 - **项目记忆**：本地工作区的 aide 长期记忆保存在 `<project>/.cache/aide/memory.md`，不通过全局 `/data` 共享；SSH 工作区目前按 workspace identity 隔离并保存在本机 `.cache/projects/<id>/aide/`，不会随远端仓库同步；详见 `memory-access.md`。

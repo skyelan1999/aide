@@ -33,7 +33,7 @@ var sourceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 type Source struct {
 	ID                 string       `json:"id"`
 	Name               string       `json:"name"`
-	Type               string       `json:"type"` // local | skill | link | mcp | sftp | workspace-sftp | ftp | ftps | smb | relay
+	Type               string       `json:"type"` // local | skill | link | pp365 | mcp | sftp | workspace-sftp | ftp | ftps | smb | relay
 	Enabled            bool         `json:"enabled"`
 	RW                 bool         `json:"rw,omitempty"`
 	Builtin            bool         `json:"builtin,omitempty"`
@@ -45,6 +45,8 @@ type Source struct {
 // A reference source is never executed through a shell, so spaces, quoting and
 // shell metacharacters in a command field cannot turn into an extra command.
 type SourceConfig struct {
+	PPFile        string    `json:"ppFile,omitempty"`
+	PPWrite       bool      `json:"ppWrite,omitempty"`
 	RelayHost     string    `json:"relayHost,omitempty"` // SFTP optional pinned TLS bridge
 	RelayPort     int       `json:"relayPort,omitempty"`
 	Path          string    `json:"path,omitempty"`          // local/skill 宿主机路径

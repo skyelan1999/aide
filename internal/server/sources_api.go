@@ -133,6 +133,7 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Sources []Source `json:"sources"`
 		Secrets map[string]struct {
+			PP365    string `json:"pp365"`
 			Password string `json:"password"`
 			Key      string `json:"key"`
 			RelayKey string `json:"relayKey"`
@@ -153,6 +154,8 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, fmt.Errorf("来源最多 %d 个", maxSources))
 		return
 	}
+	var ppRegistration *pp365Registration
+	var ppID string
 	seen := map[string]bool{}
 	for i := range in.Sources {
 		s := &in.Sources[i]
@@ -174,7 +177,43 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[s.ID] = true
 		s.Name = strings.TrimSpace(s.Name)
+		secret := in.Secrets[s.ID]
+		if strings.Contains(s.Name, "#access=") || (s.Type != "pp365" && (secret.PP365 != "" || strings.Contains(s.Config.URL, "#access="))) {
+			fail(w, 400, errPP365Link)
+			return
+		}
 		switch s.Type {
+		case "pp365":
+			if s.Builtin || secret.Password != "" || secret.Key != "" || secret.RelayKey != "" || secret.Clear {
+				fail(w, 400, errPP365Link)
+				return
+			}
+			if secret.PP365 != "" {
+				if ppRegistration != nil {
+					fail(w, 400, errors.New("请逐个添加 pp365 来源"))
+					return
+				}
+				a.mu.Lock()
+				_, exists := a.findSource(s.ID)
+				unlocked := a.vault != nil && a.vault.Unlocked()
+				guard := managementGuardLocked(a, r)
+				a.mu.Unlock()
+				if guard != nil {
+					fail(w, 409, guard)
+					return
+				}
+				if exists || !unlocked {
+					fail(w, 409, errors.New("请解锁凭据保险库，并使用新来源添加链接"))
+					return
+				}
+				var err error
+				ppRegistration, err = a.preparePP365(r.Context(), s, secret.PP365)
+				if err != nil {
+					fail(w, 400, err)
+					return
+				}
+				ppID = s.ID
+			}
 		case "local", "skill":
 			if _, ro, ok, _ := a.mountHostPath(s.Config.Path); ok && ro && s.RW {
 				fail(w, 400, errors.New("只读挂载不能登记为读写来源"))
@@ -265,6 +304,22 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 	if err := managementGuardLocked(a, r); err != nil {
 		fail(w, 409, err)
 		return
+	}
+	for _, src := range in.Sources {
+		old, exists := a.findSource(src.ID)
+		if src.ID == ppID && ppRegistration != nil {
+			if exists {
+				fail(w, 409, errors.New("来源已存在"))
+				return
+			}
+			continue
+		}
+		if src.Type == "pp365" || old.Type == "pp365" {
+			if !exists || old.Type != "pp365" || src.Type != "pp365" || markdownSourceIdentity(src) != markdownSourceIdentity(old) || (src.RW && !old.Config.PPWrite) {
+				fail(w, 403, errors.New("pp365 文件和权限由分享链接限定，请重新添加链接"))
+				return
+			}
+		}
 	}
 	// Validate every patch before storing any credentials or retiring a master.
 	// A sealed entry is absent from the fallback map; partial updates must merge
@@ -382,6 +437,12 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 		}
 		if patched || a.sourceCredentialEntryLocked(src.ID).RelayKey == "" {
 			credentials[src.ID] = entry
+		}
+	}
+	if ppRegistration != nil {
+		if err := a.storePP365Locked(ppID, ppRegistration); err != nil {
+			fail(w, 500, err)
+			return
 		}
 	}
 	for id, entry := range credentials {

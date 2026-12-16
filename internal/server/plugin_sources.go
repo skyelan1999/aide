@@ -104,7 +104,7 @@ func (a *App) pluginSourceAreasLocked() []knowledgeArea {
 			continue
 		}
 		switch ar.kind {
-		case "local", "skill", "ssh", "sftp", "workspace-sftp":
+		case "local", "skill", "ssh", "sftp", "workspace-sftp", "pp365":
 			areas = append(areas, ar)
 		}
 	}
@@ -251,6 +251,9 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 		return nil, errors.New("需要来源内规范相对路径")
 	}
 	list := func(p string) ([]map[string]any, error) {
+		if ar.kind == "pp365" {
+			return pp365Files(ar.src, p)
+		}
 		if !current(ar) {
 			return nil, errors.New("来源配置已变化")
 		}
@@ -375,6 +378,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 	if in.Path == "." {
 		base = in.Slot
 	}
+	var referenceVersion string
 	files, entries := 0, 0
 	var bytesRead int64
 	copyFile := func(p, dest string) error {
@@ -389,6 +393,11 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 			return errors.New("来源快照超过字节预算")
 		}
 		read := func() ([]byte, error) {
+			if ar.kind == "pp365" {
+				data, version, err := a.readPP365(ctx, ar.src, p, remaining)
+				referenceVersion = version
+				return data, err
+			}
 			if ar.local() {
 				return a.knowledgeAreaRead(ctx, ar, p, remaining)
 			}
@@ -541,6 +550,10 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 	label := pluginSourceLabel(ar)
 	label["path"] = in.Path
 	label["snapshotPath"] = base
+	if ar.kind == "pp365" && in.Path == ar.src.Config.PPFile && referenceVersion != "" {
+		label["referenceVersion"] = referenceVersion
+		label["writable"] = ar.src.RW
+	}
 	label["bytes"] = bytesRead
 	label["files"] = files
 	label["originalTimestamps"] = false
