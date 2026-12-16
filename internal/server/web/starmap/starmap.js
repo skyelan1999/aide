@@ -451,7 +451,8 @@ async function pollLive() {
         liveCursor = update.revision;
         knowledgeTimeline.sync({ workspace: graph.workspace, code: codeView, revision: liveCursor });
         liveFailures = 0;
-        scheduleGraphCache();
+        if (!update.provisional)
+            scheduleGraphCache();
     }
     catch (e) {
         if (epoch === liveEpoch && !locked && !pageLeaving) {

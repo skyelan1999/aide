@@ -241,7 +241,7 @@ async function pollLive(){
   // old cursor and catch up on visibility; don't rebuild a large hidden scene.
   if(document.hidden){liveFailures=0;return;}
   if(graph.workspace&&update.workspace!==graph.workspace){persistSkyView();load();return;}
-  applyLiveUpdate(update);liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;scheduleGraphCache();
+  applyLiveUpdate(update);liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;if(!update.provisional)scheduleGraphCache();
  }catch(e: any){if(epoch===liveEpoch&&!locked&&!pageLeaving){liveFailures++;stellarLogbook.interrupted();if(liveFailures===1)sayIndexFailure(e,!!cursor,true);}}
  finally{clearTimeout(timeout);if(liveAbort===controller)liveAbort=null;if(epoch===liveEpoch)scheduleLive(liveFailures?Math.min(30000,2000*Math.pow(2,liveFailures)):progressiveDelay(graph,performance.now()-started));}
 }
