@@ -225,6 +225,16 @@ func TestAssistedExportScriptHandoff(t *testing.T) {
 	}
 }
 
+func TestTerminalBenchDoesNotUseExportScriptRecovery(t *testing.T) {
+	verdict := approvalVerdict{Decision: "manual", Recovery: exportScriptRecovery}
+	if assistedExportScriptHandoffAllowed(&Task{TerminalBenchBridgeRequired: true}, verdict) {
+		t.Fatal("spreadsheet export recovery must not redirect a Terminal-Bench task")
+	}
+	if !assistedExportScriptHandoffAllowed(&Task{}, verdict) {
+		t.Fatal("ordinary assisted export recovery should remain available")
+	}
+}
+
 func TestAssistedAutoApprovesContinuationWithStaleFlag(t *testing.T) {
 	a := testApp(t)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
