@@ -20,6 +20,27 @@ const (
 	terminalBenchReadFilePauseAfter   = 8
 )
 
+func repeatedToolResultGuidance(toolName, result string, repeats int) string {
+	if toolName == "read_file" {
+		header := result
+		if newline := strings.IndexByte(header, '\n'); newline >= 0 {
+			header = header[:newline]
+		}
+		if strings.Contains(header, "more=true") {
+			digestNote := ""
+			if strings.Contains(header, "rangeSHA256=") {
+				digestNote = " rangeSHA256 只摘要当前片段；相同 snapshotID 表示分段来自同一文件版本。"
+			}
+			return fmt.Sprintf("[系统提示] 相同 read_file 参数和结果已出现 %d 次。当前回执包含 more=true；下一次必须保持同一路径和范围模式，并把 offset 或 byteOffset 精确设为回执的 nextOffset 或 nextByteOffset，limit 保持不变且字节范围不超过 12 KiB。不要重读旧范围。%s", repeats, digestNote)
+		}
+		if strings.Contains(result, "up to 32768 bytes") {
+			return fmt.Sprintf("[系统提示] 相同 read_file 参数和结果已出现 %d 次；完整读取超过 32 KiB。改用 read_file 的 byteOffset=0、byteLimit=12288 开始分段，并且只在 more=true 时使用回执的 nextByteOffset 继续；若有界读取仍报告文件类型或链接限制，停止并说明阻碍，不要用 shell 或其他通道绕过文件桥接。", repeats)
+		}
+		return fmt.Sprintf("[系统提示] 相同 read_file 参数和结果已出现 %d 次；复用已有内容。若最新回执是未完成分段，只能按它返回的 nextOffset 或 nextByteOffset 继续；若 more=false，转入任务操作。", repeats)
+	}
+	return fmt.Sprintf("[系统提示] 相同工具、参数和结果已出现 %d 次；请停止原样重试，复用当前结果，换一种排查方法或说明具体阻碍。", repeats)
+}
+
 // terminalBenchPlanUpdateStreak returns the count of consecutive plan-only
 // records at the end of the run. Callers must hold a.mu while reading ToolUses.
 func terminalBenchPlanUpdateStreak(task *Task) int {
@@ -36,17 +57,32 @@ func terminalBenchPlanUpdateStreak(task *Task) int {
 	return count
 }
 
-// terminalBenchReadFileStreak returns the number of consecutive read_file
-// records at the end of the run. Callers must hold a.mu while reading ToolUses.
+// terminalBenchReadFileStreak returns the number of distinct files in the
+// consecutive read_file records at the end of the run. Bounded chunks of one
+// large file count once, so safe pagination cannot trip the browsing guard.
+// Callers must hold a.mu while reading ToolUses.
 func terminalBenchReadFileStreak(task *Task) int {
 	if task == nil || !task.TerminalBenchBridgeRequired {
 		return 0
 	}
+	seen := make(map[string]struct{})
 	count := 0
 	for i := len(task.ToolUses) - 1; i >= 0; i-- {
-		if task.ToolUses[i].Tool != "read_file" {
+		u := task.ToolUses[i]
+		if u.Tool != "read_file" {
 			break
 		}
+		var args struct{ Path string }
+		if json.Unmarshal([]byte(u.Args), &args) == nil {
+			if name, err := benchPath(args.Path); err == nil {
+				if _, exists := seen[name]; !exists {
+					seen[name] = struct{}{}
+					count++
+				}
+				continue
+			}
+		}
+		// Malformed or non-canonical evidence still consumes the guard budget.
 		count++
 	}
 	return count
@@ -1124,7 +1160,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if repeats >= 3 && repeatCounts.emptyCollections > 0 {
 				result += "\n\n[系统提示] 连续收取没有就绪的 worker。如果只需等待正在运行的任务，请用 environment_collect_ready(wait=true) 等待下一项结果；如果没有未完成的任务，请继续主任务。"
 			} else if repeats >= 3 {
-				result += fmt.Sprintf("\n\n[系统提示] 相同工具、参数和结果已出现 %d 次；请停止原样重试，复用当前结果，换一种排查方法或向用户说明阻碍。", repeats)
+				result += "\n\n" + repeatedToolResultGuidance(call.Function.Name, result, repeats)
 			}
 			// 失败反馈只消费工具执行状态，不把普通输出中的错误词当成失败。
 			isErr := !execution.OK
@@ -1269,6 +1305,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			if repeats >= 8 && !parallelReadBatch {
 				msg := "同一工具调用的参数与结果已重复 8 次，本步骤已暂停重复探测；请点击「继续」换一种方法，或核查远端路径与命令。"
+				if task.TerminalBenchBridgeRequired {
+					msg = "Terminal-Bench 隔离试次因同一工具调用重复 8 次而暂停；此试次不可继续，runner 会将其记为失败。请用新试次重跑，并按已验证回执改变参数或方法；不得重放相同调用或绕过文件桥接。"
+				}
 				if repeatCounts.emptyCollections > 0 {
 					msg = "连续 8 次收取均无就绪的工作环境，本步骤已暂停空轮询。继续后请检查队列；有未结束任务时，用 environment_collect_ready(wait=true) 等待。"
 				}

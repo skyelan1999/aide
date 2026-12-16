@@ -63,11 +63,62 @@ func TestShellApprovalTierProtected(t *testing.T) {
 		"npm install left-pad",
 		"mkfs.ext4 /dev/sda1",
 		"chmod -R 777 /tmp/x",
+		"halt",
+		"/sbin/reboot now",
+		"sh -c 'poweroff now'",
+		"command reboot",
+		"env MODE=fast shutdown now",
+		"sh -lc 'poweroff now'",
+		"$(reboot)",
+		"reboot >/dev/null",
+		"rebo''ot",
+		"python3 -B - <<'PY'\nops={0x43:'HALT'}\nprint(ops)\nPY",
 	}
 	for _, command := range cases {
 		if tier, _ := noPolicy.Classify(command); tier != Protected {
 			t.Fatalf("%q: tier=%v, want protected", command, tier)
 		}
+	}
+}
+
+func TestPowerControlGuardDoesNotMatchScriptData(t *testing.T) {
+	command := "printf '%s' 'HALT'"
+	if reason, blocked := DestructiveReason(command); blocked {
+		t.Fatalf("literal data triggered a power-control block: %q", reason)
+	}
+	if _, blocked := DestructiveReason("printf '%s' 'reboot' | sh"); !blocked {
+		t.Fatal("a pipeline must remain protected")
+	}
+}
+
+func TestShellApprovalTierRecognizesEvalAndExecOnlyAsShellCommands(t *testing.T) {
+	for _, command := range []string{
+		"exec /bin/bash",
+		"echo ready && exec /bin/bash",
+		"MODE=fast exec /bin/bash",
+		"command -- exec /bin/bash",
+		"builtin eval \"echo unsafe\"",
+		"time -p exec /bin/bash",
+	} {
+		if tier, _ := noPolicy.Classify(command); tier != Protected {
+			t.Errorf("%q: tier=%v, want protected shell builtin", command, tier)
+		}
+	}
+
+	for _, command := range []string{
+		"python3 /app/data/dbgw.py exec --database erp --sql 'SELECT 1'",
+		"python3 runner.py eval",
+		"python3 -c 'exec(\"print(1)\")'",
+		"echo 'eval exec'",
+	} {
+		if tier, _ := noPolicy.Classify(command); tier == Protected {
+			t.Errorf("%q: false positive: a literal argument was treated as a shell builtin", command)
+		}
+	}
+
+	// Unsupported dynamic shell syntax keeps the conservative guard.
+	if tier, _ := noPolicy.Classify("python3 runner.py exec \"$(command)\""); tier != Protected {
+		t.Fatalf("dynamic command containing exec tier=%v, want protected", tier)
 	}
 }
 

@@ -30,6 +30,7 @@ const resolve = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_N
 type request struct {
 	Op         string
 	Path       string
+	SkillsRoot string
 	Version    string
 	Content    string
 	Offset     *int64
@@ -346,13 +347,36 @@ func mountID(fd int) (uint64, bool) {
 	return st.Mnt_id, true
 }
 
+func validSkillRead(r request) bool {
+	root := r.SkillsRoot
+	if r.Op != "read" || root == "" || len(root) > 1024 || path.Clean(root) != root ||
+		strings.ContainsAny(root, "\\\x00\r\n") || path.Base(root) != "skills" || path.Base(path.Dir(root)) != ".agents" ||
+		!(strings.HasPrefix(root, "/app/") || strings.HasPrefix(root, "/output/") || strings.HasPrefix(root, "/workspace/") || strings.HasPrefix(root, "/results/")) ||
+		path.Clean(r.Path) != r.Path || len(r.Path) > 1024 || strings.ContainsAny(r.Path, "\\\x00\r\n") ||
+		path.Base(r.Path) != "SKILL.md" || path.Dir(path.Dir(r.Path)) != root {
+		return false
+	}
+	parts := strings.Split(root, "/")[1:]
+	for i, part := range parts {
+		if part == "" || (strings.HasPrefix(part, ".") && !(part == ".agents" && i == len(parts)-2)) {
+			return false
+		}
+	}
+	child := path.Base(path.Dir(r.Path))
+	return child != "" && !strings.HasPrefix(child, ".")
+}
+
 func operate(root int, r request) (snapshot, error) {
+	skillRead := validSkillRead(r)
+	if r.SkillsRoot != "" && !skillRead {
+		return snapshot{}, errors.New("invalid read-only skill path")
+	}
 	if path.Clean(r.Path) != r.Path || strings.ContainsAny(r.Path, "\\\x00\r\n") ||
-		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/")) {
-		return snapshot{}, errors.New("use a canonical trial path under /app or /output")
+		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/") && !strings.HasPrefix(r.Path, "/workspace/") && !strings.HasPrefix(r.Path, "/results/")) {
+		return snapshot{}, errors.New("use a canonical trial path under /app, /output, /workspace, or /results")
 	}
 	for _, part := range strings.Split(r.Path, "/") {
-		if strings.HasPrefix(part, ".") {
+		if strings.HasPrefix(part, ".") && !(skillRead && part == ".agents") {
 			return snapshot{}, errors.New("hidden paths are outside the file bridge")
 		}
 	}

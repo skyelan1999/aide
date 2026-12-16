@@ -12,10 +12,64 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestDeclaredSkillReadOnly(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app", "site", ".agents", "skills", "example")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("reference"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	req := request{Op: "read", Path: "/app/site/.agents/skills/example/SKILL.md", SkillsRoot: "/app/site/.agents/skills"}
+	got, err := operate(fd, req)
+	if err != nil || got.Content != "reference" {
+		t.Fatalf("declared skill: %+v, %v", got, err)
+	}
+	for _, invalid := range []request{
+		{Op: "write", Path: req.Path, SkillsRoot: req.SkillsRoot, Version: got.Version, Content: "changed"},
+		{Op: "read", Path: req.Path},
+		{Op: "read", Path: "/app/site/.agents/skills/example/other.md", SkillsRoot: req.SkillsRoot},
+		{Op: "read", Path: "/app/site/.agents/skills/.hidden/SKILL.md", SkillsRoot: req.SkillsRoot},
+		{Op: "read", Path: "/app/site/.agents/skills/example/nested/SKILL.md", SkillsRoot: req.SkillsRoot},
+		{Op: "read", Path: req.Path, SkillsRoot: "/app/.agents/site/.agents/skills"},
+	} {
+		if _, err := operate(fd, invalid); err == nil {
+			t.Errorf("accepted invalid skill operation: %+v", invalid)
+		}
+	}
+	if err := os.Symlink("SKILL.md", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "app", "site", ".agents", "skills", "alias"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../example/SKILL.md", filepath.Join(root, "app", "site", ".agents", "skills", "alias", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	req.Path = "/app/site/.agents/skills/alias/SKILL.md"
+	if _, err := operate(fd, req); err == nil {
+		t.Fatal("followed skill symlink")
+	}
+}
+
 func TestFileLifecycle(t *testing.T) {
 	root := t.TempDir()
 	d := filepath.Join(root, "app")
 	if err := os.Mkdir(d, 0755); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(root, "workspace")
+	if err := os.Mkdir(workspace, 0755); err != nil {
+		t.Fatal(err)
+	}
+	results := filepath.Join(root, "results")
+	if err := os.Mkdir(results, 0755); err != nil {
 		t.Fatal(err)
 	}
 	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY, 0)
@@ -51,6 +105,24 @@ func TestFileLifecycle(t *testing.T) {
 	deny(name, first.Version, "stale")
 	if !updated.Exists || updated.Content != "updated\n" || updated.Hash == first.Hash {
 		t.Fatal(updated)
+	}
+	workspacePath := "/workspace/dispatch"
+	workspaceMissing := invoke("read", workspacePath, "", "")
+	if workspaceMissing.Exists || workspaceMissing.Version != "missing" {
+		t.Fatalf("workspace read: %+v", workspaceMissing)
+	}
+	workspaceWritten := invoke("write", workspacePath, "missing", "dispatch-ready\n")
+	if !workspaceWritten.Exists || workspaceWritten.Content != "dispatch-ready\n" {
+		t.Fatalf("workspace write: %+v", workspaceWritten)
+	}
+	resultsPath := "/results/output.json"
+	resultsMissing := invoke("read", resultsPath, "", "")
+	if resultsMissing.Exists || resultsMissing.Version != "missing" {
+		t.Fatalf("results read: %+v", resultsMissing)
+	}
+	resultsWritten := invoke("write", resultsPath, "missing", "{}\n")
+	if !resultsWritten.Exists || resultsWritten.Content != "{}\n" {
+		t.Fatalf("results write: %+v", resultsWritten)
 	}
 	file := filepath.Join(d, "input.txt")
 	if err := os.Chmod(file, 0755); err != nil {
@@ -124,6 +196,9 @@ func TestBoundedRangeReads(t *testing.T) {
 	second, err := operate(rootFD, request{Op: "read", Path: "/app/long.txt", ByteOffset: &secondOffset, ByteLimit: &byteLimit})
 	if err != nil || second.Content == "" || second.NextByteOffset <= secondOffset || !utf8.ValidString(second.Content) {
 		t.Fatalf("second byte range: snapshot=%+v err=%v", second, err)
+	}
+	if first.Version != second.Version || first.Hash == second.Hash {
+		t.Fatalf("range reads need a stable file version and distinct per-range content hashes: first=%+v second=%+v", first, second)
 	}
 	badBoundary := int64(maxRangeText)
 	if _, err = operate(rootFD, request{Op: "read", Path: "/app/long.txt", ByteOffset: &badBoundary, ByteLimit: &byteLimit}); err == nil {

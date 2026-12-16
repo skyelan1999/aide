@@ -11,7 +11,11 @@ import (
 
 const providerStreamTimeout = 2 * time.Hour
 const providerStreamIdleTimeout = 3 * time.Minute
-const providerMaxReasoningStreamIdleTimeout = 10 * time.Minute
+
+// Bridge-backed max-reasoning requests may wait for the upstream's full
+// 15-minute request window before the first stream event arrives. Keep a small
+// margin so AIDE does not cancel a healthy long-running request first.
+const providerMaxReasoningStreamIdleTimeout = 16 * time.Minute
 const maxChatDeltaBytes = 8 << 20
 
 var errProviderStreamByteLimit = errors.New("provider stream byte limit exceeded")

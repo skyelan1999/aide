@@ -14,6 +14,32 @@ import (
 	"time"
 )
 
+func TestIncidentClassDoesNotTreatUnchangedGuidanceAsStateConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "refusal guidance", err: errors.New("复用已有完整读取回执，不要反复读取未变化的入口文件。"), want: "OPERATION_FAILED"},
+		{name: "actual bridge state change", err: errors.New("Harbor 桥接未激活或会话已变化，操作未执行"), want: "STATE_CONFLICT"},
+		{name: "explicit conflict", err: errors.New("workspace state conflict"), want: "STATE_CONFLICT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, _ := incidentClass(tc.err, 0)
+			if code != tc.want {
+				t.Fatalf("incidentClass(%q) = %s, want %s", tc.err, code, tc.want)
+			}
+		})
+	}
+}
+
+func TestCodexWorkspaceRoutingDiscoveryFailureIsRetryable(t *testing.T) {
+	code, _, retryable := incidentClass(errors.New("Codex: workspace routing discovery failed"), 0)
+	if code != "CONNECTION_FAILED" || !retryable {
+		t.Fatalf("Codex workspace routing failure = %s retryable=%t, want CONNECTION_FAILED retryable", code, retryable)
+	}
+}
+
 func TestIncidentsPluginFailureIsCorrelatedAndNeverStoresPayload(t *testing.T) {
 	a := testApp(t)
 	requireStatus(t, request(a, "POST", "/api/plugins", map[string]any{"id": "incident-fixture", "name": "fixture", "version": "2.3.4", "code": `module.exports={apply(ctx){ctx.tool({name:'incident_explode',parameters:{type:'object'},handler(){throw Object.assign(new TypeError('password=TOP_SECRET raw private content /home/customer/private.txt'),{code:'EIO'})}})}}`}), 201)

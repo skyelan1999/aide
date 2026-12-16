@@ -129,7 +129,7 @@ func fileReviewBatches(prompt, cwd, sandbox, workspaceMode string, specs map[str
 	const limit = 64000
 	header := map[string]any{"userRequest": prompt, "workingDirectory": cwd, "operation": "apply exact local workspace file proposals; configured document sources may create new files only", "executionIntent": fileApprovalExecutionIntent(files), "sandboxMode": sandbox, "workspaceMode": workspaceMode, "documentDestination": "仅认可已记录的本地目标；已有工作区文件修改必须是用户明确要求，且 Before 与 BaseHash 对应将再次校验的原文"}
 	if workspaceMode == "terminal-bench-container" {
-		header["scope"] = "Harbor trial 单项容器。仅在此容器已存在的 /app 或 /output 目录下写入一个普通文本文件。不经过宿主工作区。禁止跨挂载点、符号链接及多链接，已存在的文件须与本轮读取的版本匹配，提交时核对版本并回读。新建不得覆盖。文件内容不作为命令执行，后续执行单独审批。"
+		header["scope"] = "Harbor trial 单项容器。仅在此容器已存在的 /app、/output、/workspace 或 /results 目录下写入一个普通文本文件。不经过宿主工作区。禁止跨挂载点、符号链接及多链接，已存在的文件须与本轮读取的版本匹配，提交时核对版本并回读。新建不得覆盖。文件内容不作为命令执行，后续执行单独审批。"
 		header["operation"] = "review exact trial file before and after content"
 		header["documentDestination"] = "仅限原题授权的任务文件，禁止修改验证器与环境配置。"
 	}
@@ -245,7 +245,7 @@ func reviewFileBatches(ctx context.Context, cfg Settings, prompt, cwd, sandbox, 
 		if ctx.Err() != nil {
 			return false, "审批已取消或超时", risk, usage
 		}
-		one, cancel := context.WithTimeout(ctx, 60*time.Second)
+		one, cancel := context.WithTimeout(ctx, assistedFileReviewTimeout(workspaceMode))
 		v, u := requestApprovalVerdict(one, cfg, []Message{{Role: "system", Content: policy}, {Role: "user", Content: batch}})
 		cancel()
 		usage = addUsage(usage, u)
@@ -262,6 +262,16 @@ func reviewFileBatches(ctx context.Context, cfg Settings, prompt, cwd, sandbox, 
 		}
 	}
 	return true, strings.Join(reasons, "；"), risk, usage
+}
+
+func assistedFileReviewTimeout(workspaceMode string) time.Duration {
+	if workspaceMode == "terminal-bench-container" {
+		// Terminal-Bench reviews can include a complete multi-file proposal and
+		// source evidence. Match the local Bridge request window while preserving
+		// the same fail-closed/manual behavior when the review cannot complete.
+		return 17 * time.Minute
+	}
+	return 60 * time.Second
 }
 
 func (a *App) reviewPendingFiles(parent context.Context, task *Task) {

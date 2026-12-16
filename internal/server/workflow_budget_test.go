@@ -84,6 +84,21 @@ func TestToolLoopStopsIdenticalRemoteProbesWithExplanation(t *testing.T) {
 	}
 }
 
+func TestRepeatedReadGuidanceUsesBoundedPagination(t *testing.T) {
+	more := repeatedToolResultGuidance("read_file", "Harbor file /app/large.py rangeSHA256=chunk snapshotID=version range=bytes size=40000 nextByteOffset=12288 more=true", 3)
+	for _, want := range []string{"read_file 参数和结果已出现 3 次", "nextOffset 或 nextByteOffset", "12 KiB", "不要重读旧范围", "rangeSHA256 只摘要当前片段", "相同 snapshotID"} {
+		if !strings.Contains(more, want) {
+			t.Fatalf("pagination guidance missing %q: %s", want, more)
+		}
+	}
+	oversized := repeatedToolResultGuidance("read_file", "Harbor 文件读取不可用；requires a single-link regular text file up to 32768 bytes", 3)
+	for _, want := range []string{"byteOffset=0", "byteLimit=12288", "more=true", "不要用 shell 或其他通道绕过文件桥接"} {
+		if !strings.Contains(oversized, want) {
+			t.Fatalf("oversized-file guidance missing %q: %s", want, oversized)
+		}
+	}
+}
+
 func TestRepeatedReadResumeRetainsWorkspaceBaseline(t *testing.T) {
 	a := testApp(t)
 	if err := a.workspace.WriteFile("example.txt", []byte("before"), 0644); err != nil {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +17,31 @@ import (
 	"time"
 )
 
+func TestTerminalBenchReadOnlySkillsPaths(t *testing.T) {
+	root := "/app/site/.agents/skills"
+	if !validBenchSkillsRoot(root) || !validBenchSkillsRoot("") {
+		t.Fatal("valid skills roots rejected")
+	}
+	for _, invalid := range []string{"/runtime/skills", "/app/.agents/site/.agents/skills", "/app/site/.git/skills", "/app/../site/.agents/skills", "/etc/.agents/skills"} {
+		if validBenchSkillsRoot(invalid) {
+			t.Errorf("accepted invalid root %q", invalid)
+		}
+	}
+	if !benchSkillPath(root+"/example/SKILL.md", root) {
+		t.Fatal("declared skill rejected")
+	}
+	for _, invalid := range []string{root + "/.hidden/SKILL.md", root + "/example/other.md", root + "/example/nested/SKILL.md", root + "/../example/SKILL.md", "/app/other/.agents/skills/example/SKILL.md"} {
+		if benchSkillPath(invalid, root) {
+			t.Errorf("accepted invalid skill %q", invalid)
+		}
+	}
+	if _, err := benchPath(root + "/example/SKILL.md"); err == nil {
+		t.Fatal("skill path must remain unavailable to ordinary file operations")
+	}
+}
+
 func TestBenchTrialTools(t *testing.T) {
-	for _, scenario := range []string{"update", "create", "unseen", "stale", "declined", "revoked", "corrupt", "inactive", "shell", "timeout", "readonly", "openat2", "partial", "plan"} {
+	for _, scenario := range []string{"update", "create", "unseen", "stale", "declined", "revoked", "corrupt", "inactive", "shell", "timeout", "readonly", "openat2", "partial", "large-read", "plan"} {
 		t.Run(scenario, func(t *testing.T) {
 			a := testApp(t)
 			task := &Task{ID: "test-run", Prompt: "Update trial example.txt to beta. Create it if missing.", Status: "running", AutoReview: true, TerminalBenchBridgeRequired: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, AgentRoot: a.snapshotAgentRootLocked(), Model: "test"}
@@ -59,6 +83,20 @@ func TestBenchTrialTools(t *testing.T) {
 						return
 					}
 					n := reads.Add(1)
+					if scenario == "large-read" {
+						if n == 1 {
+							if req.ByteOffset != nil || req.Offset != nil {
+								t.Error("initial read should preserve the model's full-read request")
+							}
+							jsonOut(w, 200, benchFileSnapshot{Error: "requires a single-link regular text file up to 32768 bytes"})
+							return
+						}
+						if req.ByteOffset == nil || req.ByteLimit == nil || *req.ByteOffset != 0 || *req.ByteLimit != maxBenchRangeBytes || req.Offset != nil || req.Limit != nil {
+							t.Error("large-file fallback was not a bounded first byte range")
+						}
+						jsonOut(w, 200, benchFileSnapshot{Exists: true, Version: "range:v1", Content: "alpha", Hash: approvalFingerprint("alpha"), FileSize: 100, RangeKind: "bytes", NextByteOffset: 5, More: true})
+						return
+					}
 					if scenario == "partial" && req.Offset != nil {
 						if req.Offset == nil || req.Limit == nil || *req.Offset != 0 || *req.Limit != 1 || req.ByteOffset != nil || req.ByteLimit != nil {
 							t.Error("line range was not forwarded as a bounded read")
@@ -176,6 +214,17 @@ func TestBenchTrialTools(t *testing.T) {
 				}
 				if scenario == "partial" && (!strings.Contains(result, "nextOffset=1") || !strings.Contains(result, "more=true")) {
 					t.Fatal("partial read metadata", result)
+				}
+				if scenario == "partial" {
+					if !strings.Contains(result, "rangeSHA256="+approvalFingerprint("alpha\n")) || !strings.Contains(result, "snapshotID="+approvalFingerprint("range:v1")) || strings.Contains(result, "SHA256 "+approvalFingerprint("alpha\n")) {
+						t.Fatal("partial read digest must be clearly scoped to its range and carry a stable snapshot ID", result)
+					}
+				}
+				if scenario == "large-read" {
+					if !strings.Contains(result, "range=bytes size=100 nextByteOffset=5 more=true") || reads.Load() != 2 || writes.Load() != 0 || reviews.Load() != 0 {
+						t.Fatal("large-file bounded fallback", result, reads.Load(), writes.Load(), reviews.Load())
+					}
+					return
 				}
 				if scenario != "inactive" && !strings.Contains(result, "alpha") {
 					t.Fatal("read", result)
@@ -329,8 +378,9 @@ func TestTerminalBenchReadFileStreak(t *testing.T) {
 	}{
 		{name: "nil task", want: 0},
 		{name: "ordinary session", task: &Task{ToolUses: []ToolUse{{Tool: "read_file"}}}, want: 0},
-		{name: "mixed progress", task: &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{Tool: "read_file"}, {Tool: "run_shell"}, {Tool: "read_file"}, {Tool: "read_file"}}}, want: 2},
-		{name: "last read streak", task: &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{Tool: "update_plan"}, {Tool: "read_file"}, {Tool: "read_file"}, {Tool: "read_file"}}}, want: 3},
+		{name: "mixed progress", task: &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{Tool: "read_file", Args: `{"path":"/app/old.txt"}`}, {Tool: "run_shell"}, {Tool: "read_file", Args: `{"path":"/app/current.txt"}`}, {Tool: "read_file", Args: `{"path":"/app/current.txt","offset":120,"limit":120}`}}}, want: 1},
+		{name: "last read streak", task: &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{Tool: "update_plan"}, {Tool: "read_file", Args: `{"path":"/app/a.txt"}`}, {Tool: "read_file", Args: `{"path":"/app/a.txt","offset":120,"limit":120}`}, {Tool: "read_file", Args: `{"path":"/app/b.txt"}`}}}, want: 2},
+		{name: "chunked read one path", task: &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{Tool: "read_file", Args: `{"path":"/app/large.py","byteOffset":0,"byteLimit":12288}`}, {Tool: "read_file", Args: `{"path":"/app/large.py","byteOffset":12288,"byteLimit":12288}`}}}, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := terminalBenchReadFileStreak(tc.task); got != tc.want {
@@ -417,9 +467,15 @@ func TestBenchToolScope(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	for _, p := range []string{"", "../x", "/app/../x", "/app/.git/x", "/app/.env", "/workspace/x", "/local/dbg/x", "/app/id_rsa", "/output/k.pem"} {
+	for _, p := range []string{"", "../x", "/app/../x", "/app/.git/x", "/app/.env", "/workspace2/x", "/workspace/.env", "/results/../app/x", "/results/.hidden", "/local/dbg/x", "/app/id_rsa", "/output/k.pem"} {
 		if _, err := benchPath(p); err == nil {
 			t.Fatal(p)
+		}
+	}
+	for p, wantRoot := range map[string]string{"/app/file.txt": "/app", "/output/file.txt": "/output", "/workspace/dispatch": "/workspace", "/results/output.json": "/results"} {
+		got, err := benchPath(p)
+		if err != nil || got != p || benchPathRoot(got) != wantRoot {
+			t.Fatalf("benchPath(%q) = %q, root %q, err %v", p, got, benchPathRoot(got), err)
 		}
 	}
 	tools := filterTaskTools(task, builtinTools)
@@ -450,7 +506,7 @@ func TestBenchToolScope(t *testing.T) {
 	if strings.Contains(writeDescription, "Execution requires separate approval") {
 		t.Fatal("write_file description asks for a contradictory second approval")
 	}
-	for _, want := range []string{"write_file", "bypass a write_file refusal", "inspect its exact entry point", "don't probe alternate output roots", "12 KiB", "Estimate work", "quadratic", "300 seconds", "120 seconds", "HTTP 5xx", "one short read-only probe", "never fall back"} {
+	for _, want := range []string{"write_file", "bypass a write_file refusal", "read its exact entry point", "prebuilt binary", "bounded static metadata inspection", "original task explicitly requires black-box testing", "independent review", "manual-confirmation requirement", "don't probe alternate output roots", "12 KiB", "Estimate work", "quadratic", "300 seconds", "120 seconds", "HTTP 5xx", "one short read-only probe", "never fall back", "inspect each exact task-specified target", "Create new outputs exclusively", "never overwrite, truncate, replace, delete"} {
 		if !strings.Contains(shellDescription, want) {
 			t.Errorf("run_shell description missing %q: %s", want, shellDescription)
 		}
@@ -474,9 +530,9 @@ func TestBenchToolScope(t *testing.T) {
 	}
 	task.TerminalBenchBridgeRequired = true
 	task.AgentToolsSet = true
-	task.AgentTools = []string{"run_shell", "read_file", "write_file", "view_image", "update_plan"}
+	task.AgentTools = []string{"run_shell", "read_file", "write_file", "view_image"}
 	tools = filterTaskTools(task, builtinTools)
-	if len(tools) != 5 {
+	if len(tools) != 4 {
 		t.Fatalf("unexpected explicitly allowed trial schemas: %d", len(tools))
 	}
 	var rangeProperties map[string]any
@@ -496,8 +552,87 @@ func TestBenchToolScope(t *testing.T) {
 			t.Errorf("read_file schema is missing %s", key)
 		}
 	}
-	if taskToolDenied(task, "update_plan") {
-		t.Fatal("explicitly allowed update_plan was denied in a Harbor task")
+	if !taskToolDenied(task, "update_plan") {
+		t.Fatal("update_plan must be unavailable to Harbor trial runs")
+	}
+}
+
+func TestTerminalBenchImageReadRequiresViewImage(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "bench-image", Mode: "chat", Status: "running", TerminalBenchBridgeRequired: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, Model: "test"}
+	session := &Session{ID: "bench-image-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+	a.sessions[session.ID] = session
+	a.benchBridges = map[string]terminalBenchBridge{session.ID: {SessionID: session.ID, URL: "http://host.docker.internal:1234/execute", Token: "test-only-capability"}}
+	read := testToolCall("read_file", `{"path":"/app/schematic.png"}`)
+	first := a.executeToolCall(context.Background(), read, task, nil)
+	if !strings.Contains(first, terminalBenchImageReadDirective) {
+		t.Fatalf("image text-read did not direct the model to view_image: %q", first)
+	}
+	// Recreate the persisted receipt so the repeat guard sees the same result.
+	task.ToolUses = []ToolUse{{Tool: "read_file", Args: read.Function.Arguments, Result: "Harbor 文件操作未确认成功。" + terminalBenchImageReadDirective}}
+	repeated := a.executeToolCall(context.Background(), read, task, nil)
+	if !strings.Contains(repeated, "view_image") {
+		t.Fatalf("repeated image read did not direct the model to view_image: %q", repeated)
+	}
+	if benchRetryWithoutEvidence(task, "view_image", map[string]any{"path": "/app/schematic.png"}) {
+		t.Fatal("view_image must remain available after a text-read refusal")
+	}
+}
+
+func TestTerminalBenchViewImageUsesTrialBridge(t *testing.T) {
+	a := testApp(t)
+	raw := imageViewFixturePNG(t, 12, 8)
+	task := &Task{ID: "bench-image", Mode: "chat", Status: "running", TerminalBenchBridgeRequired: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, Model: "test"}
+	session := &Session{ID: "bench-image-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+	a.sessions[session.ID] = session
+	token := "test-only-capability"
+	var imageCalls atomic.Int32
+	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Op, Path, SessionID, RunID string
+			Protocol                   int
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		if request.Op != "image" || request.Path != "/app/drawing.png" || request.SessionID != session.ID || request.RunID != task.ID || request.Protocol != 2 || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Errorf("unexpected image bridge request: %+v", request)
+			return
+		}
+		imageCalls.Add(1)
+		jsonOut(w, http.StatusOK, map[string]any{"image": base64.StdEncoding.EncodeToString(raw), "hash": hash(raw), "exists": true})
+	}))
+	defer trial.Close()
+	a.benchBridges = map[string]terminalBenchBridge{session.ID: {SessionID: session.ID, URL: trial.URL, Token: token}}
+	sink := &pluginImageSink{}
+	ctx := context.WithValue(context.Background(), pluginImageKey{}, sink)
+	result := a.executeToolCall(ctx, testToolCall("view_image", `{"path":"/app/drawing.png"}`), task, nil)
+	if imageCalls.Load() != 1 || !strings.Contains(result, `"path":"/app/drawing.png"`) || len(sink.images) != 1 {
+		t.Fatalf("view_image did not use the Harbor bridge and visual channel: calls=%d result=%q images=%d", imageCalls.Load(), result, len(sink.images))
+	}
+}
+
+func TestBenchLocalExecutableReviewStaysNarrow(t *testing.T) {
+	for _, want := range []string{
+		"不可读的预编译二进制",
+		"原始题面明确要求对这个确切题目二进制做黑盒测试",
+		"静态元数据检查（如 stat/readelf）",
+		"最小调用",
+		"每一条调用均需新的独立审核",
+		"触发人工确认/拒绝时，返回 manual 并停止",
+	} {
+		if !strings.Contains(benchLocalExecutableReview, want) {
+			t.Errorf("Terminal-Bench binary review policy missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"不可见脚本/可执行文件只有在下方 Terminal-Bench 专用规则的全部窄条件成立时",
+		"不适用于其他任务",
+	} {
+		if !strings.Contains(assistedApprovalPolicy, want) {
+			t.Errorf("global approval policy does not keep binary exception scoped: missing %q", want)
+		}
 	}
 }
 
@@ -520,13 +655,59 @@ func TestBenchReviewEvidenceStopsAtUncertainShellBoundary(t *testing.T) {
 	}
 }
 
-func TestBenchReviewEvidenceKeepsReadSnapshotAcrossImageView(t *testing.T) {
+func TestBenchReviewEvidenceUsesFreshReadAfterShellBoundary(t *testing.T) {
+	const source = "/app/biped_model.py"
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		{Tool: "read_file", Args: `{"path":"` + source + `"}`, Result: "Harbor file " + source + " SHA256 old\nSTALE_SOURCE"},
+		{Tool: "run_shell", Args: `{"command":"mkdir /app/generated"}`, Result: "exit code: 0\n"},
+		{Tool: "read_file", Args: `{"path":"` + source + `"}`, Result: "Harbor file " + source + " SHA256 fresh\nFRESH_SOURCE"},
+	}}
+	evidence := terminalBenchReadOnlyReviewEvidence(task, "python /app/submission/solve.py")
+	if !strings.Contains(evidence, "FRESH_SOURCE") || strings.Contains(evidence, "STALE_SOURCE") {
+		t.Fatalf("review evidence must use a fresh source read after the shell boundary: %s", evidence)
+	}
+}
+
+func TestBenchReviewEvidenceKeepsReadSnapshotAcrossNonMutatingTools(t *testing.T) {
 	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
 		{Tool: "read_file", Args: `{"path":"/app/data/config.json"}`, Result: "Harbor file /app/data/config.json SHA256 snapshot\nREAD_ONLY_CONFIG"},
 		{Tool: "view_image", Args: `{"path":"/app/data/reference.png"}`, Result: "Image viewed"},
+		{Tool: "update_plan", Args: `{"plan":[{"step":"inspect","status":"completed"}]}`, Result: "计划已更新。"},
 	}}
 	if evidence := terminalBenchReadOnlyReviewEvidence(task); !strings.Contains(evidence, "READ_ONLY_CONFIG") {
-		t.Fatalf("read-only source evidence was lost across image viewing: %s", evidence)
+		t.Fatalf("read-only source evidence was lost across non-mutating tools: %s", evidence)
+	}
+}
+
+func TestBenchReviewEvidenceRetainsAllChunksForSameFile(t *testing.T) {
+	const source = "/app/submission/solve.py"
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		{
+			Tool:   "read_file",
+			Args:   `{"path":"/app/submission/solve.py","byteOffset":0,"byteLimit":12288}`,
+			Result: "Harbor file " + source + " rangeSHA256=chunk-one snapshotID=same-version range=bytes size=19000 nextByteOffset=12288 more=true\nIMPORTS_AND_WALKER_INITIALIZATION",
+		},
+		{
+			Tool:   "read_file",
+			Args:   `{"path":"/app/submission/solve.py","byteOffset":12288,"byteLimit":12288}`,
+			Result: "Harbor file " + source + " rangeSHA256=chunk-two snapshotID=same-version range=bytes size=19000 nextByteOffset=19000 more=false\nWALKER_CALL_AND_OUTPUTS",
+		},
+	}}
+
+	evidence := terminalBenchReadOnlyReviewEvidence(task, "python /app/submission/solve.py --config /app/configs/visible.json")
+	first := strings.Index(evidence, "IMPORTS_AND_WALKER_INITIALIZATION")
+	second := strings.Index(evidence, "WALKER_CALL_AND_OUTPUTS")
+	if first < 0 || second < 0 {
+		t.Fatalf("review evidence must retain both chunks of the entrypoint: %s", evidence)
+	}
+	if first > second {
+		t.Fatalf("source chunks are not in byte-offset order: %s", evidence)
+	}
+	if !strings.Contains(evidence, "byte range offset=0 limit=12288") || !strings.Contains(evidence, "byte range offset=12288 limit=12288") {
+		t.Fatalf("review evidence is missing range boundaries: %s", evidence)
+	}
+	if strings.Count(evidence, "snapshotID=same-version") != 2 || !strings.Contains(evidence, "rangeSHA256=chunk-one") || !strings.Contains(evidence, "rangeSHA256=chunk-two") {
+		t.Fatalf("review evidence must distinguish per-range hashes from the shared file version: %s", evidence)
 	}
 }
 
@@ -560,7 +741,7 @@ func TestBenchAutoReviewContextMatchesInlineWriteFlow(t *testing.T) {
 		t.Fatal("missing Terminal-Bench model context")
 	}
 	prompt := preview.Messages[0].Content
-	for _, want := range []string{"覆盖通用 write_file 提案说明", "独立审核就是本次写入审批", "不需要第二次人工审批", "禁止用 shell 重定向", "输出目录以原题为准", "read_file 完整读取确切入口正文", "有界只读片段补齐全文", "补读拒绝理由中点名的文件或代码段", "约 12 KiB 内", "设置 timeoutSec", "本地 Harbor 执行服务返回 HTTP 5xx", "同一桥做一次短小"} {
+	for _, want := range []string{"覆盖通用 write_file 提案说明", "独立审核就是本次写入审批", "不需要第二次人工审批", "禁止用 shell 重定向", "输出目录以原题为准", "脚本或源码前，应先用 read_file 完整读取确切入口正文", "尽量先完成所需的路径、类型、链接状态和依赖元数据检查", "Python -c 等动态检查", "即使成功且实际只读，也会使此前源码快照失效", "预编译程序", "不重复读取或用 shell/cat 输出二进制", "只读工具检查有限元数据", "原题明确要求对该指定二进制进行黑盒行为测试", "逐条提交命令供独立审核", "有界只读片段补齐全文", "补读拒绝理由中点名的文件或代码段", "网络或服务 API 命令还须在本次请求前用 read_file 提供 API 清单和最小输入映射", "若拒绝理由指出端点、方法或 ID 映射缺证", "约 12 KiB 内", "设置 timeoutSec", "本地 Harbor 执行服务返回 HTTP 5xx", "同一桥做一次短小"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("Terminal-Bench prompt missing %q", want)
 		}
@@ -726,7 +907,7 @@ func TestBenchRetryEvidence(t *testing.T) {
 }
 
 func TestTerminalBenchDeniedCommandGuidanceAllowsEvidenceBasedReviewOnly(t *testing.T) {
-	for _, want := range []string{"不要原样重复", "补证据或收窄范围", "实质不同的新命令", "独立复核", "禁止换工具绕过", "人工确认"} {
+	for _, want := range []string{"不要原样重复", "逐项读取尚未完整核验", "复用已有完整读取回执", "最近一次成功 run_shell 后 read_file 一次", "rangeSHA256 只摘要已读片段", "snapshotID 判断是否为同一文件版本", "不要重读已成功的同一范围", "范围更窄", "独立复核", "逐个只读检查题目明确指定的目标路径", "排他创建", "不得覆盖、截断、替换、删除", "不得使用 os.replace", "禁止换工具绕过", "人工确认"} {
 		if !strings.Contains(terminalBenchAssistedShellDenialGuidance, want) {
 			t.Fatalf("denial guidance missing %q: %s", want, terminalBenchAssistedShellDenialGuidance)
 		}
@@ -748,6 +929,57 @@ func TestBenchRepeatedReadFailure(t *testing.T) {
 	task.ToolUses = []ToolUse{{Tool: "write_file", Args: `{"path":"/app/data/out.txt","content":"result"}`, Result: "Harbor 文件读取不可用：trial 内核未实现 openat2"}}
 	if !benchRetryWithoutEvidence(task, "write_file", map[string]any{"path": "data/out.txt", "content": "changed"}) {
 		t.Fatal("write retry after target snapshot failure was not suppressed")
+	}
+}
+
+func TestTerminalBenchRepeatedSuccessfulReadIsSuppressedUntilStateBoundary(t *testing.T) {
+	const file = "/app/submission/solve.py"
+	firstArgs := `{"path":"/app/submission/solve.py","byteOffset":0,"byteLimit":12288}`
+	secondArgs := `{"path":"/app/submission/solve.py","byteOffset":12288,"byteLimit":12288}`
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		{Tool: "read_file", Args: firstArgs, Result: "Harbor file " + file + " rangeSHA256=chunk-1 snapshotID=same range=bytes size=19000 nextByteOffset=12288 more=true\nfirst"},
+		{Tool: "read_file", Args: secondArgs, Result: "Harbor file " + file + " rangeSHA256=chunk-2 snapshotID=same range=bytes size=19000 nextByteOffset=19000 more=false\nsecond"},
+	}}
+	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}); !strings.Contains(got, "重复读取已抑制") || !strings.Contains(got, "rangeSHA256 仅摘要当前片段") || !strings.Contains(got, "nextByteOffset=12288") {
+		t.Fatalf("duplicate chunk read should be suppressed with actionable evidence guidance: %q", got)
+	}
+	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(24576), "byteLimit": int64(maxBenchRangeBytes)}); got != "" {
+		t.Fatalf("a new chunk was suppressed: %q", got)
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "run_shell", Args: `{"command":"python3 -V"}`, Result: "exit code: 0\nPython 3.12.3\n"})
+	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}); got != "" {
+		t.Fatalf("read after a shell boundary was suppressed: %q", got)
+	}
+}
+
+func TestBenchOversizedReadAllowsOneBoundedRange(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{
+		Tool:   "read_file",
+		Args:   `{"path":"/app/data/large.tsv"}`,
+		Result: "Harbor 文件读取不可用：requires a single-link regular text file up to 32768 bytes",
+	}}}
+	if benchRetryWithoutEvidence(task, "read_file", map[string]any{"path": "/app/data/large.tsv", "byteOffset": 0, "byteLimit": maxBenchRangeBytes}) {
+		t.Fatal("bounded byte-range read after the full-text limit was suppressed")
+	}
+	if !benchRetryWithoutEvidence(task, "read_file", map[string]any{"path": "/app/data/large.tsv"}) {
+		t.Fatal("unchanged full-file retry after the size limit was allowed")
+	}
+	if !benchRetryWithoutEvidence(task, "read_file", map[string]any{"path": "/app/data/large.tsv", "byteOffset": 0, "byteLimit": maxBenchRangeBytes + 1}) {
+		t.Fatal("invalid oversized byte range bypassed the read retry guard")
+	}
+}
+
+func TestBenchLongLineAllowsByteRangeFallback(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{{
+		Tool:   "read_file",
+		Args:   `{"path":"/app/data/long-line.txt","offset":0,"limit":20}`,
+		Result: "Harbor 文件读取不可用：line exceeds bounded read size; use byteOffset=0 and byteLimit",
+	}}}
+	if benchRetryWithoutEvidence(task, "read_file", map[string]any{"path": "/app/data/long-line.txt", "byteOffset": 0, "byteLimit": maxBenchRangeBytes}) {
+		t.Fatal("byte-range fallback after a long line was suppressed")
+	}
+	if !benchRetryWithoutEvidence(task, "read_file", map[string]any{"path": "/app/data/long-line.txt", "offset": 0, "limit": 20}) {
+		t.Fatal("unchanged line-range retry after a long-line failure was allowed")
 	}
 }
 
