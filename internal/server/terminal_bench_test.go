@@ -390,6 +390,38 @@ func TestTerminalBenchReadFileStreak(t *testing.T) {
 	}
 }
 
+func TestTerminalBenchReadRepeatsAfterTaskProgress(t *testing.T) {
+	global := toolRepeatCounts{bySignature: make(map[string]int)}
+	var scoped terminalBenchReadRepeats
+	read := readCall("read_file", `{"path":"/app/solve.py","byteOffset":0,"byteLimit":12288}`)
+	command := readCall("run_shell", `{"command":"check"}`)
+	observe := func(call ToolCall, result string, ok bool) int {
+		return scoped.observe(call, result, ok, global.observe(call, result))
+	}
+	for i := 1; i <= 8; i++ {
+		observe(command, fmt.Sprintf("exit code: 0\ncheck %d", i), true)
+		if got := observe(read, "Harbor file /app/solve.py rangeSHA256=abc", true); got != 1 {
+			t.Fatalf("read after fresh work counted %d, want 1", got)
+		}
+	}
+	// A failed command and an already observed successful command cannot
+	// reset the read-only stagnation count.
+	observe(command, "exit code: 1\nfailed", false)
+	observe(command, "exit code: 0\ncheck 8", true)
+	for i := 2; i <= 8; i++ {
+		if got := observe(read, "Harbor file /app/solve.py rangeSHA256=abc", true); got != i {
+			t.Fatalf("read-only repetition counted %d, want %d", got, i)
+		}
+	}
+	for i := 16; i <= 24; i++ {
+		observe(command, fmt.Sprintf("exit code: 0\ncheck %d", i), true)
+		got := observe(read, "Harbor file /app/solve.py rangeSHA256=abc", true)
+		if i == 24 && got != 24 {
+			t.Fatalf("persistent reads must reach the lifetime limit, got %d", got)
+		}
+	}
+}
+
 func TestTerminalBenchReadFileStagnationGuard(t *testing.T) {
 	a := testApp(t)
 	var reads atomic.Int32
