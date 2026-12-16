@@ -78,6 +78,9 @@ func TestBenchTrialTools(t *testing.T) {
 				}
 				switch req.Op {
 				case "read":
+					if req.TimeoutSec != terminalBenchFileReadTimeout {
+						t.Errorf("read timeout %d", req.TimeoutSec)
+					}
 					if scenario == "openat2" {
 						jsonOut(w, 200, benchFileSnapshot{Error: "unsafe or missing parent directory: function not implemented"})
 						return
@@ -113,6 +116,9 @@ func TestBenchTrialTools(t *testing.T) {
 					}
 					jsonOut(w, 200, previous)
 				case "write":
+					if req.TimeoutSec != 45 {
+						t.Errorf("write timeout %d", req.TimeoutSec)
+					}
 					writes.Add(1)
 					if reviews.Load() != 1 || req.Content != "beta" || (req.Version != "v1" && scenario != "create") || (scenario == "create" && req.Version != "missing") {
 						t.Error("write before review or version mismatch")

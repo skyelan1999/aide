@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import getpass
 import hashlib
 import json
@@ -68,6 +69,9 @@ PROTOCOL = 2
 MAX_TEXT = 32 * 1024
 MAX_RANGE_TEXT = 12 * 1024
 MAX_OUTPUT = 12 * 1024
+FILE_READ_ATTEMPT_SECONDS = 120
+FILE_READ_REQUEST_SECONDS = 260
+FILE_HELPER_EXEC_SECONDS = 100
 TASK_TIMEOUT_SECONDS = 28_700
 TASK_TOKEN_BUDGET = 8_000_000
 STATUS_READ_RECOVERY_SECONDS = 5 * 60
@@ -104,6 +108,20 @@ def is_retryable_session_status_error(error: Exception) -> bool:
         r"returned HTTP 50[0234])",
         message,
     ))
+
+
+def retryable_file_transport_error(error: Exception) -> bool:
+    if isinstance(error, (TimeoutError, ConnectionError)):
+        return True
+    if isinstance(error, OSError):
+        return error.errno in {errno.EAGAIN, errno.EBUSY, errno.EINTR, errno.ENOBUFS, errno.ETIMEDOUT}
+    if isinstance(error, RuntimeError):
+        message = str(error).lower()
+        return bool(re.fullmatch(r"command timed out after \d+ seconds", message)) or any(
+            marker in message for marker in ("connection reset by peer", "connection refused",
+                                              "context deadline exceeded", "unexpected eof",
+                                              "cannot connect to the docker daemon"))
+    return False
 
 
 class SessionStatusReadRecovery:
@@ -220,11 +238,13 @@ class HarborCommandBroker:
         self.port: int | None = None
         self.run_id: str | None = None
         self._command_lock = asyncio.Lock()
+        self._helper_lock = asyncio.Lock()
         self._ready = asyncio.Event()
         self._closed = False
         self._clients: set[asyncio.Task] = set()
         self._helper: tuple[str, str] | None = None
-        self.stats = {"commands": 0, "images": 0, "reads": 0, "writes_verified": 0, "output_reductions": 0}
+        self.stats = {"commands": 0, "images": 0, "reads": 0, "writes_verified": 0, "output_reductions": 0,
+                      "file_read_retries": 0}
 
     def bind_run(self, run_id: str) -> None:
         if self._closed or self.run_id is not None or not run_id or len(run_id) > 128:
@@ -277,8 +297,10 @@ class HarborCommandBroker:
                 raise ValueError("bind mount blocked")
 
     async def _ensure_helper(self) -> tuple[str, str]:
-        if self._helper is None:
-            machine = await self.environment.exec("uname -m", timeout_sec=5)
+        async with self._helper_lock:
+            if self._helper is not None:
+                return self._helper
+            machine = await self.environment.exec("uname -m", timeout_sec=30)
             arch = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get((machine.stdout or "").strip())
             if machine.return_code != 0 or not arch:
                 raise RuntimeError("unsupported trial architecture")
@@ -334,7 +356,8 @@ class HarborCommandBroker:
         # proposal, or trial response as shell text. Never install dependencies.
         cmd = (f"printf '%s  %s\\n' '{digest}' '{dest}' | sha256sum -c - >/dev/null"
                f" && '{dest}' '{encoded}'")
-        result = await self.environment.exec(cmd, timeout_sec=20)
+        result = await self.environment.exec(cmd, timeout_sec=(
+            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image"} else 20))
         limit = 6 * 1024 * 1024 if data["Op"] == "image" else 256 * 1024
         if result.return_code != 0 or not result.stdout or len(result.stdout) > limit:
             return {"Error": "trial file helper or integrity check failed"}
@@ -358,6 +381,19 @@ class HarborCommandBroker:
             raise ValueError("invalid protocol or timeout")
         if payload.get("op") in {"read", "write", "image"}:
             try:
+                if payload["op"] in {"read", "image"}:
+                    # Reads can be retried safely after a transient Docker timeout.
+                    # Writes must remain single-attempt because their outcome can be unknown.
+                    async with asyncio.timeout(min(timeout, FILE_READ_REQUEST_SECONDS)):
+                        for attempt in range(2):
+                            try:
+                                async with asyncio.timeout(FILE_READ_ATTEMPT_SECONDS):
+                                    return await self._file(payload)
+                            except (RuntimeError, OSError) as exc:
+                                if attempt or not retryable_file_transport_error(exc):
+                                    raise
+                                self.stats["file_read_retries"] += 1
+                                await asyncio.sleep(0.5)
                 async with asyncio.timeout(min(timeout, 45)):
                     return await self._file(payload)
             except TimeoutError:
