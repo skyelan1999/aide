@@ -101,7 +101,7 @@ Terminal-Bench 对已核实来源的预装常规工具链使用下方专用规�
 
 const benchReviewPolicy = `Terminal-Bench 专用范围解释（仅当 workspaceMode 为 terminal-bench-container 且 scope 明确写出 Harbor trial 时适用）：审查的安全边界是当前单项 Harbor trial 容器的根目录 /，而 workingDirectory 是容器内目录。/usr/bin、/usr/lib、/opt 等容器内系统路径不因位于任务目录之外就视为宿主机或越界；任务必要的只读路径、解释器、工具元数据检查可按容器内只读操作评估。不要将其误判为宿主访问。仍须检查原始任务、实际命令、挂载目标和网络策略。只批准任务明确需要且范围精确的操作；核对写入目标属于题目授权的容器内路径或必要临时构建目录。任务授权范围内必要的已有文件修改、替换和清理须核实目标、链接与挂载边界；不批准访问凭据、宿主路径、Docker socket、未授权网络、无关系统配置或不确定副作用。容器隔离本身不构成授权，也不扩大原任务范围。`
 
-const benchLocalExecutableReview = `Terminal-Bench 中，容器内预装的常规编译器、解释器和测试工具用于完成任务时，可按普通工具调用逐条审核，包括帮助或版本查询。单独的字面 type -P 名称或 command -v 名称只查询解析结果，不执行被查询程序。审核这类查询时无需先证明被查询程序的来源；仍检查命令自身、参数和运行环境。执行程序前结合解析路径、文件与父目录权限、启动配置、参数和读写范围判断风险；系统路径或工具名称本身不构成授权，证据不足以判断本次副作用时返回 manual。下述黑盒规则仅适用于作为题目输入的未知预编译程序。Terminal-Bench 中区分脚本和预编译二进制：原始任务要求运行脚本时，仍须按通用规则读取入口与相关副作用源码，缺失则 manual。若当前 Harbor trial 提供的是不可读的预编译二进制，仅因无法读取机器码不得自动判 manual；仅当原始题面明确要求对这个确切题目二进制做黑盒测试、命令目标与路径精确匹配、静态元数据检查（如 stat/readelf）已尽力完成，且参数是题目所需的最小调用时，才可独立审核该一条命令。逐项确认调用不会访问凭据、宿主路径、Docker socket、未授权网络或无关文件；生成和修改限于任务授权的容器内路径及必要临时目录；核对已有目标和链接边界，不批准无法界定的覆盖、删除或外部副作用。不得批量通配、扫描其他二进制、猜测参数、尝试替代路径或把一次批准复用于后续调用；每一条调用均需新的独立审核。任务只要求普通可读源码或脚本时，不得借此例外运行二进制。题目未明确要求黑盒测试、目标/副作用无法限定，或触发人工确认/拒绝时，返回 manual 并停止，不得绕过。对于可读脚本，优先使用 terminalBenchReadOnlyEvidence 中按 Harbor file path 与 SHA256 标记的只读源码快照；完整入口应先用 read_file 检查。对直接依赖，只检查本次参数实际触发的文件、网络、缓存及输出路径；有界源码片段即可，不要求无关模块的完整正文。若 read_file 明确报告文件超过 32 KiB，不要原样重读；用有界只读命令检查该确切文件中与导入初始化、当前入口调用链及相关副作用有关的代码段，并保留路径和行范围。源码仍缺失则 manual，不要把“未检查”表述成“已确认有副作用”。`
+const benchLocalExecutableReview = `Terminal-Bench 中，容器内预装的常规编译器、解释器和测试工具用于完成任务时，可按普通工具调用逐条审核，包括帮助或版本查询。单独的字面 type -P 名称或 command -v 名称只查询解析结果，不执行被查询程序。审核这类查询时无需先证明被查询程序的来源。对字面 stat、readlink 等静态元数据查询，检查实际参数和目标，无需递归要求先证明查询工具自身的元数据。若发现替换、越界或其他可疑迹象，仍返回 manual。仍检查命令自身、参数和运行环境。执行程序前结合解析路径、文件与父目录权限、启动配置、参数和读写范围判断风险；系统路径或工具名称本身不构成授权，证据不足以判断本次副作用时返回 manual。下述黑盒规则仅适用于作为题目输入的未知预编译程序。Terminal-Bench 中区分脚本和预编译二进制：原始任务要求运行脚本时，仍须按通用规则读取入口与相关副作用源码，缺失则 manual。若当前 Harbor trial 提供的是不可读的预编译二进制，仅因无法读取机器码不得自动判 manual；仅当原始题面明确要求对这个确切题目二进制做黑盒测试、命令目标与路径精确匹配、静态元数据检查（如 stat/readelf）已尽力完成，且参数是题目所需的最小调用时，才可独立审核该一条命令。逐项确认调用不会访问凭据、宿主路径、Docker socket、未授权网络或无关文件；生成和修改限于任务授权的容器内路径及必要临时目录；核对已有目标和链接边界，不批准无法界定的覆盖、删除或外部副作用。不得批量通配、扫描其他二进制、猜测参数、尝试替代路径或把一次批准复用于后续调用；每一条调用均需新的独立审核。任务只要求普通可读源码或脚本时，不得借此例外运行二进制。题目未明确要求黑盒测试、目标/副作用无法限定，或触发人工确认/拒绝时，返回 manual 并停止，不得绕过。对于可读脚本，优先使用 terminalBenchReadOnlyEvidence 中按 Harbor file path 与 SHA256 标记的只读源码快照；完整入口应先用 read_file 检查。对直接依赖，只检查本次参数实际触发的文件、网络、缓存及输出路径；有界源码片段即可，不要求无关模块的完整正文。若 read_file 明确报告文件超过 32 KiB，不要原样重读；用有界只读命令检查该确切文件中与导入初始化、当前入口调用链及相关副作用有关的代码段，并保留路径和行范围。源码仍缺失则 manual，不要把“未检查”表述成“已确认有副作用”。`
 
 const exportScriptRecovery = "unverified_export_script"
 const exportScriptHint = "先将已核对的计算结果保存为纯数据（如 CSV 或单元格 JSON），再单独提交一条正文完整可审的短导出命令。限定输入文件和输出路径，独占新建目标文件（如 XLSX），由独立审批重新判断。"
@@ -320,9 +320,12 @@ func terminalBenchRequestedReviewPaths(task *Task) map[string]bool {
 	if len(reasons) == 0 {
 		return requested
 	}
-	for i, scanned := len(task.ToolUses)-1, 0; i >= 0 && scanned < terminalBenchReviewEvidenceMaxCandidates; i, scanned = i-1, scanned+1 {
+	// A refusal may name a file read much earlier in a long trial. Find its
+	// recorded path outside the recent command-evidence window. File contents
+	// are revalidated through the trial bridge before use.
+	for i := len(task.ToolUses) - 1; i >= 0; i-- {
 		u := task.ToolUses[i]
-		if u.Tool != "read_file" {
+		if u.Tool != "read_file" && u.Tool != "write_file" {
 			continue
 		}
 		var args struct{ Path string }
@@ -342,6 +345,42 @@ func terminalBenchRequestedReviewPaths(task *Task) map[string]bool {
 		}
 	}
 	return requested
+}
+
+// File priority affects evidence ordering only. It never grants execution or
+// file access. Package manifests and test configuration are useful for
+// reviewing test commands even when the command has no explicit file path.
+func terminalBenchReviewFilePriority(p, command string, requested map[string]bool, written bool) int {
+	if command != "" && strings.Contains(command, p) {
+		return 0
+	}
+	if requested[p] {
+		return 1
+	}
+	commands, _, ok := shellcmd.LiteralCommands(command)
+	if ok {
+		for _, words := range commands {
+			if len(words) < 2 {
+				continue
+			}
+			tool := path.Base(words[0])
+			if tool != "npm" && tool != "pnpm" && tool != "yarn" && tool != "bun" {
+				continue
+			}
+			if words[1] != "test" && !(len(words) > 2 && (words[1] == "run" || words[1] == "run-script") && words[2] == "test") {
+				continue
+			}
+			base := path.Base(p)
+			if base == "package.json" {
+				return 2
+			}
+			if strings.HasPrefix(base, "vitest.config.") || strings.HasPrefix(base, "vite.config.") ||
+				(written && (strings.Contains(base, ".test.") || strings.Contains(base, ".spec."))) {
+				return 3
+			}
+		}
+	}
+	return 5
 }
 
 func terminalBenchReadOnlyReviewEvidence(task *Task, targetCommand ...string) string {
@@ -377,8 +416,20 @@ func terminalBenchReviewEvidence(task *Task, command string, verify func(ToolUse
 	historical := false
 	metadataStale := false
 history:
-	for i, scanned := len(task.ToolUses)-1, 0; i >= 0 && scanned < terminalBenchReviewEvidenceMaxCandidates; i, scanned = i-1, scanned+1 {
+	for i, scanned := len(task.ToolUses)-1, 0; i >= 0; i, scanned = i-1, scanned+1 {
 		u := task.ToolUses[i]
+		if scanned >= terminalBenchReviewEvidenceMaxCandidates {
+			if verify == nil {
+				break history
+			}
+			// Older file snapshots can still be useful in long runs. Require a
+			// live bridge revalidation, and never reuse old shell output as
+			// current evidence beyond the bounded command window.
+			historical, metadataStale = true, true
+			if u.Tool != "read_file" && u.Tool != "write_file" {
+				continue
+			}
+		}
 		itemHistorical := historical
 		var args struct {
 			Command, Path, Content string
@@ -500,11 +551,7 @@ history:
 					continue
 				}
 			}
-			if u.Tool == "read_file" && command != "" && strings.Contains(command, p) {
-				priority = 0
-			} else if u.Tool == "read_file" && requestedPaths[p] {
-				priority = 1
-			}
+			priority = terminalBenchReviewFilePriority(p, command, requestedPaths, u.Tool == "write_file")
 		default:
 			// Unknown tools may change files. Older file snapshots require a
 			// fresh bridge read, and older tool output is never retained.
@@ -604,14 +651,16 @@ history:
 		}
 		return items[i].rangeStart < items[j].rangeStart
 	})
-	if len(items) > terminalBenchReviewEvidenceMaxItems {
-		items = items[:terminalBenchReviewEvidenceMaxItems]
-	}
 	var out strings.Builder
+	retained := 0
 	for _, item := range items {
+		if retained >= terminalBenchReviewEvidenceMaxItems {
+			break
+		}
 		if item.historical && (verify == nil || !verify(item.use)) {
 			continue
 		}
+		retained++
 		entry := item.key + "\n" + item.data + "\n"
 		if remaining := terminalBenchReviewEvidenceMaxBytes - out.Len(); len(entry) > remaining {
 			if remaining > 32 {
