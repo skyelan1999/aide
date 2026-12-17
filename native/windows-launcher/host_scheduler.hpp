@@ -75,6 +75,8 @@ inline int nativeSupervise(Launcher& app){
   write(stateRoot/L"host-status.json",status.dump());Sleep(500);
  }
  std::vector<HANDLE> owned;for(auto worker:workers)if(worker->process)owned.push_back(worker->process->h);
+ bool quiescent=true;for(auto process:owned)if(!stopNativeWorker(process))quiescent=false;
+ if(quiescent){try{app.stopLanBeforeHostJob();}catch(const std::exception&){/* Final stop checks the helper again. */}}
  try{terminateAndConfirm(job.h,owned,0,10000);}catch(const aide_host::Unsafe&){nativeRecordStopBlocker("Owned native host process tree did not confirm exit");throw;}
 
  status["state"]="stopped";write(stateRoot/L"host-status.json",status.dump());return 0;
@@ -89,7 +91,7 @@ inline void nativeStopController(){
  Handle process(OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,DWORD(pid)));
  if(!process.valid()){if(GetLastError()==ERROR_INVALID_PARAMETER)return;throw aide_host::Unsafe("Cannot confirm previous native controller exit");}
  if(nativeIdentity(process.h,DWORD(pid))["created"]!=status["created"])return;
- if(WaitForSingleObject(process.h,15000)!=WAIT_OBJECT_0)throw aide_host::Unsafe("Native controller did not stop; lifecycle action refused");
+ if(WaitForSingleObject(process.h,30000)!=WAIT_OBJECT_0)throw aide_host::Unsafe("Native controller did not stop; lifecycle action refused");
 }
 inline void nativeLaunchController(Launcher& app){
  auto current=nativeControllerStatus();if(!current.value("running",false))spawn(module(),{L"supervise",L"--root",app.root.wstring(),L"--no-browser"},stateRoot/L"host-supervisor.log");

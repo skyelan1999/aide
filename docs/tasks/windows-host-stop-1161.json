@@ -1,0 +1,48 @@
+{
+  "id": "windows-host-stop-1161",
+  "request": "修复 Windows stop.bat 停止控制器后无法确认宿主助手退出的问题，复现并验收 #1161",
+  "baseline": "c63673cb6a33504053ad3aae4009ff7c7e9c49e8",
+  "initial_status": "从 main 创建独立工作树；隔离 Windows 启停两次复现，原安装未操作。",
+  "acceptance": ["Windows 隔离安装启动后重复 stop.bat 均退出 0，容器停止且数据保留。", "工作进程停止后先请求 LAN 助手正常退出，再确认宿主作业树退出；无法确认时保留保护状态。", "覆盖工作进程自然退出、强制停止和无效句柄，并运行构建、vet 和文档检查。"],
+  "scope": ["native/windows-launcher", "scripts/windows_stop_recovery.cpp", "docs/architecture/launcher-contract.md", "docs/tasks/windows-host-stop-1161.json"],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "隔离 build.bat 启动成功，stop.bat 两次退出 1，容器已停止；再次分别停止助手均退出 0。",
+      "evidence": ["https://github.com/skyelan1999/aide/issues/1161"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "控制器先停止工作进程，随后请求 LAN 助手正常退出，最后确认作业树退出。",
+      "evidence": ["native/windows-launcher/host_scheduler.hpp", "native/windows-launcher/process_exit.hpp"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "保留最终作业树检查和停止失败保护，增加工作进程退出故障夹具。",
+      "evidence": ["native/windows-launcher/main.cpp", "scripts/windows_stop_recovery.cpp"]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Windows Docker Desktop 隔离 build.bat 启动成功，连续三轮停止、重启及健康检查通过，最后停止成功。",
+      "evidence": ["build.bat --no-browser：exit 0，status=ok、voipReady=true。", "三轮 stop.bat 和 start.bat 均 exit 0，停止耗时 3562/3907/3656 ms；最终停止后容器未运行。", "Docker: go build ./internal/... && go vet ./internal/server：exit 0。", "Windows: scripts/windows_stop_recovery.cpp 增加自然退出、强制停止及无效句柄夹具；由 Windows Desktop Check 编译运行。"]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Windows 启停契约及任务记录。",
+      "evidence": ["docs/architecture/launcher-contract.md", "python scripts/check_docs.py：617 Markdown 文件、3398 本地链接，exit 0。"]
+    },
+    "cleanup": {
+      "status": "blocked",
+      "summary": "隔离服务已停止，测试 Docker 容器、网络、卷、镜像及构建器已移除。环境策略拒绝递归删除测试目录，保留待人工清理。",
+      "evidence": ["Windows 最终 stop.bat：exit 0，测试容器未运行。", "递归删除 .agent-state/native-acceptance-01ff16a67898 被执行策略拒绝；已确认目录无重解析点及运行中的进程。"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅提交修复，不启动全量 Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权修复、推送及合并；未启动全量 Release。",
+  "rollback": "回退本次修复提交；保留宿主数据和无法确认停止时的保护状态。",
+  "handoff": "Windows 隔离启停及 Go、文档检查通过。测试 Docker 资源已清理；被执行策略保留的测试目录需人工删除。Windows CI 验证原生故障夹具。"
+}

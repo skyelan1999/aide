@@ -517,6 +517,12 @@ public:
   // kills descendants on completion and must not be used for this bootstrap.
   spawn(node,{helper.wstring(),L"start",L"--root",root.wstring(),L"--image",wide(image),L"--docker",docker.wstring()},stateRoot/L"codex-host.log");
  }
+ void stopLanBeforeHostJob(){
+  auto file=root/L".aide-data/message-lan"/wide("aide-message-lan-windows-"+hostArch()+".exe");realPath(file);
+  if(!fs::exists(file))return;
+  if(sha256(file)!=embedded_message_lan_sha256)throw std::runtime_error("Installed LAN helper differs from the controller");
+  required(run(file,{L"-stop",L"-dir",(root/L".aide-data/storage/data/messages/lan-bridge").wstring()},7000),"LAN helper did not confirm stop");
+ }
  void helpers(){
   if(directoryAvailable)spawn(directoryHelper,{L"-root",root.wstring(),L"-docker",docker.wstring()},stateRoot/L"directory-helper.log");
   try{

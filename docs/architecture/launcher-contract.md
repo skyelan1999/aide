@@ -6,6 +6,8 @@
 
 macOS 使用根目录的 `名称.command`，Linux 使用 `bash 名称.sh`，Windows 使用 `名称.bat`，BAT 只调用 C++ `aide-launcher.exe`。POSIX 也可执行 `bash scripts/aide.sh 名称`。源码包由 `.git` 或 `go.mod` 与 `Dockerfile` 的组合识别；遗留 `.aide-image` 或旧构建环境变量不能把源码目录变成 Release 安装。
 
+Windows 停止时，宿主控制器先停止工作进程，随后请求 LAN 助手按自身协议退出，再确认受管进程树已结束。停止无法确认时保留数据和保护状态。
+
 | 接口 | Git / 源码包 | Release 包 |
 | --- | --- | --- |
 | `start` | 重开健康实例；否则校验并启动已有镜像，缺镜像提示先 build | 重开健康实例；否则校验/导入随包镜像并启动 |
