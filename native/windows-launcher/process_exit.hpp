@@ -1,4 +1,13 @@
 #pragma once
+// Stop a worker before its shared job is closed so resident helpers can exit
+// through their own protocols. The job still provides the final tree check.
+inline bool stopNativeWorker(HANDLE process){
+ if(!process||process==INVALID_HANDLE_VALUE)return false;
+ DWORD state=WaitForSingleObject(process,1000);if(state==WAIT_OBJECT_0)return true;
+ if(state!=WAIT_TIMEOUT)return false;
+ if(!TerminateProcess(process,0)&&WaitForSingleObject(process,0)!=WAIT_OBJECT_0)return false;
+ return WaitForSingleObject(process,3000)==WAIT_OBJECT_0;
+}
 // A failed termination call can race with natural exit. Only retained process
 // handles plus a successfully queried empty job establish the stopped state.
 inline bool nativeJobStopped(HANDLE job,const std::vector<HANDLE>& processes,DWORD& error){
