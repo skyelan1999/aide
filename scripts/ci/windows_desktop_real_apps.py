@@ -114,6 +114,7 @@ def main():
             folder = Path(temp)
             binary = build_bridge(folder)
             env = os.environ.copy(); env['AIDE_ACCEPTANCE_BRIDGE_TOKEN'] = token
+            env['AIDE_ACCEPTANCE_CHROME_PROFILE'] = str(folder / 'chrome-profile')
             bridge = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -171,6 +172,14 @@ def main():
             x, y, width, height = bounds(note_window)
             if width < 100 or height < 100: raise RuntimeError('Notepad window too small')
             point = {'x': x + width // 3, 'y': y + height // 2}
+            editor = next(item for item in inspected['controls'] if item.get('role') in ('AXTextField', 'AXTextArea') and 'rect' in item)
+            editor_point = {'x': editor['x'], 'y': editor['y']}
+            status, _ = api('/v1/click', {**note_target, **editor_point,
+                'expectedControl': {**editor, 'label': 'stale control'}}, True)
+            if status == 200: raise RuntimeError('Changed accessibility control was accepted')
+            status, _ = api('/v1/click', {**note_target, **editor_point, 'focusOnly': True}, True)
+            if status == 200: raise RuntimeError('Background virtual focus was accepted on Windows')
+            api('/v1/click', {**note_target, **editor_point, 'expectedControl': editor})
             api('/v1/click', {**note_target, **point})
             api('/v1/drag', {**note_target, **point, 'toX': x + width // 2,
                              'toY': y + height // 2, 'durationMs': 150})
@@ -210,7 +219,8 @@ def main():
                 raise RuntimeError('Chrome test link absent from UI Automation; roles=' + repr(roles)) from error
             if not links: raise RuntimeError('Chrome test link absent from UI Automation')
             link = links[0]
-            api('/v1/click', {**browser_target, 'x': link['x'], 'y': link['y'], 'expectedWindowId': chrome_window})
+            api('/v1/click', {**browser_target, 'x': link['x'], 'y': link['y'],
+                'expectedWindowId': chrome_window, 'expectedControl': link})
             wait_for(lambda: find('Aide Browser Done ' + tag), 'Chrome link navigation')
             checks.append('Chrome opened the local page; UI Automation link targeting and navigation passed')
             report = ROOT / '.agent-state/windows-desktop/real-apps.json'

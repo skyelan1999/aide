@@ -13,6 +13,7 @@
 #include <iostream>
 #include <stdexcept>
 #include "../native/windows-launcher/third_party/json.hpp"
+#define AIDE_COMPUTER_BRIDGE_REAL_APPS_TEST
 using json=nlohmann::json;
 static std::wstring wide(const std::string& value){
  if(value.empty())return {};
@@ -34,6 +35,9 @@ int main(){
   if(!hosted||std::string(hosted)!="github-hosted"||!actions||std::string(actions)!="true")return 2;
   const char* token=getenv("AIDE_ACCEPTANCE_BRIDGE_TOKEN");
   if(!token||std::string(token).size()!=64)return 2;
+  const wchar_t* profile=_wgetenv(L"AIDE_ACCEPTANCE_CHROME_PROFILE");
+  if(!profile||!*profile)return 2;
+  aide_desktop::computerBridgeTestChromeProfile=profile;
   aide_desktop::ComputerBridge bridge(token);bridge.start();
   std::cout<<"READY"<<std::endl;
   std::string stop;std::getline(std::cin,stop);bridge.stop();return 0;

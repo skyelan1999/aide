@@ -35,6 +35,9 @@ class DesktopCapture;
 #ifdef AIDE_COMPUTER_BRIDGE_TEST
 inline std::wstring computerBridgeTestChromeExecutable;
 #endif
+#ifdef AIDE_COMPUTER_BRIDGE_REAL_APPS_TEST
+inline std::wstring computerBridgeTestChromeProfile;
+#endif
 class ComputerBridge {
  friend class DesktopCapture;
  SOCKET listener=INVALID_SOCKET;
@@ -80,6 +83,24 @@ class ComputerBridge {
   if(!expected.contains("x")||!expected.contains("y")||!expected.contains("width")||!expected.contains("height")||!close(expected.value("x",-1.0),rect.left)||!close(expected.value("y",-1.0),rect.top)||!close(expected.value("width",-1.0),rect.right-rect.left)||!close(expected.value("height",-1.0),rect.bottom-rect.top))throw std::runtime_error("The approved window moved or resized; take a new screenshot before acting");
  }
  static bool same(const Target& target){auto now=frontmost();return now.window==target.window&&now.pid==target.pid;}
+ static void verifyExpectedControl(const Target& target,const json& input,const std::string& route){
+  auto it=input.find("expectedControl");if(it==input.end())return;
+  if(!it->is_object()||!it->contains("role")||!it->contains("label")||!it->contains("value"))throw std::runtime_error("Invalid approved accessibility control");
+  const auto expected=*it;auto tree=inspect(target);bool matched=false;
+  for(const auto& control:tree.at("controls")){
+   bool equal=true;for(const auto* key:{"role","label","value","rect","nativeControlType","focused"}){
+    if(expected.contains(key)&&(!control.contains(key)||control.at(key)!=expected.at(key))){equal=false;break;}
+   }
+   if(!equal)continue;
+   if(route=="/v1/click"){
+    if(!control.contains("rect"))continue;const auto& r=control.at("rect");
+    auto x=input.value("x",-1),y=input.value("y",-1),left=r.value("x",-1),top=r.value("y",-1),width=r.value("width",0),height=r.value("height",0);
+    if(x<left||y<top||int64_t(x)>=int64_t(left)+width||int64_t(y)>=int64_t(top)+height)continue;
+   }else if(!control.value("focused",false))continue;
+   matched=true;break;
+  }
+  if(!matched||!same(target))throw std::runtime_error("The approved accessibility control changed; inspect and approve it again");
+ }
  static std::string roleName(CONTROLTYPEID type){
   switch(type){
    case UIA_ButtonControlTypeId:return "AXButton";
@@ -297,6 +318,9 @@ class ComputerBridge {
   if(browser!="Chrome")throw std::runtime_error("Safari is unavailable on Windows; choose Chrome");
   const auto raw=input.value("url",std::string{});const auto url=browserURL(raw);const auto executable=chromeExecutable();
   std::wstring parameters=L"--new-window";if(!url.empty())parameters+=L" \""+url+L"\"";
+#ifdef AIDE_COMPUTER_BRIDGE_REAL_APPS_TEST
+  if(!computerBridgeTestChromeProfile.empty())parameters+=L" --user-data-dir=\""+computerBridgeTestChromeProfile+L"\" --no-first-run --no-default-browser-check --disable-background-mode";
+#endif
   SHELLEXECUTEINFOW launch{};launch.cbSize=sizeof(launch);launch.fMask=SEE_MASK_NOASYNC|SEE_MASK_NOCLOSEPROCESS;launch.lpVerb=L"open";launch.lpFile=executable.c_str();launch.lpParameters=parameters.c_str();launch.nShow=SW_SHOWNORMAL;
   if(!ShellExecuteExW(&launch))throw std::runtime_error("Windows could not start Google Chrome");
 #ifdef AIDE_COMPUTER_BRIDGE_TEST
@@ -335,7 +359,8 @@ class ComputerBridge {
    if(route!="/v1/snapshot"&&route!="/v1/click"&&route!="/v1/type"&&route!="/v1/key"&&route!="/v1/drag"&&route!="/v1/scroll"){response(client,404,{{"ok",false},{"error","Unsupported computer operation"}});closesocket(client);return;}
    auto target=authorized(input);
    if(route=="/v1/snapshot"){RECT rect{};auto image=screenshot(target,nullptr,nullptr,4000000,4096,2*1024*1024,&rect);if(!same(target))throw std::runtime_error("Foreground app changed; screenshot discarded");auto current=windowBounds(target);if(std::memcmp(&rect,&current,sizeof(rect))!=0)throw std::runtime_error("App window moved or resized while the screenshot was captured");auto locations=snapshotTextLocations(target,rect);response(client,200,{{"ok",true},{"app",utf8(processName(target))},{"windowId",reinterpret_cast<uintptr_t>(target.window)},{"window",{{"x",rect.left},{"y",rect.top},{"width",rect.right-rect.left},{"height",rect.bottom-rect.top}}},{"pixelWidth",rect.right-rect.left},{"pixelHeight",rect.bottom-rect.top},{"textLocations",locations},{"mimeType","image/png"},{"imageBase64",base64(image)}});closesocket(client);return;}
-   if(!same(target)||!input.value("approved",false))throw std::runtime_error("Aide confirmation missing or foreground app changed");verifyExpectedWindow(target,input);
+   if(!same(target)||!input.value("approved",false))throw std::runtime_error("Aide confirmation missing or foreground app changed");verifyExpectedWindow(target,input);verifyExpectedControl(target,input,route);
+   if(route=="/v1/click"&&input.value("focusOnly",false))throw std::runtime_error("Windows does not support background virtual focus; omit focusOnly for a foreground click");
    if(route=="/v1/drag"||route=="/v1/scroll"){
     const int x=input.value("x",-1),y=input.value("y",-1);
     const RECT initial=windowBounds(target);

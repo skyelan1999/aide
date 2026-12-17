@@ -2,7 +2,7 @@
   "id": "windows-issue-parity-20261214",
   "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue；补充跟踪 Windows Buildx bootstrap 导出性能 Issue #1117。",
   "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
-  "content_fingerprint": "sha256:249c283e59f695b30b1df46351de722358f50c39cf59944d71e3b5dd3d21dd3f",
+  "content_fingerprint": "sha256:37cf95c8b81eddaf44bc027d54afd7147fb770f180519882413c95579ca641cc",
   "fingerprinted_files": [
     "Dockerfile",
     "docs/architecture/windows-desktop.md",
@@ -16,6 +16,10 @@
     "scripts/ci/windows_desktop_visual_matrix.py",
     "scripts/windows_desktop_real_apps_bridge.cpp",
     "scripts/windows_desktop_visual_matrix.cpp",
+    "scripts/windows_desktop_smoke.cpp",
+    "scripts/ci/windows_desktop_capture_draft.py",
+    "docs/testing/evidence/windows-capture-native-20261218.png",
+    "docs/testing/evidence/windows-capture-native-20261218.json",
     "docs/testing/evidence/windows-terminal-x11-20261218.png",
     "docs/testing/evidence/windows-chrome-before-after-96-20261218.png",
     "docs/testing/evidence/windows-chrome-before-after-144-20261218.png",
@@ -115,7 +119,9 @@
         "2026-12-18：Windows 真实应用和前后视觉矩阵测试已编写并在本机通过 MSVC 编译；真实桌面运行仅允许 GitHub 托管 Windows，等待 PR CI。当前尚未将这些测试标为通过。",
         "Windows Desktop Check run 50101655809：AMD64/ARM64 编译、原生合成测试与 48 张 DPI 前后截图通过。已逐组查看截图，见 docs/testing/evidence/windows-chrome-before-after-{96,144,192}-20261218.png；DPI 为模拟。真实 Notepad UIA 检查失败，发现 Document 未映射，已按 UIA 可写属性修复并等待重跑。",
         "Docker Go 1.26 从 cfe398885e89 源码归档运行 go build ./internal/...、go vet ./internal/server 和桌面/终端定向 go test，均 exit 0；Aide CI run 50101655853 的 quick/go/gate 通过。UIA 修复及新 Windows 夹具已使用 Zig Windows 目标编译通过。",
-        "2026-12-18：真实 Windows WebView2 连接隔离 Docker Aide，两个活动会话的草稿测试通过：PNG 和上下文各上传一次，重复 ticket 和切换会话后的旧 ticket 被拒绝，两会话无消息或运行。此轮载荷为合成测试数据；正在补充来自 Windows 原生前台夹具的真实 PNG 载荷验收。"
+        "2026-12-18：真实 Windows WebView2 连接隔离 Docker Aide，两个活动会话的草稿测试通过：PNG 和上下文各上传一次，重复 ticket 和切换会话后的旧 ticket 被拒绝，两会话无消息或运行。此轮载荷为合成测试数据。",
+        "Windows Desktop Check 50106087169 的原生前台窗口 PNG 与失效 HWND 拒绝通过。将该 CI 的实际 PNG 通过 Windows 原生 WebView2 消息送入隔离 Docker Aide，活动草稿的 PNG SHA256 ac3c3b4ce50d068e19a703a4e76bf9ccbf08ebc55c204869e6c1b13075fc5bb6 和上下文匹配，重复票据及切换会话拒绝，未发送消息或创建运行。证据见 docs/testing/evidence/windows-capture-native-20261218.json。",
+        "Windows Desktop Check 50106087169 的 Notepad 原生输入通过，Chrome 首次启动未到达测试页；已为真实 Chrome 测试启用独立配置目录，并添加审批控件变化拒绝与 Windows 后台虚拟焦点拒绝的验收，等待下一次 CI。"
       ]
     },
     "documentation": {
