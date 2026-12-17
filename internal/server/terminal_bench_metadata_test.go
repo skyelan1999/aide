@@ -49,3 +49,45 @@ func TestBenchMetadataDiscoveryEvidence(t *testing.T) {
 		t.Fatal("discovery evidence crossed an uncertain execution")
 	}
 }
+
+func TestBenchMetadataKeepsDiscoveryAcrossAbsoluteDiagnostics(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "command -v python3"}), Result: "exit code: 0\n/usr/local/bin/python3\n"},
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "/usr/bin/stat -c '%F %n' /usr/local/bin/python3"}), Result: "exit code: 0\nsymbolic link\n"},
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "/usr/bin/readlink -f /usr/local/bin/python3"}), Result: "exit code: 0\n/usr/local/bin/python3.11\n"},
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "/usr/bin/stat -c '%F %n' /app/missing"}), Result: "exit code: 1\n"},
+	}}
+	evidence := terminalBenchReviewEvidence(task, "/usr/local/bin/python3.11 /app/task.py", func(ToolUse) bool { return false })
+	for _, expected := range []string{"command -v python3", "symbolic link", "/usr/local/bin/python3.11"} {
+		if !strings.Contains(evidence, expected) {
+			t.Errorf("missing %q in diagnostic evidence", expected)
+		}
+	}
+	for _, command := range []string{"/tmp/stat -c '%F' /app/file", "/usr/bin/stat -c '%F' /app/../etc/passwd", "/usr/bin/readlink -f $(touch /app/out)", "/usr/bin/readlink -f /app/file; touch /app/out"} {
+		if terminalBenchMetadataRead(command) {
+			t.Errorf("unexpected metadata evidence for %q", command)
+		}
+	}
+}
+
+func TestBenchAbsoluteDiagnosticsRequireFreshFileSnapshots(t *testing.T) {
+	content := "print('example')\n"
+	read := ToolUse{Tool: "read_file", Args: mustJSON(map[string]any{"path": "/app/task.py"}),
+		Result: "Harbor file /app/task.py SHA256 " + approvalFingerprint(content) + "\n" + content}
+	diagnostic := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "/usr/bin/stat -c '%F' /app/task.py"}), Result: "exit code: 0\nregular file\n"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{read, diagnostic}}
+	for _, valid := range []bool{false, true} {
+		checked := false
+		evidence := terminalBenchReviewEvidence(task, "python3 /app/task.py", func(use ToolUse) bool {
+			checked = use.Tool == "read_file"
+			return valid
+		})
+		if !checked || strings.Contains(evidence, content) != valid {
+			t.Errorf("file snapshot was not revalidated, valid=%v", valid)
+		}
+	}
+	task.ToolUses = []ToolUse{diagnostic, {Tool: "unknown_tool", Args: "{}", Result: "done"}}
+	if evidence := terminalBenchReviewEvidence(task, "python3 /app/task.py", func(ToolUse) bool { return true }); strings.Contains(evidence, "regular file") {
+		t.Fatal("metadata crossed an uncertain tool execution")
+	}
+}

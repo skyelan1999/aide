@@ -143,6 +143,24 @@ func terminalBenchMetadataRead(command string) bool {
 			return false
 		}
 		switch words[0] {
+		case "/usr/bin/stat", "/bin/stat":
+			// Absolute utility paths are common in diagnostic commands. Keep
+			// their output as historical context only, never as executable proof.
+			if len(words) < 4 || words[1] != "-c" {
+				return false
+			}
+			start := 3
+			if words[start] == "--" {
+				start++
+			}
+			if start >= len(words) || !terminalBenchMetadataAbsolutePaths(words[start:]) {
+				return false
+			}
+		case "/usr/bin/readlink", "/bin/readlink":
+			if len(words) < 3 || (words[1] != "-e" && words[1] != "-f") ||
+				!terminalBenchMetadataAbsolutePaths(words[2:]) {
+				return false
+			}
 		case "command":
 			if len(words) < 3 || (words[1] != "-v" && words[1] != "-V") {
 				return false
@@ -177,6 +195,30 @@ func terminalBenchMetadataRead(command string) bool {
 		}
 	}
 	return true
+}
+
+// This checks syntax for evidence selection only. It never grants file access.
+func terminalBenchMetadataAbsolutePaths(paths []string) bool {
+	for _, p := range paths {
+		if !strings.HasPrefix(p, "/") || p != path.Clean(p) || strings.ContainsAny(p, "\\\x00\r\n") {
+			return false
+		}
+	}
+	return len(paths) > 0
+}
+
+func terminalBenchAbsoluteMetadataCommand(command string) bool {
+	commands, _, ok := shellcmd.LiteralCommands(command)
+	if !ok || !terminalBenchMetadataRead(command) {
+		return false
+	}
+	for _, words := range commands {
+		switch words[0] {
+		case "/usr/bin/stat", "/bin/stat", "/usr/bin/readlink", "/bin/readlink":
+			return true
+		}
+	}
+	return false
 }
 
 // Prefer discovery output that names a tool or path used by the proposed
@@ -277,6 +319,7 @@ func terminalBenchReviewEvidence(task *Task, command string, verify func(ToolUse
 history:
 	for i, scanned := len(task.ToolUses)-1, 0; i >= 0 && scanned < terminalBenchReviewEvidenceMaxCandidates; i, scanned = i-1, scanned+1 {
 		u := task.ToolUses[i]
+		itemHistorical := historical
 		var args struct {
 			Command, Path, Content string
 			Offset, Limit          *int64
@@ -287,6 +330,7 @@ history:
 				break history
 			}
 			historical = true
+			metadataStale = true
 			continue
 		}
 		key, data, pathName, rangeMode, priority := "", "", "", "", 2
@@ -314,11 +358,22 @@ history:
 					break history
 				}
 				historical = true
+				metadataStale = true
 				continue
 			}
-			if historical {
-				// Old command output cannot be revalidated as a file snapshot.
+			metadata := terminalBenchMetadataRead(args.Command)
+			if historical && !(metadata && !metadataStale) {
+				// An uncertain execution invalidates older command output.
 				continue
+			}
+			if metadata && !metadataStale {
+				// Diagnostic output remains an untrusted past observation.
+				itemHistorical = false
+			}
+			if terminalBenchAbsoluteMetadataCommand(args.Command) {
+				// An absolute executable was not independently proven to be
+				// read-only. Revalidate older file snapshots before reuse.
+				historical = true
 			}
 			if !strings.HasPrefix(u.Result, "exit code: 0\n") {
 				// Failed reads can report missing paths without changing files.
@@ -361,6 +416,7 @@ history:
 						break history
 					}
 					historical = true
+					metadataStale = true
 					continue
 				}
 				data = u.Result + "\n" + args.Content
@@ -396,9 +452,10 @@ history:
 				break history
 			}
 			historical = true
+			metadataStale = true
 			continue
 		}
-		items = append(items, evidence{key: key, data: data, path: pathName, rangeMode: rangeMode, rangeStart: rangeStart, priority: priority, use: u, historical: historical})
+		items = append(items, evidence{key: key, data: data, path: pathName, rangeMode: rangeMode, rangeStart: rangeStart, priority: priority, use: u, historical: itemHistorical})
 		if seen[key] || len(key) > 2048 || strings.Contains(data, "[Harbor omitted") {
 			if len(items) > 0 && items[len(items)-1].key == key {
 				items = items[:len(items)-1]
