@@ -658,8 +658,11 @@ func TestTerminalBenchViewImageUsesTrialBridge(t *testing.T) {
 func TestBenchLocalExecutableReviewStaysNarrow(t *testing.T) {
 	for _, want := range []string{
 		"容器内预装的常规编译器、解释器和测试工具",
-		"核对实际解析路径、工具来源、参数、启动配置和读写范围",
-		"无法核实则返回 manual",
+		"只查询解析结果，不执行被查询程序",
+		"无需先证明被查询程序的来源",
+		"文件与父目录权限",
+		"结合解析路径、文件与父目录权限、启动配置、参数和读写范围判断风险",
+		"证据不足以判断本次副作用时返回 manual",
 		"不可读的预编译二进制",
 		"原始题面明确要求对这个确切题目二进制做黑盒测试",
 		"静态元数据检查（如 stat/readelf）",
@@ -819,7 +822,7 @@ func TestBenchAutoReviewContextMatchesInlineWriteFlow(t *testing.T) {
 		t.Fatal("missing Terminal-Bench model context")
 	}
 	prompt := preview.Messages[0].Content
-	for _, want := range []string{"覆盖通用 write_file 提案说明", "独立审核就是本次写入审批", "不需要第二次人工审批", "禁止用 shell 重定向", "输出目录以原题为准", "脚本或源码前，应先用 read_file 完整读取确切入口正文", "尽量先完成所需的路径、类型、链接状态和依赖元数据检查", "Python -c 等动态检查", "即使成功且实际只读，也会使此前源码快照失效", "预编译程序", "不重复读取或用 shell/cat 输出二进制", "只读工具检查有限元数据", "原题明确要求对该指定二进制进行黑盒行为测试", "逐条提交命令供独立审核", "有界只读片段补齐全文", "补读拒绝理由中点名的文件或代码段", "网络或服务 API 命令还须在本次请求前用 read_file 提供 API 清单和最小输入映射", "若拒绝理由指出端点、方法或 ID 映射缺证", "约 12 KiB 内", "设置 timeoutSec", "本地 Harbor 执行服务返回 HTTP 5xx", "同一桥做一次短小"} {
+	for _, want := range []string{"覆盖通用 write_file 提案说明", "独立审核就是本次写入审批", "不需要第二次人工审批", "禁止用 shell 重定向", "输出目录以原题为准", "脚本或源码前，应先用 read_file 完整读取确切入口正文", "再完成所需路径、类型、链接状态和依赖元数据检查", "Python -c 等动态检查", "即使成功且实际只读，也会使此前源码快照失效", "预编译程序", "不重复读取或用 shell/cat 输出二进制", "只读工具检查有限元数据", "原题明确要求对该指定二进制进行黑盒行为测试", "逐条提交命令供独立审核", "有界只读片段补齐全文", "补读拒绝理由中点名的文件或代码段", "网络或服务 API 命令还须在本次请求前用 read_file 提供 API 清单和最小输入映射", "若拒绝理由指出端点、方法或 ID 映射缺证", "约 12 KiB 内", "设置 timeoutSec", "本地 Harbor 执行服务返回 HTTP 5xx", "同一桥做一次短小"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("Terminal-Bench prompt missing %q", want)
 		}
@@ -985,7 +988,7 @@ func TestBenchRetryEvidence(t *testing.T) {
 }
 
 func TestTerminalBenchDeniedCommandGuidanceAllowsEvidenceBasedReviewOnly(t *testing.T) {
-	for _, want := range []string{"不要原样重复", "逐项读取尚未完整核验", "复用已有完整读取回执", "最近一次成功 run_shell 后 read_file 一次", "rangeSHA256 只摘要已读片段", "snapshotID 判断是否为同一文件版本", "不要重读已成功的同一范围", "范围更窄", "独立复核", "核对任务授权的目标路径", "任务授权范围内必要的替换或清理", "仅在任务要求不覆盖时使用排他创建", "保留未获授权的原始文件", "禁止换工具绕过", "人工确认"} {
+	for _, want := range []string{"不要原样重复", "逐项读取尚未完整核验", "复用已有完整读取回执", "最近一次成功 run_shell 后 read_file 一次", "rangeSHA256 只摘要已读片段", "snapshotID 判断是否为同一文件版本", "不要重读已成功的同一范围", "范围更窄", "独立复核", "type -P python3", "核对任务授权的目标路径", "任务授权范围内必要的替换或清理", "仅在任务要求不覆盖时使用排他创建", "保留未获授权的原始文件", "禁止换工具绕过", "人工确认"} {
 		if !strings.Contains(terminalBenchAssistedShellDenialGuidance, want) {
 			t.Fatalf("denial guidance missing %q: %s", want, terminalBenchAssistedShellDenialGuidance)
 		}

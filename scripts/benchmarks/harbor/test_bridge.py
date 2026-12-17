@@ -448,6 +448,8 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
                             assert "任务授权范围内必要的更新、替换或清理" in payload["prompt"]
                             assert "不得用 shell 或其他方式绕过写入拒绝" in payload["prompt"]
                             assert "只有原题明确要求对该指定二进制做黑盒行为测试时" in payload["prompt"]
+                            assert "type -P python3" in payload["prompt"]
+                            assert "它不执行被查询程序" in payload["prompt"]
                             assert "nextOffset/nextByteOffset" in payload["prompt"]
                             assert "先在心中列出简短步骤，不调用单独的计划工具" in payload["prompt"]
                             assert "下一步直接执行有依据的任务操作" in payload["prompt"]
