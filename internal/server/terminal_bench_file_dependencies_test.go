@@ -57,6 +57,72 @@ func TestTerminalBenchRelatedFilesRejectsUnboundAndOutsidePaths(t *testing.T) {
 	}
 }
 
+func TestTerminalBenchRelatedPackageImports(t *testing.T) {
+	const entry = "/app/src/main.ts"
+	const manifest = "/app/package.json"
+	const module = "/app/src/lib/store.ts"
+	const nested = "/app/src/other/package.json"
+	file := Change{Path: entry, Content: "import { store } from '#store';"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead(module, "export const store = {};"),
+		benchDependencyRead(manifest, `{"imports":{"#store":"./src/lib/store.ts"}}`),
+		benchDependencyRead(nested, `{"imports":{"#store":"./unrelated.ts"}}`),
+	}}
+	related := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true })
+	if len(related) != 2 || related[0].Path != manifest || related[1].Path != module {
+		t.Fatalf("unexpected package evidence: %+v", related)
+	}
+	for _, target := range []string{"../outside.ts", "./../outside.ts", "./src/../outside.ts", "./src/%2e%2e/outside.ts", "other-package", "./src/*.ts"} {
+		pkg := mustJSON(map[string]any{"imports": map[string]any{"#store": target}})
+		task.ToolUses[1] = benchDependencyRead(manifest, pkg)
+		if got := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true }); len(got) != 1 || got[0].Path != manifest {
+			t.Fatalf("unexpected evidence for %q: %+v", target, got)
+		}
+	}
+	task.ToolUses[1] = benchDependencyRead(manifest, `{"imports":{"#store":"./src/lib/store.ts"}}`)
+	if got := terminalBenchRelatedFiles(task, file, func(u ToolUse) bool { return u.Args != task.ToolUses[1].Args }); len(got) != 0 {
+		t.Fatalf("unverified manifest was used: %+v", got)
+	}
+}
+
+func TestTerminalBenchRelatedPackageImportsFromNestedDependency(t *testing.T) {
+	file := Change{Path: "/app/src/main.ts", Content: "import '#first'; import './api.ts';"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead("/app/src/second.ts", "export const second = 2;"),
+		benchDependencyRead("/app/src/api.ts", "import '#second';"),
+		benchDependencyRead("/app/src/first.ts", "export const first = 1;"),
+		benchDependencyRead("/app/package.json", `{"imports":{"#first":"./src/first.ts","#second":"./src/second.ts"}}`),
+	}}
+	related := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true })
+	if len(related) != 4 || related[3].Path != "/app/src/second.ts" {
+		t.Fatalf("nested package evidence missing: %+v", related)
+	}
+}
+
+func TestTerminalBenchPackageEvidenceRequiresImport(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead("/app/package.json", `{"imports":{"#color":"./src/color.ts"}}`),
+		benchDependencyRead("/app/src/color.ts", "export const color = 1;"),
+	}}
+	file := Change{Path: "/app/src/main.ts", Content: "const color = '#color';"}
+	if got := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true }); len(got) != 0 {
+		t.Fatalf("a string literal selected package evidence: %+v", got)
+	}
+}
+
+func TestTerminalBenchConditionalPackageImports(t *testing.T) {
+	file := Change{Path: "/app/src/main.ts", Content: "import { store } from '#store';"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead("/app/src/node.ts", "export const store = 1;"),
+		benchDependencyRead("/app/src/browser.ts", "export const store = 2;"),
+		benchDependencyRead("/app/package.json", `{"imports":{"#store":{"node":"./src/node.ts","browser":"./src/browser.ts","default":"../outside.ts"}}}`),
+	}}
+	got := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true })
+	if len(got) != 3 || got[0].Path != "/app/package.json" {
+		t.Fatalf("unexpected conditional evidence: %+v", got)
+	}
+}
+
 func TestTerminalBenchFileReviewIncludesRelatedEvidence(t *testing.T) {
 	file := Change{Path: "/app/config.ts", Content: "import './src/api.ts';", NoSymlinks: true}
 	proof := terminalBenchFileReviewSnapshot{path: file.Path,
