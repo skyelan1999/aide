@@ -43,7 +43,7 @@ func TestExecutableMetadataIsBoundedAndNeverExecutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].Format != "ELF" || !got[0].PathCertain || got[0].Resolved != "/usr/local/bin/tool" || len(got[0].Parents) == 0 {
+	if got[0].Format != "ELF" || !got[0].Regular || !got[0].PathCertain || got[0].Resolved != "/usr/local/bin/tool" || len(got[0].Parents) == 0 {
 		t.Fatalf("incorrect executable facts: %+v", got[0])
 	}
 	if got[1].Format != "script" || got[1].Resolved != "/usr/local/lib/node_modules/pkg/cli" {
@@ -66,5 +66,32 @@ func TestExecutableMetadataIsBoundedAndNeverExecutes(t *testing.T) {
 		if _, err := inspectExecutables(fd, names, nil); err == nil {
 			t.Fatalf("accepted %q", names)
 		}
+	}
+}
+
+func TestExecutableMetadataUnreadableFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read execute-only files")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "usr/local/bin")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "tool")
+	if err := os.WriteFile(file, []byte("not a readable header"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0111); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	m := inspectExecutable(fd, "/usr/local/bin/tool", nil)
+	if m.Error != "" || !m.Regular || m.Format != "unreadable" || m.Mode != "0111" || m.Resolved != "/usr/local/bin/tool" {
+		t.Fatalf("unexpected execute-only metadata: %+v", m)
 	}
 }
