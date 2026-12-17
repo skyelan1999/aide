@@ -1,0 +1,23 @@
+{
+  "sourceRun": "https://github.com/skyelan1999/aide/actions/runs/50106087169",
+  "sourceCommit": "9169708288165367ab2dcc1fce9080c14e21b61d",
+  "nativeFixture": {
+    "app": "windows-desktop-capture-smoke.exe",
+    "bundleId": "",
+    "capturedAt": "2026-12-17T16:56:33Z",
+    "pixelHeight": 360,
+    "pixelWidth": 520,
+    "windowTitle": "Aide capture native smoke fixture"
+  },
+  "draftIntegration": {
+    "ok": true,
+    "nativeForegroundFixture": true,
+    "nativeWebViewMessage": true,
+    "activeDraftAttachments": 2,
+    "pngSHA256": "ac3c3b4ce50d068e19a703a4e76bf9ccbf08ebc55c204869e6c1b13075fc5bb6",
+    "contextMatched": true,
+    "oneUseTicket": true,
+    "switchRejected": true,
+    "sessionsHaveNoMessagesOrRuns": true
+  }
+}

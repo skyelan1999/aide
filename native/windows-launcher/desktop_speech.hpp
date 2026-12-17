@@ -19,6 +19,54 @@ inline HRESULT localSpeechTokenLanguage(ISpObjectToken* token, LPWSTR* language)
     return hr;
 }
 
+inline bool localSpeechChineseLanguage(const wchar_t* language) {
+    if (!language) return false;
+    auto cursor = language;
+    while (*cursor) {
+        wchar_t* end = nullptr;
+        const auto lcid = wcstoul(cursor, &end, 16);
+        if (end == cursor) return false;
+        if (lcid == 0x0804) return true;
+        cursor = *end ? end + 1 : end;
+    }
+    return false;
+}
+
+// Choose an installed Microsoft Chinese desktop recognizer even when the
+// Windows default recognizer is configured for another language.
+inline HRESULT localChineseSpeechToken(ISpObjectToken** result) {
+    if (!result) return E_POINTER;
+    *result = nullptr;
+    CLSID clsid{};
+    ISpObjectTokenCategory* category = nullptr;
+    IEnumSpObjectTokens* tokens = nullptr;
+    HRESULT hr = CLSIDFromProgID(L"SAPI.SpObjectTokenCategory", &clsid);
+    if (SUCCEEDED(hr)) hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER,
+        __uuidof(ISpObjectTokenCategory), reinterpret_cast<void**>(&category));
+    if (SUCCEEDED(hr)) hr = category->SetId(SPCAT_RECOGNIZERS, FALSE);
+    if (SUCCEEDED(hr)) hr = category->EnumTokens(L"Vendor=Microsoft", nullptr, &tokens);
+    bool found = false;
+    if (SUCCEEDED(hr)) {
+        for (unsigned i = 0; i < 64; ++i) {
+            ISpObjectToken* token = nullptr;
+            ULONG count = 0;
+            if (tokens->Next(1, &token, &count) != S_OK || !count || !token) {
+                if (token) token->Release();
+                break;
+            }
+            LPWSTR language = nullptr;
+            const HRESULT languageResult = localSpeechTokenLanguage(token, &language);
+            const bool chinese = SUCCEEDED(languageResult) && localSpeechChineseLanguage(language);
+            if (language) CoTaskMemFree(language);
+            if (chinese) { *result = token; found = true; break; }
+            token->Release();
+        }
+    }
+    if (tokens) tokens->Release();
+    if (category) category->Release();
+    return FAILED(hr) ? hr : found ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+
 inline void clearSpeechEvent(SPEVENT& event) {
     if (event.elParamType == SPET_LPARAM_IS_OBJECT && event.lParam) {
         reinterpret_cast<IUnknown*>(event.lParam)->Release();
@@ -71,23 +119,9 @@ class LocalSpeech {
             __uuidof(ISpRecognizer), reinterpret_cast<void**>(&recognizer));
         if (SUCCEEDED(hr)) {
             ISpObjectToken* token = nullptr;
-            LPWSTR language = nullptr;
-            hr = recognizer->GetRecognizer(&token);
-            if (SUCCEEDED(hr)) hr = localSpeechTokenLanguage(token, &language);
-            bool chinese = false;
-            if (SUCCEEDED(hr) && language) {
-                auto cursor = language;
-                while (*cursor) {
-                    wchar_t* end = nullptr;
-                    const auto lcid = wcstoul(cursor, &end, 16);
-                    if (end == cursor) break;
-                    if (lcid == 0x0804) chinese = true;
-                    cursor = *end ? end + 1 : end;
-                }
-            }
-            if (language) CoTaskMemFree(language);
+            hr = localChineseSpeechToken(&token);
+            if (SUCCEEDED(hr)) hr = recognizer->SetRecognizer(token);
             if (token) token->Release();
-            if (SUCCEEDED(hr) && !chinese) hr = HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
         }
         if (SUCCEEDED(hr)) hr = recognizer->CreateRecoContext(&context);
         if (SUCCEEDED(hr)) hr = context->SetNotifyWin32Event();

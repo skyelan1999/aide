@@ -91,12 +91,28 @@ jobs:
         shell: cmd
         run: |
           python scripts/ci/windows_computer_bridge.py || exit /b 1
-          python scripts/test_windows_desktop_capture.py || exit /b 1
+          python scripts/test_windows_desktop_capture.py --output .agent-state/windows-desktop/capture-fixture.json || exit /b 1
           python scripts/test_windows_computer_uia.py || exit /b 1
           python scripts/test_windows_speech_bridge.py || exit /b 1
       - name: Actual isolated WebView2 app tabs, sandbox port, dialogs and auth guard
         shell: cmd
         run: python scripts/ci/windows_desktop_ui.py
+      - name: Real Notepad and Chrome computer control on the hosted desktop
+        shell: cmd
+        run: python scripts/ci/windows_desktop_real_apps.py
+      - name: Check out the issue baseline chrome
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ba46ce28e9502d697321667b24de8d27d2d6d426
+          path: .agent-state/windows-chrome-baseline
+          sparse-checkout: /native/windows-launcher/desktop_chrome.hpp
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Capture Windows chrome before and after at each DPI and theme
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: python scripts/ci/windows_desktop_visual_matrix.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
