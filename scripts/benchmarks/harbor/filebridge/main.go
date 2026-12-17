@@ -28,16 +28,24 @@ const maxInspectableFile = 256 << 20
 const resolve = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
 
 type request struct {
-	Op         string
-	Path       string
-	Version    string
-	Content    string
-	Offset     *int64
-	Limit      *int64
-	ByteOffset *int64
-	ByteLimit  *int64
+	Op           string
+	Path         string
+	Names        []string
+	BlockedRoots []string
+	SkillsRoot   string
+	Version      string
+	Content      string
+	Offset       *int64
+	Limit        *int64
+	ByteOffset   *int64
+	ByteLimit    *int64
 }
 type snapshot struct {
+	Executables []executableMetadata `json:",omitempty"`
+	// These facts describe the checks performed by the file helper.
+	Regular        bool   `json:"Regular,omitempty"`
+	LinkCount      uint64 `json:"LinkCount,omitempty"`
+	PathGuard      string `json:"PathGuard,omitempty"`
 	Image          []byte `json:"Image,omitempty"`
 	Exists         bool
 	Version        string
@@ -152,7 +160,7 @@ func readRangeAt(dir int, name string, r request) (snapshot, error) {
 		return snapshot{}, errors.New("file changed during bounded read; read the range again")
 	}
 	return snapshot{
-		Exists: true, Version: rangeVersion(&before), Hash: fmt.Sprintf("%x", sha256.Sum256(content)), Content: string(content),
+		Exists: true, Regular: true, LinkCount: uint64(before.Nlink), Version: rangeVersion(&before), Hash: fmt.Sprintf("%x", sha256.Sum256(content)), Content: string(content),
 		FileSize: before.Size, RangeKind: rangeKind, NextOffset: nextOffset, NextByteOffset: nextByteOffset, More: more,
 		mode: before.Mode & 0777,
 	}, nil
@@ -252,7 +260,7 @@ func loadAt(dir int, name string, image bool) (snapshot, error) {
 	hash := fmt.Sprintf("%x", sha256.Sum256(b))
 	// Exclude ctime: exchanging names changes ctime even for a matching file.
 	version := fmt.Sprintf("%d:%d:%d:%d:%o:%d:%d:%s", st.Dev, st.Ino, st.Uid, st.Gid, st.Mode, st.Mtim.Sec, st.Mtim.Nsec, hash)
-	return snapshot{Exists: true, Version: version, Hash: hash, Content: string(b), mode: st.Mode & 0777}, nil
+	return snapshot{Exists: true, Regular: true, LinkCount: uint64(st.Nlink), Version: version, Hash: hash, Content: string(b), mode: st.Mode & 0777}, nil
 }
 
 // openBeneath uses openat2 when the kernel exposes it. Some container hosts
@@ -346,13 +354,36 @@ func mountID(fd int) (uint64, bool) {
 	return st.Mnt_id, true
 }
 
+func validSkillRead(r request) bool {
+	root := r.SkillsRoot
+	if r.Op != "read" || root == "" || len(root) > 1024 || path.Clean(root) != root ||
+		strings.ContainsAny(root, "\\\x00\r\n") || path.Base(root) != "skills" || path.Base(path.Dir(root)) != ".agents" ||
+		!(strings.HasPrefix(root, "/app/") || strings.HasPrefix(root, "/output/") || strings.HasPrefix(root, "/workspace/") || strings.HasPrefix(root, "/results/")) ||
+		path.Clean(r.Path) != r.Path || len(r.Path) > 1024 || strings.ContainsAny(r.Path, "\\\x00\r\n") ||
+		path.Base(r.Path) != "SKILL.md" || path.Dir(path.Dir(r.Path)) != root {
+		return false
+	}
+	parts := strings.Split(root, "/")[1:]
+	for i, part := range parts {
+		if part == "" || (strings.HasPrefix(part, ".") && !(part == ".agents" && i == len(parts)-2)) {
+			return false
+		}
+	}
+	child := path.Base(path.Dir(r.Path))
+	return child != "" && !strings.HasPrefix(child, ".")
+}
+
 func operate(root int, r request) (snapshot, error) {
+	skillRead := validSkillRead(r)
+	if r.SkillsRoot != "" && !skillRead {
+		return snapshot{}, errors.New("invalid read-only skill path")
+	}
 	if path.Clean(r.Path) != r.Path || strings.ContainsAny(r.Path, "\\\x00\r\n") ||
-		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/")) {
-		return snapshot{}, errors.New("use a canonical trial path under /app or /output")
+		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/") && !strings.HasPrefix(r.Path, "/workspace/") && !strings.HasPrefix(r.Path, "/results/")) {
+		return snapshot{}, errors.New("use a canonical trial path under /app, /output, /workspace, or /results")
 	}
 	for _, part := range strings.Split(r.Path, "/") {
-		if strings.HasPrefix(part, ".") {
+		if strings.HasPrefix(part, ".") && !(skillRead && part == ".agents") {
 			return snapshot{}, errors.New("hidden paths are outside the file bridge")
 		}
 	}
@@ -448,6 +479,24 @@ func operate(root int, r request) (snapshot, error) {
 	}
 	return after, nil
 }
+
+// pathGuard reports the resolution protection available to this helper.
+// Device-only fallback cannot distinguish bind mounts on the same device.
+func pathGuard(root int) string {
+	fd, err := unix.Openat2(root, ".", &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve})
+	if err == nil {
+		_ = unix.Close(fd)
+		return "openat2-no-xdev"
+	}
+	if !errors.Is(err, unix.ENOSYS) {
+		return "unknown"
+	}
+	if _, ok := mountID(root); ok {
+		return "mount-id"
+	}
+	return "device-id"
+}
+
 func run() (snapshot, error) {
 	var r request
 	if len(os.Args) != 2 {
@@ -462,7 +511,15 @@ func run() (snapshot, error) {
 		return snapshot{}, err
 	}
 	defer unix.Close(root)
-	return operate(root, r)
+	if r.Op == "executable_metadata" {
+		metadata, err := inspectExecutables(root, r.Names, r.BlockedRoots)
+		return snapshot{Executables: metadata}, err
+	}
+	s, err := operate(root, r)
+	if err == nil {
+		s.PathGuard = pathGuard(root)
+	}
+	return s, err
 }
 func main() {
 	s, err := run()

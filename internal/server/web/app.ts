@@ -9841,7 +9841,10 @@ function defaultContextSourceID() {
 function sourceUpdatePayload(change?: any) {
   return state.sources.filter((x?: any) => !x.builtin).map((src?: any) => src.id === change.id ? { ...src, ...change } : src);
 }
-function sourceCanSetRW(src?: any) { return ['local', 'skill', 'sftp', 'relay'].includes(src.type); }
+function sourceCanSetRW(src?: any) {
+  if (src.type === 'pp365') return src.config?.ppWrite !== false;
+  return ['local', 'skill', 'sftp', 'relay'].includes(src.type);
+}
 async function downloadSourceRelay(src?: any) {
   const token = state.token, binding = JSON.stringify(src.config), rw = src.rw, epoch = chatRecoveryEpoch, scope = recoveryScope();
   if (!token || lockScreen.locked) throw new Error(t('来源配置已变化，请重新下载'));
@@ -10005,7 +10008,10 @@ function openSourceEditor(src?: any) {
   $('src-type').disabled = true;
   $('src-name').value = src.name || '';
   $('src-rw').checked = !!src.rw;
-  if (src.type === 'local' || src.type === 'skill') $('src-path').value = src.config.path || '';
+  if (src.type === 'pp365') {
+    $('src-url').value = src.config.url;
+    $('src-rw').disabled = !src.config.ppWrite;
+  } else if (src.type === 'local' || src.type === 'skill') $('src-path').value = src.config.path || '';
   else if (src.type === 'relay') {
     $('src-host').value = src.config.host || '';
     $('src-port').value = src.config.port || 8767;
@@ -10050,8 +10056,28 @@ function renderSourceFields() {
     const row = el('div', 'source-path-row'); input.parentNode.append(row); row.append(input);
     const browse = el('button', 'quiet', t('浏览…')); browse.type = 'button'; browse.onclick = () => openBrowse('src-path'); row.append(browse);
   }
+  else if (type === 'pp365') {
+    const url = addField(t('pp365 访问链接'), 'src-url', 'https://…/share/…#access=…');
+    url.readOnly = !!editingSourceID;
+    if (!editingSourceID) {
+      url.type = 'password';
+      url.autocomplete = 'new-password';
+      url.required = true;
+      $('src-rw').checked = true;
+    }
+    host.append(el('p', 'muted', editingSourceID ? t('如需更换链接，请重新添加来源。') : t('粘贴“分享”生成的访问链接。只读链接不能保存，读写链接可取消勾选以只读打开。')));
+  }
   else if (type === 'link' || type === 'ftp' || type === 'ftps' || type === 'smb') {
-    addField(t("URL（如 ftp://host/dir 或 https://…）"), 'src-url', type === 'link' ? 'https://' : type + '://');
+    const url = addField(t("URL（如 ftp://host/dir 或 https://…）"), 'src-url', type === 'link' ? 'https://' : type + '://');
+    if (type === 'link' && !editingSourceID) url.oninput = () => {
+      const value = url.value.trim();
+      if (!/^https:\/\/[^/]+\/share\/[a-f0-9]{32}#access=/.test(value)) return;
+      url.value = '';
+      $('src-type').value = 'pp365';
+      renderSourceFields();
+      $('src-url').value = value;
+      $('src-url').focus();
+    };
     if (type !== 'link') { addField(t('用户名'), 'src-user', ''); addField(t('密码（可选）'), 'src-password', editingSourceID ? t('留空 = 保留现有凭据') : '').type = 'password'; }
   }
   else if (type === 'mcp') {
@@ -10103,7 +10129,8 @@ function renderSourceFields() {
     mode.onchange();
   }
 }
-$('src-type').addEventListener('change', renderSourceFields);
+$('src-type').addEventListener('change', () => { $('src-rw').checked = false; renderSourceFields(); });
+$('source-dialog').addEventListener('close', () => { if ($('src-url')) $('src-url').value = ''; });
 async function browseSourceDraft(path?: any) {
   if ($('src-sftp-mode')?.value === 'relay') throw new Error(t('先保存并部署中继，再从来源浏览目录'));
   const previous=editingSourceID?state.sources.find((x?: any)=>x.id===editingSourceID):null;
@@ -10132,12 +10159,19 @@ function suggestedSourceName(type?: any) {
 $('source-form').onsubmit = action(async (event?: any) => {
   event.preventDefault();
   const type = $('src-type').value;
-  const name = $('src-name').value.trim() || suggestedSourceName(type);
+  const name = $('src-name').value.trim() || (type === 'pp365' ? '' : suggestedSourceName(type));
   const previous = editingSourceID ? state.sources.find((x?: any) => x.id === editingSourceID) : null;
   const id = previous?.id || 's-' + Math.random().toString(36).slice(2, 8);
   const src: any = { id, name, type, enabled: previous?.enabled ?? true, rw: $('src-rw').checked, config: {} };
   const secrets: any = {};
-  if (type === 'local' || type === 'skill') src.config.path = $('src-path').value.trim();
+  if (type === 'pp365') {
+    if (previous) src.config = previous.config;
+    else {
+      secrets[id] = { pp365: $('src-url').value.trim() };
+      $('src-url').value = '';
+    }
+  }
+  else if (type === 'local' || type === 'skill') src.config.path = $('src-path').value.trim();
   else if (type === 'relay') { src.config = {host:$('src-host').value.trim(),port:Number($('src-port').value),path:$('src-remote').value.trim()}; const key = $('src-relay-key').value.trim(); if (key) secrets[id] = {key}; }
   else if (type === 'mcp') { src.config = $('src-mcp-transport')?.value === 'streamable-http' ? { transport: 'streamable-http', url: ($('src-url')?.value || '').trim(), dockerGateway: !!$('src-mcp-docker')?.checked } : { transport: 'stdio', command: ($('src-command')?.value || '').trim(), args: ($('src-mcp-args')?.value || '').split(/\r?\n/).filter((value?: any) => value.length > 0) }; if (src.config.transport === 'streamable-http' && $('src-password')?.value) secrets[id] = { password: $('src-password').value }; }
   else if (type === 'sftp') { const pw = $('src-password').value, key = $('src-key').value; src.config = { path: $('src-remote').value.trim(), host: $('src-host').value.trim(), port: parseInt($('src-port').value, 10) || 22, username: $('src-user').value.trim(), auth: key ? 'key' : pw ? 'password' : previous?.config.auth || 'none' }; if (pw || key) secrets[id] = { password: pw, key }; if ($('src-sftp-mode').value === 'relay') { src.config.relayHost = $('src-sftp-relay-host').value.trim(); src.config.relayPort = Number($('src-sftp-relay-port').value) || 8768; const relayKey = $('src-sftp-relay-key').value; if (relayKey) secrets[id] = {...(secrets[id] || {}), relayKey}; } }
@@ -10156,7 +10190,8 @@ $('source-form').onsubmit = action(async (event?: any) => {
     toast(t('配置已保存，请下载脚本到远程设备运行后检测中继')); return;
   }
   state.source = id; state.dir = '.'; await loadFiles();
-  toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", name));
+  const added = state.sources.find((item?: any) => item.id === id);
+  toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", added?.name || name));
 });
 /* ── Markdown 渲染：基于 marked v12（MIT，vendor/marked.min.js，GFM 全特性）
      输出经 DOM 消毒（去 script/style/iframe/事件属性/javascript: 链接），

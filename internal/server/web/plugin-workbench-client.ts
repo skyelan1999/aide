@@ -23,7 +23,7 @@ interface Window {
    projectMessages:(args: any)=>request('project.messages',{arguments:args}),
    files:(args: any)=>request('files.select',{arguments:args}),
    fileTarget:(path: string)=>request('file.target',{arguments:{path}}),
-   saveFile:(path: string,content: string,hash: string)=>request('file.save',{arguments:{path,content,hash}}),
+   saveFile:(path: string,content: string,hash: string,source?: string)=>request('file.save',{arguments:{path,content,hash,...(source?{source}:{})}}),
    documentInfo:(asset='',options: any={})=>request('document.info',{arguments:{asset,metadataOnly:options.metadataOnly===true}}),
    readDocument:(args={})=>request('document.read',{arguments:args}),
    pluginAssetInfo:(asset: string,options: any={})=>request('document.package.info',{arguments:{asset,metadataOnly:options.metadataOnly===true}}),

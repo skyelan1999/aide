@@ -166,6 +166,7 @@ type App struct {
 	containerAbs              string // #61：当前工作区在容器内的绝对路径（EvalSymlinks(workspace.Name())），给模型/run_shell 当 CWD
 	cacheContainer            string
 	curlBin                   string
+	pp365Clients              map[string]*pp365Client
 	sourceRegistry            sourcesRegistry
 	sourceSecrets             sourcesSecrets
 	tokenStats                map[string]TokenDay
@@ -230,6 +231,8 @@ type App struct {
 	masterPasswordAttempts  masterPasswordAttempts
 	// ── 数据完整性（启动校验 + 周期巡检结果）──
 	integrityMu          sync.Mutex
+	integrityWorkMu      sync.Mutex // serializes disk scans and baseline transitions without blocking health reads
+	integrityUpgradeOnce sync.Once
 	integrityRep         IntegrityReport
 	integrityUpgrade     *integrityUpgrade
 	startupSessions      *startupSessionCache          // constructor, then integrityMu until first ready health response

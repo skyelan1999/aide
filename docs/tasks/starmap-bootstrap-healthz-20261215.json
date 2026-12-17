@@ -1,0 +1,77 @@
+{
+  "id": "starmap-bootstrap-healthz-20261215",
+  "baseline": "f7fbf68a099b7bdb0399cc4964e3a30885809ff5",
+  "initial_status": "同一工作区存在多项任务，记录仅覆盖本任务相关文件。",
+  "acceptance": [
+    "星图首次扫描未完成时，更新接口返回带 provisional/stale/truncated 标记的已发现图谱，页面离开连接态并显示正在续扫，而不是空白等待或误报为完整索引。",
+    "续扫完成后以正式版本差量追平；现有缓存游标、来源身份和工作区隔离语义保持。",
+    "/healthz 不等待数据树完整性巡检或首次镜像基线确认；后台检查完成后仍更新 integrity 状态。",
+    "保留现有本地会话、工作区和所有未跟踪文件；不重置运行数据。"
+  ],
+  "request": "修复星图首次索引期间长时间停留在连接状态以及后台完整性检查阻塞健康探针的问题。",
+  "scope": [
+    "internal/server/knowledge_updates.go",
+    "internal/server/server_session_view.go",
+    "internal/server/integrity_upgrade.go",
+    "internal/server/routes_core.go",
+    "internal/server/web/starmap/starmap.ts",
+    "docs/architecture"
+  ],
+  "rollback": "回退服务器和配套页面版本，保留已有会话和工作区数据。",
+  "handoff": "首次索引尚未完成时，界面显示临时内容和扫描进度。",
+  "release_authorization": "合并到主分支。",
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "修复星图首次索引期间长时间停留在连接状态以及后台完整性检查阻塞健康探针的问题。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "先显示当前工作区的临时目录，正式索引就绪后再同步。完整性校验在后台继续执行。",
+      "evidence": [
+        "docs/architecture/knowledge-map.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "标明临时图状态，在初始加载和后续轮询时都阻止临时图进入正式缓存。",
+      "evidence": [
+        "internal/server/knowledge_updates.go",
+        "internal/server/web/starmap/starmap.ts",
+        "internal/server/integrity_upgrade.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "验证忙时请求排队、工作区切换隔离、后台完整性校验完成和临时图不写缓存。",
+      "evidence": [
+        "internal/server/knowledge_read_test.go",
+        "internal/server/knowledge_store_test.go",
+        "internal/server/integrity_upgrade_test.go",
+        "scripts/starmap-background.test.cjs",
+        "scripts/test_starmap_identity_race.cjs"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新知识星图、完整性与健康探针说明。",
+      "evidence": [
+        "docs/architecture/knowledge-map.md",
+        "docs/architecture/software-updates.md",
+        "docs/architecture/launcher-contract.md",
+        "docs/architecture/data-layout.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "去除本机路径、工作区信息和与本任务无关的文件清单。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "本次仅合并 Aide 源码和文档，未发布 Aide 主程序版本。",
+      "evidence": []
+    }
+  }
+}

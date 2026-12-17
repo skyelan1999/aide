@@ -13401,7 +13401,11 @@ function defaultContextSourceID() {
 function sourceUpdatePayload(change) {
     return state.sources.filter((x) => !x.builtin).map((src) => src.id === change.id ? { ...src, ...change } : src);
 }
-function sourceCanSetRW(src) { return ['local', 'skill', 'sftp', 'relay'].includes(src.type); }
+function sourceCanSetRW(src) {
+    if (src.type === 'pp365')
+        return src.config?.ppWrite !== false;
+    return ['local', 'skill', 'sftp', 'relay'].includes(src.type);
+}
 async function downloadSourceRelay(src) {
     const token = state.token, binding = JSON.stringify(src.config), rw = src.rw, epoch = chatRecoveryEpoch, scope = recoveryScope();
     if (!token || lockScreen.locked)
@@ -13624,7 +13628,11 @@ function openSourceEditor(src) {
     $('src-type').disabled = true;
     $('src-name').value = src.name || '';
     $('src-rw').checked = !!src.rw;
-    if (src.type === 'local' || src.type === 'skill')
+    if (src.type === 'pp365') {
+        $('src-url').value = src.config.url;
+        $('src-rw').disabled = !src.config.ppWrite;
+    }
+    else if (src.type === 'local' || src.type === 'skill')
         $('src-path').value = src.config.path || '';
     else if (src.type === 'relay') {
         $('src-host').value = src.config.host || '';
@@ -13683,8 +13691,30 @@ function renderSourceFields() {
         browse.onclick = () => openBrowse('src-path');
         row.append(browse);
     }
+    else if (type === 'pp365') {
+        const url = addField(t('pp365 访问链接'), 'src-url', 'https://…/share/…#access=…');
+        url.readOnly = !!editingSourceID;
+        if (!editingSourceID) {
+            url.type = 'password';
+            url.autocomplete = 'new-password';
+            url.required = true;
+            $('src-rw').checked = true;
+        }
+        host.append(el('p', 'muted', editingSourceID ? t('如需更换链接，请重新添加来源。') : t('粘贴“分享”生成的访问链接。只读链接不能保存，读写链接可取消勾选以只读打开。')));
+    }
     else if (type === 'link' || type === 'ftp' || type === 'ftps' || type === 'smb') {
-        addField(t("URL（如 ftp://host/dir 或 https://…）"), 'src-url', type === 'link' ? 'https://' : type + '://');
+        const url = addField(t("URL（如 ftp://host/dir 或 https://…）"), 'src-url', type === 'link' ? 'https://' : type + '://');
+        if (type === 'link' && !editingSourceID)
+            url.oninput = () => {
+                const value = url.value.trim();
+                if (!/^https:\/\/[^/]+\/share\/[a-f0-9]{32}#access=/.test(value))
+                    return;
+                url.value = '';
+                $('src-type').value = 'pp365';
+                renderSourceFields();
+                $('src-url').value = value;
+                $('src-url').focus();
+            };
         if (type !== 'link') {
             addField(t('用户名'), 'src-user', '');
             addField(t('密码（可选）'), 'src-password', editingSourceID ? t('留空 = 保留现有凭据') : '').type = 'password';
@@ -13771,7 +13801,9 @@ function renderSourceFields() {
         mode.onchange();
     }
 }
-$('src-type').addEventListener('change', renderSourceFields);
+$('src-type').addEventListener('change', () => { $('src-rw').checked = false; renderSourceFields(); });
+$('source-dialog').addEventListener('close', () => { if ($('src-url'))
+    $('src-url').value = ''; });
 async function browseSourceDraft(path) {
     if ($('src-sftp-mode')?.value === 'relay')
         throw new Error(t('先保存并部署中继，再从来源浏览目录'));
@@ -13815,12 +13847,20 @@ function suggestedSourceName(type) {
 $('source-form').onsubmit = action(async (event) => {
     event.preventDefault();
     const type = $('src-type').value;
-    const name = $('src-name').value.trim() || suggestedSourceName(type);
+    const name = $('src-name').value.trim() || (type === 'pp365' ? '' : suggestedSourceName(type));
     const previous = editingSourceID ? state.sources.find((x) => x.id === editingSourceID) : null;
     const id = previous?.id || 's-' + Math.random().toString(36).slice(2, 8);
     const src = { id, name, type, enabled: previous?.enabled ?? true, rw: $('src-rw').checked, config: {} };
     const secrets = {};
-    if (type === 'local' || type === 'skill')
+    if (type === 'pp365') {
+        if (previous)
+            src.config = previous.config;
+        else {
+            secrets[id] = { pp365: $('src-url').value.trim() };
+            $('src-url').value = '';
+        }
+    }
+    else if (type === 'local' || type === 'skill')
         src.config.path = $('src-path').value.trim();
     else if (type === 'relay') {
         src.config = { host: $('src-host').value.trim(), port: Number($('src-port').value), path: $('src-remote').value.trim() };
@@ -13877,7 +13917,8 @@ $('source-form').onsubmit = action(async (event) => {
     state.source = id;
     state.dir = '.';
     await loadFiles();
-    toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", name));
+    const added = state.sources.find((item) => item.id === id);
+    toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", added?.name || name));
 });
 /* ── Markdown 渲染：基于 marked v12（MIT，vendor/marked.min.js，GFM 全特性）
      输出经 DOM 消毒（去 script/style/iframe/事件属性/javascript: 链接），

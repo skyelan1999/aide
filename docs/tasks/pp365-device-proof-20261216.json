@@ -1,0 +1,65 @@
+{
+  "id": "pp365-device-proof-20261216",
+  "baseline": "f7fbf68a099b7bdb0399cc4964e3a30885809ff5",
+  "initial_status": "同一工作区存在多项任务，记录仅覆盖本任务相关文件。",
+  "acceptance": [
+    "指定受限分享验证 Aide 的签名与设备码，未绑定或重放时拒绝",
+    "普通链接不发送设备身份，签名密钥不离开保险库"
+  ],
+  "request": "为指定设备的 pp365 分享提供 Aide 设备身份签名，普通分享保持原有流程。",
+  "scope": [
+    "internal/server/source_pp365.go",
+    "internal/server/source_pp365_test.go",
+    "internal/server/sources_api.go",
+    "docs/pp365-reference.md"
+  ],
+  "rollback": "回退前停用设备受限的分享，保留现有身份和保险库。",
+  "handoff": "设备签名验证软件身份。审批和解绑由 pp365 管理端完成。",
+  "release_authorization": "合并到主分支。",
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "为指定设备的 pp365 分享提供 Aide 设备身份签名，普通分享保持原有流程。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "绑定授权摘要、文档、设备、时间及一次性随机数。",
+      "evidence": [
+        "internal/server/source_pp365.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "仅在链接要求时使用现有设备身份。缺少设备或需要审批时提示用户。",
+      "evidence": [
+        "internal/server/source_pp365.go",
+        "internal/server/sources_api.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "设备签名及链接限制测试通过。隔离环境验证未获批准时拒绝访问，核对指纹后允许读写，解绑后原会话及重新登记均失效。",
+      "evidence": [
+        "internal/server/source_pp365_test.go"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录登记、核对公钥指纹和撤销步骤。",
+      "evidence": [
+        "docs/pp365-reference.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "去除本机路径、工作区信息和与本任务无关的文件清单。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "本次仅合并 Aide 源码和文档，未发布 Aide 主程序版本。",
+      "evidence": []
+    }
+  }
+}

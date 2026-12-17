@@ -9,7 +9,7 @@ const c=createUiContext(vm, {document:{hidden:true},backdropMode:false,locked:fa
  graph:{workspace:'w',nodes:[{bornAt:100}],sources:[]},performance:{now:()=>10000},
  setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},clearTimeout:()=>{},
  AbortController,api:async url=>{calls.push(url);return {workspace:'w',revision:'new'};},
- applyLiveUpdate:()=>calls.push('apply'),knowledgeTimeline:{sync:()=>{}},scheduleGraphCache:()=>{},
+ applyLiveUpdate:()=>calls.push('apply'),knowledgeTimeline:{sync:()=>{}},scheduleGraphCache:()=>calls.push('cache'),
  progressiveDelay:()=>350,stellarLogbook:{interrupted:()=>{}},say:()=>{},load:()=>calls.push('load'),
  frame:9,pausedAt:100,cameraTween:null,graphFade:null,wheelZoom:null,cosmicGate:0,lastPaint:0,
  liveGhosts:[{start:100}],liveAnimationUntil:780,persistSkyView:()=>calls.push('persist'),settlePanels:()=>{},
@@ -31,6 +31,10 @@ evaluate("addEventListener('visibilitychange'","$('search-form').onsubmit");
  assert.ok(calls.includes('cancel-paint'));assert.equal(timers.at(-1).delay,2000);
  c.document.hidden=false;handlers.visibilitychange();assert.equal(timers.at(-1).delay,0,'foreground immediately catches up');
  c.liveAbort=null;await c.pollLive();assert.ok(calls.includes('apply'));assert.equal(c.liveCursor,'new');
+ assert.equal(calls.filter(x=>x==='cache').length,1);
+ c.api=async()=>({workspace:'w',revision:'preview',provisional:true});
+ await c.pollLive();assert.equal(c.liveCursor,'preview');
+ assert.equal(calls.filter(x=>x==='cache').length,1,'a provisional poll must not persist a partial graph');
  assert.equal(c.graph.nodes[0].bornAt,100,'do not move births into the future after background progress');
  assert.equal(c.liveGhosts[0].start,100);assert.equal(c.liveAnimationUntil,780);
  c.locked=true;c.scheduleLive(0);assert.equal(c.liveTimer,0);assert.equal(c.liveReady(),false);

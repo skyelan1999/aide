@@ -180,13 +180,20 @@ func incidentClass(err error, status int) (string, string, bool) {
 	switch {
 	case strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out") || strings.Contains(lower, "超时"):
 		return "TIMEOUT", "warn", true
+	case strings.Contains(lower, "workspace routing discovery failed"):
+		// Codex Bridge can return this upstream routing failure in an HTTP-200
+		// stream error. Treat it as transient so the tool loop can retry before
+		// any tool call from that response is executed.
+		return "CONNECTION_FAILED", "error", true
 	case strings.Contains(lower, "json") || strings.Contains(lower, "解析失败"):
 		return "INVALID_JSON", "error", false
 	case strings.Contains(lower, "eof") || strings.Contains(lower, "connection") || strings.Contains(lower, "连接"):
 		return "CONNECTION_FAILED", "error", true
 	case strings.Contains(lower, "权限") || strings.Contains(lower, "denied") || strings.Contains(lower, "沙箱"):
 		return "ACCESS_DENIED", "warn", false
-	case strings.Contains(lower, "变化") || strings.Contains(lower, "conflict"):
+	case strings.Contains(lower, "conflict") || strings.Contains(lower, "状态冲突") ||
+		strings.Contains(lower, "会话已变化") || strings.Contains(lower, "状态已变化") ||
+		strings.Contains(lower, "版本已变化") || strings.Contains(lower, "期间发生变化"):
 		return "STATE_CONFLICT", "warn", false
 	default:
 		return "OPERATION_FAILED", "error", false

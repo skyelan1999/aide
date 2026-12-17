@@ -31,20 +31,21 @@ const knowledgeRevisionLimit = 8
 // The zero value is ready to use. One cancellable gate serializes scans for an
 // App; caches are confined to its current workspace and its two graph modes.
 type knowledgeUpdateState struct {
-	once       sync.Once
-	gate       chan struct{}
-	workspace  string
-	epoch      uint64
-	policy     string
-	views      [2]*knowledgeUpdateView
-	published  [2]atomic.Pointer[knowledgePublishedView]
-	continuing [2]*knowledgeContinuation                // Protected by gate; at most one owner per mode.
-	starting   [2]atomic.Pointer[knowledgeContinuation] // Deduplicate starters by exact catalogue identity.
-	active     [2]atomic.Pointer[knowledgeContinuation] // Lock-free progress for display-only reads.
-	remoteMu   sync.Mutex
-	remote     map[string]*knowledgeRemoteMemo
-	originOnce sync.Once
-	originSeed []byte
+	once        sync.Once
+	gate        chan struct{}
+	workspace   string
+	epoch       uint64
+	policy      string
+	views       [2]*knowledgeUpdateView
+	published   [2]atomic.Pointer[knowledgePublishedView]
+	provisional [2]atomic.Pointer[knowledgePublishedView]
+	continuing  [2]*knowledgeContinuation                // Protected by gate; at most one owner per mode.
+	starting    [2]atomic.Pointer[knowledgeContinuation] // Deduplicate starters by exact catalogue identity.
+	active      [2]atomic.Pointer[knowledgeContinuation] // Lock-free progress for display-only reads.
+	remoteMu    sync.Mutex
+	remote      map[string]*knowledgeRemoteMemo
+	originOnce  sync.Once
+	originSeed  []byte
 }
 
 // Published views are immutable. They let the lightweight updates endpoint
@@ -57,12 +58,13 @@ type knowledgePublishedView struct {
 }
 
 type knowledgeUpdateView struct {
-	checked  time.Time
-	failed   bool
-	graph    knowledgeGraph
-	cache    *knowledgeScanCache
-	revision string
-	history  []knowledgeRevision
+	checked     time.Time
+	failed      bool
+	graph       knowledgeGraph
+	cache       *knowledgeScanCache
+	revision    string
+	history     []knowledgeRevision
+	provisional bool
 }
 
 // Older revisions retain fingerprints, not copies of document/source text.
@@ -87,6 +89,7 @@ type knowledgeUpdateResponse struct {
 	Sources      []knowledgeSource     `json:"sources"`
 	Stale        bool                  `json:"stale,omitempty"`
 	Scanning     bool                  `json:"scanning,omitempty"`
+	Provisional  bool                  `json:"provisional,omitempty"`
 }
 
 type knowledgeFileStamp struct {
@@ -423,6 +426,36 @@ func knowledgeDelta(view *knowledgeUpdateView, cursor string) knowledgeUpdateRes
 	return out
 }
 
+func keepKnowledgeProvisional(state *knowledgeUpdateState, mode int, view *knowledgeUpdateView, graph knowledgeGraph, epoch uint64, workspace, policy string) {
+	if view == nil || graph.Workspace == "" {
+		return
+	}
+	prepareKnowledgeProvisional(view, graph, epoch)
+	copy := *view
+	copy.history = append([]knowledgeRevision(nil), view.history...)
+	state.provisional[mode].Store(&knowledgePublishedView{workspace: workspace, epoch: epoch, policy: policy, view: copy})
+}
+
+func prepareKnowledgeProvisional(view *knowledgeUpdateView, graph knowledgeGraph, epoch uint64) {
+	if view == nil || graph.Workspace == "" {
+		return
+	}
+	graph.Truncated = true
+	revision := knowledgeGraphRevision(&graph)
+	revision.id = "K" + hash([]byte(fmt.Sprintf("%d:%s", epoch, revision.id)))[:24]
+	if view.revision != revision.id {
+		view.history = append(view.history, revision)
+		if len(view.history) > knowledgeRevisionLimit {
+			view.history = append([]knowledgeRevision(nil), view.history[len(view.history)-knowledgeRevisionLimit:]...)
+		}
+	}
+	view.graph, view.revision, view.provisional = graph, revision.id, true
+}
+
+func validKnowledgeView(p *knowledgePublishedView, workspace string, epoch uint64, policy string) bool {
+	return p != nil && p.workspace == workspace && p.epoch == epoch && p.policy == policy
+}
+
 func (a *App) knowledgeUpdatesWorkspace() (string, uint64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -438,6 +471,95 @@ func (a *App) knowledgeUpdatesIdentity() (string, uint64, string) {
 		policy += ":unreadable"
 	}
 	return knowledgeID(a.wsID(), "scope", "", "."), a.wsRevision, policy
+}
+
+// knowledgeBootstrapView builds a cheap session-only graph without walking
+// workspace files or hydrating conversation histories. It gives the live map
+// something useful to render while the first full catalogue scan is running.
+func (a *App) knowledgeBootstrapView() *knowledgePublishedView {
+	a.mu.Lock()
+	scope := a.wsID()
+	epoch := a.wsRevision
+	policyConfig, policyErr := a.loadKnowledgeIndexPolicy()
+	policy := knowledgeIndexRevision(policyConfig)
+	if policyErr != nil {
+		policy += ":unreadable"
+	}
+	nodes := make([]knowledgeNode, 0, min(len(a.sessions), 200))
+	truncated := false
+	for id, s := range a.sessions {
+		if s == nil || s.Deleted || s.Kind == "assistant" {
+			continue
+		}
+		same := len(s.Runs) == 0
+		for _, run := range s.Runs {
+			if run != nil && run.WorkspaceID == scope {
+				same = true
+			}
+		}
+		if !same {
+			continue
+		}
+		if len(nodes) >= 200 {
+			truncated = true
+			break
+		}
+		nodeID := fmt.Sprintf("S%d", s.Number)
+		if s.Number == 0 {
+			nodeID = "S" + knowledgeID(scope, "session", "", id)[1:]
+		}
+		name := strings.TrimSpace(s.Title)
+		if name == "" {
+			name = "未命名会话"
+		}
+		nodes = append(nodes, knowledgeNode{ID: nodeID, Name: name, Kind: "session", Region: "sessions", Session: id, Number: s.Number})
+	}
+	a.mu.Unlock()
+
+	graph := knowledgeGraph{
+		Workspace: knowledgeID(scope, "scope", "", "."),
+		Nodes:     nodes,
+		Edges:     []knowledgeEdge{},
+		Warnings:  []string{"星图正在建立首次索引；当前先显示会话目录，工作区文件与引用来源仍在扫描。"},
+		Truncated: true,
+		Sources:   []knowledgeSource{{ID: "sessions", Name: "会话", Type: "session", Region: "sessions", State: "partial", Message: "快速目录已就绪；其余来源正在建立索引", NodeCount: len(nodes)}},
+	}
+	if truncated {
+		graph.Sources[0].Message = "会话目录达到200条快速显示上限；其余来源正在建立索引"
+	}
+	currentWorkspace, currentEpoch, currentPolicy := a.knowledgeUpdatesIdentity()
+	if currentWorkspace != graph.Workspace || currentEpoch != epoch || currentPolicy != policy {
+		return nil
+	}
+	view := &knowledgeUpdateView{}
+	prepareKnowledgeProvisional(view, graph, epoch)
+	return &knowledgePublishedView{workspace: graph.Workspace, epoch: epoch, policy: policy, view: *view}
+}
+
+func (a *App) knowledgeEnsureBootstrapView(mode int) {
+	state := &a.knowledgeUpdates
+	workspace, epoch, policy := a.knowledgeUpdatesIdentity()
+	if validKnowledgeView(state.published[mode].Load(), workspace, epoch, policy) || validKnowledgeView(state.provisional[mode].Load(), workspace, epoch, policy) {
+		return
+	}
+	candidate := a.knowledgeBootstrapView()
+	if candidate == nil || !validKnowledgeView(candidate, workspace, epoch, policy) {
+		return
+	}
+	for {
+		current := state.provisional[mode].Load()
+		if validKnowledgeView(current, workspace, epoch, policy) {
+			return
+		}
+		if state.provisional[mode].CompareAndSwap(current, candidate) {
+			// A full scan may have completed while the cheap directory was being
+			// copied. Do not leave a bootstrap view behind a newer complete one.
+			if validKnowledgeView(state.published[mode].Load(), workspace, epoch, policy) {
+				state.provisional[mode].CompareAndSwap(candidate, nil)
+			}
+			return
+		}
+	}
 }
 
 type knowledgeSyncFailure struct {
@@ -495,6 +617,9 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 		state.workspace, state.epoch, state.policy, state.views = workspace, epoch, policy, [2]*knowledgeUpdateView{}
 		for i := range state.published {
 			state.published[i].Store(nil)
+			if provisional := state.provisional[i].Load(); !validKnowledgeView(provisional, workspace, epoch, policy) {
+				state.provisional[i].Store(nil)
+			}
 		}
 	}
 	mode := 0
@@ -527,6 +652,9 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 			// rescanning the same prefix of a large workspace.
 			view.cache = cache
 			view.failed = true
+			if view.revision == "" || view.provisional {
+				keepKnowledgeProvisional(state, mode, view, g, epoch, workspace, policy)
+			}
 			return nil, knowledgeSyncFailure{503, "资料更新扫描未完成；保留当前星图，稍后自动重试"}
 		}
 		currentWorkspace, currentEpoch, currentPolicy := a.knowledgeUpdatesIdentity()
@@ -534,6 +662,9 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 			state.workspace, state.views = "", [2]*knowledgeUpdateView{}
 			for i := range state.published {
 				state.published[i].Store(nil)
+				if provisional := state.provisional[i].Load(); !validKnowledgeView(provisional, currentWorkspace, currentEpoch, currentPolicy) {
+					state.provisional[i].Store(nil)
+				}
 			}
 			return nil, knowledgeSyncFailure{409, "工作区已切换，请重新同步星图"}
 		}
@@ -553,7 +684,8 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 		}
 		cache.previous = nil // Retained material is merged into files below for failed sources.
 		cache.priorGraph = nil
-		view.graph, view.revision, view.cache, view.failed = g, revision.id, cache, false
+		view.graph, view.revision, view.cache, view.failed, view.provisional = g, revision.id, cache, false, false
+		state.provisional[mode].Store(nil)
 	}
 	if view.failed || view.revision == "" {
 		return nil, knowledgeSyncFailure{503, "资料更新扫描未完成；保留当前星图，稍后自动重试"}
@@ -580,6 +712,7 @@ func (a *App) knowledgeAcquireUpdatesView(ctx context.Context, includeCode bool)
 	if includeCode {
 		mode = 1
 	}
+	a.knowledgeEnsureBootstrapView(mode)
 	select {
 	case state.gate <- struct{}{}:
 		view, err := a.knowledgeAcquireViewLocked(ctx, includeCode, false)
@@ -587,8 +720,15 @@ func (a *App) knowledgeAcquireUpdatesView(ctx context.Context, includeCode bool)
 			workspace, epoch, policy := a.knowledgeUpdatesIdentity()
 			published := state.published[mode].Load()
 			refresh := state.views[mode]
-			if published != nil && published.workspace == workspace && published.epoch == epoch && published.policy == policy {
+			if validKnowledgeView(published, workspace, epoch, policy) {
 				fallback := published.view
+				overlayKnowledgeRefreshProgress(&fallback, refresh.cache)
+				<-state.gate
+				return &fallback, func() {}, true, nil
+			}
+			provisional := state.provisional[mode].Load()
+			if validKnowledgeView(provisional, workspace, epoch, policy) {
+				fallback := provisional.view
 				overlayKnowledgeRefreshProgress(&fallback, refresh.cache)
 				<-state.gate
 				return &fallback, func() {}, true, nil
@@ -600,8 +740,13 @@ func (a *App) knowledgeAcquireUpdatesView(ctx context.Context, includeCode bool)
 	default:
 		workspace, epoch, policy := a.knowledgeUpdatesIdentity()
 		published := state.published[mode].Load()
-		if published != nil && published.workspace == workspace && published.epoch == epoch && published.policy == policy {
+		if validKnowledgeView(published, workspace, epoch, policy) {
 			view := published.view
+			return &view, func() {}, true, nil
+		}
+		provisional := state.provisional[mode].Load()
+		if validKnowledgeView(provisional, workspace, epoch, policy) {
+			view := provisional.view
 			return &view, func() {}, true, nil
 		}
 		return nil, nil, false, knowledgeSyncFailure{503, "资料更新扫描繁忙；尚无可用的完整快照，请稍后重试"}
@@ -691,7 +836,8 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	response := knowledgeDelta(view, cursor)
-	response.Scanning = scanning
+	response.Scanning = scanning || view.provisional
+	response.Provisional = view.provisional
 	if aiScope {
 		response.Scope = "ai"
 	}
@@ -700,7 +846,11 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 	unlock()
 	response.Stale = stale
 	if stale {
-		response.Warnings = append(response.Warnings, "当前展示上次完整索引；新扫描进行中，完成后会自动追平")
+		if response.Provisional {
+			response.Warnings = append(response.Warnings, "首次索引尚未完成，当前展示已发现内容；后台继续扫描")
+		} else {
+			response.Warnings = append(response.Warnings, "当前展示上次完整索引；新扫描进行中，完成后会自动追平")
+		}
 	}
 	jsonOut(w, http.StatusOK, response)
 }

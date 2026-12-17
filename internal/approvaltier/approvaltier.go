@@ -245,7 +245,6 @@ func DestructiveReason(command string) (string, bool) {
 		"su" + "do", "su" + " -c",
 		"git " + "push", "git " + "reset --hard", "git " + "clean -fdx",
 		"mk" + "fs", "dd " + "if=", "fd" + "isk",
-		"sh" + "utdown", "reb" + "oot", "hal" + "t", "pow" + "eroff",
 		"ki" + "llall", "ki" + "ll -9", "pki" + "ll",
 		"chm" + "od -R 777", "ch" + "own -R",
 		" > /dev/" + "sd", " > /dev/" + "hd",
@@ -257,14 +256,17 @@ func DestructiveReason(command string) (string, bool) {
 			return "检测到破坏性操作模式（" + strings.TrimSpace(pat) + "）", true
 		}
 	}
+	if powerControlCommandPresent(command) {
+		return "检测到关机或重启命令", true
+	}
 	// 新增：更精确的危险模式，命中时返回可解释的具体原因
 	if strings.Contains(low, "--no-preserve-root") {
 		return "检测到极端删除模式（--no-preserve-root，绕过根目录保护）", true
 	}
-	if IsShellWord(low, "eval") {
+	if shellBuiltinCommandPresent(command, "eval") {
 		return "检测到 eval 动态执行（可能被注入任意命令）", true
 	}
-	if IsShellWord(low, "exec") {
+	if shellBuiltinCommandPresent(command, "exec") {
 		return "检测到 exec 危险用法（替换当前 shell 进程）", true
 	}
 	// 远程脚本执行：curl/wget/fetch 下载内容直接管道给 shell
@@ -285,6 +287,100 @@ func DestructiveReason(command string) (string, bool) {
 		return "检测到环境变量泄露外传模式（env/printenv 经管道或网络输出）", true
 	}
 	return "", false
+}
+
+// Only exempt a single literal echo or printf. Unknown shell syntax and
+// wrappers remain conservative, including nested commands and expansions.
+func powerControlCommandPresent(command string) bool {
+	commands, _, ok := shellcmd.LiteralCommands(command)
+	if ok && len(commands) == 1 && len(commands[0]) > 0 &&
+		(commands[0][0] == "echo" || commands[0][0] == "printf") {
+		return false
+	}
+	containsPowerControl := func(s string) bool {
+		low := strings.ToLower(s)
+		for _, word := range []string{"shutdown", "reboot", "halt", "poweroff"} {
+			if strings.Contains(low, word) {
+				return true
+			}
+		}
+		return false
+	}
+	if containsPowerControl(command) {
+		return true
+	}
+	// Literal quoting can split a command name in the original input.
+	for _, words := range commands {
+		for _, word := range words {
+			if containsPowerControl(word) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// shellBuiltinCommandPresent distinguishes a shell builtin in command
+// position from the same word used as an argument to another program (for
+// example, `python dbgw.py exec ...`). Literal commands are parsed with the
+// same restricted lexer used by the approval pipeline. If the syntax is not
+// understood, retain the conservative word check so dynamic shell code still
+// requires manual confirmation.
+func shellBuiltinCommandPresent(command, builtin string) bool {
+	commands, _, ok := shellcmd.LiteralCommands(command)
+	if !ok {
+		return IsShellWord(strings.ToLower(command), builtin)
+	}
+	for _, words := range commands {
+		if shellSegmentInvokesBuiltin(words, builtin) {
+			return true
+		}
+	}
+	return false
+}
+
+func shellSegmentInvokesBuiltin(words []string, builtin string) bool {
+	i := 0
+	for i < len(words) {
+		if shellAssignmentWord(words[i]) {
+			i++
+			continue
+		}
+		switch words[i] {
+		case "!", "builtin":
+			i++
+			continue
+		case "command":
+			i++
+			for i < len(words) && (words[i] == "--" || words[i] == "-p" || words[i] == "-v" || words[i] == "-V") {
+				i++
+			}
+			continue
+		case "time":
+			i++
+			if i < len(words) && words[i] == "-p" {
+				i++
+			}
+			continue
+		default:
+			return words[i] == builtin
+		}
+	}
+	return false
+}
+
+func shellAssignmentWord(word string) bool {
+	eq := strings.IndexByte(word, '=')
+	if eq <= 0 {
+		return false
+	}
+	for i := 0; i < eq; i++ {
+		c := word[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && c != '_' && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // IsShellWord reports whether w appears in low as a standalone shell keyword

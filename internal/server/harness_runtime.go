@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const terminalBenchAssistedShellDenialGuidance = "不要原样重复被拒绝的命令。若拒绝原因可通过补证据或收窄范围解决，先用只读工具核实缺失内容，再提出实质不同的新命令供独立复核；每条命令仍须单独审核。禁止换工具绕过拒绝。只有审核要求人工确认或风险无法消除时才停止并说明阻塞。"
+const terminalBenchAssistedShellDenialGuidance = "不要原样重复被拒绝的命令。若缺少工具解析路径，可先单独用字面 type -P 名称查询，例如 type -P python3；查询不执行被查询程序。随后按实际路径补充所需元数据，再提交独立审核。若拒绝原因列出缺失文件或函数，逐项读取尚未完整核验的精确路径及直接调用实现；复用已有完整读取回执，不要反复读取未变化的入口文件。例外：如果审核明确说某路径的源码或只读快照未提供，而该路径已在最近一次成功 run_shell 之前读过，旧读取会因可能过时而被省略；只对审核点名的精确路径在最近一次成功 run_shell 后 read_file 一次，再提交更窄的新命令。若拒绝原因涉及分段摘要不一致，rangeSHA256 只摘要已读片段；使用稳定的 snapshotID 判断是否为同一文件版本，不要重读已成功的同一范围。证据补齐后提出范围更窄且实质不同的新命令供独立复核；每条命令仍须单独审核。修改前核对任务授权的目标路径、文件类型和链接状态。已有文本先用 read_file 读取，再用 write_file 提交；任务授权范围内必要的替换或清理须限定范围并独立审核。仅在任务要求不覆盖时使用排他创建，保留未获授权的原始文件。禁止换工具绕过拒绝。只有审核要求人工确认、证据无法通过允许的读取方式取得或风险仍无法消除时才停止并说明阻塞。"
 
 func taskHarnessConfig(task *Task) HarnessConfig {
 	if task.HarnessConfig != nil {
@@ -74,11 +74,11 @@ func filterTaskTools(task *Task, tools []any) []any {
 				for key, value := range fn {
 					functionCopy[key] = value
 				}
-				props := map[string]any{"path": map[string]any{"type": "string", "description": "Canonical task file under /app or /output. Relative paths start in /app."}}
+				props := map[string]any{"path": map[string]any{"type": "string", "description": "Canonical task file under /app, /output, /workspace, or /results. Relative paths start in /app."}}
 				required := []string{"path"}
 				switch name {
 				case "view_image":
-					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app or /output (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
+					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app, /output, /workspace, or /results (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
 				case "read_file":
 					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. Partial reads are read-only and do not authorize edits to existing files."
 					props["offset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based line offset; pair with limit"}
@@ -90,7 +90,9 @@ func filterTaskTools(task *Task, tools []any) []any {
 					props["content"] = map[string]any{"type": "string"}
 					required = append(required, "content")
 				case "run_shell":
-					functionCopy["description"] = "Run one command in this Harbor trial for inspection, tests, builds, or computation. Use only paths named by the task; don't probe alternate output roots. Before running a task-provided script or binary, inspect its exact entry point and source with a bounded read-only command, then prefer its narrow help/version/test mode. Keep stdout/stderr to concise summaries (about 12 KiB maximum); don't print long sequences or binary data. Estimate work before running it; avoid quadratic full comparisons on large inputs and prefer bounded, linear, indexed, or chunked methods. Harbor commands are capped at 300 seconds; normally use 120 seconds. After a timeout, inspect partial outputs and optimize or split the computation; never extend the limit or repeat the same command unchanged. If Harbor returns HTTP 5xx with no result, do not replay the command: one short read-only probe through this same bridge is allowed only while the session remains active; stop if it fails. If bridge credentials, session binding, or connectivity are lost, stop immediately. For text edits, read existing files with read_file and use write_file for complete content. Do not use shell commands or scripts to bypass a write_file refusal. Other changes and network access remain subject to independent review; never fall back to the AIDE workspace."
+					functionCopy["description"] = "Run one command in this Harbor trial for inspection, tests, builds, or computation. Use only paths named by the task; don't probe alternate output roots. Before running a task-provided script, read its exact entry point and relevant direct side effects with read_file. If read_file cannot read a prebuilt binary, do not dump it or retry the same read; use bounded static metadata inspection (for example stat or readelf) without executing it. Only when the original task explicitly requires black-box testing of that exact binary may you propose a narrowly scoped invocation using the task-provided path and minimum necessary arguments; each command remains subject to independent review, and a manual-confirmation requirement or denial means stop without another execution route. Prefer a narrow help/version/test mode only when it is in scope and reviewed. Keep stdout/stderr to concise summaries (about 12 KiB maximum); don't print long sequences or binary data. Estimate work before running it; avoid quadratic full comparisons on large inputs and prefer bounded, linear, indexed, or chunked methods. Harbor commands are capped at 300 seconds; normally use 120 seconds. After a timeout, inspect partial outputs and optimize or split the computation; never extend the limit or repeat the same command unchanged. If Harbor returns HTTP 5xx with no result, do not replay the command: one short read-only probe through this same bridge is allowed only while the session remains active; stop if it fails. If bridge credentials, session binding, or connectivity are lost, stop immediately. For text edits, read existing files with read_file and use write_file for complete content. Do not use shell commands or scripts to bypass a write_file refusal. Other changes and network access remain subject to independent review; never fall back to the AIDE workspace."
+					description, _ := functionCopy["description"].(string)
+					functionCopy["description"] = description + " Before creating task outputs, inspect each exact task-specified target and its type/link status. Create new outputs exclusively (O_CREAT|O_EXCL or equivalent); never overwrite, truncate, replace, delete, or redirect over an existing path. If a target exists or exclusive creation cannot be guaranteed, preserve it and report the blocker."
 					required = []string{"command"}
 					props = map[string]any{"command": map[string]any{"type": "string"}, "timeoutSec": map[string]any{"type": "integer", "minimum": 1, "maximum": maxTerminalBenchCommandTimeoutSec}}
 				}

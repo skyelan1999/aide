@@ -144,6 +144,9 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		a.mu.Unlock()
 		if repeated {
 			if call.Function.Name == "read_file" {
+				if len(task.ToolUses) > 0 && strings.Contains(task.ToolUses[len(task.ToolUses)-1].Result, terminalBenchImageReadDirective) {
+					return failure("已停止对该 PNG/JPEG 的重复 read_file；请调用 view_image 查看图像。")
+				}
 				return failure("Harbor read_file 对该路径刚报告了文件读取失败，已停止重复调用。可先用 run_shell 做只读检查；若任务必须修改而文件桥不可用，请停止并报告，不得绕过 write_file 审核。")
 			}
 			if call.Function.Name == "write_file" && len(task.ToolUses) > 0 && strings.HasPrefix(task.ToolUses[len(task.ToolUses)-1].Result, "Harbor 文件读取不可用") {

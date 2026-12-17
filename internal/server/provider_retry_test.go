@@ -47,6 +47,37 @@ func TestToolLoopRetriesTransientProviderFailureTwice(t *testing.T) {
 	}
 }
 
+func TestToolLoopRetriesCodexWorkspaceRoutingStreamError(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"error\":{\"message\":\"Codex: workspace routing discovery failed\"}}\n\n"))
+			return
+		}
+		flusher, _ := w.(http.Flusher)
+		sseSeq(w, flusher, []string{
+			`{"choices":[{"delta":{"content":"done"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		})
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
+	if err != nil {
+		t.Fatalf("toolLoop err = %v", err)
+	}
+	if out != "done" || attempts.Load() != 2 {
+		t.Fatalf("toolLoop output=%q provider attempts=%d, want done after one retry", out, attempts.Load())
+	}
+}
+
 func TestToolLoopStopsRetryingAfterPermanentProviderFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
