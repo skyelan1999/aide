@@ -985,7 +985,7 @@ func TestBenchRetryEvidence(t *testing.T) {
 }
 
 func TestTerminalBenchDeniedCommandGuidanceAllowsEvidenceBasedReviewOnly(t *testing.T) {
-	for _, want := range []string{"不要原样重复", "逐项读取尚未完整核验", "复用已有完整读取回执", "最近一次成功 run_shell 后 read_file 一次", "rangeSHA256 只摘要已读片段", "snapshotID 判断是否为同一文件版本", "不要重读已成功的同一范围", "范围更窄", "独立复核", "逐个只读检查题目明确指定的目标路径", "排他创建", "不得覆盖、截断、替换、删除", "不得使用 os.replace", "禁止换工具绕过", "人工确认"} {
+	for _, want := range []string{"不要原样重复", "逐项读取尚未完整核验", "复用已有完整读取回执", "最近一次成功 run_shell 后 read_file 一次", "rangeSHA256 只摘要已读片段", "snapshotID 判断是否为同一文件版本", "不要重读已成功的同一范围", "范围更窄", "独立复核", "核对任务授权的目标路径", "任务授权范围内必要的替换或清理", "仅在任务要求不覆盖时使用排他创建", "保留未获授权的原始文件", "禁止换工具绕过", "人工确认"} {
 		if !strings.Contains(terminalBenchAssistedShellDenialGuidance, want) {
 			t.Fatalf("denial guidance missing %q: %s", want, terminalBenchAssistedShellDenialGuidance)
 		}
