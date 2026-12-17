@@ -182,7 +182,7 @@ func (a *App) exchangeBench(parent context.Context, task *Task, bridge terminalB
 // reviewing a pending command. It never permits shell execution or writes.
 func (a *App) exchangeBenchRequest(parent context.Context, task *Task, bridge terminalBenchBridge, request map[string]any, timeoutSec int, result any, reviewRead bool) error {
 	a.mu.Lock()
-	reviewing := reviewRead && request["op"] == "read" && task != nil &&
+	reviewing := reviewRead && (request["op"] == "read" || request["op"] == "executable_metadata") && task != nil &&
 		task.Status == "awaiting_clarification" && task.ApprovalState == "reviewing" &&
 		task.approvalCtx != nil && !task.approvalAnswered
 	current := a.benchCurrentLocked(task, bridge) && (task.Status == "running" || reviewing) && a.workspaceMode() != "ssh"

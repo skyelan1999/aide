@@ -302,6 +302,29 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         forwarded = json.loads(base64.b64decode(encoded))
         self.assertEqual(forwarded, {"Op": "read", "Path": "/app/source.py", "Offset": 4, "Limit": 20})
 
+    async def test_executable_metadata_is_scoped_and_bound_to_the_trial(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[]), "s", "test-only")
+        broker._run_file_helper = AsyncMock(return_value={"Executables": [{"Name": "npm"}]})
+        broker.bind_run("r")
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10,
+                "op": "executable_metadata"}
+        result = await broker._dispatch({**base, "names": ["npm", "/usr/local/bin/python3"]})
+        self.assertEqual(result["Executables"][0]["Name"], "npm")
+        broker._run_file_helper.assert_awaited_once_with(
+            {"Op": "executable_metadata", "Names": ["npm", "/usr/local/bin/python3"], "BlockedRoots": []})
+        for names in ([], ["../npm"], ["/etc/passwd"], [".hidden"], ["npm;id"], ["npm"] * 5):
+            with self.assertRaises(ValueError):
+                await broker._dispatch({**base, "names": names})
+        with self.assertRaises(ValueError):
+            await broker._dispatch({**base, "runId": "other", "names": ["npm"]})
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+        broker.environment._host_mounts = [{"target": "/usr/local/bin"}]
+        await broker._dispatch({**base, "names": ["npm"]})
+        self.assertEqual(broker._run_file_helper.await_args.args[0]["BlockedRoots"], ["/usr/local/bin"])
+        broker.environment._host_mounts = [{"target": "/usr/../etc"}]
+        with self.assertRaises(ValueError):
+            await broker._dispatch({**base, "names": ["npm"]})
+
     async def test_file_helper_failures_stay_in_band_and_never_retry_writes(self):
         class BrokenEnvironment:
             _host_mounts = []
@@ -532,6 +555,10 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         await request("read", path="/app/bound/file.txt", expected=400)
         await request("read", path="/app/../local/dbg/file.txt", expected=400)
         await request("shell", command="pwd", protocol=1, expected=400)
+        meta = await request("executable_metadata", names=["ls"])
+        self.assertEqual(meta["Executables"][0]["Format"], "ELF", meta)
+        self.assertTrue(meta["Executables"][0]["Parents"])
+        await request("executable_metadata", names=["/etc/passwd"], expected=400)
         path="/app/note ' one.txt"
         missing=await request("read",path=path)
         self.assertEqual(missing["Version"],"missing",missing.get("Error"))
