@@ -35,3 +35,5 @@ macOS Docker Desktop 的实际迁移、删除测试旧卷后恢复需以任务�
 ## 验证
 
 `python3 scripts/test_launcher_data.py` 检查内容/权限/链接、失败保留、并发提交及启动配置恢复。`python3 scripts/test_launcher_data_docker.py` 是显式运行的真实 Docker 演练：使用 UUID 隔离项目和合成配置，检查活动任务保护、迁移失败恢复，以及删除测试旧卷/容器/启动缓存后的重启；只删除自身测试资源，不使用用户凭据，不清理 Docker 引擎。
+
+Windows Docker Desktop 可运行 `python scripts/test_windows_bind_import.py --image <本地 Aide Linux 镜像>`。它使用独立卷、合成私有文件和 Windows 绑定目录验证导入、链接、应用用户写入及旧源保留；镜像须已存在，测试不访问网络。
