@@ -91,3 +91,52 @@ func TestBenchAbsoluteDiagnosticsRequireFreshFileSnapshots(t *testing.T) {
 		t.Fatal("metadata crossed an uncertain tool execution")
 	}
 }
+
+func TestBenchPathDiscoveryPreservesEarlierDiagnostics(t *testing.T) {
+	for _, command := range []string{"type -P python3.11", "/usr/bin/readlink -- /usr/local/bin/python3"} {
+		if !terminalBenchMetadataRead(command) || !terminalBenchMetadataNeedsRevalidation(command) {
+			t.Errorf("expected diagnostic boundary for %q", command)
+		}
+	}
+	for _, command := range []string{"type -P $(touch /app/out)", "type -P -a python3", "/usr/bin/readlink -- /app/../etc/passwd", "type -P python3; touch /app/out"} {
+		if terminalBenchMetadataRead(command) {
+			t.Errorf("unexpected diagnostic evidence for %q", command)
+		}
+	}
+	read := ToolUse{Tool: "read_file", Args: mustJSON(map[string]any{"path": "/app/task.py"}), Result: "Harbor file /app/task.py SHA256 example\nsource"}
+	stat := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "/usr/bin/stat -c '%F %n' /usr/local/bin/python3.11"}), Result: "exit code: 0\nregular file /usr/local/bin/python3.11\n"}
+	discovery := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "type -P python3.11"}), Result: "exit code: 0\n/usr/local/bin/python3.11\n"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{read, stat, discovery}}
+	checked := false
+	evidence := terminalBenchReviewEvidence(task, "/usr/local/bin/python3.11 /app/task.py", func(use ToolUse) bool {
+		checked = use.Tool == "read_file"
+		return false
+	})
+	if !checked || strings.Contains(evidence, "\nsource") || !strings.Contains(evidence, "regular file /usr/local/bin/python3.11") || !strings.Contains(evidence, "read command type -P python3.11") {
+		t.Fatal("diagnostic history or file revalidation was lost")
+	}
+}
+
+func TestBenchHistoricalDiagnosticsAreSeparateFromCurrentEvidence(t *testing.T) {
+	statCommand := "stat -c '%F %a %U:%G %n -> %N' /usr/local/bin/python3.11"
+	if !terminalBenchMetadataRead(statCommand) {
+		t.Fatal("quoted stat format was not recognized")
+	}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": statCommand}), Result: "exit code: 0\nregular file\n"},
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "some-operation"}), Result: "exit code: 0\n"},
+		{Tool: "run_shell", Args: mustJSON(map[string]any{"command": "stat /usr/local/bin/python3.11; touch /app/out"}), Result: "exit code: 0\nnot metadata\n"},
+	}}
+	command := "/usr/local/bin/python3.11 /app/task.py"
+	current := terminalBenchReviewEvidence(task, command, func(ToolUse) bool { return true })
+	if strings.Contains(current, "regular file") {
+		t.Fatal("stale diagnostic presented as current evidence")
+	}
+	history := terminalBenchHistoricalDiagnostics(task, command, current)
+	if !strings.Contains(history, "state may have changed") || !strings.Contains(history, statCommand) || strings.Contains(history, "not metadata") {
+		t.Fatal("historical diagnostic was missing or not clearly separated")
+	}
+	if terminalBenchHistoricalDiagnostics(task, "/usr/bin/other", current) != "" {
+		t.Fatal("unrelated diagnostic was retained")
+	}
+}
