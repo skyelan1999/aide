@@ -1025,15 +1025,53 @@ func TestTerminalBenchRepeatedSuccessfulReadIsSuppressedUntilStateBoundary(t *te
 		{Tool: "read_file", Args: firstArgs, Result: "Harbor file " + file + " rangeSHA256=chunk-1 snapshotID=same range=bytes size=19000 nextByteOffset=12288 more=true\nfirst"},
 		{Tool: "read_file", Args: secondArgs, Result: "Harbor file " + file + " rangeSHA256=chunk-2 snapshotID=same range=bytes size=19000 nextByteOffset=19000 more=false\nsecond"},
 	}}
-	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}); !strings.Contains(got, "重复读取已抑制") || !strings.Contains(got, "rangeSHA256 仅摘要当前片段") || !strings.Contains(got, "nextByteOffset=12288") {
+	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}, nil); !strings.Contains(got, "重复读取已抑制") || !strings.Contains(got, "rangeSHA256 仅摘要当前片段") || !strings.Contains(got, "nextByteOffset=12288") {
 		t.Fatalf("duplicate chunk read should be suppressed with actionable evidence guidance: %q", got)
 	}
-	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(24576), "byteLimit": int64(maxBenchRangeBytes)}); got != "" {
+	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(24576), "byteLimit": int64(maxBenchRangeBytes)}, nil); got != "" {
 		t.Fatalf("a new chunk was suppressed: %q", got)
 	}
 	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "run_shell", Args: `{"command":"python3 -V"}`, Result: "exit code: 0\nPython 3.12.3\n"})
-	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}); got != "" {
-		t.Fatalf("read after a shell boundary was suppressed: %q", got)
+	if got := terminalBenchRepeatedReadGuidance(task, file, map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}, nil); got != "" {
+		t.Fatalf("read without live verification was suppressed: %q", got)
+	}
+}
+
+func TestTerminalBenchRepeatedReadAcrossDiagnosticsRequiresLiveMatch(t *testing.T) {
+	const file = "/app/source.py"
+	read := ToolUse{Tool: "read_file", Args: `{"path":"/app/source.py"}`, Result: "Harbor file " + file + " SHA256 abc\nsource"}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		read,
+		{Tool: "run_shell", Args: `{"command":"type -P python3"}`, Result: "exit code: 0\n/usr/bin/python3"},
+		{Tool: "run_shell", Args: `{"command":"stat -c '%F %a %n' /app/source.py"}`, Result: "exit code: 0\nregular file 644 /app/source.py"},
+	}}
+	for _, matches := range []bool{false, true} {
+		calls := 0
+		got := terminalBenchRepeatedReadGuidance(task, file, nil, func(use ToolUse) bool {
+			calls++
+			if use.Result != read.Result {
+				t.Fatal("unexpected read revalidation")
+			}
+			return matches
+		})
+		if calls != 1 || (got != "") != matches {
+			t.Fatalf("matches=%v calls=%d guidance=%q", matches, calls, got)
+		}
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "write_file", Args: `{"path":"/app/source.py","content":"new"}`, Result: "Harbor file verified /app/source.py SHA256 def"})
+	if got := terminalBenchRepeatedReadGuidance(task, file, nil, func(ToolUse) bool {
+		t.Fatal("must not cross a write")
+		return true
+	}); got != "" {
+		t.Fatalf("read after write suppressed: %q", got)
+	}
+	task.ToolUses = task.ToolUses[:1]
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "run_shell", Args: `{"command":"python /app/source.py"}`, Result: "exit code: 0"})
+	if got := terminalBenchRepeatedReadGuidance(task, file, nil, func(ToolUse) bool {
+		t.Fatal("must not cross an execution")
+		return true
+	}); got != "" {
+		t.Fatalf("read after execution suppressed: %q", got)
 	}
 }
 
