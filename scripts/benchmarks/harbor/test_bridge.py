@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 import aide_terminal_bench
 
-from aide_terminal_bench import (MAX_RANGE_TEXT, TASK_TIMEOUT_SECONDS, TASK_TOKEN_BUDGET, AgentContext,
+from aide_terminal_bench import (MAX_RANGE_TEXT, TASK_TIMEOUT_SECONDS, TASK_TOKEN_BUDGET, TASK_MAX_TURNS, AgentContext,
                                 HarborCommandBroker, PendingReview, SessionStatusReadRecovery,
                                 TerminalBenchAideAgent, compact_output,
                                 is_retryable_session_status_error)
@@ -38,6 +38,17 @@ class LocalFixture:
 
 
 class TestBridge(unittest.IsolatedAsyncioTestCase):
+    def test_benchmark_limits(self):
+        limit = aide_terminal_bench._bench_limit
+        self.assertEqual(limit(None, TASK_TOKEN_BUDGET, 0, 10_000_000, "tokens"), 8_000_000)
+        self.assertEqual(limit("0", TASK_TOKEN_BUDGET, 0, 10_000_000, "tokens"), 0)
+        self.assertEqual(limit("480", TASK_MAX_TURNS, 1, 10_000, "turns"), 480)
+        for value in ("-1", "10000001", "abc", "", "1.5"):
+            with self.assertRaises(RuntimeError):
+                limit(value, TASK_TOKEN_BUDGET, 0, 10_000_000, "tokens")
+        with self.assertRaises(RuntimeError):
+            limit("0", TASK_MAX_TURNS, 1, 10_000, "turns")
+
     def test_guard_path_allows_workspace_but_keeps_trial_boundaries(self):
         env = SimpleNamespace(_host_mounts=[
             {"target": "/app/bound", "read_only": False},
@@ -433,7 +444,7 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
 
     async def test_session(self):
         # Exercise the real agent polling and finally blocks with a scripted API.
-        for case in ("done", "old_server", "cancel", "wrong_mode", "fail"):
+        for case in ("done", "limits", "old_server", "cancel", "wrong_mode", "fail"):
             api_calls = []
             model_selections = []
             run_payloads = []
@@ -443,6 +454,10 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
                 (root / "auth/access-token").write_text("fixture")
                 class Agent(TerminalBenchAideAgent):
                     def _get_env(self, key):
+                        if case == "limits" and key == "AIDE_TERMINAL_BENCH_TOKEN_BUDGET":
+                            return "0"
+                        if case == "limits" and key == "AIDE_TERMINAL_BENCH_MAX_TURNS":
+                            return "480"
                         return {
                             "AIDE_DATA_DIR": tmp,
                             "AIDE_TERMINAL_BENCH_MODEL": "gpt-6-luna",
@@ -495,7 +510,7 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
                         return {}
                 agent = object.__new__(Agent)
                 ctx = AgentContext()
-                expectation = (contextlib.nullcontext() if case == "done" else
+                expectation = (contextlib.nullcontext() if case in ("done", "limits") else
                                self.assertRaises(asyncio.CancelledError if case == "cancel" else RuntimeError))
                 with patch("aide_terminal_bench._password", return_value="fixture"), expectation:
                     await agent.run("Write a plain text note", LocalFixture(), ctx)
@@ -504,18 +519,19 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(any(p.endswith("/runs") for m,p in api_calls), case != "old_server")
                 if case != "old_server":
                     self.assertEqual(run_payloads[0]["timeoutSec"], TASK_TIMEOUT_SECONDS)
-                    self.assertEqual(run_payloads[0]["maxTurns"], 240)
-                    self.assertEqual(run_payloads[0]["maxTokens"], TASK_TOKEN_BUDGET)
+                    self.assertEqual(run_payloads[0]["maxTurns"], 480 if case == "limits" else TASK_MAX_TURNS)
+                    self.assertEqual(run_payloads[0]["maxTokens"], 0 if case == "limits" else TASK_TOKEN_BUDGET)
                 self.assertEqual(model_selections, [{
                     "strategy": "auto", "profile": "default", "model": "gpt-6-luna",
                     "reasoningEffort": "max", "revision": 0,
                 }])
-                if case in ("done", "fail"):
+                if case in ("done", "limits", "fail"):
                     self.assertEqual(ctx.n_input_tokens, 4)
                     self.assertEqual(ctx.metadata["bridge"]["writes_verified"], 0)
                     self.assertEqual(ctx.metadata["model"], "gpt-6-luna")
                     self.assertEqual(ctx.metadata["reasoning_effort"], "max")
-                    self.assertEqual(ctx.metadata["token_budget"], TASK_TOKEN_BUDGET)
+                    self.assertEqual(ctx.metadata["token_budget"], 0 if case == "limits" else TASK_TOKEN_BUDGET)
+                    self.assertEqual(ctx.metadata["max_turns"], 480 if case == "limits" else TASK_MAX_TURNS)
                     self.assertIn("gpt-6-luna", ctx.model_usage)
 
     @unittest.skipUnless(os.getenv("AIDE_OFFLINE_DOCKER") == "1", "set AIDE_OFFLINE_DOCKER=1 for the networkless fixture")
