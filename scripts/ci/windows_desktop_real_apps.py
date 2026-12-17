@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -79,6 +80,23 @@ def main():
         user.EnumWindows(visit, 0)
         return found[0] if len(found) == 1 else None
 
+    def process_windows(pid):
+        found = []
+        @enum_callback
+        def visit(hwnd, _):
+            owner = wintypes.DWORD()
+            user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == pid and user.IsWindowVisible(hwnd): found.append(hwnd)
+            return True
+        user.EnumWindows(visit, 0)
+        return found
+
+    def chrome_executable():
+        roots = [os.environ.get(name) for name in ('LOCALAPPDATA', 'ProgramFiles', 'ProgramFiles(x86)')]
+        paths = [Path(root) / 'Google/Chrome/Application/chrome.exe' for root in roots if root]
+        if shutil.which('chrome.exe'): paths.insert(0, Path(shutil.which('chrome.exe')))
+        return next((path for path in paths if path.is_file()), None)
+
     def focus(hwnd):
         user.ShowWindow(hwnd, 9)  # Restore only the window created by this test.
         user.SetForegroundWindow(hwnd)
@@ -106,15 +124,16 @@ def main():
 
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    bridge = notepad = None
+    bridge = notepad = chrome = None
     windows = []
     temporary = tempfile.TemporaryDirectory(prefix='aide-real-apps-')
     try:
         with nullcontext(temporary.name) as temp:
             folder = Path(temp)
             binary = build_bridge(folder)
+            chrome_profile = folder / 'chrome-profile'
             env = os.environ.copy(); env['AIDE_ACCEPTANCE_BRIDGE_TOKEN'] = token
-            env['AIDE_ACCEPTANCE_CHROME_PROFILE'] = str(folder / 'chrome-profile')
+            env['AIDE_ACCEPTANCE_CHROME_PROFILE'] = str(chrome_profile)
             bridge = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -209,10 +228,32 @@ def main():
             wait_for(lambda: not api('/healthz')[1].get('controllers'), 'virtual pointer dismissal', 8)
             checks.append('Virtual pointer reported and dismissed')
 
+            # Start a private Chrome profile first so a first-run dialog or profile
+            # initialization cannot race the bridge's new-window request.
+            executable = chrome_executable()
+            if not executable: raise RuntimeError('Google Chrome is not installed on the hosted runner')
+            chrome = subprocess.Popen([str(executable), '--user-data-dir=' + str(chrome_profile),
+                '--no-first-run', '--no-default-browser-check', '--disable-background-mode',
+                '--disable-background-networking', '--disable-component-update', '--disable-sync',
+                '--disable-extensions', '--remote-debugging-port=0', 'about:blank'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            def chrome_ready():
+                if chrome.poll() is not None: raise RuntimeError('Private Chrome exited before startup')
+                active = chrome_profile / 'DevToolsActivePort'
+                if not active.exists(): return False
+                try:
+                    port = int(active.read_text(encoding='utf-8').splitlines()[0])
+                    with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version', timeout=1) as response:
+                        return response.status == 200
+                except (OSError, ValueError, IndexError): return False
+            wait_for(chrome_ready, 'private Chrome startup', 45)
             url = 'http://127.0.0.1:' + str(server.server_port) + '/start'
             _, opened = api('/v1/open-browser', {'browser': 'Chrome', 'url': url, 'approved': True})
             if not opened.get('opened'): raise RuntimeError('Chrome was not launched')
-            chrome_window = wait_for(lambda: find('Aide Browser Acceptance ' + tag), 'Chrome test page', 40)
+            try: chrome_window = wait_for(lambda: find('Aide Browser Acceptance ' + tag), 'Chrome test page', 40)
+            except RuntimeError as error:
+                titles = [title(hwnd) for hwnd in process_windows(chrome.pid)]
+                raise RuntimeError('Chrome test page missing; private windows=' + repr(titles[:10])) from error
             windows.append(chrome_window); focus(chrome_window)
             browser_target = target(chrome_window, title(chrome_window))
             browser_tree = {}
@@ -237,6 +278,10 @@ def main():
             print(json.dumps({'ok': True, 'checks': checks}), flush=True)
     finally:
         for hwnd in reversed(windows): user.PostMessageW(hwnd, 0x0010, 0, 0)
+        if chrome and chrome.poll() is None:
+            for hwnd in process_windows(chrome.pid): user.PostMessageW(hwnd, 0x0010, 0, 0)
+            try: chrome.wait(timeout=10)
+            except subprocess.TimeoutExpired: chrome.terminate(); chrome.wait(timeout=5)
         if notepad and notepad.poll() is None:
             try: notepad.wait(timeout=3)
             except subprocess.TimeoutExpired: notepad.terminate(); notepad.wait(timeout=3)
