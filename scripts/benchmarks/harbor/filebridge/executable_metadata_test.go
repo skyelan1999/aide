@@ -1,0 +1,70 @@
+//go:build linux
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/sys/unix"
+)
+
+func TestExecutableMetadataIsBoundedAndNeverExecutes(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"usr/local/bin", "usr/bin", "usr/local/lib/node_modules/pkg"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name string, content []byte) {
+		if err := os.WriteFile(filepath.Join(root, name), content, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("usr/local/bin/tool", []byte{0x7f, 'E', 'L', 'F', 0, 1, 2})
+	write("usr/local/lib/node_modules/pkg/cli", []byte("#!/bin/sh\nexit 99\n"))
+	for name, target := range map[string]string{
+		"usr/local/bin/linked": "../lib/node_modules/pkg/cli",
+		"usr/local/bin/escape": "/etc/passwd",
+		"usr/local/bin/cycle":  "cycle",
+	} {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	t.Setenv("PATH", "/usr/local/bin:/usr/bin")
+	got, err := inspectExecutables(fd, []string{"tool", "linked", "escape", "cycle"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Format != "ELF" || !got[0].PathCertain || got[0].Resolved != "/usr/local/bin/tool" || len(got[0].Parents) == 0 {
+		t.Fatalf("incorrect executable facts: %+v", got[0])
+	}
+	if got[1].Format != "script" || got[1].Resolved != "/usr/local/lib/node_modules/pkg/cli" {
+		t.Fatalf("incorrect symlink facts: %+v", got[1])
+	}
+	if got[2].Error == "" || got[3].Error == "" {
+		t.Fatal("escape or cycle was accepted")
+	}
+	if m := inspectExecutable(fd, "linked", []string{"/usr/local/lib/node_modules"}); m.Error == "" || m.Resolved != "" {
+		t.Fatalf("mounted symlink target was inspected: %+v", m)
+	}
+	if m := inspectExecutable(fd, "/usr/local/bin/tool", []string{"/usr/local/bin"}); m.Error == "" {
+		t.Fatal("mounted executable was inspected")
+	}
+	t.Setenv("PATH", "/uninspected:/usr/local/bin")
+	if m := inspectExecutable(fd, "tool", nil); m.PathCertain || m.Format != "ELF" {
+		t.Fatalf("uninspected PATH was treated as certain: %+v", m)
+	}
+	for _, names := range [][]string{{}, {"../tool"}, {"/etc/passwd"}, {".hidden"}, {"tool", "tool", "tool", "tool", "tool"}} {
+		if _, err := inspectExecutables(fd, names, nil); err == nil {
+			t.Fatalf("accepted %q", names)
+		}
+	}
+}

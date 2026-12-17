@@ -70,10 +70,23 @@ func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 	session := &Session{ID: "trial-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
 	a.sessions[session.ID] = session
 	a.benchBridges = make(map[string]terminalBenchBridge)
-	var calls atomic.Int32
+	var calls, metadataCalls atomic.Int32
 	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Op, Path, SessionID, RunID string }
-		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "read" || req.Path != "/app/config.json" || req.SessionID != session.ID || req.RunID != task.ID {
+		var req struct {
+			Op, Path, SessionID, RunID string
+			Names                      []string
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.SessionID != session.ID || req.RunID != task.ID {
+			t.Error("unexpected review binding")
+			http.Error(w, "invalid", 400)
+			return
+		}
+		if req.Op == "executable_metadata" && len(req.Names) == 1 && req.Names[0] == "python3" {
+			metadataCalls.Add(1)
+			jsonOut(w, 200, map[string]any{"Executables": []string{"fixture"}})
+			return
+		}
+		if req.Op != "read" || req.Path != "/app/config.json" {
 			t.Error("unexpected review request")
 			http.Error(w, "invalid", 400)
 			return
@@ -88,6 +101,12 @@ func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 	if !a.revalidateTerminalBenchEvidence(context.Background(), task, bridge, use) || calls.Load() != 1 {
 		t.Fatal("pending review did not revalidate the file")
 	}
+	var metadata map[string]any
+	if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{
+		"op": "executable_metadata", "names": []string{"python3"},
+	}, 10, &metadata, true) != nil || metadataCalls.Load() != 1 {
+		t.Fatal("pending review did not collect bounded executable metadata")
+	}
 	for _, op := range []string{"shell", "write"} {
 		if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{"op": op}, 1, &map[string]any{}, true) == nil {
 			t.Fatalf("review allowed %s", op)
@@ -96,7 +115,17 @@ func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 	if a.revalidateTerminalBenchEvidence(context.Background(), task, bridge, ToolUse{Tool: "read_file", Args: `{"path":"/etc/passwd"}`, Result: use.Result}) {
 		t.Fatal("review accepted a path outside the trial roots")
 	}
+	if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{
+		"op": "executable_metadata", "names": []string{"python3"},
+	}, 10, &metadata, false) == nil {
+		t.Fatal("metadata review was available without review authorization")
+	}
 	task.approvalAnswered = true
+	if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{
+		"op": "executable_metadata", "names": []string{"python3"},
+	}, 10, &metadata, true) == nil || metadataCalls.Load() != 1 {
+		t.Fatal("metadata review continued after approval was answered")
+	}
 	if a.revalidateTerminalBenchEvidence(context.Background(), task, bridge, use) || calls.Load() != 1 {
 		t.Fatal("review read continued after the approval was answered")
 	}

@@ -65,6 +65,10 @@ func TestBenchTrialTools(t *testing.T) {
 					http.Error(w, "bad binding", 403)
 					return
 				}
+				if req.Op == "executable_metadata" {
+					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
+					return
+				}
 				if req.Op == "shell" {
 					commands.Add(1)
 					if req.TimeoutSec != maxTerminalBenchCommandTimeoutSec {

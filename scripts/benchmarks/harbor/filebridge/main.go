@@ -28,17 +28,20 @@ const maxInspectableFile = 256 << 20
 const resolve = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
 
 type request struct {
-	Op         string
-	Path       string
-	SkillsRoot string
-	Version    string
-	Content    string
-	Offset     *int64
-	Limit      *int64
-	ByteOffset *int64
-	ByteLimit  *int64
+	Op           string
+	Path         string
+	Names        []string
+	BlockedRoots []string
+	SkillsRoot   string
+	Version      string
+	Content      string
+	Offset       *int64
+	Limit        *int64
+	ByteOffset   *int64
+	ByteLimit    *int64
 }
 type snapshot struct {
+	Executables []executableMetadata `json:",omitempty"`
 	// These facts describe the checks performed by the file helper.
 	Regular        bool   `json:"Regular,omitempty"`
 	LinkCount      uint64 `json:"LinkCount,omitempty"`
@@ -508,6 +511,10 @@ func run() (snapshot, error) {
 		return snapshot{}, err
 	}
 	defer unix.Close(root)
+	if r.Op == "executable_metadata" {
+		metadata, err := inspectExecutables(root, r.Names, r.BlockedRoots)
+		return snapshot{Executables: metadata}, err
+	}
 	s, err := operate(root, r)
 	if err == nil {
 		s.PathGuard = pathGuard(root)

@@ -348,6 +348,9 @@ class HarborCommandBroker:
                     or not isinstance(version, str) or not 0 < len(version) < 256):
                 raise ValueError("invalid file proposal")
             data.update(Version=version, Content=content)
+        return await self._run_file_helper(data)
+
+    async def _run_file_helper(self, data: dict) -> dict:
         encoded = base64.b64encode(json.dumps(data, ensure_ascii=False).encode()).decode("ascii")
         if len(encoded) > 110000:
             raise ValueError("encoded proposal too large")
@@ -357,7 +360,7 @@ class HarborCommandBroker:
         cmd = (f"printf '%s  %s\\n' '{digest}' '{dest}' | sha256sum -c - >/dev/null"
                f" && '{dest}' '{encoded}'")
         result = await self.environment.exec(cmd, timeout_sec=(
-            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image"} else 20))
+            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata"} else 20))
         limit = 6 * 1024 * 1024 if data["Op"] == "image" else 256 * 1024
         if result.return_code != 0 or not result.stdout or len(result.stdout) > limit:
             return {"Error": "trial file helper or integrity check failed"}
@@ -369,7 +372,7 @@ class HarborCommandBroker:
                 self.stats["images"] += 1
             elif data["Op"] == "read":
                 self.stats["reads"] += 1
-            elif snapshot.get("Exists") and snapshot.get("Content") == data["Content"] and snapshot.get("Hash") == hashlib.sha256(data["Content"].encode()).hexdigest():
+            elif data["Op"] == "write" and snapshot.get("Exists") and snapshot.get("Content") == data["Content"] and snapshot.get("Hash") == hashlib.sha256(data["Content"].encode()).hexdigest():
                 self.stats["writes_verified"] += 1
         return snapshot
 
@@ -379,6 +382,35 @@ class HarborCommandBroker:
         timeout = payload.get("timeoutSec")
         if type(timeout) is not int or not 1 <= timeout <= 7200 or payload.get("protocol") != PROTOCOL:
             raise ValueError("invalid protocol or timeout")
+        if payload.get("op") == "executable_metadata":
+            names = payload.get("names")
+            dirs = {"/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"}
+            if not isinstance(names, list) or not 1 <= len(names) <= 4:
+                raise ValueError("invalid executable metadata request")
+            for name in names:
+                if not isinstance(name, str) or len(name) > 1024:
+                    raise ValueError("invalid executable name")
+                p = PurePosixPath(name)
+                if (str(p) != name or (p.is_absolute() and str(p.parent) not in dirs)
+                        or (not p.is_absolute() and len(p.parts) != 1)
+                        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}", p.name)):
+                    raise ValueError("invalid executable name")
+            mounts = getattr(self.environment, "_host_mounts", None)
+            if not isinstance(mounts, list) or len(mounts) > 128:
+                raise ValueError("unknown trial mount boundaries")
+            blocked = []
+            for mount in mounts:
+                target = mount.get("target") if isinstance(mount, dict) else None
+                if (not isinstance(target, str) or len(target) > 1024 or not target.startswith("/")
+                        or str(PurePosixPath(target)) != target or ".." in PurePosixPath(target).parts
+                        or any(c in target for c in (chr(0), chr(10), chr(13), chr(92)))):
+                    raise ValueError("invalid trial mount boundary")
+                blocked.append(target)
+            try:
+                return await self._run_file_helper(
+                    {"Op": "executable_metadata", "Names": names, "BlockedRoots": blocked})
+            except (RuntimeError, OSError):
+                return {"Error": "executable metadata unavailable"}
         if payload.get("op") in {"read", "write", "image"}:
             try:
                 if payload["op"] in {"read", "image"}:
