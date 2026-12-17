@@ -27,6 +27,7 @@ type executableLink struct {
 type executableMetadata struct {
 	Name, Path, Resolved, Format, Error string
 	PathCertain                         bool
+	Regular                             bool
 	Mode                                string
 	UID, GID                            uint32
 	Links                               []executableLink
@@ -73,6 +74,10 @@ func executableBlocked(p string, roots []string) bool {
 		}
 	}
 	return false
+}
+
+func sameExecutableMetadata(a, b *unix.Stat_t) bool {
+	return a.Dev == b.Dev && a.Ino == b.Ino && a.Mode == b.Mode && a.Uid == b.Uid && a.Gid == b.Gid
 }
 
 // Resolve only candidates in known system directories. Earlier unknown PATH
@@ -187,22 +192,62 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 			continue
 		}
 		unix.Close(dir)
-		fd, err := openBeneath(root, strings.TrimPrefix(p, "/"), &unix.OpenHow{
-			Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve,
+		// Execute-only files can be inspected without reading their contents.
+		// Keep a descriptor while opening for the optional format check so the
+		// metadata and header cannot refer to different files.
+		identity, err := openBeneath(root, strings.TrimPrefix(p, "/"), &unix.OpenHow{
+			Flags: unix.O_PATH | unix.O_NOFOLLOW | unix.O_CLOEXEC, Resolve: resolve,
 		})
 		if err != nil {
 			result.Error = "unsafe or unavailable executable"
 			return result
 		}
-		if err = unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
-			unix.Close(fd)
+		if err = unix.Fstat(identity, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+			unix.Close(identity)
 			result.Error = "target is not a regular file"
 			return result
 		}
+		result.Resolved, result.Mode, result.UID, result.GID = p, fmt.Sprintf("%04o", st.Mode&07777), st.Uid, st.Gid
+		result.Regular = true
+		fd, err := openBeneath(root, strings.TrimPrefix(p, "/"), &unix.OpenHow{
+			Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve,
+		})
+		if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) {
+			check, checkErr := openBeneath(root, strings.TrimPrefix(p, "/"), &unix.OpenHow{
+				Flags: unix.O_PATH | unix.O_NOFOLLOW | unix.O_CLOEXEC, Resolve: resolve,
+			})
+			var current unix.Stat_t
+			if checkErr == nil {
+				checkErr = unix.Fstat(check, &current)
+				unix.Close(check)
+			}
+			unix.Close(identity)
+			if checkErr != nil || !sameExecutableMetadata(&st, &current) {
+				result.Error = "executable changed during inspection"
+				result.Resolved, result.Regular = "", false
+				return result
+			}
+			result.Format = "unreadable"
+			return result
+		}
+		if err != nil {
+			unix.Close(identity)
+			result.Error = "executable changed or is unavailable"
+			result.Resolved, result.Regular = "", false
+			return result
+		}
+		var current unix.Stat_t
+		if err = unix.Fstat(fd, &current); err != nil || !sameExecutableMetadata(&st, &current) {
+			unix.Close(fd)
+			unix.Close(identity)
+			result.Error = "executable changed during inspection"
+			result.Resolved, result.Regular = "", false
+			return result
+		}
+		unix.Close(identity)
 		var head [4]byte
 		n, readErr := unix.Pread(fd, head[:], 0)
 		unix.Close(fd)
-		result.Resolved, result.Mode, result.UID, result.GID = p, fmt.Sprintf("%04o", st.Mode&07777), st.Uid, st.Gid
 		switch {
 		case readErr != nil:
 			result.Error = "executable format unavailable"
