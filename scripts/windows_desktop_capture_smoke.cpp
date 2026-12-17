@@ -208,8 +208,9 @@ Gdiplus::Color sampleCapture(const std::vector<BYTE>& png, int width, int height
     return pixel;
 }
 
-void run() {
+void run(const fs::path& output) {
     if (!inputDesktopAvailable()) {
+        require(output.empty(), "interactive Windows desktop unavailable; no capture evidence was produced");
         std::cout << "NOT_RUN: interactive Windows desktop unavailable; no window was opened" << std::endl;
         return;
     }
@@ -291,6 +292,9 @@ void run() {
     }
     require(staleRejected, "native capture accepted a stale foreground HWND");
     std::cout << "PASS changed foreground HWND rejects stale capture before reading pixels" << std::endl;
+    // Only the isolated synthetic foreground fixture is captured. CI can retain
+    // this exact payload for the real WebView2 draft integration check.
+    if (!output.empty()) write(output, payload.dump());
 }
 } // namespace
 
@@ -330,7 +334,9 @@ void write(const fs::path& path, const std::string& value) {
 int wmain(int argc, wchar_t** argv) {
     if (argc > 1 && std::wstring(argv[1]) == L"--capture-fixture") return fixture();
     try {
-        run();
+        if (argc != 1 && (argc != 3 || std::wstring(argv[1]) != L"--capture-output"))
+            throw std::runtime_error("Expected --capture-output <path> or no arguments");
+        run(argc == 3 ? fs::path(argv[2]) : fs::path{});
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL Windows native capture smoke: " << error.what() << std::endl;

@@ -2,7 +2,7 @@
   "id": "windows-issue-parity-20261214",
   "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue；补充跟踪 Windows Buildx bootstrap 导出性能 Issue #1117。",
   "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
-  "content_fingerprint": "sha256:75a44cf938f936eae15a2bf0821beda771a00b2a617914d34a82d7c52f6ca194",
+  "content_fingerprint": "sha256:249c283e59f695b30b1df46351de722358f50c39cf59944d71e3b5dd3d21dd3f",
   "fingerprinted_files": [
     "Dockerfile",
     "docs/architecture/windows-desktop.md",
@@ -114,7 +114,8 @@
         "2026-12-18 #1044：Windows 原生 WebView2 运行当前 6641c221 源码，隔离 Docker Aide 源码指纹 e2d7e8da8fe3bd7f6e1850f6c7ce724e1e8d76703a56f35b06aa4e9a765876c9 与 scripts/aide.sh source-sha 一致。安装 Terminal 1.8.14 原包 SHA256 5cc214d274d7ccbdc97129bd0b5526fcf8e8ad33bf09c121e8ab0f9dc2ac4ccc；OpenSSH 使用已核对的测试主机公钥认证，X11 转发 xterm。可信点击验证分屏、独立 HWND/WebView2/noVNC、切回分屏且 SSH 保持连接，退出码 0。截图 docs/testing/evidence/windows-terminal-x11-20261218.png SHA256 21821e5387ae7dca800b0ae3cc9417bc9a2f2d2186eacaeb753e8252f319e036。#1044 已关闭：https://github.com/skyelan1999/aide/issues/1044#issuecomment-7812387012。",
         "2026-12-18：Windows 真实应用和前后视觉矩阵测试已编写并在本机通过 MSVC 编译；真实桌面运行仅允许 GitHub 托管 Windows，等待 PR CI。当前尚未将这些测试标为通过。",
         "Windows Desktop Check run 50101655809：AMD64/ARM64 编译、原生合成测试与 48 张 DPI 前后截图通过。已逐组查看截图，见 docs/testing/evidence/windows-chrome-before-after-{96,144,192}-20261218.png；DPI 为模拟。真实 Notepad UIA 检查失败，发现 Document 未映射，已按 UIA 可写属性修复并等待重跑。",
-        "Docker Go 1.26 从 cfe398885e89 源码归档运行 go build ./internal/...、go vet ./internal/server 和桌面/终端定向 go test，均 exit 0；Aide CI run 50101655853 的 quick/go/gate 通过。UIA 修复及新 Windows 夹具已使用 Zig Windows 目标编译通过。"
+        "Docker Go 1.26 从 cfe398885e89 源码归档运行 go build ./internal/...、go vet ./internal/server 和桌面/终端定向 go test，均 exit 0；Aide CI run 50101655853 的 quick/go/gate 通过。UIA 修复及新 Windows 夹具已使用 Zig Windows 目标编译通过。",
+        "2026-12-18：真实 Windows WebView2 连接隔离 Docker Aide，两个活动会话的草稿测试通过：PNG 和上下文各上传一次，重复 ticket 和切换会话后的旧 ticket 被拒绝，两会话无消息或运行。此轮载荷为合成测试数据；正在补充来自 Windows 原生前台夹具的真实 PNG 载荷验收。"
       ]
     },
     "documentation": {
