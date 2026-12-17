@@ -131,3 +131,38 @@ func TestUserToolchainMetadataIsScopedAndDoesNotInspectContents(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutablePathResolvesOnlyScopedToolchainDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"home/test/.opam/switch/bin", "usr/local/bin", "home/test/.ssh/bin"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"home/test/.opam/switch/bin/coqc", "usr/local/bin/coqc"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("unused"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+
+	t.Setenv("PATH", "/home/test/.opam/switch/bin:/usr/local/bin")
+	m := inspectExecutable(fd, "coqc", nil)
+	if !m.PathCertain || !m.Regular || m.Format != "not-inspected" || m.Resolved != "/home/test/.opam/switch/bin/coqc" {
+		t.Fatalf("scoped toolchain was not resolved: %+v", m)
+	}
+	t.Setenv("PATH", "/home/test/.ssh/bin:/home/test/.opam/switch/bin:/usr/local/bin")
+	m = inspectExecutable(fd, "coqc", nil)
+	if m.PathCertain || m.Resolved != "/home/test/.opam/switch/bin/coqc" {
+		t.Fatalf("uninspected earlier PATH entry was treated as certain: %+v", m)
+	}
+	t.Setenv("PATH", "/home/test/.opam/switch/bin:/usr/local/bin")
+	m = inspectExecutable(fd, "coqc", []string{"/home/test/.opam"})
+	if m.PathCertain || m.Resolved != "/usr/local/bin/coqc" {
+		t.Fatalf("blocked earlier PATH entry was treated as certain: %+v", m)
+	}
+}
