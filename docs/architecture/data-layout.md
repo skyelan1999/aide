@@ -141,7 +141,7 @@ flowchart LR
 - **项目记忆**：本地工作区的 aide 长期记忆保存在 `<project>/.cache/aide/memory.md`，不通过全局 `/data` 共享；SSH 工作区目前按 workspace identity 隔离并保存在本机 `.cache/projects/<id>/aide/`，不会随远端仓库同步；详见 `memory-access.md`。
 - **Docker 数据映射（2026-10-16）**：启动器将 `/data` 绑定到启动目录 `.aide-data/storage/data`，`/home/aide` 绑定到 `.aide-data/storage/home`，与所选项目分开。旧命名卷校验迁入后保留；删除 Docker 卷不删除这些宿主数据。见[启动目录持久化](launcher-storage.md)。
 - **首次启动迁移**：旧平铺卷在首次启动时自动迁移，全程备份可回滚；无需人工干预。
-- **权限**：分层目录 0700，敏感文件 0600。
+- **权限**：支持 POSIX 权限时，分层目录使用 0700，敏感文件使用 0600。Windows Docker 挂载可能忽略这些权限位，此时由启动目录的 Windows 私有 ACL 保护宿主数据；详见[启动目录持久化](launcher-storage.md)。
 - **TLS 路径**：运行期证书与私钥位于 `data/certs/cert.pem` 和 `data/certs/key.pem`；旧 `data/tls/` 中完整的证书对在首次启动时复制并做 SHA-256 校验，成功后删除旧文件，目标已就绪则不覆盖。
 
 ## 文档绑定与缓存分开（源码 0fef6411）

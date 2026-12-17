@@ -102,7 +102,8 @@ class LauncherDataTests(unittest.TestCase):
     def test_windows_import_sets_container_user_ownership(self):
         # Force an ownership mismatch independently of the executor's UID/GID.
         uid, gid = os.getuid() + 1, os.getgid() + 1
-        with mock.patch.object(storage, 'set_owner') as owner, mock.patch.object(storage.os, 'chown') as direct_owner:
+        with mock.patch.object(storage, 'set_stage_owner', return_value=True), \
+             mock.patch.object(storage, 'set_owner') as owner, mock.patch.object(storage.os, 'chown') as direct_owner:
             storage.prepare(self.persist, {}, uid=uid, gid=gid, platform='windows')
         owner.assert_called_once()
         self.assertEqual(owner.call_args.args[1:], (uid, gid))
@@ -110,7 +111,8 @@ class LauncherDataTests(unittest.TestCase):
         self.assertTrue(all(call.args[1:] == (uid, gid) for call in direct_owner.call_args_list))
 
     def test_windows_matching_auth_ownership_does_not_chown(self):
-        with mock.patch.object(storage, 'set_owner'), mock.patch.object(storage.os, 'chown') as direct_owner:
+        with mock.patch.object(storage, 'set_stage_owner', return_value=True), \
+             mock.patch.object(storage, 'set_owner'), mock.patch.object(storage.os, 'chown') as direct_owner:
             storage.prepare(self.persist, {}, uid=os.getuid(), gid=os.getgid(), platform='windows')
         direct_owner.assert_not_called()
 
@@ -122,6 +124,52 @@ class LauncherDataTests(unittest.TestCase):
             storage.prepare(self.persist, {}, uid=uid, gid=gid, platform='windows')
         owner.assert_called_once_with(self.persist / 'storage', uid, gid)
         self.assertEqual({call.args[0].name for call in direct_owner.call_args_list}, {'auth','cad-auth'})
+
+    def test_windows_manifest_ignores_only_unsupported_modes(self):
+        source = [['key', 'file', 0o600, 3, 'hash'], ['link', 'link', 'key'], ['sub', 'dir', 0o700]]
+        dest = [['key', 'file', 0o755, 3, 'hash'], ['link', 'link', 'key'], ['sub', 'dir', 0o777]]
+        self.assertNotEqual(storage.comparable_manifest(source, (True, True)),
+                            storage.comparable_manifest(dest, (True, True)))
+        self.assertEqual(storage.comparable_manifest(source, (False, False)),
+                         storage.comparable_manifest(dest, (False, False)))
+        for changed in (['key', 'file', 0o755, 3, 'bad'], ['link', 'link', 'elsewhere']):
+            altered = [changed if r[0] == changed[0] else r for r in dest]
+            self.assertNotEqual(storage.comparable_manifest(source, (False, False)),
+                                storage.comparable_manifest(altered, (False, False)))
+
+    @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'requires root to simulate Windows bind ownership')
+    def test_windows_bind_copies_private_source_as_container_user(self):
+        # Simulate the chmod limitations of Windows Docker Desktop on a POSIX FS.
+        with mock.patch.object(storage, 'mode_support', return_value=(False, False)):
+            result = storage.prepare(self.persist, {'data': self.source}, uid=65534, gid=65534, platform='windows')
+        self.assertEqual(result['status'], 'imported')
+        target = self.persist / 'storage/data'
+        self.assertEqual((target / 'auth/access-token').read_text(), 'synthetic-private-value')
+        self.assertEqual((target / 'auth/access-token').stat().st_uid, 65534)
+        self.assertEqual(os.readlink(target / 'reference'), 'auth/access-token')
+        self.assertEqual((self.source / 'auth/access-token').stat().st_uid, 0)
+        self.assertEqual((target / 'cad-auth').stat().st_uid, 65534)
+        parent = os.open(target / 'auth', os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with storage.effective_owner(65534, 65534):
+                fd = os.open('access-token', os.O_WRONLY, dir_fd=parent)
+                os.close(fd)
+        finally:
+            os.close(parent)
+
+    @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() == 0, 'requires root to simulate Windows bind ownership')
+    def test_windows_bind_rejects_corrupt_copy_without_changing_source(self):
+        original = storage.copy_tree_as_owner
+        def corrupt(source, target, uid, gid):
+            original(source, target, uid, gid)
+            (target / 'auth/access-token').write_text('corrupted')
+        with mock.patch.object(storage, 'mode_support', return_value=(False, False)), \
+             mock.patch.object(storage, 'copy_tree_as_owner', side_effect=corrupt):
+            with self.assertRaisesRegex(RuntimeError, 'comparison failed'):
+                storage.prepare(self.persist, {'data': self.source}, uid=65534, gid=65534, platform='windows')
+        self.assertFalse((self.persist / 'storage').exists())
+        self.assertEqual((self.source / 'auth/access-token').read_text(), 'synthetic-private-value')
+        self.assertEqual(len(list(self.persist.glob('.storage-import-*'))), 1)
 
     def test_unverified_existing_destination_is_never_overwritten(self):
         target = self.persist / 'storage'
