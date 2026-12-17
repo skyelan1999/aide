@@ -153,10 +153,16 @@ def main():
                         'expectedAppRule': resolved['rule'], 'approved': True}
 
             note_target = target(note_window, title(note_window))
-            _, inspected = api('/v1/inspect', note_target)
-            roles = [item.get('role', '') for item in inspected.get('controls', [])]
-            if not any(role in ('AXTextField', 'AXTextArea') for role in roles):
-                raise RuntimeError('Notepad editable control missing; roles=' + repr(sorted(set(roles))))
+            inspected = {}
+            def editable_note():
+                nonlocal inspected
+                _, inspected = api('/v1/inspect', note_target)
+                return any(item.get('role') in ('AXTextField', 'AXTextArea') for item in inspected.get('controls', []))
+            try: wait_for(editable_note, 'Notepad editable control', 20)
+            except RuntimeError as error:
+                controls = [(item.get('role'), item.get('nativeControlType'), item.get('focused', False))
+                            for item in inspected.get('controls', [])]
+                raise RuntimeError('Notepad editable control missing; controls=' + repr(controls[:60])) from error
             checks.append('Real Notepad UI Automation exposed an editable control')
             _, snapshot = api('/v1/snapshot', note_target)
             if not base64.b64decode(snapshot['imageBase64']).startswith(b'\x89PNG\r\n\x1a\n'):
@@ -192,9 +198,16 @@ def main():
             chrome_window = wait_for(lambda: find('Aide Browser Acceptance ' + tag), 'Chrome test page', 40)
             windows.append(chrome_window); focus(chrome_window)
             browser_target = target(chrome_window, title(chrome_window))
-            _, browser_tree = api('/v1/inspect', browser_target)
-            links = [item for item in browser_tree.get('controls', [])
-                     if item.get('role') == 'AXLink' and item.get('label') == 'Aide Browser Test Link' and 'x' in item]
+            browser_tree = {}
+            def browser_links():
+                nonlocal browser_tree
+                _, browser_tree = api('/v1/inspect', browser_target)
+                return [item for item in browser_tree.get('controls', [])
+                        if item.get('role') == 'AXLink' and item.get('label') == 'Aide Browser Test Link' and 'x' in item]
+            try: links = wait_for(browser_links, 'Chrome accessibility link', 20)
+            except RuntimeError as error:
+                roles = sorted({item.get('role', '') for item in browser_tree.get('controls', [])})
+                raise RuntimeError('Chrome test link absent from UI Automation; roles=' + repr(roles)) from error
             if not links: raise RuntimeError('Chrome test link absent from UI Automation')
             link = links[0]
             api('/v1/click', {**browser_target, 'x': link['x'], 'y': link['y'], 'expectedWindowId': chrome_window})

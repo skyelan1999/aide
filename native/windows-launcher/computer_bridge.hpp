@@ -85,15 +85,35 @@ class ComputerBridge {
    case UIA_ButtonControlTypeId:return "AXButton";
    case UIA_CheckBoxControlTypeId:return "AXCheckBox";
    case UIA_ComboBoxControlTypeId:return "AXComboBox";
+   case UIA_DocumentControlTypeId:return "AXDocument";
    case UIA_EditControlTypeId:return "AXTextField";
    case UIA_HyperlinkControlTypeId:return "AXLink";
    case UIA_ListItemControlTypeId:return "AXCell";
    case UIA_MenuItemControlTypeId:return "AXMenuItem";
+   case UIA_PaneControlTypeId:return "AXGroup";
    case UIA_RadioButtonControlTypeId:return "AXRadioButton";
    case UIA_TabItemControlTypeId:return "AXTab";
+   case UIA_TextControlTypeId:return "AXStaticText";
    case UIA_WindowControlTypeId:return "AXWindow";
    default:return "";
   }
+ }
+ static bool editableDocument(IUIAutomationElement* element,ULONGLONG deadline){
+  // A UIA Document can be a read-only browser page or an editable editor.
+  // Only advertise an editable text area when the provider explicitly says so.
+  IUIAutomationValuePattern* value=nullptr;
+  if(SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&value)))&&value){
+   BOOL readOnly=TRUE;auto status=value->get_CurrentIsReadOnly(&readOnly);value->Release();
+   if(SUCCEEDED(status))return !readOnly;
+  }
+  if(GetTickCount64()>=deadline)return false;
+  IUIAutomationTextPattern* text=nullptr;
+  if(FAILED(element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(&text)))||!text)return false;
+  IUIAutomationTextRange* range=nullptr;auto status=text->get_DocumentRange(&range);text->Release();
+  if(FAILED(status)||!range)return false;
+  VARIANT attribute;VariantInit(&attribute);status=range->GetAttributeValue(UIA_IsReadOnlyAttributeId,&attribute);range->Release();
+  bool editable=SUCCEEDED(status)&&attribute.vt==VT_BOOL&&attribute.boolVal==VARIANT_FALSE;
+  VariantClear(&attribute);return editable;
  }
  static std::string boundedText(BSTR value,size_t limit){
   if(!value)return {};size_t total=SysStringLen(value),length=std::min<size_t>(total,limit);
@@ -119,6 +139,7 @@ class ComputerBridge {
   std::string label=nameResult==S_OK?boundedText(name,240):std::string{};
   if(name)SysFreeString(name);
   std::string role=typeResult==S_OK?roleName(type):std::string{};
+  if(typeResult==S_OK&&type==UIA_DocumentControlTypeId&&GetTickCount64()<deadline&&editableDocument(element,deadline))role="AXTextArea";
   std::string value;
   IUIAutomationValuePattern* valuePattern=nullptr;
   if(includeValues&&(type==UIA_EditControlTypeId||type==UIA_ComboBoxControlTypeId)&&SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&valuePattern)))&&valuePattern){
@@ -129,6 +150,7 @@ class ComputerBridge {
   }
   if(!role.empty()||!label.empty()||!value.empty()){
    json control={{"role",role},{"label",label}};
+   if(typeResult==S_OK)control["nativeControlType"]=type;
    if(includeValues)control["value"]=value;
    if(focusResult==S_OK&&hasFocus)control["focused"]=true;
    if(rectResult==S_OK&&rect.right>rect.left&&rect.bottom>rect.top){

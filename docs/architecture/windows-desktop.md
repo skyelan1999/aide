@@ -68,6 +68,10 @@ Windows 电脑控制入口位于 `native/windows-launcher/computer_bridge.hpp`�
 
 Windows 截图里的 `textLocations` 只包含 UI Automation 暴露的可访问名称，不承诺对无障碍节点的像素 OCR；调用方可依据 `source: "uia"` 判断来源。这个差异与锁屏拒绝策略均保留在能力矩阵中，不能当作 macOS 行为完全相同。
 
+UI Automation 的 Document 控件只有在提供方明确报告可写时才返回 `AXTextArea`；只读或无法确认的文档返回 `AXDocument`。`nativeControlType` 保留 Windows 控件类型编号，便于识别未映射的控件。密码控件仍被排除。
+
+Windows 原生标签栏的前后截图已按 96、144、192 DPI、明暗主题、窗口宽度和标签数量逐组复核：[96](../testing/evidence/windows-chrome-before-after-96-20261218.png)、[144](../testing/evidence/windows-chrome-before-after-144-20261218.png)、[192](../testing/evidence/windows-chrome-before-after-192-20261218.png)。截图来自托管 Windows 的原生窗口，DPI 通过 `WM_DPICHANGED` 模拟；物理多显示器切换需另行验证。
+
 ### 前台操作、控件读取与离线听写
 
 Windows 原生电脑控制可以对已批准的前台窗口执行拖拽、滚动等操作，验证进程和窗口身份，输入串行执行，不允许后台控制。只读 UI Automation 检查受前台窗口、授权范围及节点数限制，不返回密码控件的内容。虚拟指针仅提示已批准操作，不授予额外权限。
