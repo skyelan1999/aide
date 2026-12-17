@@ -74,6 +74,15 @@ FILE_READ_REQUEST_SECONDS = 260
 FILE_HELPER_EXEC_SECONDS = 100
 TASK_TIMEOUT_SECONDS = 28_700
 TASK_TOKEN_BUDGET = 8_000_000
+TASK_MAX_TURNS = 240
+
+
+def _bench_limit(value: str | None, default: int, minimum: int, maximum: int, name: str) -> int:
+    if value is None:
+        return default
+    if not re.fullmatch(r"[0-9]{1,8}", value) or not minimum <= int(value) <= maximum:
+        raise RuntimeError(f"Invalid {name}; expected an integer from {minimum} to {maximum}")
+    return int(value)
 STATUS_READ_RECOVERY_SECONDS = 5 * 60
 STATUS_READ_RETRY_INITIAL_SECONDS = 5
 STATUS_READ_RETRY_MAX_SECONDS = 30
@@ -683,6 +692,8 @@ class TerminalBenchAideAgent(BaseAgent):
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         model_name = (self._get_env("AIDE_TERMINAL_BENCH_MODEL") or "gpt-6.1-terra").strip()
         reasoning_effort = (self._get_env("AIDE_TERMINAL_BENCH_REASONING_EFFORT") or "auto").strip()
+        token_budget = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_TOKEN_BUDGET"), TASK_TOKEN_BUDGET, 0, 10_000_000, "AIDE_TERMINAL_BENCH_TOKEN_BUDGET")
+        max_turns = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_MAX_TURNS"), TASK_MAX_TURNS, 1, 10_000, "AIDE_TERMINAL_BENCH_MAX_TURNS")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", model_name):
             raise RuntimeError("Invalid AIDE Terminal-Bench model configuration")
         if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", reasoning_effort):
@@ -728,7 +739,8 @@ class TerminalBenchAideAgent(BaseAgent):
             "reasoning_effort": reasoning_effort,
             "bridge_protocol": PROTOCOL,
             "approval_mode": "assisted_auto",
-            "token_budget": TASK_TOKEN_BUDGET,
+            "token_budget": token_budget,
+            "max_turns": max_turns,
             "score_source": "Harbor verifier only",
             "session_id": session_id,
             "bridge_scope": "one AIDE session to one Harbor task container",
@@ -792,8 +804,8 @@ class TerminalBenchAideAgent(BaseAgent):
                     "mode": "chat",
                     "parallelism": 1,
                     "allowedTools": ["run_shell", "read_file", "write_file", "view_image"],
-                    "maxTurns": 240,
-                    "maxTokens": TASK_TOKEN_BUDGET,
+                    "maxTurns": max_turns,
+                    "maxTokens": token_budget,
                     "timeoutSec": TASK_TIMEOUT_SECONDS,
                     "networkAccess": _aide_network_access(environment),
                 },
