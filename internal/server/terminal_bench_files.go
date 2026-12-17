@@ -144,6 +144,10 @@ func (a *App) benchSnapshotForReview(ctx context.Context, t *Task, b terminalBen
 // symlink-safe trial bridge. Require identical content and, for ranges, the
 // same whole-file version before reusing a historical snapshot for review.
 func (a *App) revalidateTerminalBenchEvidence(ctx context.Context, t *Task, b terminalBenchBridge, use ToolUse) bool {
+	return a.revalidateTerminalBenchSnapshot(ctx, t, b, use, true)
+}
+
+func (a *App) revalidateTerminalBenchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge, use ToolUse, reviewRead bool) bool {
 	if ctx.Err() != nil || (use.Tool != "read_file" && use.Tool != "write_file") {
 		return false
 	}
@@ -167,7 +171,7 @@ func (a *App) revalidateTerminalBenchEvidence(ctx context.Context, t *Task, b te
 			ranges = map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}
 		}
 	}
-	s, err := a.benchSnapshotForReview(ctx, t, b, p, "", "", ranges, true)
+	s, err := a.benchSnapshotForReview(ctx, t, b, p, "", "", ranges, reviewRead)
 	return err == nil && terminalBenchReviewSnapshotMatches(use, p, s)
 }
 
@@ -264,16 +268,27 @@ func terminalBenchReadSignature(p string, ranges map[string]any) string {
 	return string(encoded)
 }
 
-func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]any) string {
+func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]any, verify func(ToolUse) bool) string {
 	if task == nil || !task.TerminalBenchBridgeRequired {
 		return ""
 	}
 	wanted := terminalBenchReadSignature(p, ranges)
+	needsVerification := false
 	for i := len(task.ToolUses) - 1; i >= 0; i-- {
 		use := task.ToolUses[i]
 		switch use.Tool {
-		case "run_shell", "write_file":
-			// A command or write may have changed the file. Permit a fresh read.
+		case "run_shell":
+			var args struct{ Command string }
+			if json.Unmarshal([]byte(use.Args), &args) != nil ||
+				!strings.HasPrefix(use.Result, "exit code: 0") || !terminalBenchMetadataRead(args.Command) {
+				return ""
+			}
+			// A literal diagnostic can still resolve to an unexpected executable.
+			// Check the actual file through the bridge before suppressing a read.
+			needsVerification = true
+			continue
+		case "write_file":
+			// A write may have changed the file. Permit a fresh read.
 			return ""
 		case "view_image", "update_plan":
 			continue
@@ -292,14 +307,20 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 				continue
 			}
 			if strings.HasPrefix(use.Result, "Harbor 文件重复读取已抑制：") {
+				if needsVerification {
+					continue
+				}
 				return use.Result
 			}
 			if !strings.HasPrefix(use.Result, "Harbor file "+p+" ") && !strings.HasPrefix(use.Result, "Harbor file missing: "+p) {
 				// The most recent identical read failed, so a retry may recover.
 				return ""
 			}
+			if needsVerification && (verify == nil || !verify(use)) {
+				return ""
+			}
 			header := strings.SplitN(use.Result, "\n", 2)[0]
-			return "Harbor 文件重复读取已抑制：该精确路径和范围在最近一次 shell/write 边界之后已成功读取，本次没有重新读取。上一条回执仍在上下文中（" + header + "）。rangeSHA256 仅摘要当前片段，snapshotID 标识同一文件版本；more=true 时严格使用 nextOffset 或 nextByteOffset 继续，more=false 时停止读取并使用已有内容。"
+			return "Harbor 文件重复读取已抑制：该精确路径和范围已有成功回执，本次无需重复读取（" + header + "）。rangeSHA256 仅摘要当前片段，snapshotID 标识同一文件版本；more=true 时严格使用 nextOffset 或 nextByteOffset 继续，more=false 时停止读取并使用已有内容。"
 		default:
 			// Unknown tools may have changed state; allow a fresh read.
 			return ""
@@ -339,8 +360,12 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	}
 	if op == "read_file" {
 		a.mu.Lock()
-		duplicateGuidance := terminalBenchRepeatedReadGuidance(t, p, ranges)
+		// Bridge verification takes the application lock, so scan a copy.
+		history := &Task{TerminalBenchBridgeRequired: t.TerminalBenchBridgeRequired, ToolUses: append([]ToolUse(nil), t.ToolUses...)}
 		a.mu.Unlock()
+		duplicateGuidance := terminalBenchRepeatedReadGuidance(history, p, ranges, func(use ToolUse) bool {
+			return a.revalidateTerminalBenchSnapshot(ctx, t, b, use, false)
+		})
 		if duplicateGuidance != "" {
 			return "", errors.New(duplicateGuidance)
 		}

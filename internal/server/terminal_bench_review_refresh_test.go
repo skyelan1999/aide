@@ -64,6 +64,46 @@ func TestBenchReviewSnapshotMatches(t *testing.T) {
 	}
 }
 
+func TestBenchReadAfterDiagnosticsChecksCurrentFile(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "trial-run", Status: "running", TerminalBenchBridgeRequired: true}
+	session := &Session{ID: "trial-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+	a.sessions[session.ID] = session
+	a.benchBridges = make(map[string]terminalBenchBridge)
+	var content atomic.Value
+	content.Store("alpha")
+	var reads atomic.Int32
+	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Op, Path, SessionID, RunID string }
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "read" ||
+			req.Path != "/app/config.json" || req.SessionID != session.ID || req.RunID != task.ID {
+			t.Error("unexpected trial read")
+			http.Error(w, "invalid", http.StatusBadRequest)
+			return
+		}
+		reads.Add(1)
+		value := content.Load().(string)
+		jsonOut(w, http.StatusOK, benchFileSnapshot{Exists: true, Version: value, Content: value, Hash: approvalFingerprint(value)})
+	}))
+	defer trial.Close()
+	bridge := terminalBenchBridge{SessionID: session.ID, URL: trial.URL, Token: "fixture"}
+	a.benchBridges[session.ID] = bridge
+	task.ToolUses = []ToolUse{
+		{Tool: "read_file", Args: `{"path":"/app/config.json"}`, Result: "Harbor file /app/config.json SHA256 " + approvalFingerprint("alpha") + "\nalpha"},
+		{Tool: "run_shell", Args: `{"command":"type -P python3"}`, Result: "exit code: 0\n/usr/bin/python3"},
+	}
+	args := map[string]any{"path": "/app/config.json"}
+	if _, err := a.terminalBenchFile(context.Background(), task, "read_file", args); err == nil ||
+		!strings.Contains(err.Error(), "重复读取已抑制") || reads.Load() != 1 {
+		t.Fatal("unchanged file was not verified and suppressed")
+	}
+	content.Store("beta")
+	got, err := a.terminalBenchFile(context.Background(), task, "read_file", args)
+	if err != nil || !strings.HasSuffix(got, "\nbeta") || reads.Load() != 3 {
+		t.Fatalf("changed file was not read afresh: %q, %v, reads=%d", got, err, reads.Load())
+	}
+}
+
 func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 	a := testApp(t)
 	task := &Task{ID: "trial-run", Status: "awaiting_clarification", ApprovalState: "reviewing", AutoReview: true, TerminalBenchBridgeRequired: true, approvalCtx: context.Background()}
