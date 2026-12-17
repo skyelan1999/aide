@@ -319,11 +319,13 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         broker.bind_run("r")
         base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10,
                 "op": "executable_metadata"}
-        result = await broker._dispatch({**base, "names": ["npm", "/usr/local/bin/python3"]})
+        names = ["npm", "/usr/local/bin/python3", "/home/test/.opam/switch/bin/tool"]
+        result = await broker._dispatch({**base, "names": names})
         self.assertEqual(result["Executables"][0]["Name"], "npm")
         broker._run_file_helper.assert_awaited_once_with(
-            {"Op": "executable_metadata", "Names": ["npm", "/usr/local/bin/python3"], "BlockedRoots": []})
-        for names in ([], ["../npm"], ["/etc/passwd"], [".hidden"], ["npm;id"], ["npm"] * 5):
+            {"Op": "executable_metadata", "Names": names, "BlockedRoots": []})
+        for names in ([], ["../npm"], ["/etc/passwd"], [".hidden"], ["npm;id"], ["npm"] * 5,
+                      ["/home/test/.ssh/bin/tool"], ["/home/test/.opam/.secret/bin/tool"]):
             with self.assertRaises(ValueError):
                 await broker._dispatch({**base, "names": names})
         with self.assertRaises(ValueError):

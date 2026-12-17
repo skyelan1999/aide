@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Metadata is limited to system executable locations. No target is executed
-// and no file contents are returned. All opens stay beneath the trial root,
+// Metadata is limited to system locations and explicit toolchain bin paths.
+// No target is executed and no file contents are returned. Opens stay beneath the trial root,
 // reject symlinked parents and mount crossings, and are rechecked by fd.
 type executableDirectory struct {
 	Path     string
@@ -43,6 +43,9 @@ func executableBinDir(p string) bool {
 }
 
 func executableTarget(p string) bool {
+	if executableToolchainTarget(p) {
+		return true
+	}
 	if p != path.Clean(p) || strings.ContainsAny(p, "\\\x00\r\n") || strings.Contains(p, "/.") {
 		return false
 	}
@@ -51,13 +54,38 @@ func executableTarget(p string) bool {
 		strings.HasPrefix(p, "/usr/share/nodejs/")
 }
 
+// Permit metadata only for explicit executables in common user toolchains.
+// Hidden directories outside this fixed set and arbitrary home files are excluded.
+func executableToolchainTarget(p string) bool {
+	if !path.IsAbs(p) || p != path.Clean(p) || len(p) > 1024 || strings.ContainsAny(p, "\\\x00\r\n") {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	valid := func(s string) bool { return executableName(s) && s[0] != '+' }
+	if len(parts) < 5 || parts[0] != "home" || !valid(parts[1]) ||
+		parts[len(parts)-2] != "bin" || !valid(parts[len(parts)-1]) {
+		return false
+	}
+	switch parts[2] {
+	case ".opam", ".cargo", ".rustup", ".local", ".nvm", ".pyenv", ".rbenv", ".asdf":
+	default:
+		return false
+	}
+	for _, part := range parts[3 : len(parts)-2] {
+		if !valid(part) {
+			return false
+		}
+	}
+	return true
+}
+
 func executableName(s string) bool {
 	return s != "" && len(s) <= 128 && !strings.HasPrefix(s, "-") && !strings.HasPrefix(s, ".") &&
 		strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-") == ""
 }
 
 func executableRequestValid(s string) bool {
-	return executableName(s) || (path.IsAbs(s) && executableBinDir(path.Dir(s)) &&
+	return executableName(s) || executableToolchainTarget(s) || (path.IsAbs(s) && executableBinDir(path.Dir(s)) &&
 		executableTarget(s) && executableName(path.Base(s)))
 }
 
@@ -209,6 +237,13 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 		}
 		result.Resolved, result.Mode, result.UID, result.GID = p, fmt.Sprintf("%04o", st.Mode&07777), st.Uid, st.Gid
 		result.Regular = true
+		if executableToolchainTarget(p) {
+			// User-managed tools may contain private data. Return metadata only,
+			// with no header read or claim about the executable format.
+			unix.Close(identity)
+			result.Format = "not-inspected"
+			return result
+		}
 		fd, err := openBeneath(root, strings.TrimPrefix(p, "/"), &unix.OpenHow{
 			Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve,
 		})
