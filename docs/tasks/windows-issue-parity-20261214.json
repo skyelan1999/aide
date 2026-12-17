@@ -2,7 +2,7 @@
   "id": "windows-issue-parity-20261214",
   "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue；补充跟踪 Windows Buildx bootstrap 导出性能 Issue #1117。",
   "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
-  "content_fingerprint": "sha256:37cf95c8b81eddaf44bc027d54afd7147fb770f180519882413c95579ca641cc",
+  "content_fingerprint": "sha256:9319ac75065b7b125afa24430534c4d6a72bc4966a0e26e9e68280cb3a4547f7",
   "fingerprinted_files": [
     "Dockerfile",
     "docs/architecture/windows-desktop.md",
@@ -18,6 +18,9 @@
     "scripts/windows_desktop_visual_matrix.cpp",
     "scripts/windows_desktop_smoke.cpp",
     "scripts/ci/windows_desktop_capture_draft.py",
+    "scripts/test_windows_speech_offline.ps1",
+    "native/windows-launcher/desktop_speech.hpp",
+    "scripts/windows_speech_bridge_smoke.cpp",
     "docs/testing/evidence/windows-capture-native-20261218.png",
     "docs/testing/evidence/windows-capture-native-20261218.json",
     "docs/testing/evidence/windows-terminal-x11-20261218.png",
@@ -121,7 +124,10 @@
         "Docker Go 1.26 从 cfe398885e89 源码归档运行 go build ./internal/...、go vet ./internal/server 和桌面/终端定向 go test，均 exit 0；Aide CI run 50101655853 的 quick/go/gate 通过。UIA 修复及新 Windows 夹具已使用 Zig Windows 目标编译通过。",
         "2026-12-18：真实 Windows WebView2 连接隔离 Docker Aide，两个活动会话的草稿测试通过：PNG 和上下文各上传一次，重复 ticket 和切换会话后的旧 ticket 被拒绝，两会话无消息或运行。此轮载荷为合成测试数据。",
         "Windows Desktop Check 50106087169 的原生前台窗口 PNG 与失效 HWND 拒绝通过。将该 CI 的实际 PNG 通过 Windows 原生 WebView2 消息送入隔离 Docker Aide，活动草稿的 PNG SHA256 ac3c3b4ce50d068e19a703a4e76bf9ccbf08ebc55c204869e6c1b13075fc5bb6 和上下文匹配，重复票据及切换会话拒绝，未发送消息或创建运行。证据见 docs/testing/evidence/windows-capture-native-20261218.json。",
-        "Windows Desktop Check 50106087169 的 Notepad 原生输入通过，Chrome 首次启动未到达测试页；已为真实 Chrome 测试启用独立配置目录，并添加审批控件变化拒绝与 Windows 后台虚拟焦点拒绝的验收，等待下一次 CI。"
+        "Windows Desktop Check 50106087169 的 Notepad 原生输入通过，Chrome 首次启动未到达测试页；已为真实 Chrome 测试启用独立配置目录，并添加审批控件变化拒绝与 Windows 后台虚拟焦点拒绝的验收。",
+        "2026-12-18：本机 pwsh 使用 scripts/test_windows_speech_offline.ps1 通过 zh-CN MS-2052-80-DESK 的合成 WAV 离线听写，输出‘请打开项目文件并检查测试结果’；没有打开麦克风。Windows PowerShell 的现有执行策略拒绝运行脚本，未更改策略。#918 的真实设备及 WebView2 授权仍未验收。",
+        "本机原生 SAPI smoke 通过已安装 Microsoft zh-CN 引擎的选择和回读，没有设置音频输入。Windows 默认语言与简体中文不同时也会选择本机中文引擎。",
+        "Windows Desktop Check 50109842520 的真实 Notepad、Chrome 操作和导航通过，随后因 Chrome 配置文件尚被占用而在清理阶段失败；已增加限时清理重试。新加入编辑值摘要校验和变更拒绝测试，等待新 CI。"
       ]
     },
     "documentation": {
@@ -159,5 +165,5 @@
   },
   "release_authorization": "用户明确要求将修复 push 并合并。",
   "rollback": "如合并后发现回归，revert 本任务 PR 的合并提交；保留既有 .aide-update-agent.lock/ 和其他工作树。",
-  "handoff": "2026-12-18：#1044 已在 Windows WebView2 + 隔离 Docker OpenSSH/X11 真实流程验收并关闭。#932/#924/#925 的真实应用与前后视觉矩阵由本 PR 的托管 Windows CI 验收；#922/#918 仍需各自的活动草稿和麦克风证据。保留原有未跟踪文件及现有服务；历史记录见各阶段 evidence。"
+  "handoff": "2026-12-18：#1044 已在 Windows WebView2 + 隔离 Docker OpenSSH/X11 流程验收并关闭。#922 的原生 PNG 已经 WebView2 送达隔离 Aide 草稿且通过边界检查。#932/#924/#925 等待本 PR 的托管 Windows CI 完成；#918 的本地中文合成 WAV 通过，真实麦克风和 WebView2 授权仍需设备验收。保留原有未跟踪文件及现有服务；历史记录见各阶段 evidence。"
 }

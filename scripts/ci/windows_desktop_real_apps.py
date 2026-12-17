@@ -173,10 +173,14 @@ def main():
             if width < 100 or height < 100: raise RuntimeError('Notepad window too small')
             point = {'x': x + width // 3, 'y': y + height // 2}
             editor = next(item for item in inspected['controls'] if item.get('role') in ('AXTextField', 'AXTextArea') and 'rect' in item)
+            if len(editor.get('valueHash', '')) != 64: raise RuntimeError('Notepad editable value hash unavailable')
             editor_point = {'x': editor['x'], 'y': editor['y']}
             status, _ = api('/v1/click', {**note_target, **editor_point,
                 'expectedControl': {**editor, 'label': 'stale control'}}, True)
             if status == 200: raise RuntimeError('Changed accessibility control was accepted')
+            status, _ = api('/v1/type', {**note_target, 'text': 'stale input',
+                'expectedControl': {**editor, 'valueHash': '0' * 64}}, True)
+            if status == 200: raise RuntimeError('Changed editable value was accepted')
             status, _ = api('/v1/click', {**note_target, **editor_point, 'focusOnly': True}, True)
             if status == 200: raise RuntimeError('Background virtual focus was accepted on Windows')
             api('/v1/click', {**note_target, **editor_point, 'expectedControl': editor})
@@ -192,6 +196,10 @@ def main():
                 text = raw.decode('utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig', errors='replace')
                 return 'AIDE_NATIVE_INPUT_OK' in text
             wait_for(saved, 'Notepad saved actual input')
+            _, after = api('/v1/inspect', note_target)
+            if not any(item.get('valueHash') and item['valueHash'] != editor['valueHash']
+                       for item in after['controls'] if item.get('role') == editor.get('role') and item.get('rect') == editor.get('rect')):
+                raise RuntimeError('Notepad editable value hash did not change')
             status, _ = api('/v1/click', {**note_target, **point, 'expectedPid': note_target['expectedPid'] + 1}, True)
             if status == 200: raise RuntimeError('Stale app authorization was accepted')
             checks.append('Notepad snapshot, click, drag, scroll, key, type, save and stale-target denial passed')
@@ -236,7 +244,17 @@ def main():
             try: bridge.communicate(b'stop\n', timeout=10)
             except subprocess.TimeoutExpired: bridge.terminate(); bridge.wait(timeout=5)
         server.shutdown(); server.server_close()
-        temporary.cleanup()
+        # Chrome can retain its profile files briefly after the test window closes.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                temporary.cleanup()
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    print('WARN: disposable Chrome profile remains locked on the hosted runner', flush=True)
+                    break
+                time.sleep(.5)
 
 
 if __name__ == '__main__':

@@ -70,7 +70,7 @@ Windows 截图里的 `textLocations` 只包含 UI Automation 暴露的可访问�
 
 UI Automation 的 Document 控件只有在提供方明确报告可写时才返回 `AXTextArea`；只读或无法确认的文档返回 `AXDocument`。`nativeControlType` 保留 Windows 控件类型编号，便于识别未映射的控件。密码控件仍被排除。
 
-自动审批携带的控件角色、标签、值和位置会在操作前重新核对；目标变化时拒绝执行。Windows 使用前台输入，`focusOnly` 请求后台虚拟焦点时会明确拒绝；需要输入时先使用普通点击聚焦。
+自动审批携带的控件角色、标签、值和位置会在操作前重新核对；可读取的编辑内容附带 SHA256 摘要，超过 65,536 个 UTF-16 单元或无法读取时不允许自动执行编辑操作。Windows 使用前台输入，`focusOnly` 请求后台虚拟焦点时会明确拒绝；需要输入时先使用普通点击聚焦。
 
 Windows 原生标签栏的前后截图已按 96、144、192 DPI、明暗主题、窗口宽度和标签数量逐组复核：[96](../testing/evidence/windows-chrome-before-after-96-20261218.png)、[144](../testing/evidence/windows-chrome-before-after-144-20261218.png)、[192](../testing/evidence/windows-chrome-before-after-192-20261218.png)。截图来自托管 Windows 的原生窗口，DPI 通过 `WM_DPICHANGED` 模拟；物理多显示器切换需另行验证。
 
@@ -83,3 +83,5 @@ Windows Desktop Check 会从独立的合成前台窗口保存经过像素和上�
 活动草稿验收使用 `scripts/ci/windows_desktop_capture_draft.py`、Windows Desktop Check 产物中的 `desktop-smoke.exe`、`WebView2Loader.dll` 和 `capture-fixture.json`，以及独立的 Aide 测试服务。脚本通过原生 WebView2 消息传递同一载荷，检查实际上传的 PNG 摘要和上下文、重复票据、切换会话与未发送状态。需要 Python Playwright；运行 `--help` 查看参数。`--isolated` 表示服务可丢弃，脚本会创建测试会话及附件。
 
 Windows 本机听写须在活动工作台发起，并且每次会话明确确认后才开启麦克风。识别由系统 SAPI 及本机语言组件处理；Aide 不上传音频、不回退到云服务。切换、隐藏、最小化或关闭窗口会取消。自动化包含隔离原生夹具、截图延迟预算和拖拽失败释放注入。`scripts/test_windows_desktop_capture.py` 另以真实 Win32 前台测试窗调用原生截图路径，检查 PNG 头、像素尺寸、应用/窗口/时间上下文，以及前台 HWND 变化后的拒绝；它不代替截图送达活动 Aide 草稿的实机验收。真实桌面工作流、真实麦克风及代表性应用仍需在 Windows 上验收。
+
+Windows 从已安装的 Microsoft SAPI 识别器中选择简体中文引擎，系统默认识别语言可以不同。安装了简体中文语音和识别组件的 Windows 可运行 `pwsh -File scripts/test_windows_speech_offline.ps1`，使用本地合成 WAV 验证离线中文听写。缺少组件时退出码为 77；该测试不打开麦克风，真实设备和 WebView2 的授权流程仍需单独验收。

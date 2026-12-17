@@ -88,7 +88,7 @@ class ComputerBridge {
   if(!it->is_object()||!it->contains("role")||!it->contains("label")||!it->contains("value"))throw std::runtime_error("Invalid approved accessibility control");
   const auto expected=*it;auto tree=inspect(target);bool matched=false;
   for(const auto& control:tree.at("controls")){
-   bool equal=true;for(const auto* key:{"role","label","value","rect","nativeControlType","focused"}){
+   bool equal=true;for(const auto* key:{"role","label","value","valueHash","rect","nativeControlType","focused"}){
     if(expected.contains(key)&&(!control.contains(key)||control.at(key)!=expected.at(key))){equal=false;break;}
    }
    if(!equal)continue;
@@ -96,7 +96,11 @@ class ComputerBridge {
     if(!control.contains("rect"))continue;const auto& r=control.at("rect");
     auto x=input.value("x",-1),y=input.value("y",-1),left=r.value("x",-1),top=r.value("y",-1),width=r.value("width",0),height=r.value("height",0);
     if(x<left||y<top||int64_t(x)>=int64_t(left)+width||int64_t(y)>=int64_t(top)+height)continue;
-   }else if(!control.value("focused",false))continue;
+   }else {
+    if(!control.value("focused",false))continue;
+    const auto role=control.value("role",std::string{});
+    if((role=="AXTextField"||role=="AXTextArea"||role=="AXComboBox")&&!expected.contains("valueHash"))continue;
+   }
    matched=true;break;
   }
   if(!matched||!same(target))throw std::runtime_error("The approved accessibility control changed; inspect and approve it again");
@@ -141,6 +145,21 @@ class ComputerBridge {
   if(length<total&&length&&value[length-1]>=0xd800&&value[length-1]<=0xdbff)--length;
   return utf8(std::wstring(value,length));
  }
+ static std::string controlValueHash(BSTR value){
+  if(!value||SysStringLen(value)>65536)return {};
+  BYTE digest[32]{};DWORD size=sizeof(digest);
+  if(!CryptHashCertificate2(BCRYPT_SHA256_ALGORITHM,0,nullptr,reinterpret_cast<const BYTE*>(value),SysStringByteLen(value),digest,&size)||size!=sizeof(digest))return {};
+  constexpr char hex[]="0123456789abcdef";std::string out;out.reserve(64);
+  for(BYTE byte:digest){out.push_back(hex[byte>>4]);out.push_back(hex[byte&15]);}return out;
+ }
+ static BSTR documentText(IUIAutomationElement* element){
+  IUIAutomationTextPattern* pattern=nullptr;IUIAutomationTextRange* range=nullptr;BSTR text=nullptr;
+  if(SUCCEEDED(element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(&pattern)))&&pattern){
+   if(SUCCEEDED(pattern->get_DocumentRange(&range))&&range)range->GetText(65537,&text);
+   if(range)range->Release();pattern->Release();
+  }
+  return text;
+ }
  static void walkControls(IUIAutomationTreeWalker* walker,IUIAutomationElement* element,
                            int depth,int& visited,bool& truncated,std::vector<json>& controls,ULONGLONG deadline,bool includeValues=true){
   if(!element||controls.size()>=160||visited>=320||GetTickCount64()>=deadline){truncated=true;return;}
@@ -161,18 +180,22 @@ class ComputerBridge {
   if(name)SysFreeString(name);
   std::string role=typeResult==S_OK?roleName(type):std::string{};
   if(typeResult==S_OK&&type==UIA_DocumentControlTypeId&&GetTickCount64()<deadline&&editableDocument(element,deadline))role="AXTextArea";
-  std::string value;
+  std::string value,valueHash;
   IUIAutomationValuePattern* valuePattern=nullptr;
   if(includeValues&&(type==UIA_EditControlTypeId||type==UIA_ComboBoxControlTypeId)&&SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&valuePattern)))&&valuePattern){
    BSTR current=nullptr;
-   if(SUCCEEDED(valuePattern->get_CurrentValue(&current))&&current)value=boundedText(current,500);
+   if(SUCCEEDED(valuePattern->get_CurrentValue(&current))&&current){value=boundedText(current,500);valueHash=controlValueHash(current);}
    if(current)SysFreeString(current);
    valuePattern->Release();
+  }
+  if(includeValues&&valueHash.empty()&&(role=="AXTextArea"||role=="AXTextField"||role=="AXComboBox")&&GetTickCount64()<deadline){
+   BSTR current=documentText(element);if(current){value=boundedText(current,500);valueHash=controlValueHash(current);SysFreeString(current);}
   }
   if(!role.empty()||!label.empty()||!value.empty()){
    json control={{"role",role},{"label",label}};
    if(typeResult==S_OK)control["nativeControlType"]=type;
    if(includeValues)control["value"]=value;
+   if(includeValues&&!valueHash.empty())control["valueHash"]=valueHash;
    if(focusResult==S_OK&&hasFocus)control["focused"]=true;
    if(rectResult==S_OK&&rect.right>rect.left&&rect.bottom>rect.top){
     int64_t width=int64_t(rect.right)-rect.left,height=int64_t(rect.bottom)-rect.top;
