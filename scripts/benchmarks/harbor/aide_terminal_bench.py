@@ -25,6 +25,19 @@ from harbor.models.agent.context import AgentContext, ModelUsage
 _PASSWORD: str | None = None
 
 
+def _toolchain_executable(name: str) -> bool:
+    """Accept only explicit bin paths in known user toolchain directories."""
+    p = PurePosixPath(name)
+    if not p.is_absolute() or str(p) != name or len(name) > 1024:
+        return False
+    parts = name[1:].split("/")
+    valid = lambda part: bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}", part))
+    return (len(parts) >= 5 and parts[0] == "home" and valid(parts[1])
+            and parts[2] in {".opam", ".cargo", ".rustup", ".local", ".nvm", ".pyenv", ".rbenv", ".asdf"}
+            and parts[-2] == "bin" and valid(parts[-1])
+            and all(valid(part) for part in parts[3:-2]))
+
+
 def _harbor_scope_summary(environment: BaseEnvironment) -> str:
     raw_mounts = getattr(environment, "_host_mounts", []) or []
     mount_descriptions = []
@@ -400,7 +413,7 @@ class HarborCommandBroker:
                 if not isinstance(name, str) or len(name) > 1024:
                     raise ValueError("invalid executable name")
                 p = PurePosixPath(name)
-                if (str(p) != name or (p.is_absolute() and str(p.parent) not in dirs)
+                if (str(p) != name or (p.is_absolute() and str(p.parent) not in dirs and not _toolchain_executable(name))
                         or (not p.is_absolute() and len(p.parts) != 1)
                         or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}", p.name)):
                     raise ValueError("invalid executable name")

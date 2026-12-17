@@ -16,6 +16,11 @@ func TestBenchExecutableNamesAreLiteralAndScoped(t *testing.T) {
 		{"/tmp/tool --check", nil},
 		{"python3 $(touch /app/file)", nil},
 		{"../tool --check", nil},
+		{"/home/test/.opam/switch/bin/compiler source.v", []string{"/home/test/.opam/switch/bin/compiler"}},
+		{"/usr/bin/setpriv --reuid=1000 -- /home/test/.opam/switch/bin/compiler source.v", []string{"/usr/bin/setpriv", "/home/test/.opam/switch/bin/compiler"}},
+		{"/usr/sbin/runuser -u test -- /home/test/.cargo/bin/tool", []string{"/usr/sbin/runuser", "/home/test/.cargo/bin/tool"}},
+		{"/home/test/.ssh/bin/tool --check", nil},
+		{"/home/test/.opam/../.ssh/bin/tool --check", nil},
 		{"npm test; npm test", []string{"npm"}},
 		{"python3 -c 'print(1)\nprint(2)'", []string{"python3"}},
 	} {

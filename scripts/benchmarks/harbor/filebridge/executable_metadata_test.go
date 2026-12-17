@@ -95,3 +95,39 @@ func TestExecutableMetadataUnreadableFile(t *testing.T) {
 		t.Fatalf("unexpected execute-only metadata: %+v", m)
 	}
 }
+
+func TestUserToolchainMetadataIsScopedAndDoesNotInspectContents(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "home/test/.opam/switch/bin")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tool"), []byte{0x7f, 'E', 'L', 'F'}, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	const tool = "/home/test/.opam/switch/bin/tool"
+	got, err := inspectExecutables(fd, []string{tool}, nil)
+	if err != nil || len(got) != 1 || !got[0].Regular || got[0].Format != "not-inspected" ||
+		got[0].Resolved != tool || len(got[0].Parents) == 0 {
+		t.Fatalf("unexpected toolchain metadata: %+v, %v", got, err)
+	}
+	if m := inspectExecutable(fd, "/home/test/.opam/switch/bin/escape", nil); m.Error == "" || m.Regular {
+		t.Fatalf("symlink escape accepted: %+v", m)
+	}
+	if m := inspectExecutable(fd, tool, []string{"/home/test/.opam"}); m.Error == "" || m.Regular {
+		t.Fatalf("mounted toolchain accepted: %+v", m)
+	}
+	for _, name := range []string{"/home/test/.ssh/bin/tool", "/home/test/.opam/../.ssh/bin/tool", "/home/test/.opam/config", "/home/test/.opam/.secret/bin/tool"} {
+		if _, err := inspectExecutables(fd, []string{name}, nil); err == nil {
+			t.Fatalf("accepted %q", name)
+		}
+	}
+}
