@@ -449,10 +449,16 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	}
 	gen, ws, rev, mode := t.approvalGeneration, a.wsID(), a.wsRevision, a.settings.SandboxMode
 	previousShell := terminalBenchPreviousShellObservation(t, p)
+	snapshot := &Task{TerminalBenchBridgeRequired: true, ToolUses: append([]ToolUse(nil), t.ToolUses...)}
 	a.mu.Unlock()
 	files := []Change{{Path: p, Content: content, Before: before.Content, BaseHash: before.Hash, NoSymlinks: true, ApprovalPurpose: approvalPurposeFromContext(ctx)}}
 	root := benchPathRoot(p)
 	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before, previousShell: previousShell}
+	readCtx, stopReading := context.WithTimeout(ctx, 15*time.Second)
+	proof.relatedFiles = terminalBenchRelatedFiles(snapshot, files[0], func(use ToolUse) bool {
+		return a.revalidateTerminalBenchEvidence(readCtx, t, b, use)
+	})
+	stopReading()
 	approved, reason, risk, usage := reviewFileBatches(ctx, cfg, prompt, root, "workspace-write", "terminal-bench-container", nil, files, proof)
 	a.mu.Lock()
 	t.Usage = addUsage(t.Usage, usage)
