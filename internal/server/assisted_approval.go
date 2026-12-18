@@ -453,6 +453,37 @@ func terminalBenchExecutableNames(command string) []string {
 			names = append(names, name)
 		}
 	}
+	isEnv := func(name string) bool {
+		return name == "env" || name == "/usr/bin/env" || name == "/bin/env"
+	}
+	// Only inspect an explicitly named executable after simple literal env
+	// options and assignments. PATH changes make bare names ambiguous. Never
+	// interpret -S, shell text, or arbitrary arguments as another command.
+	collectEnvTarget := func(words []string) {
+		for i := 1; i < len(words); i++ {
+			word := words[i]
+			if word == "-i" || word == "--ignore-environment" {
+				continue
+			}
+			if word == "--" {
+				if i+1 < len(words) && path.IsAbs(words[i+1]) {
+					add(words[i+1])
+				}
+				return
+			}
+			if key, _, assignment := strings.Cut(word, "="); assignment {
+				if key == "" || strings.Trim(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != "" ||
+					strings.ContainsRune("0123456789", rune(key[0])) {
+					return
+				}
+				continue
+			}
+			if path.IsAbs(word) {
+				add(word)
+			}
+			return
+		}
+	}
 	for _, words := range commands {
 		if len(words) == 0 {
 			continue
@@ -463,14 +494,36 @@ func terminalBenchExecutableNames(command string) []string {
 			continue
 		}
 		add(name)
+		if isEnv(name) {
+			collectEnvTarget(words)
+			continue
+		}
 		switch name {
 		case "setpriv", "/usr/bin/setpriv", "/bin/setpriv", "runuser", "/usr/sbin/runuser", "/sbin/runuser", "/usr/bin/runuser":
-			// A literal privilege-dropping wrapper may name a user toolchain.
-			// Collect its metadata as well; the reviewer still decides the action.
-			for _, arg := range words[1:] {
-				if terminalBenchToolchainExecutable(arg) {
-					add(arg)
-					break
+			// The explicit separator identifies the wrapped executable. Its
+			// metadata is evidence only and never authorizes the invocation.
+			separated := false
+			for i := 1; i+1 < len(words); i++ {
+				if words[i] != "--" {
+					continue
+				}
+				separated = true
+				nested := words[i+1:]
+				if path.IsAbs(nested[0]) {
+					add(nested[0])
+				}
+				if isEnv(nested[0]) {
+					collectEnvTarget(nested)
+				}
+				break
+			}
+			if !separated {
+				// Preserve toolchain discovery for wrappers without a separator.
+				for _, arg := range words[1:] {
+					if terminalBenchToolchainExecutable(arg) {
+						add(arg)
+						break
+					}
 				}
 			}
 		}
