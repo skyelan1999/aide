@@ -1,7 +1,7 @@
 {
   "id": "windows-build-acceptance-20261218",
   "request": "清理本地aide的分支保持干净，然后更新到最新进行重新编译，使用build的脚本，然后把issue里的问题都测了，通过的就关闭，没过的修一下然后更新推送即可",
-  "baseline": "d4623d2c1ec209b2537da5f89162a2302c0eb41c",
+  "baseline": "14b2b0d2fe572fe67f8b2f4c5dd08f22a1ddac80",
   "initial_status": "本地 main 已快进至 d4623d2c，与 origin/main 一致。原有未跟踪文件已保留。",
   "acceptance": [
     "在 Windows 独立副本通过 build.bat 构建最新已合并源码。",
@@ -17,7 +17,7 @@
       "status": "pass",
       "summary": "核对主分支、开放 Issue 和已合并 PR。",
       "evidence": [
-        "#1114、#1170 已合并。#918 的真实麦克风验收仍未完成。"
+        "#1114、#1170 已合并。最新构建发现 #1175，修复与验收见对应任务。"
       ]
     },
     "design": {
@@ -32,13 +32,13 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "Windows build.bat 完成源码镜像和原生启动器构建，隔离服务健康。",
+      "summary": "最新源码的 Windows 构建完成，发现宿主刷新调度问题并登记 #1175。",
       "evidence": [
-        "首次构建因 Windows PowerShell 路径异常退出 1，仅在测试进程补充路径后重试。",
-        "build.bat --project aide-build-d462-9c1f --no-browser：退出 0。",
-        "隔离实例 /healthz 返回 status=ok、integrity=ok、voipReady=true。",
-        "macOS 桌面回归脚本在 Linux 容器运行 17 项，14 项通过，3 项因需要 macOS 跳过。",
-        "#918 的真实麦克风授权与中文听写仍需设备使用者验收。"
+        "build.bat --project aide-build-d462-9c1f --no-browser 退出 0。",
+        "/healthz status=ok，integrity=pending，voipReady=false。历史会话完整性为延迟检查。",
+        "10 秒内生命周期锁 105 次探测中 98 次被占用，Restart Manager 连续五次识别更新工作进程为持锁者。见 #1175。",
+        "Go 构建、server vet 和范围续读定向测试通过。macOS 桌面回归在 Linux 容器运行 17 项，14 项通过，3 项跳过。",
+        "固定 17888 端口由正式 Codex Bridge 使用，保持正式实例运行。#918 的真实麦克风听写尚未验证。"
       ]
     },
     "documentation": {
@@ -48,10 +48,9 @@
     },
     "cleanup": {
       "status": "blocked",
-      "summary": "本次 Docker 项目与专用构建器已清理，生产容器仍健康。自动审查拒绝递归删除生成的测试克隆，保留该目录。",
+      "summary": "隔离资源清理情况见交接。自动审查拒绝递归删除生成的测试克隆，保留该目录。",
       "evidence": [
-        "隔离副本位于 .agent-state/build-main-d4623d2c-9c1f。",
-        "docker_clean 退出 0，专用 bootstrap 构建器已移除。"
+        "隔离副本位于 .agent-state/build-main-d4623d2c-9c1f。"
       ]
     },
     "release": {
@@ -62,15 +61,25 @@
   },
   "release_authorization": "用户授权推送及合并源码修复，未授权全量 Release。",
   "rollback": "本记录为文档。源码修复可通过对应 PR 的 Git revert 回退。",
-  "handoff": "主分支构建验收通过。#918 仍需真实麦克风听写；测试工作台保留。生成的测试克隆因自动审查限制保留在 .agent-state。",
-  "source_commit": "d4623d2c1ec209b2537da5f89162a2302c0eb41c",
+  "handoff": "14b2b0d2 构建及容器健康检查通过，宿主刷新异常见 #1175。#918 仍需真实麦克风听写。生成的测试克隆因自动审查限制保留。",
+  "source_commit": "14b2b0d2fe572fe67f8b2f4c5dd08f22a1ddac80",
   "artifacts": {
-    "runtime_image": "sha256:a292809e1a06634959f67ef5c5d47f8381548312b544e3320312e4bf2422c6ca",
-    "native_launcher_sha256": "4a649b33bdfe48a42ba678e54a0609b7e756da618c9539851598199661318538"
+    "runtime_image": "sha256:040690b766592f76c6347136e9f014aefbcdb5576e143319cae806e1e27f2e65",
+    "native_launcher_sha256": "93f6e3531a597d3dc1ed52c2dc8ef019674d6c2ea67b329871bf192d5499e53d"
   },
   "local_log_sha256": {
-    "build-main-d462.log": "d9fe2cf83844c01d0e32843445a02b8cbd39c1e46b1798e3f848bb59df277bda",
-    "build-main-d462-attempt1.log": "88518168d44773ab9c36e024ea99fe376766b3bb1303f36bfd141100f848c9d3",
-    "build-main-d462-cleanup.log": "6e8643077b76ed3d817ba919fe5b9b1c2d02ecf4c89f66df809b0fa556aff520"
+    "build-main-14b2.log": "e2e7dde3d72ca33c4fc6fb9907c38da77ed88cf3815a44cf31c5909d55b92be6"
+  },
+  "previous_build": {
+    "source_commit": "d4623d2c1ec209b2537da5f89162a2302c0eb41c",
+    "artifacts": {
+      "runtime_image": "sha256:a292809e1a06634959f67ef5c5d47f8381548312b544e3320312e4bf2422c6ca",
+      "native_launcher_sha256": "4a649b33bdfe48a42ba678e54a0609b7e756da618c9539851598199661318538"
+    },
+    "local_log_sha256": {
+      "build-main-d462.log": "d9fe2cf83844c01d0e32843445a02b8cbd39c1e46b1798e3f848bb59df277bda",
+      "build-main-d462-attempt1.log": "88518168d44773ab9c36e024ea99fe376766b3bb1303f36bfd141100f848c9d3",
+      "build-main-d462-cleanup.log": "6e8643077b76ed3d817ba919fe5b9b1c2d02ecf4c89f66df809b0fa556aff520"
+    }
   }
 }

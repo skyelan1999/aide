@@ -1,0 +1,64 @@
+{
+  "id": "windows-host-lock-1175-20261218",
+  "request": "修复 Windows 原生更新任务长期占用生命周期锁导致宿主助手刷新饥饿的 #1175，完成测试和验收后推送合并",
+  "baseline": "8c4d04dee05a1b8945dd89a6c8172b4655f0feee",
+  "initial_status": "?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json",
+  "acceptance": [
+    "存在待处理的宿主助手刷新时，端口工作进程有机会持有生命周期锁。",
+    "长更新轮次结束后释放锁并间隔重试，失败的刷新不能无限阻塞更新。",
+    "Windows 原生编译、定向测试及隔离运行验证记录真实结果。"
+  ],
+  "scope": [
+    "native/windows-launcher 的工作进程调度",
+    "Windows 原生宿主回归测试及相关文档"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认操作账号 skyelan1999，Windows 隔离构建发现宿主刷新未完成。",
+      "evidence": [
+        "#1175：锁 105 次探测中 98 次被占用，Restart Manager 连续五次识别更新工作进程为持锁者。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按轮次结束时间安排下一次执行，并为待处理的助手刷新提供最长 30 秒的优先期。",
+      "evidence": [
+        "更新事务继续在原有生命周期锁内执行。持续失败的刷新到期后允许更新继续。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现 Windows 工作进程间隔与刷新优先调度，并补充测试。",
+      "evidence": [
+        "worker_schedule.hpp 与 host_scheduler.hpp。"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "原生编译及可移植宿主测试通过，正在验证隔离运行。",
+      "evidence": [
+        "python scripts/test_windows_native_host.py：36 项通过。",
+        "python scripts/test_windows_launcher_compile.py --native-only：Win32 编译、链接、自测及命令检查通过。"
+      ]
+    },
+    "documentation": {
+      "status": "in_progress",
+      "summary": "更新 Windows 启动器文档与构建验收记录。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "保留正式服务及用户已有文件，清理本次隔离资源。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户授权源码修复推送合并，未执行全量 Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户要求修复问题并推送合并。",
+  "rollback": "通过对应修复提交的 Git revert 回退，无数据迁移。",
+  "handoff": "#1175 验收后更新；#918 仍需真实麦克风听写。"
+}

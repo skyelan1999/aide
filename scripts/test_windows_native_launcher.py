@@ -154,8 +154,23 @@ def main():
                 assert current['generation'] == resident['generation']
                 assert {key: item['pid'] for key, item in current['workers'].items()} == {
                     key: item['pid'] for key, item in resident['workers'].items()}
+                # Request a refresh while the lifecycle is held. Both workers
+                # must yield to it once the lock becomes available.
+                refresh = root / '.aide-data/native/helper-refresh'
+                ready = root / '.aide-data/native/helper-ready'
+                request = 'acceptance-' + str(time.monotonic_ns())
+                refresh.write_text(request, encoding='utf-8')
             finally:
                 assert close(handle)
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                if ready.exists() and ready.read_text(encoding='utf-8') == request:
+                    break
+                time.sleep(0.5)
+            else:
+                status = json.loads(launch('host-status'))
+                raise AssertionError('Host helper refresh did not acquire the lock: ' +
+                                     str({k: v.get('phase') for k, v in status.get('tasks', {}).items()}))
             launch('host-stop')
             stopped = json.loads(launch('host-status'))
             assert not stopped['running'] and stopped['state'] == 'stopped', stopped
