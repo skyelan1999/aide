@@ -58,6 +58,10 @@ func TestBenchRepeatedByteReadContinuesVerifiedRanges(t *testing.T) {
 			t.Fatalf("result=%q err=%v", result, err)
 		}
 		task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: rawArgs, Result: result})
+		if tc.content == "abcd" {
+			// A validation command can run between two requests for the same range.
+			task.ToolUses = append(task.ToolUses, ToolUse{Tool: "run_shell", Args: `{"command":"python /app/check.py"}`, Result: "exit code: 0\nchecked\n"})
+		}
 	}
 	evidence := terminalBenchReviewEvidence(task, "python /app/source.py", func(ToolUse) bool { return true })
 	for _, offset := range []string{"offset=0", "offset=4", "offset=8"} {
@@ -87,5 +91,39 @@ func TestBenchRejectsInvalidContinuedRange(t *testing.T) {
 		if _, err := terminalBenchServedReadRanges(result, p, requested); err == nil {
 			t.Fatalf("accepted invalid metadata %q", metadata)
 		}
+	}
+}
+
+func TestBenchRangeContinuationAfterExecutionRequiresLiveMatch(t *testing.T) {
+	const file = "/app/source.py"
+	const args = `{"path":"/app/source.py","byteOffset":0,"byteLimit":4}`
+	requested := map[string]any{"byteOffset": int64(0), "byteLimit": int64(4)}
+	header := "Harbor file " + file + " rangeSHA256=chunk snapshotID=" + strings.Repeat("a", 64) + " range=bytes size=10 nextByteOffset=4 more=true\nabcd"
+	read := ToolUse{Tool: "read_file", Args: args, Result: header}
+	command := ToolUse{Tool: "run_shell", Args: `{"command":"python /app/check.py"}`, Result: "exit code: 0\nchecked"}
+	for _, tc := range []struct {
+		name                string
+		last                ToolUse
+		read                ToolUse
+		verify, match, want bool
+	}{
+		{"unchanged", command, read, true, true, true},
+		{"changed", command, read, true, false, false},
+		{"no verification", command, read, false, false, false},
+		{"failed command", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, read, true, true, false},
+		{"write boundary", ToolUse{Tool: "write_file"}, read, true, true, false},
+		{"complete range", command, ToolUse{Tool: "read_file", Args: args, Result: strings.Replace(header, "more=true", "more=false", 1)}, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{tc.read, tc.last}}
+			var verify func(ToolUse) bool
+			if tc.verify {
+				verify = func(ToolUse) bool { return tc.match }
+			}
+			got := terminalBenchRepeatedReadGuidance(task, file, requested, verify)
+			if (got != "") != tc.want {
+				t.Fatalf("guidance=%q want=%v", got, tc.want)
+			}
+		})
 	}
 }
