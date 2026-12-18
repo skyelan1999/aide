@@ -496,9 +496,9 @@
     },
     {
       "id": "storage-usage",
-      "title": "存储使用分析",
-      "description": "查看 Aide 数据分类、当前工作区占用与磁盘可用空间。",
-      "controls": [{ "id": "storage-usage", "type": "storage-usage", "label": "存储占用" }]
+      "title": "设备存储",
+      "description": "查看此电脑的存储空间占用情况和 Aide 本地数据明细。",
+      "controls": [{ "id": "storage-usage", "type": "storage-usage", "label": "设备存储" }]
     },
     {
       "id": "conversation-insights",

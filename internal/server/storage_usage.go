@@ -35,6 +35,14 @@ type StorageDiskUsage struct {
 	AvailableBytes int64  `json:"availableBytes"`
 }
 
+type StorageWorktreeUsage struct {
+	Name         string `json:"name"`
+	State        string `json:"state"`
+	LogicalBytes int64  `json:"logicalBytes"`
+	Files        int64  `json:"files"`
+	Errors       int64  `json:"errors"`
+}
+
 // scanStorageUsage measures logical file sizes and never follows symbolic
 // links. Data children are grouped by their top-level directory; root-level
 // files are aggregated so the API does not expose arbitrary file names.
@@ -143,20 +151,23 @@ const storageSnapshotsDir = "storage-usage-snapshots"
 const maxStorageSnapshot = 8 << 20
 
 type storageScanScope struct {
-	key, dataPath, workPath string
-	remote                  bool
+	key, legacyKey, dataPath, displayPath string
 }
 
 type storageSnapshot struct {
-	Version             int                `json:"version"`
-	GeneratedAt         time.Time          `json:"generatedAt"`
-	Measurement         string             `json:"measurement"`
-	Data                StorageUsage       `json:"data"`
-	Workspace           StorageUsage       `json:"workspace"`
-	WorkspaceExclusions []string           `json:"workspaceExclusions"`
-	WorkspaceAudit      map[string]any     `json:"workspaceAudit"`
-	Disks               []StorageDiskUsage `json:"disks"`
-	Capacity            map[string]int64   `json:"capacity"`
+	Version             int                    `json:"version"`
+	GeneratedAt         time.Time              `json:"generatedAt"`
+	Measurement         string                 `json:"measurement"`
+	Data                StorageUsage           `json:"data"`
+	ChatStorage         StorageUsage           `json:"chatStorage"`
+	Worktrees           StorageUsage           `json:"worktrees"`
+	WorktreeItems       []StorageWorktreeUsage `json:"worktreeItems,omitempty"`
+	Visualizations      StorageUsage           `json:"visualizations"`
+	Workspace           StorageUsage           `json:"workspace"`
+	WorkspaceExclusions []string               `json:"workspaceExclusions"`
+	WorkspaceAudit      map[string]any         `json:"workspaceAudit"`
+	Disks               []StorageDiskUsage     `json:"disks"`
+	Capacity            map[string]int64       `json:"capacity"`
 }
 
 type storagePhaseTotal struct {
@@ -183,6 +194,13 @@ type storageScanManager struct {
 func (a *App) storageScanScope() storageScanScope {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// This page measures Aide's local data and registered managed worktrees.
+	// The currently selected workspace is deliberately outside this scope.
+	b, _ := json.Marshal([]string{a.dataPath})
+	sum := sha256.Sum256(b)
+	key := hex.EncodeToString(sum[:])
+	// Read the previous workspace-scoped cache once so users keep seeing their
+	// last Aide-data measurement until the new device-scoped scan completes.
 	wc := a.wsConfig.Workspace
 	work := a.workPath
 	if a.workspace != nil {
@@ -191,11 +209,24 @@ func (a *App) storageScanScope() storageScanScope {
 	if !strings.EqualFold(wc.Mode, "ssh") && a.containerAbs != "" {
 		work = a.containerAbs
 	}
-	remote := strings.EqualFold(wc.Mode, "ssh")
-	// Hash the scope locally without exposing host names, usernames or paths.
-	b, _ := json.Marshal([]any{a.dataPath, work, wc.Mode, wc.Path, wc.Host, wc.Port, wc.Username})
-	sum := sha256.Sum256(b)
-	return storageScanScope{hex.EncodeToString(sum[:]), a.dataPath, work, remote}
+	legacy, _ := json.Marshal([]any{a.dataPath, work, wc.Mode, wc.Path, wc.Host, wc.Port, wc.Username})
+	legacySum := sha256.Sum256(legacy)
+	return storageScanScope{
+		key: key, legacyKey: hex.EncodeToString(legacySum[:]),
+		dataPath: a.dataPath, displayPath: storageDataDisplayPath(a.dataPath),
+	}
+}
+
+func storageDataDisplayPath(dataPath string) string {
+	if hostPath := strings.TrimSpace(os.Getenv("AIDE_DATA_DISPLAY_PATH")); filepath.IsAbs(hostPath) {
+		return filepath.Clean(hostPath)
+	}
+	// /data is the private container mount, not a useful device path. Other
+	// data roots are already native paths and remain visible as-is.
+	if filepath.Clean(dataPath) == "/data" {
+		return ""
+	}
+	return dataPath
 }
 
 func (s storageScanScope) snapshotPath() string {
@@ -211,7 +242,14 @@ func (s storageScanScope) readSnapshot() (*storageSnapshot, error) {
 	name := filepath.Join(storageSnapshotsDir, s.key+".json")
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		if s.legacyKey == "" || s.legacyKey == s.key {
+			return nil, nil
+		}
+		name = filepath.Join(storageSnapshotsDir, s.legacyKey+".json")
+		info, err = root.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -230,7 +268,7 @@ func (s storageScanScope) readSnapshot() (*storageSnapshot, error) {
 	}
 	var snapshot storageSnapshot
 	if len(raw) > maxStorageSnapshot || json.Unmarshal(raw, &snapshot) != nil ||
-		snapshot.Version != 2 || snapshot.GeneratedAt.IsZero() || snapshot.Measurement != "logical-file-bytes" {
+		(snapshot.Version != 2 && snapshot.Version != 3) || snapshot.GeneratedAt.IsZero() || snapshot.Measurement != "logical-file-bytes" {
 		return nil, errors.New("invalid storage snapshot")
 	}
 	return &snapshot, nil
@@ -274,6 +312,7 @@ func (a *App) storageUsageHandler(w http.ResponseWriter, r *http.Request) {
 		"snapshot":            snapshot,
 		"scan":                scan,
 		"snapshotUnavailable": err != nil,
+		"dataDirectory":       scope.displayPath,
 	})
 }
 
@@ -336,32 +375,108 @@ func buildStorageSnapshot(ctx context.Context, scope storageScanScope, progress 
 	}
 	progress("aide-data-complete", data)
 	data.ID = "aide-data"
+	chatStorage, worktreeUsage, worktreeItems, visualizations := storageDeviceBreakdown(ctx, scope.dataPath, data, progress)
+	if err := ctx.Err(); err != nil {
+		return storageSnapshot{}, err
+	}
 	dataAvailable := storageAvailableBytes(scope.dataPath)
 	disks := []StorageDiskUsage{{
 		ID: data.ID, LogicalBytes: data.LogicalBytes, Files: data.Files, Errors: data.Errors, AvailableBytes: dataAvailable,
 	}}
-	workspace := StorageUsage{ID: "current-workspace"}
-	workspaceAvailable := int64(-1)
-	workspaceAudit := map[string]any{"included": true, "reason": ""}
-	if scope.remote {
-		workspaceAudit = map[string]any{"included": false, "reason": "ssh-source"}
-	} else {
-		progress("current-workspace", StorageUsage{})
-		workspace, err = scanStorageUsageWithProgress(ctx, scope.workPath, false, func(s StorageUsage) {
-			progress("current-workspace", s)
-		}, ".aide-data")
-		if err != nil {
-			return storageSnapshot{}, err
-		}
-		workspace.ID = "current-workspace"
-		workspaceAvailable = storageAvailableBytes(scope.workPath)
-		disks = append(disks, StorageDiskUsage{
-			ID: workspace.ID, LogicalBytes: workspace.LogicalBytes, Files: workspace.Files, Errors: workspace.Errors, AvailableBytes: workspaceAvailable,
-		})
-	}
 	return storageSnapshot{
-		Version: 2, GeneratedAt: time.Now().UTC(), Measurement: "logical-file-bytes",
-		Data: data, Workspace: workspace, WorkspaceExclusions: []string{".aide-data"}, WorkspaceAudit: workspaceAudit,
-		Disks: disks, Capacity: map[string]int64{"dataAvailableBytes": dataAvailable, "workspaceAvailableBytes": workspaceAvailable},
+		Version: 3, GeneratedAt: time.Now().UTC(), Measurement: "logical-file-bytes",
+		Data: data, Workspace: StorageUsage{ID: "current-workspace"},
+		WorkspaceAudit: map[string]any{"included": false, "reason": "not-included"},
+		ChatStorage:    chatStorage, Worktrees: worktreeUsage, WorktreeItems: worktreeItems, Visualizations: visualizations,
+		Disks: disks, Capacity: map[string]int64{"dataAvailableBytes": dataAvailable},
 	}, nil
+}
+
+func storageDeviceBreakdown(ctx context.Context, dataPath string, data StorageUsage, progress func(string, StorageUsage)) (StorageUsage, StorageUsage, []StorageWorktreeUsage, StorageUsage) {
+	chat := StorageUsage{ID: "chat-storage"}
+	if measured, err := scanStorageUsageWithProgress(ctx, filepath.Join(dataPath, sessionsDirName), true, nil); err == nil {
+		chat = measured
+		chat.ID = "chat-storage"
+	} else if !errors.Is(err, os.ErrNotExist) {
+		chat.Errors++
+	}
+
+	visualizations := StorageUsage{ID: "visualizations"}
+	for _, item := range data.Children {
+		if item.ID == "visualizations" || item.ID == "visualization" {
+			visualizations.Files += item.Files
+			visualizations.Directories += item.Directories
+			visualizations.Errors += item.Errors
+			visualizations.LogicalBytes += item.LogicalBytes
+		}
+	}
+
+	worktrees := StorageUsage{ID: "worktrees"}
+	entries, err := loadManagedWorktreesFile(filepath.Join(dataPath, "config", "worktrees.json"))
+	items := make([]StorageWorktreeUsage, 0, len(entries))
+	if err != nil {
+		worktrees.Errors++
+	}
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		if entry.State != "ready" && entry.State != "archived" {
+			continue
+		}
+		root, ok := managedWorktreeStorageRoot(entry)
+		if !ok || seen[root] {
+			continue
+		}
+		seen[root] = true
+		if progress != nil {
+			progress("worktrees", worktrees)
+		}
+		usage, scanErr := scanStorageUsageWithProgress(ctx, root, false, func(partial StorageUsage) {
+			if progress != nil {
+				progress("worktrees", StorageUsage{
+					ID: "worktrees", Files: worktrees.Files + partial.Files,
+					LogicalBytes: worktrees.LogicalBytes + partial.LogicalBytes,
+					Errors:       worktrees.Errors + partial.Errors,
+				})
+			}
+		}, ".aide-data", filepath.Join(".cache", "aide", "worktrees"))
+		item := StorageWorktreeUsage{Name: entry.Name, State: entry.State}
+		if scanErr != nil {
+			item.Errors++
+			worktrees.Errors++
+		} else {
+			item.Files, item.Errors, item.LogicalBytes = usage.Files, usage.Errors, usage.LogicalBytes
+			worktrees.Files += usage.Files
+			worktrees.Errors += usage.Errors
+			worktrees.LogicalBytes += usage.LogicalBytes
+			worktrees.Directories += usage.Directories
+		}
+		items = append(items, item)
+	}
+	if progress != nil {
+		progress("worktrees", worktrees)
+	}
+	return chat, worktrees, items, visualizations
+}
+
+func managedWorktreeStorageRoot(entry ManagedWorktree) (string, bool) {
+	if entry.ID == "" || entry.BasePath == "" || entry.Path == "" || !filepath.IsAbs(entry.BasePath) || !filepath.IsAbs(entry.Path) ||
+		filepath.Base(entry.ID) != entry.ID || entry.ID == "." || entry.ID == ".." {
+		return "", false
+	}
+	base := filepath.Clean(entry.BasePath)
+	root := filepath.Join(base, ".cache", "aide", "worktrees", entry.ID)
+	if filepath.Clean(entry.Path) != root {
+		return "", false
+	}
+	current := base
+	for _, part := range []string{"", ".cache", "aide", "worktrees", entry.ID} {
+		if part != "" {
+			current = filepath.Join(current, part)
+		}
+		info, err := os.Lstat(current)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return "", false
+		}
+	}
+	return root, true
 }

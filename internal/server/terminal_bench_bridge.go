@@ -20,9 +20,10 @@ import (
 // container and exposes only a short-lived localhost endpoint; AIDE stores its
 // URL and capability in memory under one authenticated, assisted-auto session.
 type terminalBenchBridge struct {
-	SessionID string
-	URL       string
-	Token     string
+	SessionID  string
+	URL        string
+	Token      string
+	SkillsRoot string
 }
 
 // Only an opted-in server accepts local API clients with the workbench token.
@@ -83,14 +84,15 @@ func (a *App) putTerminalBenchBridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		URL      string `json:"url"`
-		Token    string `json:"token"`
-		Protocol int    `json:"protocol"`
+		URL        string `json:"url"`
+		Token      string `json:"token"`
+		Protocol   int    `json:"protocol"`
+		SkillsRoot string `json:"skillsRoot,omitempty"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		return
 	}
-	if in.Protocol != 2 || !validTerminalBenchBridgeURL(in.URL) || len(in.Token) < 32 || len(in.Token) > 256 || strings.ContainsAny(in.Token, "\r\n\x00") {
+	if in.Protocol != 2 || !validTerminalBenchBridgeURL(in.URL) || !validBenchSkillsRoot(in.SkillsRoot) || len(in.Token) < 32 || len(in.Token) > 256 || strings.ContainsAny(in.Token, "\r\n\x00") {
 		fail(w, http.StatusBadRequest, errors.New("本地 Terminal-Bench 桥接地址或令牌无效"))
 		return
 	}
@@ -130,7 +132,7 @@ func (a *App) putTerminalBenchBridge(w http.ResponseWriter, r *http.Request) {
 	if a.benchBridges == nil {
 		a.benchBridges = make(map[string]terminalBenchBridge)
 	}
-	a.benchBridges[sessionID] = terminalBenchBridge{SessionID: sessionID, URL: strings.TrimSpace(in.URL), Token: in.Token}
+	a.benchBridges[sessionID] = terminalBenchBridge{SessionID: sessionID, URL: strings.TrimSpace(in.URL), Token: in.Token, SkillsRoot: in.SkillsRoot}
 	a.mu.Unlock()
 	jsonOut(w, http.StatusOK, map[string]any{"ok": true, "protocol": 2, "scope": "session", "sessionId": sessionID})
 }
@@ -173,8 +175,17 @@ func (a *App) benchCurrentLocked(task *Task, bridge terminalBenchBridge) bool {
 }
 
 func (a *App) exchangeBench(parent context.Context, task *Task, bridge terminalBenchBridge, request map[string]any, timeoutSec int, result any) error {
+	return a.exchangeBenchRequest(parent, task, bridge, request, timeoutSec, result, false)
+}
+
+// reviewRead permits only a bounded file read while this exact trial is
+// reviewing a pending command. It never permits shell execution or writes.
+func (a *App) exchangeBenchRequest(parent context.Context, task *Task, bridge terminalBenchBridge, request map[string]any, timeoutSec int, result any, reviewRead bool) error {
 	a.mu.Lock()
-	current := a.benchCurrentLocked(task, bridge) && task.Status == "running" && a.workspaceMode() != "ssh"
+	reviewing := reviewRead && (request["op"] == "read" || request["op"] == "executable_metadata") && task != nil &&
+		task.Status == "awaiting_clarification" && task.ApprovalState == "reviewing" &&
+		task.approvalCtx != nil && !task.approvalAnswered
+	current := a.benchCurrentLocked(task, bridge) && (task.Status == "running" || reviewing) && a.workspaceMode() != "ssh"
 	if sandboxMode(a.settings.SandboxMode) == "read-only" {
 		if command, ok := request["command"].(string); ok && !shellIsProvenReadOnly(command) {
 			current = false

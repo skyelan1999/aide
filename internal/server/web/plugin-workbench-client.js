@@ -71,7 +71,7 @@
             projectMessages: (args) => request('project.messages', { arguments: args }),
             files: (args) => request('files.select', { arguments: args }),
             fileTarget: (path) => request('file.target', { arguments: { path } }),
-            saveFile: (path, content, hash) => request('file.save', { arguments: { path, content, hash } }),
+            saveFile: (path, content, hash, source) => request('file.save', { arguments: { path, content, hash, ...(source ? { source } : {}) } }),
             documentInfo: (asset = '', options = {}) => request('document.info', { arguments: { asset, metadataOnly: options.metadataOnly === true } }),
             readDocument: (args = {}) => request('document.read', { arguments: args }),
             pluginAssetInfo: (asset, options = {}) => request('document.package.info', { arguments: { asset, metadataOnly: options.metadataOnly === true } }),

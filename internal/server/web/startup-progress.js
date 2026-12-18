@@ -10,6 +10,7 @@
     const steps = Array.from(node.querySelectorAll('[data-startup-step]'));
     let stage = -1;
     let watchdog = 0;
+    let retryAction = null;
     function armWatchdog() {
         clearTimeout(watchdog);
         // A stalled WKWebView fetch must not leave an indefinite "connecting"
@@ -17,7 +18,7 @@
         watchdog = window.setTimeout(() => {
             if (!node.hidden)
                 window.AideStartupProgress?.fail();
-        }, 20000);
+        }, 45000);
     }
     function paint(next) {
         stage = next;
@@ -29,7 +30,12 @@
     }
     window.addEventListener('aide:language', () => { if (stage >= 0 && !node.hidden)
         paint(stage); });
-    retry.onclick = () => window.location.reload();
+    retry.onclick = () => {
+        if (retryAction)
+            retryAction();
+        else
+            window.location.reload();
+    };
     window.AideStartupProgress = {
         begin() { node.hidden = false; retry.hidden = true; meter.hidden = false; paint(0); armWatchdog(); },
         advance(next) { if (next > stage && next < 4 && !node.hidden && !meter.hidden) {
@@ -37,6 +43,7 @@
             armWatchdog();
         } },
         finish() { clearTimeout(watchdog); meter.value = 4; node.hidden = true; },
+        setRetry(handler) { retryAction = handler; },
         fail() {
             clearTimeout(watchdog);
             stage = 4;

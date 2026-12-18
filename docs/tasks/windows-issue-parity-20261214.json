@@ -1,0 +1,170 @@
+{
+  "id": "windows-issue-parity-20261214",
+  "request": "复核 open Issues #1079 #1044 #932 #925 #924 #922 #918；在本机 Windows 对照 macOS 功能补齐，完成真实桌面验收、性能和故障注入测试；修复回归，推送并按授权合并，通过验收后关闭 Issue；补充跟踪 Windows Buildx bootstrap 导出性能 Issue #1117。",
+  "baseline": "284dcb64e1dea5b99d3aea8aee250b364d63ea8a",
+  "content_fingerprint": "sha256:d167ecfe0f4f0b0633dedbe4f3836153b302691efe557e725cf013d9509a8b9e",
+  "fingerprinted_files": [
+    "Dockerfile",
+    "docs/architecture/windows-desktop.md",
+    "native/windows-launcher/computer_bridge.hpp",
+    "native/windows-launcher/computer_bridge_test.cpp",
+    "scripts/windows_stop_recovery.cpp",
+    ".github/workflows/windows-desktop-check.yml",
+    "scripts/test_windows_desktop_capture.py",
+    "scripts/windows_desktop_capture_smoke.cpp",
+    "scripts/ci/windows_desktop_real_apps.py",
+    "scripts/ci/windows_desktop_visual_matrix.py",
+    "scripts/windows_desktop_real_apps_bridge.cpp",
+    "scripts/windows_desktop_visual_matrix.cpp",
+    "scripts/windows_desktop_smoke.cpp",
+    "scripts/ci/windows_desktop_capture_draft.py",
+    "scripts/test_windows_speech_offline.ps1",
+    "native/windows-launcher/desktop_speech.hpp",
+    "scripts/windows_speech_bridge_smoke.cpp",
+    "docs/testing/evidence/windows-capture-native-20261218.png",
+    "docs/testing/evidence/windows-capture-native-20261218.json",
+    "docs/testing/evidence/windows-terminal-x11-20261218.png",
+    "docs/testing/evidence/windows-chrome-before-after-96-20261218.png",
+    "docs/testing/evidence/windows-chrome-before-after-144-20261218.png",
+    "docs/testing/evidence/windows-chrome-before-after-192-20261218.png"
+  ],
+  "initial_status": "?? .aide-update-agent.lock/",
+  "acceptance": [
+    "以当前 Windows 主机源码对照 Mac 电脑控制能力，记录可用路由、Windows 替代方案及有意不支持项。",
+    "Windows 截图返回有界窗口/像素元数据与可访问 UIA 文字位置；验证焦点变化会丢弃结果。",
+    "运行 Windows 原生编译、Issue 相关回归、性能预算与输入失败释放注入；未实际运行的交互流程标为 NOT_RUN。",
+    "推送并合并通过 CI 的 Windows 补齐；只关闭满足各 Issue 全部验收条件的条目。"
+  ],
+  "scope": [
+    "Computer Bridge #932 / UIA #924：前台应用身份、快照文字位置、输入边界、资源串行化、性能与故障注入。",
+    "修复 Windows stop-recovery 合成 Docker 资源报告，保持故障注入夹具与生产验证字段一致。",
+    "现有 Windows 截屏草稿 #922、离线听写 #918、独立图形窗口 #1044、DPI/外观 #925 与 DeepSeek 恢复 #1079 的源码和验收状态复核。",
+    "Windows 架构说明、自动化夹具和任务证据；不改动 macOS/Linux 实现，不清理未跟踪用户文件。",
+    "Windows 构建 #1117：把 native-launcher 编译工具链保留在 BuildKit 中间层，只导出启动器文件。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "complete",
+      "summary": "确认当前宿主是 Windows，刷新 skyelan1999/aide 的 7 个 open Issues，并对照其完整验收条件和已有评论；没有以源码存在代替真实桌面验收。 本轮重新确认账号 skyelan1999 的 open Issue 队列仍是七项，无新报告。 2026-12-15 continuation refresh confirmed authenticated login skyelan1999 and the same seven open Aide issues; no newer authored issue. After the 2026-12-15 user-directed closure of #1079, six issues remain open pending their real-workflow acceptance.",
+      "evidence": [
+        "GitHub Issues #1079 #1044 #932 #925 #924 #922 #918 已刷新；全部仍 open。",
+        "2026-12-14：GitHub 操作账号仍为 skyelan1999；按创建时间从新到旧刷新其 Aide open Issues，仍为 #1079、#1044、#932、#925、#924、#922、#918，没有新报告。#1044 已新增 10/10 Docker browser suite 证据，Windows WebView2 + SSH/X11 实机流程仍未验收。",
+        "2026-12-15 continuation: GitHub connector returned authenticated login skyelan1999; author-filtered open queue is #1079, #1044, #932, #925, #924, #922, #918, newest first; gh CLI is unavailable."
+      ]
+    },
+    "design": {
+      "status": "complete",
+      "summary": "Mac 使用 Vision OCR 与 Safari 页面均衡；Windows 采用前台 UIA 标签位置、显式 app/PID 规则和锁屏拒绝，并记录有意不支持后台输入及 Safari 专属路由。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md：Windows/macOS 电脑控制能力矩阵。"
+      ]
+    },
+    "implementation": {
+      "status": "complete",
+      "summary": "Windows snapshot 以 4 秒有界只读 UIA 名称填充 textLocations，不读取字段值；夹具加入可访问控件、重复快照计时及拖拽按下后的失败注入。stop-recovery Docker double 现提供生产要求的 NCPU 字段。Dockerfile 已拆分 native-launcher-build 与 scratch 导出目标，使 bootstrap 只需传输启动器。 2026-12-15 added an isolated native Win32 capture smoke fixture and wired it into Windows Desktop CI; production capture code is unchanged.",
+      "evidence": [
+        "native/windows-launcher/computer_bridge.hpp",
+        "native/windows-launcher/computer_bridge_test.cpp",
+        "scripts/windows_stop_recovery.cpp",
+        "Dockerfile：native-launcher-build 保留 Go/Python/Node 编译环境；native-launcher scratch 目标只复制 /out/aide-launcher.exe。"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "源代码、Windows CI 合成桌面验收、性能/故障注入、Docker native-launcher 导出和完整 source 镜像构建均有记录；PR #1118 的 Aide CI 与 squash 合并通过。本轮使用已授权仓库根目录完整重跑 build.bat，exit 0，Aide 服务健康运行。Windows Computer Use 在取光标时被系统拒绝，因此真实目标应用验收保持 NOT_RUN。 追加 Terminal 1.8.14 Docker 浏览器图形 viewer 10/10 通过和版本/市场溯源；真实 Windows WebView2 + SSH/X11 操作仍 NOT_RUN，#1044 保持 open。 最新 main 959dfad2 的 build.bat 首次因两个同项目 created 容器而拒绝启动；核验归属后仅删除这两个未启动重复容器，再次 build.bat exit 0，source 镜像和 Aide 服务健康。 最新 main 上补跑 Windows policy/UIA/SAPI 与 desktop-capture/workbench 合同回归，均 exit 0；合成测试不替代真实前台应用、截图、草稿和麦克风验收。 2026-12-15 added Ark deepseek-v4-1-flash-261017 recovery budget support and offline regression coverage; one authorized real read-only task succeeded without naturally reproducing empty finish_reason=length, so #1079 remained open at that point. The user later directed closing issues not reproduced in current validation; #1079 is now closed, leaving six open issues. No saved provider settings were changed. 2026-12-15 local Win32 fixture captured and decoded a 520x360 PNG from its own foreground test window (7,985 bytes, center pixel checked, 488 ms); an alternate foreground HWND caused stale capture rejection. Docker Node QA reran desktop-capture and workbench contracts; WebView active-draft and microphone device acceptance remain NOT_RUN. 2026-12-16 live Docker HTTPS smoke passed with explicit local CA validation for health (200) and home (200); unauthenticated /api/config returned 401. Healthcheck itself uses -k, so its status is not treated as certificate verification. Six native Windows workflow Issues remain open.",
+      "evidence": [
+        "python -X utf8 scripts/ci/windows_computer_bridge.py：本机 Aide 服务运行时因其已占用固定 bridge 端口 17778 而中止；使用 launcher 停止本任务的本地服务后重跑 PASS，锁屏 health p95=1 ms（5 次）、不暴露应用列表并拒绝 app discovery；真实截图/输入 NOT_RUN，随后已重启 Aide 并确认健康。",
+        "python -X utf8 scripts/test_windows_desktop.py：3/3 PASS。",
+        "python -X utf8 scripts/test_windows_computer_uia.py：PASS，未返回密码控件值。",
+        "python -X utf8 scripts/test_windows_speech_bridge.py：PASS，合成生命周期通过，麦克风未启用。",
+        "node scripts/desktop-capture.test.cjs：PASS；node scripts/plugin-workbench.test.cjs：36/36 PASS。",
+        "python -X utf8 scripts/test_windows_launcher_compile.py --native-only：PASS；完整 launcher/BAT suite：PASS。",
+        "python -X utf8 scripts/agent-route.py verify quick：未通过；Windows 缺少 python3 命令（exit 9009），Codex host-control 测试因创建符号链接返回 EPERM。",
+        "build.bat（补齐 PowerShell PATH，BUILDKIT_PROGRESS=plain）：native-launcher 编译 PASS，14,333,440 bytes，SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20；BuildKit step #20 tarball 0.8 s，导出 1.3 s；完整 aide:source 镜像构建完成。",
+        "build.bat 的早期默认路径尝试在 Compose startup 超时（exit 124），一次 PATH 不含 powershell.exe 的重试在构建前失败；本轮在调用进程 PATH 前置 Windows PowerShell 目录、设置 AIDE_LOCAL_ROOT=D:\\git\\aide 后完整重跑 build.bat，exit 0。native-launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20，tarball 导出 1.1 s，完整运行镜像构建并启动成功；/healthz 返回 service=aide/status=ok，容器 healthy。",
+        "容器挂载核对：/workspace 和 /local 指向 D:\\git\\aide；/context 指向 D:\\git\\Harness 且只读；数据和 home 使用 D:\\git\\aide\\.aide-data 下的持久目录。",
+        "Windows Desktop Check run 49152097032：AMD64、ARM64、native-ui 全部通过；五次隔离 snapshot p95=63 ms，拖拽按下后的注入失败释放检查通过。Aide CI run 49152097160：quick、Go、gate 全部通过。",
+        "python -X utf8 scripts/test_windows_bootstrap_cache.py：PASS；python -X utf8 scripts/test_windows_bat_entrypoints.py：PASS；之前记录的 Windows desktop/UIA/SAPI 与前端合同回归仍通过。",
+        "Computer Use sky.list_apps 成功枚举 Chrome/Codex；窗口激活/状态采集返回 GetCursorPos access denied。真实前台应用截图与输入、DPI 视觉、麦克风、活动草稿捕获、独立 viewer 仍 NOT_RUN。",
+        "Issue #1079：Codex Bridge 目录只有 8 个 GPT 模型，没有 DeepSeek Flash；获准的一次 DeepSeek 真实请求未复现报告的空 length 条件。修复 PR #1129 已合并；用户在 2026-12-15 指示关闭当前未复现的 Issue，关闭评论：https://github.com/skyelan1999/aide/issues/1079#issuecomment-7728729761。",
+        "content_fingerprint 为对 fingerprinted_files 按列表顺序计算 SHA256(path + NUL + file bytes + NUL)。",
+        "Aide CI run 49157740626：quick、Go、gate 全部 success；PR #1118 以 squash 合并为 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f。",
+        "Issue #1117 已在 PR #1118 合并、导出和 bootstrap 验收通过后关闭；七个原有功能 Issues 仍开放，等待真实目标应用或模型验收。",
+        "2026-12-14：在 D:/git/aide-pkg-terminal（main，PR #60 merge SHA 524413238986586d0ed5857b042afc3545411db5，manifest 1.8.14）使用 test/Dockerfile.test 构建 Debian QA 镜像；运行 npx playwright install --with-deps chromium、npm run build、node test/browser-graphical-window.cjs，exit 0，10/10 PASS（legacy/popup/blocked/shared viewer、两个 X11 设备隔离与恢复、relay 输出/作用域/轮询回退、pending input 时 trusted detach gesture）。测试镜像已移除，插件 clone 工作区 clean。",
+        "2026-12-14：Terminal 1.8.14 的官方市场 catalog 记录位于 skyelan1999/aide-pkg-shop/catalog.json，包 SHA256 5cc214d274d7ccbdc97129bd0b5526fcf8e8ad33bf09c121e8ab0f9dc2ac4ccc；条目 platforms 仍为 linux，发布说明记载 Windows physical test 未运行。",
+        "2026-12-14：已在 Aide #1044 留验收与追踪评论 https://github.com/skyelan1999/aide/issues/1044#issuecomment-7695671832，关联 Aide PR #1043/#1052、Terminal PR #60、v1.8.14 Release 与市场 catalog；真实 Windows WebView2 + 已认证 SSH/X11 independent-viewer 流程仍 NOT_RUN，Issue 保持 open。",
+        "2026-12-14 最新主线 959dfad2f98745c69656e957e15859a6329e6ba3：首次 build.bat 完整启动 exit 1，原因是 Compose 对当前 D:/git/aide 的 aide 服务返回两个 created 容器和一个 exited 容器，launcher 的唯一 runtime 防护拒绝激活。逐个核验两个 created 容器的 project、service、working_dir、oneoff=false 与 Pid=0 后，只移除这两个精确容器（726dee1ccd1b、5d1228b1f570）；保留原 stopped 容器及全部 bind mounts/数据卷。",
+        "2026-12-14：清理已确认的未启动重复容器后再次运行 build.bat（PATH 补入 Windows PowerShell，AIDE_LOCAL_ROOT=D:/git/aide，AIDE_OPEN_BROWSER=0，BUILDKIT_PROGRESS=plain），exit 0。BuildKit tarball 0.8 s；launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20；当前 source image sha256:a4c98a3b17273211ed3da92ab0346f63b81592eb83029b751b0c29f0e153029f。容器 aide-native-7971c40e191256dd-aide-1 healthy；GET https://localhost:8097/healthz 返回 service=aide,status=ok。",
+        "2026-12-14 最新 main：python -X utf8 scripts/test_windows_desktop.py，exit 0，3/3 in 3.96 s；这是 URL/policy 与 SDK supply-chain 合成检查，不声明真实桌面 UI 验收。",
+        "2026-12-14 最新 main：python -X utf8 scripts/test_windows_computer_uia.py，exit 0，21.29 s；本机合成 Win32 UIA 检查发现编辑框/按钮并排除密码值，未检查用户目标应用。",
+        "2026-12-14 最新 main：python -X utf8 scripts/test_windows_speech_bridge.py，exit 0，17.17 s；SAPI token/worker/session 边界通过，麦克风保持 inactive。",
+        "2026-12-14 最新 main：node scripts/desktop-capture.test.cjs，exit 0，0.27 s；草稿 PNG/context、一次性 ticket、锁/导航/作用域拒绝和上传范围合同通过。",
+        "2026-12-14 最新 main：node scripts/plugin-workbench.test.cjs，exit 0，36/36，1.19 s；覆盖 detached Terminal viewer 隔离、speech lifecycle、bridge scope 与草稿/导出边界。以上均为本地自动化；真实 Windows 前台应用、视觉、活动草稿和麦克风验收仍 NOT_RUN。",
+        "2026-12-15：Windows CUA 已能枚举桌面窗口，但 app inventory 中没有 Aide 桌面窗口。只读 GET https://localhost:8097/api/config 返回 401；Edge 导航到本地 HTTPS 根页返回 ERR_CERT_AUTHORITY_INVALID，未绕过浏览器证书警告。火山方舟官方文档确认 Flash 1017 的模型 ID 为 deepseek-v4-1-flash-261017（https://console.volcengine.com/ark/region%3Acn-beijing/docs/deepseek-v4-1-flash）。未保存/发送用户提供的 API key，也未发起真实模型请求；Live validation 等待用户自行在可信的 Aide 设置界面轮换并录入凭证。",
+        "2026-12-15 GitHub queue refresh: GitHub connector authenticated login skyelan1999; the Aide repository has seven open issues (#1079, #1044, #932, #925, #924, #922, #918), with no new open report. gh CLI is unavailable in this Windows session, so identity was confirmed through the connected GitHub account tool.",
+        "2026-12-15 #1079 Volcengine model follow-up: the authorized Ark model catalog request returned HTTP 200 and included deepseek-v4-1-flash-261017. Added exact model/HTTPS endpoint matching for default high-reasoning empty-length recovery; 8192 expands to at most 32768 within the remaining context. Custom profiles, explicit budgets, low reasoning, other hosts, paths, and model IDs keep their previous budget.",
+        "Docker Go 1.26 offline verification on the changed source: gofmt -d produced no output; go test -count=1 ./internal/server -run \"TestVolcengineFlashRecoveryOutputBudget|TestFlashHighEmptyLengthRetriesWithLargerBudget|TestBailianFlashRecoveryOutputBudget|TestVolcengineFlashLiveEmptyLengthRecovery\" passed (0.547 s; live probe skipped without opt-in env); go vet ./internal/server exit 0; go build ./internal/... exit 0.",
+        "2026-12-15 one authorized real Aide task through Ark deepseek-v4-1-flash-261017, high reasoning, isolated temporary workspace and read-only list_files/read_file tools: the request completed a file-inspection task and returned usable output, but did not naturally produce an empty finish_reason=length, so no recovery request was observed. Live probe exit 1 explicitly reports not reproduced. The key was supplied through hidden input to a temporary process environment only; no Aide provider setting was saved or modified, and no second inference was sent. At that time it remained open pending a real reproduction. On 2026-12-15 the user directed closing issues not reproduced in current validation; #1079 was closed with this evidence: https://github.com/skyelan1999/aide/issues/1079#issuecomment-7728729761.",
+        "Windows 11 host, Default input desktop: python -X utf8 scripts/test_windows_desktop_capture.py, exit 0; MSVC compiled and ran the native DesktopCapture::capture path against an isolated foreground Win32 window. Output: PNG/header/IHDR dimensions/app/window/time metadata and known blue fixture pixel PASS; 520x360, 7,985 bytes, 488 ms; after switching to a second HWND in the same child process, stale foreground capture was rejected before pixel access. The fixture restores the prior foreground window and writes no image or user data.",
+        "Docker node:24-bookworm-slim, --network none, --read-only source mount: node scripts/desktop-capture.test.cjs PASS (draft PNG/context, one-use ticket, lock/navigation rejection, upload scope).",
+        "Docker node:24-bookworm-slim, --network none, --read-only source mount: node scripts/plugin-workbench.test.cjs PASS 36/36, including Windows native SAPI lifecycle contracts; no microphone was activated.",
+        "python -X utf8 scripts/test_windows_computer_uia.py exit 0: isolated UIA fixture found editable text and button metadata and excluded password values.",
+        "python -X utf8 scripts/test_windows_speech_bridge.py exit 0: SAPI language/token attributes, worker lifecycle and invalid session rejection passed; microphone remained inactive.",
+        "python -X utf8 scripts/ci/windows_computer_bridge.py --compile-only exit 0: isolated Windows computer bridge integration fixture compiled.",
+        "python -X utf8 scripts/check_docs.py exit 0: 616 Markdown files, 3394 local links, JPEG signatures and FR-01..100 passed; git diff --check exit 0.",
+        "2026-12-15 post-merge: [PR #1130](https://github.com/skyelan1999/aide/pull/1130) was squash-merged as 7d03fe06e2b5d2b0c658d0b16bf495b1cb5e23f2. PR checks passed ([Aide CI 49489757200](https://github.com/skyelan1999/aide/actions/runs/49489757200), [Windows Desktop Check 49489757248](https://github.com/skyelan1999/aide/actions/runs/49489757248)); merge-push checks also passed ([Aide CI 49491655286](https://github.com/skyelan1999/aide/actions/runs/49491655286), [Windows Desktop Check 49491655322](https://github.com/skyelan1999/aide/actions/runs/49491655322)).",
+        "2026-12-15: python -X utf8 scripts/ci/windows_desktop_ui.py exited 0 on the Windows host. The native WebView2 fixture passed app tabs, scoped native viewer route, independent maximize/minimize/restore, host-tab preservation, dark/light palette, narrow tab overflow, focus/hover, and synthetic 150%/200% DPI checks. Result: .agent-state/windows-desktop/native-ui.json. Screenshot visual acceptance remains NOT_RUN: Windows/Docker Desktop permission dialogs overlapped captures; no prompt was acted on and no permission was changed.",
+        "2026-12-15: Windows registry exposes Chinese Simplified SAPI and zh-CN Embedded DNN recognizer entries. This was a read-only availability check; no microphone was opened and no audio was captured. Issue updates: [#922](https://github.com/skyelan1999/aide/issues/922#issuecomment-7728230166), [#925](https://github.com/skyelan1999/aide/issues/925#issuecomment-7728229794), [#918](https://github.com/skyelan1999/aide/issues/918#issuecomment-7728349229), and [#1044](https://github.com/skyelan1999/aide/issues/1044#issuecomment-7728230583). All four remain open pending their real workflow acceptance.",
+        "2026-12-15 issue queue decision: #1079 closed with reason completed after PR #1129 fix/regression passed and the one authorized live request did not reproduce the reported empty-length response. Closure was explicitly requested by the user. #1044, #932, #925, #924, #922, and #918 remain open because their specific real plugin, app, visual, draft, or microphone workflows were not accepted.",
+        "2026-12-16 Docker regression: ran isolated containers from image aide:source-7971c40e191256dd80c6 (sha256:e9e24463734790c86da874b1e8439df5b4a814be185d17f5e839fb873924a6a5), --network none, --read-only, with D:/git/aide mounted read-only at /workspace and a temporary /tmp. scripts/desktop-capture.test.cjs exited 0 (draft PNG/context, one-use ticket, lock/navigation rejection, invalid data and upload scope). scripts/plugin-workbench.test.cjs exited 0, 36/36 in 231.227 ms (scoped native viewer route/close, terminal viewer port isolation, workbench lock/scope and iframe boundaries). The Aide deployment container aide-native-7971c40e191256dd-aide-1 remained healthy. These Docker checks do not replace native Windows foreground-draft, real SSH/X11, screenshot visual, or microphone acceptance; six related Issues remain open.",
+        "2026-12-16 Docker deployment live HTTPS smoke: aide-native-7971c40e191256dd-aide-1 reported healthy. Its configured Docker healthcheck uses curl -fsSk, so that status alone does not verify the certificate. Independently ran curl with the deployment public certificate as an explicit CA: https://localhost:8097/healthz returned 200 with ssl_verify_result=0; / returned 200 (77,992 bytes). Plain HTTP /healthz returned 308 to HTTPS. A certificate-verified unauthenticated GET /api/config returned 401; no session credentials were supplied. No TLS validation was disabled, no OS trust settings changed, and the private key was not read. Initial Windows Docker-client trust did not include this local certificate; using the deployment cert explicitly and the matching localhost name passed hostname and chain checks. Live authenticated config and native Windows foreground draft, SSH/X11, DPI visuals, target-app UIA, and microphone workflows remain NOT_RUN; the six Issues remain open. Chrome enumeration found no localhost deployment tab; Computer Use visual acceptance remains NOT_RUN because opening it would meet the untrusted-certificate barrier and bypassing that barrier is disallowed.",
+        "2026-12-18 #1044：Windows 原生 WebView2 运行当前 6641c221 源码，隔离 Docker Aide 源码指纹 e2d7e8da8fe3bd7f6e1850f6c7ce724e1e8d76703a56f35b06aa4e9a765876c9 与 scripts/aide.sh source-sha 一致。安装 Terminal 1.8.14 原包 SHA256 5cc214d274d7ccbdc97129bd0b5526fcf8e8ad33bf09c121e8ab0f9dc2ac4ccc；OpenSSH 使用已核对的测试主机公钥认证，X11 转发 xterm。可信点击验证分屏、独立 HWND/WebView2/noVNC、切回分屏且 SSH 保持连接，退出码 0。截图 docs/testing/evidence/windows-terminal-x11-20261218.png SHA256 21821e5387ae7dca800b0ae3cc9417bc9a2f2d2186eacaeb753e8252f319e036。#1044 已关闭：https://github.com/skyelan1999/aide/issues/1044#issuecomment-7812387012。",
+        "2026-12-18：Windows 真实应用和前后视觉矩阵测试已编写并在本机通过 MSVC 编译；真实桌面运行仅允许 GitHub 托管 Windows，等待 PR CI。当前尚未将这些测试标为通过。",
+        "Windows Desktop Check run 50101655809：AMD64/ARM64 编译、原生合成测试与 48 张 DPI 前后截图通过。已逐组查看截图，见 docs/testing/evidence/windows-chrome-before-after-{96,144,192}-20261218.png；DPI 为模拟。真实 Notepad UIA 检查失败，发现 Document 未映射，已按 UIA 可写属性修复并等待重跑。",
+        "Docker Go 1.26 从 cfe398885e89 源码归档运行 go build ./internal/...、go vet ./internal/server 和桌面/终端定向 go test，均 exit 0；Aide CI run 50101655853 的 quick/go/gate 通过。UIA 修复及新 Windows 夹具已使用 Zig Windows 目标编译通过。",
+        "2026-12-18：真实 Windows WebView2 连接隔离 Docker Aide，两个活动会话的草稿测试通过：PNG 和上下文各上传一次，重复 ticket 和切换会话后的旧 ticket 被拒绝，两会话无消息或运行。此轮载荷为合成测试数据。",
+        "Windows Desktop Check 50106087169 的原生前台窗口 PNG 与失效 HWND 拒绝通过。将该 CI 的实际 PNG 通过 Windows 原生 WebView2 消息送入隔离 Docker Aide，活动草稿的 PNG SHA256 ac3c3b4ce50d068e19a703a4e76bf9ccbf08ebc55c204869e6c1b13075fc5bb6 和上下文匹配，重复票据及切换会话拒绝，未发送消息或创建运行。证据见 docs/testing/evidence/windows-capture-native-20261218.json。",
+        "Windows Desktop Check 50106087169 的 Notepad 原生输入通过，Chrome 首次启动未到达测试页；已为真实 Chrome 测试启用独立配置目录，并添加审批控件变化拒绝与 Windows 后台虚拟焦点拒绝的验收。",
+        "2026-12-18：本机 pwsh 使用 scripts/test_windows_speech_offline.ps1 通过 zh-CN MS-2052-80-DESK 的合成 WAV 离线听写，输出‘请打开项目文件并检查测试结果’；没有打开麦克风。Windows PowerShell 的现有执行策略拒绝运行脚本，未更改策略。#918 的真实设备及 WebView2 授权仍未验收。",
+        "本机原生 SAPI smoke 通过已安装 Microsoft zh-CN 引擎的选择和回读，没有设置音频输入。Windows 默认语言与简体中文不同时也会选择本机中文引擎。",
+        "Windows Desktop Check 50109842520 的真实 Notepad、Chrome 操作和导航通过，随后因 Chrome 配置文件尚被占用而在清理阶段失败；已增加限时清理重试。",
+        "Windows Desktop Check 50111948299 的原生编译、控件、截图、语音与 WebView2 步骤通过；真实 Chrome 冷启动未稳定到达页面，48 张视觉截图通过。测试现先等待独立 Chrome 配置启动，再通过生产桥打开新窗口，并按测试进程关闭配置；等待新 CI。"
+      ]
+    },
+    "documentation": {
+      "status": "complete",
+      "summary": "补充 Windows/macOS 能力矩阵，详细记录 UIA 文字位置和 Safari/后台操作的 Windows 边界。 新增 Windows 原生截图 smoke 测试范围与限制说明；文档检查通过。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md",
+        "docs/architecture/windows-desktop.md; python -X utf8 scripts/check_docs.py exit 0 (616 Markdown files, 3394 local links)."
+      ]
+    },
+    "cleanup": {
+      "status": "complete",
+      "summary": "仅保留新增源码、测试、文档和任务记录；不删除未跟踪锁文件或其他工作树内容。",
+      "evidence": [
+        "初始未跟踪 .aide-update-agent.lock/ 已保留。"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "PR #1116 与 PR #1118 均已 squash 合并；PR #1118 的 Aide CI quick/Go/gate 全部通过。构建导出 Issue #1117 已验收关闭。原有七个功能 Issue 仍未满足各自的真实桌面/模型验收条件，因此本 task 保持 in_progress。 #1044 的插件端自动化补充验收通过，但终端市场目录仍限 platforms=linux，真实 Windows 独立窗口验收未运行，因此不关闭。 任务证据 PR #1124 已合并为 959dfad2；本地 main 已同步最新，最新完整 build.bat 重试通过且服务 healthy。",
+      "evidence": [
+        "基线构建在 Dockerfile 修改前已编译 14,333,440 字节 Windows launcher（SHA256 e2b008567a7af41c22e663d5e6aea60b85b5c76579a9bf78cb4947988df2ac08），但 OCI sending tarball 停滞并中断；Issue #1117 跟踪该问题，当前修复结果见后续证据。",
+        "PR #1116: https://github.com/skyelan1999/aide/pull/1116；合并 SHA 704cca67b677230f8fdbcc8ba23b441d9c914247。",
+        "Windows Desktop Check run 49152097032 与 Aide CI run 49152097160 全部通过。",
+        "Issue #1117 记录 Windows native-launcher 构建目标导出完整工具链的问题；Dockerfile 候选修复已由 build.bat 实际构建并提取启动器。",
+        "PR #1118: https://github.com/skyelan1999/aide/pull/1118；squash merge SHA 87e7d3f1ddd82f32c01d6a539a65ff3cdbfea74f。",
+        "Aide CI run 49157740626：quick、Go、gate 全部 success。",
+        "Issue #1117 已关闭（completed），评论交叉链接 PR #1118、启动器 SHA256、tarball 时间与 CI 结果。",
+        "Issue #1044 follow-up：https://github.com/skyelan1999/aide/issues/1044#issuecomment-7695671832；Terminal 1.8.14 Docker browser suite 10/10 PASS；官方 catalog 与 Release 均注明 Linux 平台/Windows physical test NOT_RUN。",
+        "任务记录 PR #1124：https://github.com/skyelan1999/aide/pull/1124，squash merge SHA 959dfad2f98745c69656e957e15859a6329e6ba3；CI runs 49267809094 与 49267858498 的 quick/go/gate 均 success。",
+        "最新 main build.bat 重试 exit 0，launcher SHA256 4C56AAD8440980027C12867B4C839DA96ABC93FC513C72BB1F473A90DE7F3F20，source image sha256:a4c98a3b17273211ed3da92ab0346f63b81592eb83029b751b0c29f0e153029f，容器 healthy，/healthz service=aide/status=ok。",
+        "2026-12-14 当前 main 定向回归：Windows policy 3/3、UIA 合成 smoke、SAPI no-audio smoke、desktop-capture 合同、plugin-workbench 合同 36/36 全部 exit 0；耗时和边界见 verification evidence。"
+      ]
+    }
+  },
+  "release_authorization": "用户明确要求将修复 push 并合并。",
+  "rollback": "如合并后发现回归，revert 本任务 PR 的合并提交；保留既有 .aide-update-agent.lock/ 和其他工作树。",
+  "handoff": "2026-12-18：#1044 已在 Windows WebView2 + 隔离 Docker OpenSSH/X11 流程验收并关闭。#922 的原生 PNG 已经 WebView2 送达隔离 Aide 草稿且通过边界检查。#932/#924/#925 等待本 PR 的托管 Windows CI 完成；#918 的本地中文合成 WAV 通过，真实麦克风和 WebView2 授权仍需设备验收。保留原有未跟踪文件及现有服务；历史记录见各阶段 evidence。"
+}

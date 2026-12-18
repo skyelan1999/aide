@@ -1,0 +1,66 @@
+{
+  "id": "aide-init-recovery-20261212",
+  "baseline": "165dea07a198e417d2c0a50dcf3c2008b463dd79",
+  "initial_status": "同一工作区存在多项任务，记录仅覆盖本任务相关文件。",
+  "acceptance": [
+    "短暂服务重启/断连导致启动只读 API 请求失败时，前端在有界重试后自动完成初始化；持久故障才显示可复用的重试入口。",
+    "启动恢复保留现有身份、工作区配置与会话数据，不清理/重置本地存储。",
+    "实际页面重新加载后恢复原工作区、会话列表和模型配置。",
+    "每次新任务启动时先持久化一份有序计划，至少呈现当前步骤和后续步骤；模型更新计划后同步到任务与规划面板。",
+    "普通任务的运行步骤出现在任务与规划面板，不需要用户先手动创建目标；计划状态明确属于进度判断，不冒充验证证据。"
+  ],
+  "request": "记录启动时短暂断连后的工作区恢复和任务计划展示。",
+  "scope": [
+    "internal/server/web/app.ts",
+    "internal/server/web/startup-progress.ts",
+    "internal/server/web/index.html",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/app.js",
+    "internal/server/web/startup-progress.js",
+    "internal/server/web/locales/en.js",
+    "docs/tasks/aide-init-recovery-20261212.json"
+  ],
+  "rollback": "本次整理只更新记录，不更改工作区数据或界面。",
+  "handoff": "保留真实任务逐步验收的未完成状态。",
+  "release_authorization": "合并到主分支。",
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "记录启动时短暂断连后的工作区恢复和任务计划展示。",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "将初始化恢复与任务进度展示分开核对。保留工作区、身份和会话数据。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "此前的启动与计划界面改动已进入主分支。本次仅整理任务记录。",
+      "evidence": [
+        "internal/server/web/app.ts",
+        "internal/server/web/startup-progress.ts"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "历史记录显示桌面端已恢复工作区、会话和模型配置。未在本次合并中重新运行真实模型任务逐步核对计划。",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录此前验证范围和未验收项。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "去除本机路径、工作区信息和与本任务无关的文件清单。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "本次仅合并 Aide 源码和文档，未发布 Aide 主程序版本。",
+      "evidence": []
+    }
+  }
+}

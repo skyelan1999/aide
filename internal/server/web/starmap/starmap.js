@@ -382,6 +382,11 @@ function progressiveSummary(g) {
     const sources = (g.sources || []).filter((s) => s.state !== 'unavailable' && s.coverage?.progressive && (s.coverage.pending > 0 && !s.coverage.discoveryBlocked || s.coverage.materialPending > 0));
     return sources.length ? uiTextStarmap('分批扫描中 · 已载入 ') + g.nodes.length + uiTextStarmap(' 个节点 · 待扫 ') + sources.reduce((sum, s) => sum + (s.coverage.pending || 0), 0) + uiTextStarmap(' 个目录任务 · 待复核 ') + sources.reduce((sum, s) => sum + (s.coverage.materialPending || 0), 0) + uiTextStarmap(' 个条目') : '';
 }
+function updateSummary(update) {
+    if (update?.provisional)
+        return uiTextStarmap('首次索引尚未完成 · 当前显示已发现内容，将继续扫描');
+    return progressiveSummary(graph) || (update?.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : '');
+}
 function progressiveDelay(g, duration = 0) {
     const scanning = (g.sources || []).some((s) => s.state !== 'unavailable' && s.coverage?.progressive && (s.coverage.pending > 0 && !s.coverage.discoveryBlocked || s.coverage.materialPending > 0));
     return scanning ? Math.max(350, Math.min(1500, Math.round(duration * .5))) : 2000;
@@ -446,7 +451,8 @@ async function pollLive() {
         liveCursor = update.revision;
         knowledgeTimeline.sync({ workspace: graph.workspace, code: codeView, revision: liveCursor });
         liveFailures = 0;
-        scheduleGraphCache();
+        if (!update.provisional)
+            scheduleGraphCache();
     }
     catch (e) {
         if (epoch === liveEpoch && !locked && !pageLeaving) {
@@ -3128,9 +3134,9 @@ function applyLiveUpdate(update, initial = false) {
         layout();
         syncGraphChrome();
         search();
-        const progress = progressiveSummary(graph);
-        if (progress)
-            say(() => progressiveSummary(graph));
+        const summary = updateSummary(update);
+        if (summary)
+            say(() => updateSummary(update));
         return;
     }
     const incoming = new Map(update.nodes.map((n) => [n.id, n])), removed = new Set(update.removedNodes || []), oldNodes = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -3179,7 +3185,7 @@ function applyLiveUpdate(update, initial = false) {
     graph.code = update.code;
     syncGraphChrome();
     if (!changed.length && !removed.size && !edgesChanged) {
-        say(() => progressiveSummary(graph) || (update.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : uiTextStarmap('已同步')));
+        say(() => updateSummary(update) || uiTextStarmap('已同步'));
         if (!cosmicScene?.members.length)
             redraw();
         return;
@@ -3257,7 +3263,7 @@ function applyLiveUpdate(update, initial = false) {
         renderCodeInsight(selected);
     }
     liveAnimationUntil = motion ? now + (added.length ? Math.min(added.length - 1, 20) * 32 + 680 : 380) : 0;
-    say(() => progressiveSummary(graph) || (update.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : uiTextStarmap('已同步')) + (added.length ? ' · ' + added.length + uiTextStarmap(' 颗新星') : '') + (removed.size ? ' · ' + removed.size + uiTextStarmap(' 个节点移出') : '') + (changed.length > added.length ? ' · ' + (changed.length - added.length) + uiTextStarmap(' 个节点更新') : ''));
+    say(() => (updateSummary(update) || uiTextStarmap('已同步')) + (added.length ? ' · ' + added.length + uiTextStarmap(' 颗新星') : '') + (removed.size ? ' · ' + removed.size + uiTextStarmap(' 个节点移出') : '') + (changed.length > added.length ? ' · ' + (changed.length - added.length) + uiTextStarmap(' 个节点更新') : ''));
     redraw();
 }
 async function load() {
@@ -3348,9 +3354,11 @@ async function load() {
         liveCursor = update.revision;
         knowledgeTimeline.sync({ workspace: graph.workspace, code: codeView, revision: liveCursor });
         liveFailures = 0;
-        scheduleGraphCache();
-        if (update.stale)
-            say(() => uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
+        if (!update.provisional)
+            scheduleGraphCache();
+        const summary = updateSummary(update);
+        if (summary)
+            say(() => updateSummary(update));
     }
     catch (e) {
         if (!locked && e.name !== 'AbortError') {

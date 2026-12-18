@@ -12,7 +12,7 @@ func (a *App) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/remote-access", a.remoteAccessControl)
 	mux.HandleFunc("PUT /api/remote-access", a.remoteAccessControl)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		a.confirmImageIntegrityUpgrade()
+		a.queueImageIntegrityUpgrade()
 		a.voip.mu.Lock()
 		voipReady := a.voip.host != nil
 		a.voip.mu.Unlock()

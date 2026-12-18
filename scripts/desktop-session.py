@@ -37,6 +37,18 @@ def published_port(value):
     return ports[0]
 
 
+def compose_project(root):
+    project = os.environ.get('COMPOSE_PROJECT_NAME', '').strip()
+    receipt = Path(root) / '.aide-data/compose-project'
+    if receipt.is_symlink():
+        raise ValueError('Compose identity must not be a symbolic link')
+    if not project and receipt.is_file():
+        project = receipt.read_text().strip()
+    if project and not re.fullmatch(r'[a-z0-9][a-z0-9_-]*', project):
+        raise ValueError('Invalid Compose identity')
+    return project
+
+
 def host_health(origin, certificate):
     # Match the canonical macOS launcher. Apple's older system Python/LibreSSL
     # can reject the same explicit local leaf anchor that system curl validates.
@@ -70,8 +82,11 @@ def session(root, start=False, command=run, health=host_health):
         log.chmod(0o600)
         if result.returncode:
             raise RuntimeError('Local service startup failed; check Docker and retry')
+    project = compose_project(root)
     docker = shutil.which('docker') or str(Path.home() / '.docker/bin/docker')
     def d(*args):
+        if args and args[0] == 'compose' and project:
+            args = ('compose', '--project-name', project, *args[1:])
         return command(root, [docker, *args])
     cid = d('compose', 'ps', '--status', 'running', '-q', 'aide')
     if not re.fullmatch(r'[a-f0-9]{12,64}', cid):

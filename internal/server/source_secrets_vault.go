@@ -29,9 +29,10 @@ func sourceVaultID(sourceID string) string { return "source:" + sourceID }
 // sourceCredPayload 单来源凭据的明文载荷（密封进 vault 前的 JSON 结构）。
 // 与 sourcesSecrets.Secrets[id] 同构，便于迁移时直接序列化。
 type sourceCredPayload struct {
-	RelayKey string `json:"relayKey,omitempty"`
-	Password string `json:"password,omitempty"`
-	Key      string `json:"key,omitempty"`
+	PP365    *pp365Grant `json:"pp365,omitempty"`
+	RelayKey string      `json:"relayKey,omitempty"`
+	Password string      `json:"password,omitempty"`
+	Key      string      `json:"key,omitempty"`
 }
 
 // sourceCredentialLocked 解析某来源的 password+key。优先取加密 vault（已解锁且有条目）；
@@ -61,7 +62,7 @@ func (a *App) sourceCredentialEntryLocked(id string) sourceCredPayload {
 // sourceHasSecretLocked 报告某来源是否持有任一凭据（password 或 key）。调用方持有 a.mu。
 func (a *App) sourceHasSecretLocked(id string) bool {
 	p := a.sourceCredentialEntryLocked(id)
-	return p.Password != "" || p.Key != "" || p.RelayKey != ""
+	return p.PP365 != nil || p.Password != "" || p.Key != "" || p.RelayKey != ""
 }
 
 // storeSourceCredentialLocked 把用户新录入/清空的来源凭据收敛进 vault 与回退明文。
@@ -161,6 +162,12 @@ func (a *App) migrateLegacySourceSecretsLocked() {
 // sweepSourceCredentialsLocked 删除已不在注册表中的来源凭据（密文+明文）。
 // 调用方持有 a.mu，且 a.sourceRegistry 已更新为最新存活集合。
 func (a *App) sweepSourceCredentialsLocked(alive map[string]bool) {
+	for id, client := range a.pp365Clients {
+		if !alive[id] {
+			client.http.CloseIdleConnections()
+			delete(a.pp365Clients, id)
+		}
+	}
 	for id := range a.sourceSecrets.Secrets {
 		if !alive[id] {
 			delete(a.sourceSecrets.Secrets, id)

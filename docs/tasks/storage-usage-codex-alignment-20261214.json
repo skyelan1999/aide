@@ -1,0 +1,87 @@
+{
+  "id": "storage-usage-codex-alignment-20261214",
+  "request": "Aide 设置页设备存储按用户补发的完整 Codex 设备存储截图对齐：单一占用总量、分类分段条、聊天明细、应用数据目录占用。后续按用户要求移除“此设备”及工作树/归档聊天/旧聊天管理入口区块。",
+  "baseline": "de803efa2ff810ff0769c93527b70c06ec1d9780",
+  "initial_status": "M docs/architecture/data-layout.md\n M docs/architecture/plugin-market.md\n M internal/server/environment_guide.go\n M internal/server/knowledge_map.go\n M internal/server/routes_agent.go\n M internal/server/skill_library.go\n M internal/server/sources.go\n M internal/server/sources_api.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/plugin-market.css\n M internal/server/web/plugin-market.js\n M internal/server/web/plugin-market.ts\n M internal/server/web/plugin-workbench-launcher.css\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n M internal/server/web/style.css\n M internal/server/workspace_config.go\n?? docs/tasks/aide-init-recovery-20261212.json\n?? docs/tasks/native-aide-main-rebuild-20261213.json\n?? docs/tasks/skill-library-plugin-views-20261213.json\n?? docs/tasks/skill-toggle-system-skills-20261214.json\n?? docs/tasks/ttft-tpot-five-minute-20261214.json\n?? internal/server/system_skills.go\n?? internal/server/system_skills/",
+  "acceptance": [
+    "设置项标题与说明采用“设备存储 / 查看此电脑的存储空间占用情况和 Aide 本地数据明细”；存储页不显示“此设备”区块及工作树、归档聊天、旧聊天管理入口。",
+    "设备总量只统计 Aide 数据目录与 Aide 登记的本机托管工作树，不纳入当前工作区任意源码或 SSH 远端。",
+    "分类条按聊天存储、托管工作树、可视化内容、其他 Aide 数据展示；聊天明细展开后列出活动、归档和子智能体目录。",
+    "应用数据文件夹显示本机路径；“浏览”在 Aide 内展示只读的目录名称、逻辑大小和文件数。",
+    "保留总量、扫描进度、旧快照、错误提示、聊天明细、应用数据目录只读浏览和窄屏样式；不在存储页提供工作树或聊天管理入口。",
+    "扫描只读文件元数据、不跟随符号链接、不读文件正文、不自动删除数据；中英文文案与用户指南符合实际行为。"
+  ],
+  "scope": [
+    "internal/server/storage_usage.go 与 internal/server/managed_worktrees.go：设备范围、托管工作树计量、旧快照兼容。",
+    "internal/server/web/usage-analytics.ts 与生成资源 usage-analytics.js：设备存储布局、分类、聊天明细、目录占用弹窗。",
+    "internal/server/web/usage-analytics.css：单总量分段条、明暗主题和窄屏样式。",
+    "internal/server/web/app.ts 与 settings-schema.json：设备存储设置标题与说明。",
+    "internal/server/web/locales/en.ts 与生成资源 locales/en.js、docs/user-guide.md、docs/en/user-guide.md 和任务记录。",
+    "compose.yaml：将宿主机持久数据目录传给服务，用于显示可识别的本机绝对路径。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户提供的 Codex 设备存储参考截图，重做 Aide 设置页的存储占用概览与数据分类展示。",
+      "evidence": [
+        "用户原话：「检查完了帮我吧aide的存储使用分析按照codex的设备存储的界面和逻辑来做」。",
+        "用户确认截图为对齐目标；附件尺寸 465x321，详细分类沿用 Aide 已有扫描字段，不从模糊文字推断。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按用户补发的完整参考截图改为设备存储结构。总量由本机 Aide 数据目录与已登记托管工作树组成；工作区任意源码不计入。",
+      "evidence": [
+        "参考图的核心内容为单一总量、黄/绿/蓝/灰分类条、聊天明细与应用数据文件夹浏览行。",
+        "后续收到用户要求，删除“此设备”标题说明和工作树、归档聊天、旧聊天三个管理行；保留设备存储分析内容。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "设备存储页、设备范围统计和只读目录明细已实现；后续移除了此设备管理区块，Compose 仍传递宿主机数据目录用于显示本机路径。",
+      "evidence": [
+        "storage_usage.go 新快照版本记录聊天存储、托管工作树及可视化目录占用，并兼容读取旧快照；扫描不再遍历当前工作区。",
+        "usage-analytics.ts/css 与生成 JS 展示四类彩色分段、聊天明细、扫描状态及应用数据目录只读明细。",
+        "usage-analytics.ts 移除管理区块及其事件处理，只渲染存储概览、聊天明细和应用数据目录行。",
+        "compose.yaml 配置 AIDE_DATA_DISPLAY_PATH；storage_usage.go 仅将它用于显示路径，扫描仍在容器挂载的 AIDE_DATA 目录执行。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本轮原生 Aide 重新构建并启动成功，实际打开设备存储页面核验：页面不再显示“此设备”标题说明、工作树管理、归档聊天管理和清理旧聊天行；Aide 总量、四类分类条、聊天明细折叠区和应用数据文件夹浏览均保留。TypeScript 编译、Go vet、任务 JSON 解析与差异格式检查通过，未运行测试套件。",
+      "evidence": [
+        "AIDE_RUN_TESTS=0 ./build.command 完成源码镜像构建、原生安装激活与资源回收；aide-aide-1 状态为 running/healthy。",
+        "构建输出显示 build:ts 完成、129 个运行时 JavaScript 文件与 TypeScript 源配对核对完成、独立生成文件收尾完成；Docker 构建中的 go vet 通过。未运行 go test。",
+        "docker compose config 展开的 AIDE_DATA_DISPLAY_PATH 为安装目录下 .aide-data/storage/data 的宿主机绝对路径；运行容器实际使用相同路径挂载到 /data。",
+        "原生 Aide 实际页面显示宿主机绝对数据目录，Aide 占用 10.2 GB，聊天 8.11 GB、工作树 0 B、可视化 0 B、其他 2.09 GB。",
+        "聊天明细展开后显示活动聊天、已归档聊天、子智能体聊天、根目录文件；“浏览”弹窗列出应用数据目录的一级目录、逻辑大小与文件数，并明确不读取文件内容、不执行文件操作。",
+        "页面最近扫描时间为 2026/12/14 16:09:18；核对时扫描标记仍显示“正在更新”，页面保留已有快照供查看。",
+        "本轮 AIDE_RUN_TESTS=0 ./build.command 成功生成源码镜像并激活 /Users/skyelan/Applications/Aide.app；Aide 服务返回 ready，容器状态 running/healthy，https://localhost:9999/ 返回 HTTP 200。",
+        "原生 Aide 设置 → 数据分析 → 设备存储实际页面显示：说明为“查看此电脑的存储空间占用情况和 Aide 本地数据明细”；10.2 GB 总量、聊天/工作树/可视化/其他分类、聊天明细和应用数据文件夹浏览行存在；管理入口区块不存在。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "中英文用户指南同步说明设备统计范围与只读浏览行为，并移除已经删除的管理入口描述。",
+      "evidence": [
+        "docs/user-guide.md 与 docs/en/user-guide.md 已更新。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "最终差异检查与任务 JSON 格式检查通过；保留其他未提交工作，未提交、合并或推送。",
+      "evidence": [
+        "本轮 git diff --check 通过；任务记录可由 python3 -m json.tool 解析。",
+        "保留此前已有的插件、系统 Skill、TTFT/TPOT 等工作区改动及其他任务记录。"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "未提交、合并或推送；当前请求要求实现和检查存储分析界面。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": "按照用户补发的完整 Codex 设备存储截图完成 UI 与统计逻辑对齐；后续按用户要求移除“此设备”标题说明以及工作树管理、归档聊天、清理旧聊天三个入口行，保留存储总量、分类分段、聊天明细和应用数据文件夹只读浏览。原生 Aide 本轮重新构建并成功启动，实际设置页已确认上述布局，容器 healthy。扫描标记仍显示“正在更新”，页面展示最近已完成快照（总计 10.2 GB）。未运行测试套件，也未提交、合并或推送。"
+}

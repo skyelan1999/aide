@@ -7,7 +7,7 @@ static void check(bool value,const char* message){if(!value)throw std::runtime_e
 static int dockerFixture(int argc,wchar_t** argv){
  Args args;for(int i=1;i<argc;i++)args.push_back(argv[i]);auto mode=env(L"AIDE_FIXTURE_STOP_CASE");
  if(args.empty())return 90;
- if(args[0]==L"info"){if(mode==L"engine-off")return 1;std::cout<<json({{"OSType","linux"},{"Architecture","amd64"},{"MemTotal",uint64_t(8)*1024*1024*1024},{"NCPU",4}}).dump();return 0;}
+ if(args[0]==L"info"){if(mode==L"engine-off")return 1;std::cout<<json({{"OSType","linux"},{"Architecture","amd64"},{"MemTotal",uint64_t(8)*1024*1024*1024},{"NCPU",uint64_t(4)}}).dump();return 0;}
  if(args[0]==L"compose"){
   if(args.size()>1&&args[1]==L"version"){std::cout<<"Docker Compose fixture";return 0;}
   if(args.size()>1&&args[1]==L"config"){std::cout<<R"({"name":"aide-fixture","services":{"aide":{"volumes":[]}}})";return 0;}
@@ -38,6 +38,9 @@ struct Child {
 };
 static void faultTests(const fs::path& root){
  stateRoot=root;fs::create_directories(root);auto target=root/L"state.json";write(target,"old");
+ {Child exited(1);check(WaitForSingleObject(exited.process.h,5000)==WAIT_OBJECT_0,"worker exit fixture");check(stopNativeWorker(exited.process.h),"exited worker refused");}
+ {Child live(10000);check(stopNativeWorker(live.process.h),"worker did not stop");check(WaitForSingleObject(live.process.h,0)==WAIT_OBJECT_0,"worker still alive");terminateAndConfirm(live.job.h,{live.process.h},0);}
+ check(!stopNativeWorker(INVALID_HANDLE_VALUE),"invalid worker handle accepted");
  {Handle held(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));check(held.valid(),"hold target");std::thread release([&]{Sleep(150);CloseHandle(held.h);held.h=INVALID_HANDLE_VALUE;});try{write(target,"new");}catch(...){release.join();throw;}release.join();check(read(target)=="new","transient lock was not retried");}
  {Handle held(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));bool refused=false;auto began=GetTickCount64();try{write(target,"PRIVATE_SENTINEL");}catch(const std::exception& e){std::string message=e.what();refused=message.find("Windows error ")!=message.npos&&message.find("PRIVATE_SENTINEL")==message.npos;}check(refused&&GetTickCount64()-began<4000,"permanent lock must fail bounded with Windows error");check(read(target)=="new","failed commit damaged old state");}
  for(auto& item:fs::directory_iterator(root))check(item.path().filename().wstring().find(L".native-")==std::wstring::npos,"atomic temporary file leaked");

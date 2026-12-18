@@ -12,7 +12,19 @@ const label=source.slice(sourceIndex(source,'if(!backdropMode&&!cosmicScene.memb
 for(const width of [320,390,1324]){const calls=[];const ctx={fillText:(...args)=>calls.push(args)};const v=createUiContext(vm, {backdropMode:false,cosmicScene:{members:[]},ctx,skyText:()=>'',cosmicEmptyMessage:()=> '来源暂不可用，请在星际日志查看原因',width,cx:width*.57,cy:300});vm.runInContext(label,v);assert.equal(ctx.textAlign,'center');assert.equal(calls.length,1);const [,x,,max]=calls[0];assert.ok(x-max/2>=16-1e-9&&x+max/2<=width-16+1e-9);}
 vm.runInContext(label,createUiContext(vm,{backdropMode:true,cosmicScene:{members:[]},ctx:{fillText(){throw Error('decorative backdrop emitted guidance');}}}));
 const branch=source.slice(sourceIndex(source,'if(!changed.length&&!removed.size&&!edgesChanged){'),sourceIndex(source,'const now=performance.now(),motion=motionEnabled()'));assert.ok(branch);
-for(const members of [[],['one']]){let redraws=0;const messages=[];const v=createUiContext(vm, {changed:[],removed:new Set(),edgesChanged:false,update:{stale:false},graph:{nodes:[],sources:[]},progressiveSummary:()=>'',say:text=>messages.push(typeof text==='function'?text():text),cosmicScene:{members},redraw:()=>redraws++});vm.runInContext('(function(){'+branch+'})()',v);assert.equal(redraws,members.length?0:1);assert.equal(messages.at(-1),'已同步','metadata-only completion settles old scanning status');}
+const summary=source.slice(sourceIndex(source,'function updateSummary('),sourceIndex(source,'function progressiveDelay('));
+for(const members of [[],['one']]){
+ let redraws=0;const messages=[];
+ const v=createUiContext(vm, {changed:[],removed:new Set(),edgesChanged:false,graph:{nodes:[],sources:[]},progressiveSummary:()=>'',say:text=>messages.push(typeof text==='function'?text():text),cosmicScene:{members},redraw:()=>redraws++});
+ vm.runInContext(summary+'\nfunction applyMetadata(update){'+branch+'}',v);
+ v.applyMetadata({provisional:true,stale:true});
+ assert.match(messages.at(-1),/首次索引尚未完成/,'provisional view takes precedence over a stale snapshot');
+ v.applyMetadata({stale:true});
+ assert.match(messages.at(-1),/上次完整星图/);
+ v.applyMetadata({stale:false});
+ assert.equal(redraws,members.length?0:3);
+ assert.equal(messages.at(-1),'已同步','metadata-only completion settles old scanning status');
+}
 console.log('PASS source empty/failure/scanning states, bounded labels and empty-scene metadata repaint');
 
 const catalog=createUiContext(vm, {window:{}});vm.runInContext(fs.readFileSync('internal/server/web/locales/en.js','utf8'),catalog);

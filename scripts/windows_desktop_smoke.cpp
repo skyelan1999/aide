@@ -9,6 +9,35 @@ static DWORD began=0,phaseStarted=0;
 static int phase=0;
 static bool waiting=false,finished=false;
 static json results=json::object();
+// Optional integration host for a disposable Aide server. The test controller
+// places synthetic capture messages in its private directory; the real WebView2
+// message handler and Aide draft code receive them.
+static Desktop* draftApp=nullptr;
+static fs::path draftControl;
+static unsigned draftMessage=1;
+static VOID CALLBACK draftTick(HWND,UINT,UINT_PTR,DWORD){
+ if(!draftApp||!draftApp->window)return;
+ try{
+  if(fs::exists(draftControl/L"stop")){PostMessageW(draftApp->window,WM_CLOSE,0,1);return;}
+  auto tab=draftApp->active();if(draftMessage>3||!tab||!tab->web)return;
+  auto n=std::to_wstring(draftMessage);auto file=draftControl/(L"message-"+n+L".json");
+  if(!fs::exists(file))return;
+  auto message=read(file,24*1024*1024);auto parsed=parseJson(message);
+  if(!parsed.is_object()||!parsed.contains("aideAppCapture"))return;
+  if(SUCCEEDED(tab->web->PostWebMessageAsJson(wide(message).c_str()))){
+   write(draftControl/(L"posted-"+n),"posted");++draftMessage;
+  }
+ }catch(...){}
+}
+static int draftHost(int argc,wchar_t** argv){
+ wchar_t enabled[8]{};
+ if(argc!=7||!GetEnvironmentVariableW(L"AIDE_CAPTURE_DRAFT_TEST",enabled,8)||std::wstring(enabled)!=L"1")return 2;
+ std::wstring origin=argv[2];
+ if(!std::regex_match(origin,std::wregex(L"https://localhost:[0-9]{1,5}")))return 2;
+ fs::path profile=argv[4];privateDirectory(profile);draftControl=argv[6];privateDirectory(draftControl);
+ Desktop app(origin,origin+L"/",profile,L"capture_draft_"+std::to_wstring(GetCurrentProcessId()),read(argv[3],65536),{});
+ draftApp=&app;SetTimer(nullptr,0,50,draftTick);return app.run(argv[5]);
+}
 static void finish(bool ok,const std::string& error={}){
  if(finished)return;finished=true;results["ok"]=ok;results["error"]=error;results["hardwareHello"]= "NOT_RUN: availability probe only, no enrollment or signing";write(reportPath,results.dump(2));if(testApp&&testApp->window)PostMessageW(testApp->window,WM_CLOSE,0,1);
 }
@@ -187,6 +216,9 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  }catch(const std::exception& e){capture(L"compact-failure.bmp");finish(false,e.what());}
 }
 int wmain(int argc,wchar_t** argv){
+ if(argc>1&&std::wstring(argv[1])==L"--capture-draft-host"){
+  try{return draftHost(argc,argv);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+ }
  try{if(argc!=5)throw std::runtime_error("Expected readiness JSON, private profile, loader DLL, result JSON");
   auto ready=parseJson(read(argv[1],65536));auto origin=wide(ready.at("origin").get<std::string>());if(!std::regex_match(origin,std::wregex(L"https://localhost:[0-9]{1,5}")))throw std::runtime_error("Fixture origin invalid");
   fs::path profile=argv[2];privateDirectory(profile);reportPath=argv[4];viewerReceipt=fs::path(argv[1]).parent_path()/L"viewer-loaded";Desktop app(origin,origin+L"/",profile,L"fixture_"+wide(sha256(argv[1])),read(wide(ready.at("certificate").get<std::string>()),65536),std::string{});testApp=&app;began=GetTickCount();SetTimer(nullptr,0,200,tick);int code=app.run(argv[3]);if(!finished)finish(false,"Desktop closed before checks completed");std::cout<<results.dump(2)<<'\n';return results.value("ok",false)?code:1;

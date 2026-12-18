@@ -1,0 +1,91 @@
+{
+  "id": "ttft-tpot-five-minute-20261214",
+  "request": "TTFT和TPOT颗粒度太粗了，还得细化到每5分钟。",
+  "baseline": "909fe3ac39cc0a7d7251ac81f96ad5a97b7ea7a9",
+  "initial_status": "Aide 工作区已有其他任务的未提交改动；本项仅增改时延图表、样式、英文目录、数据布局文档与任务记录，其他改动原样保留。",
+  "acceptance": [
+    "TTFT 与 TPOT 对每个模型/提供商的样本都按本地时间固定切成 5 分钟桶，并显示每桶中位数。",
+    "每个图表明确标注“5 分钟中位数”；日期范围与模型筛选继续生效。",
+    "时间桶使用绝对时间键，在夏令时重复的本地时刻也保持为不同桶。",
+    "只调整统计展示聚合，不改逐调用记录、统计 API 或已有用户数据。",
+    "支持“近 1 天”快捷范围，并按当前时刻回溯滚动 24 小时；自定义日期仍按整日边界统计。"
+  ],
+  "scope": [
+    "internal/server/web/app.ts 与生成资源 app.js：TTFT/TPOT 使用 5 分钟时间桶。",
+    "internal/server/web/style.css、locales/en.ts 与生成资源 locales/en.js：粒度标识样式及英文翻译。",
+    "docs/architecture/data-layout.md：记录统计曲线的 5 分钟聚合口径。",
+    "internal/server/web/app.ts 与生成资源 app.js：近 1 天滚动 24 小时范围快捷选项。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求 TTFT 与 TPOT 统计图进一步细化至每 5 分钟。",
+      "evidence": [
+        "用户原话：TTFT和TPOT颗粒度太粗了，还得细化到每5分钟。",
+        "后续补充：时间范围需要支持近一天。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "固定以 5 分钟聚合中位数；用 epoch 桶键避免夏令时回拨时同一可见本地标签合并；轴标签在短区间显示日期与时分。 近 1 天采用滚动 24 小时，起止日期输入展示所跨日历日期；用户改日期后转为自定义整日区间。",
+      "evidence": [
+        "internal/server/web/app.ts renderLatencyStats：bucketMs=300000，桶 key 为 bucketStart epoch，显示 label 为本地日期时分。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "TTFT 与 TPOT 共用渲染器已使用固定 5 分钟桶；图表标题旁增加“5 分钟中位数”标记，并同步英文资源和数据布局说明。 另增加“近 1 天”快捷范围，按现在到前 24 小时筛选。",
+      "evidence": [
+        "internal/server/web/app.ts/app.js、style.css、locales/en.ts/locales/en.js、docs/architecture/data-layout.md",
+        "renderLatencyStats 在 period=1 时用 now-86,400,000ms 到 now 过滤样本，并将两个日期输入更新为起点和当前日期。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "前端 TypeScript 与本机原生源码构建通过，Go vet/编译通过；原生 Aide 实际选中“近 1 天”，时间轴显示昨天至今天同一时刻，确认滚动 24 小时范围生效。未运行测试套件。",
+      "evidence": [
+        "npm run build:web 通过。",
+        "AIDE_RUN_TESTS=0 AIDE_OPEN_BROWSER=0 ./build.command 完成；TS 源覆盖检查 129 个运行 JS 文件，Go vet 与 Go build 通过。",
+        "docker inspect 确认 aide-aide-1 状态 running/healthy，镜像 aide:source-0653b625c3392f1386bd。",
+        "原生 Aide 设置→数据分析→TTFT 页面显示“5 分钟中位数”，TPOT 独立页可正常打开；页面仍按选定日期范围和模型筛选展示。",
+        "git diff --check、docs-index.py --check、node --check internal/server/web/app.js 与 locales/en.js 通过。",
+        "按工作区约束未运行测试套件。",
+        "AIDE_RUN_TESTS=0 AIDE_OPEN_BROWSER=0 ./build.command 本轮退出码 0；aide-aide-1 running/healthy，使用镜像 aide:source-0653b625c3392f1386bd。",
+        "Aide 设置→数据分析→TTFT：范围下拉可见“近 1 天”，选中后值为近 1 天，日期轴显示 12/13 11:15、12/13 23:15、12/14 11:15（本地时区），表示滚动 24 小时。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "数据布局文档已说明曲线按本地 5 分钟时间桶聚合。",
+      "evidence": [
+        "docs/architecture/data-layout.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "没有改动后端记录、API 或用户统计文件；保留工作区已有更改。",
+      "evidence": [
+        "git diff --check 通过；未清理或覆盖其他未提交改动。"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "本轮未提交或推送。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本项前端桶聚合、粒度标签、数据布局说明及本任务记录；不改统计数据。",
+  "handoff": "原生 Aide 已构建并在 TTFT 页验证近 1 天滚动范围。TTFT/TPOT 五分钟分桶与近一天范围已由 PR #1121 合并至 main（259612e33a5eae883f12cdb529d6855c0e03c10a）。",
+  "follow_up_requests": [
+    "时间范围可以支持到近一天。"
+  ],
+  "release": {
+    "status": "merged",
+    "summary": "用户明确授权合并推送；TTFT/TPOT 五分钟分桶已由 PR #1121 合并至 main。",
+    "evidence": [
+      "用户明确要求：合并推送。",
+      "PR #1121 已合并至 main，merge commit 259612e33a5eae883f12cdb529d6855c0e03c10a。"
+    ]
+  }
+}

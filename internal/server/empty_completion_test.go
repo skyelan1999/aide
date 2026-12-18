@@ -215,8 +215,8 @@ func TestStreamFailureCheckpointResume(t *testing.T) {
 		name, chunk, code, reason string
 		attempts                  int32
 	}{
-		{"BridgeTimeout", `{"error":{"message":"Codex request timed out","type":"bridge_error"}}`, "TIMEOUT", "Codex request timed out", 2},
-		{"EarlyEOF", `{"choices":[]}`, "CONNECTION_FAILED", "EOF", 2},
+		{"BridgeTimeout", `{"error":{"message":"Codex request timed out","type":"bridge_error"}}`, "TIMEOUT", "Codex request timed out", 3},
+		{"EarlyEOF", `{"choices":[]}`, "CONNECTION_FAILED", "EOF", 3},
 		{"Empty", emptyChunk, "EMPTY_RESPONSE", "3 次", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

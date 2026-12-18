@@ -48,7 +48,7 @@ aide 把数据分为三类边界：**程序（镜像只读）/ 项目（绑定�
 
 `stats/token-stats.json` 按调用保存用量和不可变费用快照，包括模型、提供商、币种、输入缓存命中/未命中数量、费率档位和费用。DeepSeek 官方模型按该次调用对应的费率及时段保存；OpenAI 插件可按 USD 标准费率保存。缺少缓存拆分时会标记为估算。历史记录没有币种字段时按 CNY 读取。API 的 `costByCurrency` 和相应明细按币种分别汇总；旧的 `cost` 字段只代表 CNY，避免混加美元与人民币。`stats/token-pricing.json` 保存可编辑的备用费率和币种，旧配置默认为 CNY。修改费率不会改写历史快照。
 
-逐调用记录可选保存流式响应的 `ttftMillis`、`tpotMillis` 和 `decodeTokensPerSecond`。TTFT 从请求开始到首个输出片段计时；TPOT 使用首末输出片段间隔除以其间输出 token 数（排除首 token）。只有流式调用有计时来源，旧记录和非流式调用不补造数据。统计界面按模型/提供商及用户选择的日期区间查看 TTFT、TPOT 中位数曲线；保留记录最多 5000 条，超出后较早的调用会被淘汰。若 completion token 数由本地估算，TPOT 样本会显式标记估算；TTFT 仍是时间测量值。
+逐调用记录可选保存流式响应的 `ttftMillis`、`tpotMillis` 和 `decodeTokensPerSecond`。TTFT 从请求开始到首个输出片段计时；TPOT 使用首末输出片段间隔除以其间输出 token 数（排除首 token）。只有流式调用有计时来源，旧记录和非流式调用不补造数据。统计界面按模型/提供商及用户选择的日期区间，将样本放入本地时间的 5 分钟桶并查看 TTFT、TPOT 中位数曲线；保留记录最多 5000 条，超出后较早的调用会被淘汰。若 completion token 数由本地估算，TPOT 样本会显式标记估算；TTFT 仍是时间测量值。
 │   ├─ cert.pem
 │   └─ key.pem
 ├─ .integrity/               完整性清单 / 基线 / 恢复日志
@@ -134,12 +134,14 @@ flowchart LR
 
 `integrity` 取值：`ok`（正常）/ `degraded`（可降级运行，如程序疑似换版、re-wrap 失败）/ `corrupted`（严重损坏需人工介入）。`GET /api/debug/overview` 顶层同样暴露 `integrity` 字段，无浏览器亦可诊断。
 
+健康探针读取上次发布的完整性摘要。首次镜像基线确认及每 5 分钟的数据树巡检在后台串行进行，磁盘扫描锁与摘要读取锁分离，因此健康探针不会等待长时间的数据完整性检查；检查完成后，后续响应显示新摘要。
+
 ## 六、部署注意事项
 
 - **项目记忆**：本地工作区的 aide 长期记忆保存在 `<project>/.cache/aide/memory.md`，不通过全局 `/data` 共享；SSH 工作区目前按 workspace identity 隔离并保存在本机 `.cache/projects/<id>/aide/`，不会随远端仓库同步；详见 `memory-access.md`。
 - **Docker 数据映射（2026-10-16）**：启动器将 `/data` 绑定到启动目录 `.aide-data/storage/data`，`/home/aide` 绑定到 `.aide-data/storage/home`，与所选项目分开。旧命名卷校验迁入后保留；删除 Docker 卷不删除这些宿主数据。见[启动目录持久化](launcher-storage.md)。
 - **首次启动迁移**：旧平铺卷在首次启动时自动迁移，全程备份可回滚；无需人工干预。
-- **权限**：分层目录 0700，敏感文件 0600。
+- **权限**：支持 POSIX 权限时，分层目录使用 0700，敏感文件使用 0600。Windows Docker 挂载可能忽略这些权限位，此时由启动目录的 Windows 私有 ACL 保护宿主数据；详见[启动目录持久化](launcher-storage.md)。
 - **TLS 路径**：运行期证书与私钥位于 `data/certs/cert.pem` 和 `data/certs/key.pem`；旧 `data/tls/` 中完整的证书对在首次启动时复制并做 SHA-256 校验，成功后删除旧文件，目标已就绪则不覆盖。
 
 ## 文档绑定与缓存分开（源码 0fef6411）

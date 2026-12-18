@@ -3992,7 +3992,8 @@ function assistantScrollAnchor(host, scroller) {
     return message ? { node: message, offset: message.getBoundingClientRect().top - top } : null;
 }
 function renderSession() {
-    window.AideSessionSummaryRail?.clear();
+    if (!state.session || state.session.kind === 'assistant')
+        window.AideSessionSummaryRail?.clear();
     window.AideBackground?.syncStarlink?.();
     const isAssistantSess = state.session?.kind === 'assistant';
     if (!state.session || isAssistantSess)
@@ -9013,8 +9014,8 @@ function renderExecutionPolicy() {
     file.hidden = true;
     let defaults = null, inputs = {}, busy = false;
     const fields = [
-        ['chatBudgetSec', '聊天执行预算', 30, 7200, '秒', '人工等待不计入'],
-        ['workflowBudgetSec', '工作流执行预算', 30, 7200, '秒', '人工等待不计入'],
+        ['chatBudgetSec', '聊天执行预算', 30, 28800, '秒', '人工等待不计入'],
+        ['workflowBudgetSec', '工作流执行预算', 30, 28800, '秒', '人工等待不计入'],
         ['toolMaxRounds', '工具调用最大轮次', 1, 10000, '轮', '一次模型处理及其后续工具调用计为 1 轮'],
         ['fileApplyFollowupBudgetSec', '落盘后自动续接时间', 0, 7200, '秒', '0 沿用原任务；或设 30–7200 秒，人工等待不计入'],
         ['fileApplyFollowupMaxRounds', '落盘后自动续接工具轮次', 0, 10000, '轮', '0 沿用原任务；或设 1–10000 轮'],
@@ -9760,6 +9761,10 @@ function renderControlsInto(host, controls, description) {
                 requestAnimationFrame(() => settingsPanel.refreshers.forEach((r) => r.apply()));
             } });
             host.append(details);
+            if (control.id === 'managed-worktrees' && settingsPanel.openManagedWorktrees) {
+                settingsPanel.openManagedWorktrees = false;
+                details.open = true;
+            }
             continue;
         }
         let node;
@@ -10631,14 +10636,15 @@ function renderLatencyStats(control) {
     const isTpot = field === 'tpotMillis';
     const title = isTpot ? 'TPOT' : 'TTFT';
     const unit = isTpot ? 'ms / token' : 'ms';
+    const bucketMs = 5 * 60 * 1000;
     const wrap = el('div', 'settings-control latency-stats');
     const section = el('section', `token-latency ${isTpot ? 'is-tpot' : 'is-ttft'}`);
     const heading = el('div', 'token-latency-heading');
-    heading.append(el('h3', '', title), el('span', 'token-latency-unit', unit));
+    heading.append(el('h3', '', title), el('span', 'token-latency-unit', unit), el('span', 'token-latency-granularity', t('5 分钟中位数')));
     const controls = el('div', 'token-latency-controls');
     const periodLabel = el('label', '', t('时间范围'));
     const period = el('select', '');
-    for (const [value, label] of [['7', t('近 7 天')], ['30', t('近 30 天')], ['90', t('近 90 天')], ['custom', t('自定义')]]) {
+    for (const [value, label] of [['1', t('近 1 天')], ['7', t('近 7 天')], ['30', t('近 30 天')], ['90', t('近 90 天')], ['custom', t('自定义')]]) {
         const option = el('option', '', label);
         option.value = value;
         period.append(option);
@@ -10686,9 +10692,11 @@ function renderLatencyStats(control) {
     };
     const colorFor = (key) => modelColors.get(key) || colors[0];
     const draw = () => {
-        const fromMs = startDate.value ? new Date(`${startDate.value}T00:00:00`).getTime() : Date.now() - 30 * 86400000;
-        const toMs = endDate.value ? new Date(`${endDate.value}T23:59:59.999`).getTime() : Date.now();
-        const hourly = toMs - fromMs <= 2 * 86400000;
+        const nowMs = Date.now();
+        const rolling24h = period.value === '1';
+        const fromMs = rolling24h ? nowMs - 86400000 : startDate.value ? new Date(`${startDate.value}T00:00:00`).getTime() : nowMs - 30 * 86400000;
+        const toMs = rolling24h ? nowMs : endDate.value ? new Date(`${endDate.value}T23:59:59.999`).getTime() : nowMs;
+        const showClock = toMs - fromMs <= 2 * 86400000;
         const samples = callRecords.filter((call) => {
             const time = Date.parse(call.time || '');
             const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
@@ -10702,18 +10710,19 @@ function renderLatencyStats(control) {
             const value = Number(call[field]);
             if (!Number.isFinite(value) || value <= 0)
                 continue;
-            const date = new Date(call.time);
-            if (hourly)
-                date.setMinutes(0, 0, 0);
-            else
-                date.setHours(0, 0, 0, 0);
-            const bucket = hourly ? `${localDay(date)} ${String(date.getHours()).padStart(2, '0')}:00` : localDay(date);
-            const ordinal = hourly ? Math.floor(date.getTime() / 3600000) : Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+            const callTime = Date.parse(call.time || '');
+            if (!Number.isFinite(callTime))
+                continue;
+            const bucketStart = Math.floor(callTime / bucketMs) * bucketMs;
+            const date = new Date(bucketStart);
+            const bucket = String(bucketStart);
+            const label = `${localDay(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+            const ordinal = Math.floor(bucketStart / bucketMs);
             const key = `${call.provider || call.providerId || t('未知提供商')}\u0000${call.model}`;
             grouped[key] ||= {};
             grouped[key][bucket] ||= [];
             grouped[key][bucket].push({ value, estimated: !!call.estimated });
-            bucketMeta[bucket] ||= { time: date.getTime(), ordinal };
+            bucketMeta[bucket] ||= { time: bucketStart + bucketMs / 2, ordinal, label };
         }
         const seriesKeys = Object.keys(grouped).sort();
         const buckets = Object.keys(bucketMeta).sort((a, b) => bucketMeta[a].time - bucketMeta[b].time);
@@ -10802,7 +10811,7 @@ function renderLatencyStats(control) {
                 dot.setAttribute('fill', color);
                 dot.setAttribute('class', 'latency-dot');
                 dot.setAttribute('tabindex', '0');
-                dot.setAttribute('aria-label', `${modelLabel(key)} · ${buckets[index]} · ${point.value.toFixed(1)} ${unit} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
+                dot.setAttribute('aria-label', `${modelLabel(key)} · ${meta.label} · ${point.value.toFixed(1)} ${unit} · ${point.count} ${t('次调用')}${point.estimated ? ` · ${t('包含估算 token')}` : ''}`);
                 const titleNode = document.createElementNS(svgNS, 'title');
                 titleNode.textContent = dot.getAttribute('aria-label') || '';
                 dot.append(titleNode);
@@ -10815,8 +10824,8 @@ function renderLatencyStats(control) {
         });
         const axis = el('div', 'token-latency-axis');
         const start = new Date(fromMs), end = new Date(toMs), middle = new Date(fromMs + (toMs - fromMs) / 2);
-        const formatDate = (date) => hourly
-            ? `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:00`
+        const formatDate = (date) => showClock
+            ? `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
             : `${date.getMonth() + 1}/${date.getDate()}`;
         axis.append(el('span', '', formatDate(start)), el('span', '', formatDate(middle)), el('span', '', formatDate(end)));
         panel.append(svg, axis);
@@ -10850,10 +10859,12 @@ function renderLatencyStats(control) {
     };
     const syncRange = () => {
         if (period.value !== 'custom') {
-            const date = new Date();
-            date.setDate(date.getDate() - (Number(period.value || 30) - 1));
+            const now = new Date();
+            const date = period.value === '1' ? new Date(now.getTime() - 86400000) : new Date(now);
+            if (period.value !== '1')
+                date.setDate(date.getDate() - (Number(period.value || 30) - 1));
             startDate.value = localDay(date);
-            endDate.value = localDay();
+            endDate.value = localDay(now);
         }
         draw();
     };
@@ -12671,7 +12682,11 @@ $('plugins-toggle').onclick = action(async () => {
     });
     await window.AidePluginMarket.open();
 });
-window.AidePluginMarket.mount({ api, raw: (path, options = {}) => fetch('/api' + path, { ...options, headers: { Authorization: 'Bearer ' + state.token, ...options.headers } }), t, el, refreshInstalled: loadPluginsPanel, paintInstalled: renderPluginList, blocked: () => lockScreen.locked || !state.token });
+window.AidePluginMarket.mount({ api, raw: (path, options = {}) => fetch('/api' + path, { ...options, headers: { Authorization: 'Bearer ' + state.token, ...options.headers } }), t, el, refreshInstalled: loadPluginsPanel, refreshSkillSource: async (id) => { await loadSourcesList(); if (state.source === id) {
+        state.source = defaultContextSourceID();
+        state.dir = '.';
+        await loadFiles();
+    } }, paintInstalled: renderPluginList, blocked: () => lockScreen.locked || !state.token });
 window.AidePluginWorkbenchLauncher.mount({ api, t, el, plugins: () => state.plugins, displayName: trPlugin, fileFirst: (id) => window.AidePluginGuide.fileFirst(id), openGuide: (plugin) => window.AidePluginGuide.open(plugin, pluginGuideServices()), openWorkbench: (plugin) => window.AidePluginWorkbench.open(plugin, pluginWorkbenchServices()), refreshPlugins: loadPluginsPanel, blocked: () => lockScreen.locked || !state.token, toast });
 $('refresh-plugins').onclick = action(() => window.AidePluginMarket.refresh());
 $('plugin-search').addEventListener('input', renderPluginList);
@@ -13386,7 +13401,11 @@ function defaultContextSourceID() {
 function sourceUpdatePayload(change) {
     return state.sources.filter((x) => !x.builtin).map((src) => src.id === change.id ? { ...src, ...change } : src);
 }
-function sourceCanSetRW(src) { return ['local', 'skill', 'sftp', 'relay'].includes(src.type); }
+function sourceCanSetRW(src) {
+    if (src.type === 'pp365')
+        return src.config?.ppWrite !== false;
+    return ['local', 'skill', 'sftp', 'relay'].includes(src.type);
+}
 async function downloadSourceRelay(src) {
     const token = state.token, binding = JSON.stringify(src.config), rw = src.rw, epoch = chatRecoveryEpoch, scope = recoveryScope();
     if (!token || lockScreen.locked)
@@ -13609,7 +13628,11 @@ function openSourceEditor(src) {
     $('src-type').disabled = true;
     $('src-name').value = src.name || '';
     $('src-rw').checked = !!src.rw;
-    if (src.type === 'local' || src.type === 'skill')
+    if (src.type === 'pp365') {
+        $('src-url').value = src.config.url;
+        $('src-rw').disabled = !src.config.ppWrite;
+    }
+    else if (src.type === 'local' || src.type === 'skill')
         $('src-path').value = src.config.path || '';
     else if (src.type === 'relay') {
         $('src-host').value = src.config.host || '';
@@ -13668,8 +13691,30 @@ function renderSourceFields() {
         browse.onclick = () => openBrowse('src-path');
         row.append(browse);
     }
+    else if (type === 'pp365') {
+        const url = addField(t('pp365 访问链接'), 'src-url', 'https://…/share/…#access=…');
+        url.readOnly = !!editingSourceID;
+        if (!editingSourceID) {
+            url.type = 'password';
+            url.autocomplete = 'new-password';
+            url.required = true;
+            $('src-rw').checked = true;
+        }
+        host.append(el('p', 'muted', editingSourceID ? t('如需更换链接，请重新添加来源。') : t('粘贴“分享”生成的访问链接。只读链接不能保存，读写链接可取消勾选以只读打开。')));
+    }
     else if (type === 'link' || type === 'ftp' || type === 'ftps' || type === 'smb') {
-        addField(t("URL（如 ftp://host/dir 或 https://…）"), 'src-url', type === 'link' ? 'https://' : type + '://');
+        const url = addField(t("URL（如 ftp://host/dir 或 https://…）"), 'src-url', type === 'link' ? 'https://' : type + '://');
+        if (type === 'link' && !editingSourceID)
+            url.oninput = () => {
+                const value = url.value.trim();
+                if (!/^https:\/\/[^/]+\/share\/[a-f0-9]{32}#access=/.test(value))
+                    return;
+                url.value = '';
+                $('src-type').value = 'pp365';
+                renderSourceFields();
+                $('src-url').value = value;
+                $('src-url').focus();
+            };
         if (type !== 'link') {
             addField(t('用户名'), 'src-user', '');
             addField(t('密码（可选）'), 'src-password', editingSourceID ? t('留空 = 保留现有凭据') : '').type = 'password';
@@ -13756,7 +13801,9 @@ function renderSourceFields() {
         mode.onchange();
     }
 }
-$('src-type').addEventListener('change', renderSourceFields);
+$('src-type').addEventListener('change', () => { $('src-rw').checked = false; renderSourceFields(); });
+$('source-dialog').addEventListener('close', () => { if ($('src-url'))
+    $('src-url').value = ''; });
 async function browseSourceDraft(path) {
     if ($('src-sftp-mode')?.value === 'relay')
         throw new Error(t('先保存并部署中继，再从来源浏览目录'));
@@ -13800,12 +13847,20 @@ function suggestedSourceName(type) {
 $('source-form').onsubmit = action(async (event) => {
     event.preventDefault();
     const type = $('src-type').value;
-    const name = $('src-name').value.trim() || suggestedSourceName(type);
+    const name = $('src-name').value.trim() || (type === 'pp365' ? '' : suggestedSourceName(type));
     const previous = editingSourceID ? state.sources.find((x) => x.id === editingSourceID) : null;
     const id = previous?.id || 's-' + Math.random().toString(36).slice(2, 8);
     const src = { id, name, type, enabled: previous?.enabled ?? true, rw: $('src-rw').checked, config: {} };
     const secrets = {};
-    if (type === 'local' || type === 'skill')
+    if (type === 'pp365') {
+        if (previous)
+            src.config = previous.config;
+        else {
+            secrets[id] = { pp365: $('src-url').value.trim() };
+            $('src-url').value = '';
+        }
+    }
+    else if (type === 'local' || type === 'skill')
         src.config.path = $('src-path').value.trim();
     else if (type === 'relay') {
         src.config = { host: $('src-host').value.trim(), port: Number($('src-port').value), path: $('src-remote').value.trim() };
@@ -13862,7 +13917,8 @@ $('source-form').onsubmit = action(async (event) => {
     state.source = id;
     state.dir = '.';
     await loadFiles();
-    toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", name));
+    const added = state.sources.find((item) => item.id === id);
+    toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", added?.name || name));
 });
 /* ── Markdown 渲染：基于 marked v12（MIT，vendor/marked.min.js，GFM 全特性）
      输出经 DOM 消毒（去 script/style/iframe/事件属性/javascript: 链接），
@@ -17704,18 +17760,59 @@ async function finishStartup() {
     await openRoutedPluginWorkbench();
     window.AideStartupProgress?.finish();
 }
-initialize()
-    .then(finishStartup)
-    .catch((error) => {
-    if (error.status !== 401 && !$('login-dialog').open) {
-        window.AideStartupProgress?.fail();
+let startupAttempt = 0;
+let startupRunning = false;
+function retryableStartupError(error) {
+    return !!error?.network || [502, 503, 504].includes(error?.status);
+}
+async function runStartup() {
+    if (startupRunning)
+        return;
+    startupRunning = true;
+    const attempt = ++startupAttempt;
+    const backoff = [1000, 2000, 4000, 8000, 8000];
+    try {
+        for (let retry = 0;; retry++) {
+            try {
+                await initialize();
+                if (attempt === startupAttempt)
+                    await finishStartup();
+                return;
+            }
+            catch (error) {
+                if (error.status === 401 || $('login-dialog').open) {
+                    window.AideStartupProgress?.finish();
+                    if (!$('login-dialog').open)
+                        $('login-dialog').showModal();
+                    $('login-error').textContent = state.token ? error.message : '';
+                    return;
+                }
+                if (!retryableStartupError(error) || retry >= backoff.length) {
+                    window.AideStartupProgress?.fail();
+                    return;
+                }
+                await new Promise(resolve => setTimeout(resolve, backoff[retry]));
+                if (attempt !== startupAttempt)
+                    return;
+            }
+        }
+    }
+    finally {
+        if (attempt === startupAttempt)
+            startupRunning = false;
+    }
+}
+window.AideStartupProgress?.setRetry(() => {
+    // The watchdog can expose Retry while a startup request is still pending.
+    // Reloading closes that request before starting a fresh page initialization;
+    // do not race two initialize() flows against shared UI state.
+    if (startupRunning) {
+        window.location.reload();
         return;
     }
-    window.AideStartupProgress?.finish();
-    if (!$('login-dialog').open)
-        $('login-dialog').showModal();
-    $('login-error').textContent = state.token ? error.message : '';
+    void runStartup();
 });
+void runStartup();
 /* Compact-window navigation. Keeps session navigation reachable on iPhone/iPad. */
 function closeSidebarNavigation() {
     document.body.classList.remove('sidebar-open');

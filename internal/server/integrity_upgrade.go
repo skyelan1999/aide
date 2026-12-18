@@ -154,22 +154,33 @@ func (u *integrityUpgrade) commitCached(data string, cache *startupSessionCache)
 // Called only by the ready application's health handler, never by startup
 // self-healing or the periodic checker. A candidate is attempted once per boot.
 func (a *App) confirmImageIntegrityUpgrade() {
+	a.integrityWorkMu.Lock()
+	defer a.integrityWorkMu.Unlock()
 	a.integrityMu.Lock()
-	defer a.integrityMu.Unlock()
-	defer func() { a.startupSessions = nil }() // Do not retain a per-boot cache during normal operation.
 	u := a.integrityUpgrade
+	cache := a.startupSessions
+	a.integrityUpgrade = nil
+	a.startupSessions = nil // Do not retain a per-boot cache during normal operation.
+	a.integrityMu.Unlock()
 	if u == nil {
 		return
 	}
-	a.integrityUpgrade = nil
 	started := time.Now()
-	if err := u.commitCached(a.dataPath, a.startupSessions); err != nil {
+	if err := u.commitCached(a.dataPath, cache); err != nil {
 		log.Printf("integrity: upgrade baseline retained: %v", err)
 	} else {
 		log.Printf("integrity: verified ready build baseline updated (%s, %s)", u.next.Version, u.next.Commit)
 	}
-	a.integrityRep = verifyIntegrityCached(a.dataPath, os.ReadFile, a.startupSessions)
+	a.setIntegrity(verifyIntegrityCached(a.dataPath, os.ReadFile, cache))
 	log.Printf("startup: stage=ready-integrity elapsed=%s", time.Since(started).Round(time.Millisecond))
+}
+
+// The readiness endpoint schedules the one-time baseline transition but does
+// not make the health probe wait for a full data-tree verification.
+func (a *App) queueImageIntegrityUpgrade() {
+	a.integrityUpgradeOnce.Do(func() {
+		a.background(a.confirmImageIntegrityUpgrade)
+	})
 }
 
 // Serialize periodic reads with the readiness transition, so an older report
@@ -182,13 +193,14 @@ func (a *App) runIntegrityChecks() {
 		case <-a.bgCtx.Done():
 			return
 		case <-ticker.C:
-			a.integrityMu.Lock()
+			a.integrityWorkMu.Lock()
 			var cache *startupSessionCache
 			if a.lazySessionMode {
 				cache = &startupSessionCache{catalogue: &lazySessionStore{data: a.dataPath}}
 			}
-			a.integrityRep = SelfHeal(a.dataPath, verifyIntegrityCached(a.dataPath, os.ReadFile, cache))
-			a.integrityMu.Unlock()
+			rep := SelfHeal(a.dataPath, verifyIntegrityCached(a.dataPath, os.ReadFile, cache))
+			a.setIntegrity(rep)
+			a.integrityWorkMu.Unlock()
 		}
 	}
 }

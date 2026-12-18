@@ -21,6 +21,7 @@ func TestShellFailureDWGMetadataUsesActualError(t *testing.T) {
 		{"shell_quotes", "[stderr]\nbash: unexpected EOF while looking for matching `\"'", "语法错误", 2, nil},
 		{"permission", "[stderr]\nPermissionError: [Errno 13] Permission denied: 'report.json'", "权限不足", 1, nil},
 		{"timeout", "", "命令执行超时", -1, errors.New("context deadline exceeded")},
+		{"harbor_timeout", "[stderr]\nTrial command timed out after 15s", "命令执行超时", 124, nil},
 		{"memory", "command memory budget exceeded", "超过作业内存预算", 137, nil},
 		{"unrelated", "[stderr]\nValueError: invalid report schema", "命令以非零退出码结束", 1, nil},
 	}
@@ -31,6 +32,39 @@ func TestShellFailureDWGMetadataUsesActualError(t *testing.T) {
 				t.Fatalf("wrong diagnosis for actual error %q: %s", tc.output, got)
 			}
 		})
+	}
+}
+
+func TestShellFailureHarborBridgeErrorsDoNotInviteBlindReplay(t *testing.T) {
+	tests := []struct {
+		name, output, want, advice string
+	}{
+		{"http_500", "本地 Harbor 任务容器桥接返回 HTTP 500", "HTTP 5xx", "一次同桥只读探测"},
+		{"unknown_exec", "[stderr]\nHarbor trial execution failed before returning a complete result (RuntimeError); command completion may be partial.", "结果未知", "禁止原样重试"},
+		{"inactive_bridge", "Harbor 桥接未激活或会话已变化，操作未执行", "桥接失效", "停止本轮并报告"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := analyzeShellFailure("python3 analyze.py", tc.output, -1, nil)
+			if !strings.Contains(got, tc.want) || !strings.Contains(got, tc.advice) || strings.Contains(got, "你可以修改命令后重试") {
+				t.Fatalf("unsafe bridge guidance for %q: %s", tc.output, got)
+			}
+		})
+	}
+}
+
+func TestShellFailurePythonTracebackGuidesTargetedRepair(t *testing.T) {
+	for _, exception := range []string{"AttributeError", "AssertionError", "IndexError", "ValueError"} {
+		t.Run(exception, func(t *testing.T) {
+			output := "[stderr]\nTraceback (most recent call last):\n  File \"analyze.py\", line 42, in <module>\n    value = rows[index]\n" + exception + ": inconsistent input"
+			got := analyzeShellFailure("python3 analyze.py", output, 1, nil)
+			if !strings.Contains(got, "Python 运行时异常（"+exception+"）") || !strings.Contains(got, "最后一个调用帧") || !strings.Contains(got, "不要原样重跑同一假设") || !strings.Contains(got, "错误摘要: "+exception+": inconsistent input") {
+				t.Fatalf("missing traceback-specific guidance for %s: %s", exception, got)
+			}
+		})
+	}
+	if got := analyzeShellFailure("python3 analyze.py", "ValueError: unrelated message", 1, nil); strings.Contains(got, "Python 运行时异常") {
+		t.Fatalf("classified a non-traceback message as Python traceback: %s", got)
 	}
 }
 

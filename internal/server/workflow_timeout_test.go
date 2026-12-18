@@ -25,11 +25,39 @@ func TestTaskExecutionBudgetDefaults(t *testing.T) {
 	if providerStreamTimeout != 2*time.Hour {
 		t.Fatalf("provider stream timeout = %s, want 2h", providerStreamTimeout)
 	}
-	if providerStreamIdleTimeout != 3*time.Minute {
-		t.Fatalf("provider stream idle timeout = %s, want 3m", providerStreamIdleTimeout)
+	if got := providerStreamIdleTimeoutFor(Settings{}); got != 3*time.Minute {
+		t.Fatalf("default provider stream idle timeout = %s, want 3m", got)
+	}
+	if got := providerStreamIdleTimeoutFor(Settings{ReasoningEffort: "max"}); got != 16*time.Minute {
+		t.Fatalf("max reasoning provider stream idle timeout = %s, want 16m", got)
+	}
+	if got := providerStreamIdleTimeoutFor(Settings{ReasoningEffort: " xhigh "}); got != 16*time.Minute {
+		t.Fatalf("xhigh reasoning provider stream idle timeout = %s, want 16m", got)
 	}
 	if contextCompactionTimeout != 2*time.Hour {
 		t.Fatalf("context compaction timeout = %s, want 2h", contextCompactionTimeout)
+	}
+}
+
+func TestAssistedFileReviewTimeoutScopesTerminalBench(t *testing.T) {
+	if got := assistedFileReviewTimeout("terminal-bench-container"); got != 17*time.Minute {
+		t.Fatalf("Terminal-Bench file review timeout = %s, want 17m", got)
+	}
+	if got := assistedFileReviewTimeout("local"); got != 60*time.Second {
+		t.Fatalf("local file review timeout = %s, want 1m", got)
+	}
+}
+
+func TestTaskExecutionBudgetMaximum(t *testing.T) {
+	policy := defaultExecutionPolicy(60)
+	policy.ChatBudgetSec = maxTaskExecutionBudgetSec
+	policy.WorkflowBudgetSec = maxTaskExecutionBudgetSec
+	if err := policy.validate(); err != nil {
+		t.Fatalf("maximum task budget should validate: %v", err)
+	}
+	policy.ChatBudgetSec++
+	if err := policy.validate(); err == nil {
+		t.Fatal("task budget above the supported maximum should be rejected")
 	}
 }
 

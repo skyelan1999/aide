@@ -153,6 +153,7 @@ func (a *App) knowledgeSnapshotModeCached(ctx context.Context, includeCode bool,
 	nodes := []knowledgeNode{}
 	sessionsTruncated := false
 	sessionTextPartial := false
+	deferredSessionHistory := false
 	attachments := map[string][]Attachment{}
 	keys := make([]string, 0, len(a.sessions))
 	for id := range a.sessions {
@@ -160,9 +161,19 @@ func (a *App) knowledgeSnapshotModeCached(ctx context.Context, includeCode bool,
 	}
 	sort.Strings(keys)
 	for _, id := range keys {
-		s := a.sessionLocked(id)
+		// Knowledge indexing runs in the background and may inspect hundreds of
+		// catalogue entries. Do not hydrate deferred histories here: sessionLocked
+		// reads and decodes the full history while a.mu is held, which can block
+		// every API request behind one large session file. The signed catalogue
+		// already carries the session title and scalar run metadata needed for a
+		// lightweight map node; full conversation text remains available through
+		// the normal on-demand history endpoint.
+		s := a.sessions[id]
 		if s == nil || s.Deleted || s.Kind == "assistant" {
 			continue
+		}
+		if s.historyDeferred {
+			deferredSessionHistory = true
 		}
 		same := len(s.Runs) == 0
 		for _, run := range s.Runs {
@@ -199,6 +210,13 @@ func (a *App) knowledgeSnapshotModeCached(ctx context.Context, includeCode bool,
 	if sessionTextPartial {
 		g.Sources[0].State = "partial"
 		g.Sources[0].Message += " 部分旧摘要/消息缺少工作区归属，只纳入可归属当前工作区的正文。"
+	}
+	if deferredSessionHistory {
+		g.Sources[0].State = "partial"
+		if g.Sources[0].Message != "" {
+			g.Sources[0].Message += " "
+		}
+		g.Sources[0].Message += "部分旧会话历史仍按需加载；星图当前仅显示其目录元数据。"
 	}
 	for _, ar := range areas {
 		state := "partial"

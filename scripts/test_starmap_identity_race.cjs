@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('internal/server/web/starmap/starmap.js', 'utf8');
 function functions() {
-  return source.slice(source.indexOf('function applyLiveUpdate('), source.indexOf('function syncMotion()'));
+  return source.slice(source.indexOf('function updateSummary('), source.indexOf('function progressiveDelay(')) +
+    source.slice(source.indexOf('function applyLiveUpdate('), source.indexOf('function syncMotion()'));
 }
 function fixture(cached = false) {
   const elements = new Map();
@@ -24,7 +25,7 @@ function fixture(cached = false) {
     documentAbort: {abort() {c.documentAborted = true;}}, aiAbort: {signal: {aborted: false}},
     aiExplorer: {cancel() {c.aiCanceled = true;}}, filePreview: {close() {c.previewClosed = true;}},
     clearEvidencePath() {}, stopLive() {}, stellarLogbook: {connecting() {}, interrupted() {}},
-    syncCodeView() {}, say() {}, redraw() {}, scheduleLive() {}, progressiveDelay: () => 1000,
+    sayIndexFailure(error) {throw error;}, syncCodeView() {}, say() {}, redraw() {}, scheduleLive() {}, progressiveDelay: () => 1000,
     beginGraphTransition() {}, settlePanels() {}, progressiveSummary: () => '', syncGraphChrome() {},
     liveStableScenes: new Map(), liveWireNodes: new Map([['private-A', JSON.stringify({id: 'private-A'})]]),
     pathAbort: null, pathResult: null, cosmicScene: null,

@@ -143,10 +143,19 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		repeated := benchRetryWithoutEvidence(task, call.Function.Name, args)
 		a.mu.Unlock()
 		if repeated {
+			if call.Function.Name == "read_file" {
+				if len(task.ToolUses) > 0 && strings.Contains(task.ToolUses[len(task.ToolUses)-1].Result, terminalBenchImageReadDirective) {
+					return failure("已停止对该 PNG/JPEG 的重复 read_file；请调用 view_image 查看图像。")
+				}
+				return failure("Harbor read_file 对该路径刚报告了文件读取失败，已停止重复调用。可先用 run_shell 做只读检查；若任务必须修改而文件桥不可用，请停止并报告，不得绕过 write_file 审核。")
+			}
+			if call.Function.Name == "write_file" && len(task.ToolUses) > 0 && strings.HasPrefix(task.ToolUses[len(task.ToolUses)-1].Result, "Harbor 文件读取不可用") {
+				return failure("Harbor 无法安全读取 write_file 的目标，因此该提案没有执行；已停止对该路径重复提交。可用 run_shell 做只读核对；不得绕过 write_file 审核。")
+			}
 			return failure("Harbor 已拒绝相同操作，未再次送审。先取得缺失的只读证据或修正提案，若无法补足请报告阻碍。")
 		}
 	}
-	if task.TerminalBenchBridgeRequired && call.Function.Name != "run_shell" {
+	if task.TerminalBenchBridgeRequired && call.Function.Name != "run_shell" && call.Function.Name != "update_plan" {
 		result, err := a.terminalBenchFile(ctx, task, call.Function.Name, args)
 		if err != nil {
 			return failure(err.Error())
@@ -261,7 +270,11 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	case "record_research_finding":
 		return a.recordResearchFinding(task, call.Function.Arguments)
 	case "update_plan":
-		return a.updateAgentPlan(task, call.Function.Arguments)
+		result := a.updateAgentPlan(task, call.Function.Arguments)
+		if task.TerminalBenchBridgeRequired && strings.HasPrefix(result, "计划已更新") {
+			return "计划已更新。计划已保存；状态只表示模型评估，不代表执行。请按下一项实际任务操作推进。"
+		}
+		return result
 	case "goal-create", "goal-status", "todo-list", "todo-update", "plan-make", "plan-review", "feedback-capture", "feedback-summary", "subagent-spawn", "subagent-report", "workflow-start", "workflow-status":
 		result, err := a.executeNativeCapability(ctx, call, task)
 		if err != nil {
@@ -613,6 +626,11 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		resourceCtx, err = shellTimeoutContext(resourceCtx, args["timeoutSec"])
 		if err != nil {
 			return failure(err.Error())
+		}
+		if task != nil && task.TerminalBenchBridgeRequired {
+			if err := terminalBenchShellTimeoutError(resourceCtx); err != nil {
+				return failure(err.Error())
+			}
 		}
 		if value, exists := args["pythonRuntime"]; exists {
 			if value != "pinned" {

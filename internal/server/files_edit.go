@@ -55,7 +55,7 @@ func (a *App) readFileRaw(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, errors.New("来源不存在或已停用"))
 			return
 		}
-		if src.Type == "mcp" {
+		if src.Type == "mcp" || src.Type == "pp365" {
 			b, err = a.readSourceRaw(src, r.URL.Query().Get("path"))
 		} else {
 			b, err = a.knowledgeReadSource(r.Context(), src, r.URL.Query().Get("path"), limit)
@@ -113,6 +113,15 @@ func (a *App) readFile(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 		if !ok || !src.Enabled {
 			fail(w, 400, errors.New("来源不存在或已停用"))
+			return
+		}
+		if src.Type == "pp365" {
+			data, version, e := a.readPP365(r.Context(), src, r.URL.Query().Get("path"), maxExternalTextFile)
+			if e != nil {
+				fail(w, 400, e)
+				return
+			}
+			jsonOut(w, 200, map[string]string{"content": string(data), "hash": version, "workspaceId": "source:" + srcID})
 			return
 		}
 		b, err = a.readSourceText(src, r.URL.Query().Get("path"))
@@ -208,6 +217,25 @@ func (a *App) writeFile(w http.ResponseWriter, r *http.Request) {
 	} else if in.WorkspaceID != "" && in.WorkspaceID != "source:"+in.Source {
 		fail(w, 409, errors.New("来源已切换：请重新打开文件后再保存"))
 		return
+	}
+	// The relay checks the revision atomically. Don't block unrelated local files during I/O.
+	if in.Source != "" {
+		a.mu.Lock()
+		src, ok := a.findSource(in.Source)
+		a.mu.Unlock()
+		if ok && src.Type == "pp365" {
+			if !src.Enabled || !src.RW || in.WorkspaceID != "source:"+src.ID {
+				fail(w, 403, errors.New("pp365 来源为只读或已变化"))
+				return
+			}
+			next, err := a.writePP365(r.Context(), src, in.Path, in.Hash, []byte(in.Content))
+			if err != nil {
+				fail(w, 409, err)
+				return
+			}
+			jsonOut(w, 200, map[string]string{"hash": next})
+			return
+		}
 	}
 	a.filesMu.Lock()
 	defer a.filesMu.Unlock()

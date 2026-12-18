@@ -33,7 +33,11 @@ func (a *App) managedWorktreesPath() string {
 	return filepath.Join(a.dataPath, "config", "worktrees.json")
 }
 func (a *App) loadManagedWorktrees() ([]ManagedWorktree, error) {
-	b, err := os.ReadFile(a.managedWorktreesPath())
+	return loadManagedWorktreesFile(a.managedWorktreesPath())
+}
+
+func loadManagedWorktreesFile(path string) ([]ManagedWorktree, error) {
+	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return []ManagedWorktree{}, nil
 	}

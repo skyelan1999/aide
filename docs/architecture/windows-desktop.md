@@ -50,8 +50,38 @@ python scripts/agent-route.py verify quick
 精确通过/未执行项、源码与构建证据见 [任务记录](../tasks/windows-desktop-20261103.json)。Windows Hello 硬件签名、用户环境完整 build/start 和实际插件操作仍须在对应 Windows 设备验证，不能用跨编译或隔离窗口测试替代。
 
 
+### Windows/macOS 电脑控制能力矩阵
+
+Windows 电脑控制入口位于 `native/windows-launcher/computer_bridge.hpp`。它遵循同一组批准应用和工作台调用约定，并按 Windows 前台输入与 UI Automation 能力返回平台结果。
+
+| macOS 路由或能力 | Windows 行为 | 状态与边界 |
+|---|---|---|
+| `/v1/resolve-app`、`/v1/foreground-app` | 枚举可见窗口并返回进程、PID、窗口标题和应用规则；操作前再次核对批准的 PID/规则 | 支持；锁定或不可交互桌面拒绝发现与控制 |
+| `/v1/snapshot` | 返回前台窗口 PNG、HWND、物理像素和屏幕坐标；附带最多 160 条 UI Automation 可访问名称及其矩形 | 支持 Windows 原生替代；位置来源标为 `uia`，不是 OCR。UIA 不可用时截图仍可用，`textLocations` 为空。不会把编辑框值带入位置列表 |
+| `/v1/inspect` | 有界只读 UI Automation 树：深度 10、最多 320 个访问节点/160 个返回控件、8 秒截止；跳过密码控件 | 支持；敏感控件不返回，目标变化会丢弃结果 |
+| `/v1/click`、`/v1/type`、`/v1/key`、`/v1/drag`、`/v1/scroll` | 对当前获批前台窗口输入；复核进程和窗口身份，限制坐标、拖拽时间与滚动幅度；全局串行化。拖拽失败时释放鼠标键 | 支持前台操作；不在后台向窗口注入输入 |
+| `/v1/open-browser` | 打开所选的 Windows 浏览器并返回应用身份 | 支持；应用选择由 Windows 窗口和进程规则完成 |
+| `/v1/browser-page-balance` | 无 Safari 专属页面均衡路由 | 有意不提供；Windows 用户按应用发现结果选择目标窗口 |
+| 后台可访问性读取/操作 | `backgroundRead=false`、`backgroundControl=false`；UIA 检查仍要求当前获批前台窗口 | 有意限制为前台，避免对非当前窗口执行隐式输入 |
+| `/v1/permissions/screen-recording`、`/v1/permissions/accessibility` | 无 macOS TCC 设置页路由；`/healthz` 报告 Windows 会话和可用能力，锁屏/安全桌面拒绝读取和操作 | 使用 Windows 会话安全与 Aide 逐次批准；不是 macOS 权限提示的复制 |
+| 虚拟控制指针与操作串行化 | 非激活、可点击穿透的指针提示；输入与截图操作共用串行通道，并自动消失 | 支持 Windows 原生替代 |
+
+Windows 截图里的 `textLocations` 只包含 UI Automation 暴露的可访问名称，不承诺对无障碍节点的像素 OCR；调用方可依据 `source: "uia"` 判断来源。这个差异与锁屏拒绝策略均保留在能力矩阵中，不能当作 macOS 行为完全相同。
+
+UI Automation 的 Document 控件只有在提供方明确报告可写时才返回 `AXTextArea`；只读或无法确认的文档返回 `AXDocument`。`nativeControlType` 保留 Windows 控件类型编号，便于识别未映射的控件。密码控件仍被排除。
+
+自动审批携带的控件角色、标签、值和位置会在操作前重新核对；可读取的编辑内容附带 SHA256 摘要，超过 65,536 个 UTF-16 单元或无法读取时不允许自动执行编辑操作。Windows 使用前台输入，`focusOnly` 请求后台虚拟焦点时会明确拒绝；需要输入时先使用普通点击聚焦。
+
+Windows 原生标签栏的前后截图已按 96、144、192 DPI、明暗主题、窗口宽度和标签数量逐组复核：[96](../testing/evidence/windows-chrome-before-after-96-20261218.png)、[144](../testing/evidence/windows-chrome-before-after-144-20261218.png)、[192](../testing/evidence/windows-chrome-before-after-192-20261218.png)。截图来自托管 Windows 的原生窗口，DPI 通过 `WM_DPICHANGED` 模拟；物理多显示器切换需另行验证。
+
 ### 前台操作、控件读取与离线听写
 
 Windows 原生电脑控制可以对已批准的前台窗口执行拖拽、滚动等操作，验证进程和窗口身份，输入串行执行，不允许后台控制。只读 UI Automation 检查受前台窗口、授权范围及节点数限制，不返回密码控件的内容。虚拟指针仅提示已批准操作，不授予额外权限。
 
-Windows 本机听写须在活动工作台发起，并且每次会话明确确认后才开启麦克风。识别由系统 SAPI 及本机语言组件处理；Aide 不上传音频、不回退到云服务。切换、隐藏、最小化或关闭窗口会取消。自动化包含独立原生夹具和 200% 缩放模拟；真实桌面、真实麦克风及代表性应用仍需在 Windows 上验收。
+Windows Desktop Check 会从独立的合成前台窗口保存经过像素和上下文核对的 PNG 载荷到 CI 产物，供活动草稿集成验收使用。载荷仅来自测试窗口，不采集用户桌面内容。
+
+活动草稿验收使用 `scripts/ci/windows_desktop_capture_draft.py`、Windows Desktop Check 产物中的 `desktop-smoke.exe`、`WebView2Loader.dll` 和 `capture-fixture.json`，以及独立的 Aide 测试服务。脚本通过原生 WebView2 消息传递同一载荷，检查实际上传的 PNG 摘要和上下文、重复票据、切换会话与未发送状态。需要 Python Playwright；运行 `--help` 查看参数。`--isolated` 表示服务可丢弃，脚本会创建测试会话及附件。
+
+Windows 本机听写须在活动工作台发起，并且每次会话明确确认后才开启麦克风。识别由系统 SAPI 及本机语言组件处理；Aide 不上传音频、不回退到云服务。切换、隐藏、最小化或关闭窗口会取消。自动化包含隔离原生夹具、截图延迟预算和拖拽失败释放注入。`scripts/test_windows_desktop_capture.py` 另以真实 Win32 前台测试窗调用原生截图路径，检查 PNG 头、像素尺寸、应用/窗口/时间上下文，以及前台 HWND 变化后的拒绝；它不代替截图送达活动 Aide 草稿的实机验收。真实桌面工作流、真实麦克风及代表性应用仍需在 Windows 上验收。
+
+Windows 从已安装的 Microsoft SAPI 识别器中选择简体中文引擎，系统默认识别语言可以不同。安装了简体中文语音和识别组件的 Windows 可运行 `pwsh -File scripts/test_windows_speech_offline.ps1`，使用本地合成 WAV 验证离线中文听写。缺少组件时退出码为 77；该测试不打开麦克风，真实设备和 WebView2 的授权流程仍需单独验收。

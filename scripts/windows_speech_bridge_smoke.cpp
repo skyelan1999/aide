@@ -35,9 +35,49 @@ static bool tokenLanguageCheck() {
     return ok && removed;
 }
 
+// Select the installed local engine without setting an audio input.
+static bool installedChineseEngineCheck() {
+    using namespace aide_desktop;
+    if (!localSpeechChineseLanguage(L"804;409") || localSpeechChineseLanguage(L"409") ||
+        localSpeechChineseLanguage(L"invalid") || localSpeechChineseLanguage(nullptr)) return false;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(init)) return false;
+    ISpObjectToken* token = nullptr;
+    ISpObjectToken* selected = nullptr;
+    ISpRecognizer* recognizer = nullptr;
+    CLSID engine{};
+    HRESULT hr = localChineseSpeechToken(&token);
+    if (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
+        CoUninitialize();
+        std::cout << "NOT_RUN: Microsoft zh-CN desktop recognizer not installed" << std::endl;
+        return true;
+    }
+    if (SUCCEEDED(hr)) hr = CLSIDFromProgID(L"SAPI.SpInprocRecognizer", &engine);
+    if (SUCCEEDED(hr)) hr = CoCreateInstance(engine, nullptr, CLSCTX_INPROC_SERVER,
+        __uuidof(ISpRecognizer), reinterpret_cast<void**>(&recognizer));
+    if (SUCCEEDED(hr)) hr = recognizer->SetRecognizer(token);
+    if (SUCCEEDED(hr)) hr = recognizer->GetRecognizer(&selected);
+    LPWSTR expectedId = nullptr, actualId = nullptr;
+    if (SUCCEEDED(hr)) hr = token->GetId(&expectedId);
+    if (SUCCEEDED(hr)) hr = selected->GetId(&actualId);
+    const bool ok = SUCCEEDED(hr) && expectedId && actualId && std::wstring(expectedId) == actualId;
+    if (expectedId) CoTaskMemFree(expectedId);
+    if (actualId) CoTaskMemFree(actualId);
+    if (selected) selected->Release();
+    if (recognizer) recognizer->Release();
+    if (token) token->Release();
+    CoUninitialize();
+    if (ok) std::cout << "PASS installed Microsoft zh-CN in-process engine selection; no audio input" << std::endl;
+    return ok;
+}
+
 int wmain() {
     if (!tokenLanguageCheck()) {
         std::cerr << "SAPI Language lookup did not read Attributes or clean up its owned test token" << std::endl;
+        return 1;
+    }
+    if (!installedChineseEngineCheck()) {
+        std::cerr << "SAPI Chinese desktop engine selection failed" << std::endl;
         return 1;
     }
     aide_desktop::LocalSpeech speech;

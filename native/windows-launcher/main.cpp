@@ -473,13 +473,7 @@ public:
    size_t size=reinterpret_cast<uintptr_t>(end)-reinterpret_cast<uintptr_t>(begin);for(size_t offset=0;offset<size;){DWORD count=0,n=DWORD(std::min<size_t>(65536,size-offset));if(!WriteFile(output.h,begin+offset,n,&count,nullptr)||count!=n)throw std::runtime_error("Cannot write embedded host component");offset+=n;}if(!FlushFileBuffers(output.h))throw std::runtime_error("Cannot commit embedded host component");}
   if(sha256(stage)!=expected)throw std::runtime_error("Embedded host component SHA256 mismatch");
   if(role=="local-mounts")stopDirectory(stage);else{auto dir=root/L".aide-data/storage/data/messages/lan-bridge";if(fs::exists(dir))required(run(stage,{L"-stop",L"-dir",dir.wstring()}),"Previous LAN component did not stop");}
-  for(int attempt=0;attempt<10;attempt++){
-   if(MoveFileExW(stage.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return file;
-   auto error=GetLastError();
-   if(error!=ERROR_ACCESS_DENIED&&error!=ERROR_SHARING_VIOLATION&&error!=ERROR_LOCK_VIOLATION&&error!=ERROR_USER_MAPPED_FILE)throw std::runtime_error("Cannot install verified embedded host component (Win32 error "+std::to_string(error)+")");
-   if(attempt<9)Sleep(100);
-  }
-  throw std::runtime_error("Cannot install verified embedded host component after retrying Windows file locks (Win32 error "+std::to_string(GetLastError())+")");
+  moveState(stage,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH,"Cannot install verified embedded host component");return file;
  }
  bool messageLanHelperNeedsRefresh(){auto file=root/L".aide-data/message-lan"/wide("aide-message-lan-windows-"+hostArch()+".exe");realPath(file);return !fs::exists(file)||sha256(file)!=embedded_message_lan_sha256;}
  fs::path directoryHelper;bool directoryAvailable=false;
@@ -522,6 +516,12 @@ public:
   // Keep the headless manager in the resident host job. run() deliberately
   // kills descendants on completion and must not be used for this bootstrap.
   spawn(node,{helper.wstring(),L"start",L"--root",root.wstring(),L"--image",wide(image),L"--docker",docker.wstring()},stateRoot/L"codex-host.log");
+ }
+ void stopLanBeforeHostJob(){
+  auto file=root/L".aide-data/message-lan"/wide("aide-message-lan-windows-"+hostArch()+".exe");realPath(file);
+  if(!fs::exists(file))return;
+  if(sha256(file)!=embedded_message_lan_sha256)throw std::runtime_error("Installed LAN helper differs from the controller");
+  required(run(file,{L"-stop",L"-dir",(root/L".aide-data/storage/data/messages/lan-bridge").wstring()},7000),"LAN helper did not confirm stop");
  }
  void helpers(){
   if(directoryAvailable)spawn(directoryHelper,{L"-root",root.wstring(),L"-docker",docker.wstring()},stateRoot/L"directory-helper.log");

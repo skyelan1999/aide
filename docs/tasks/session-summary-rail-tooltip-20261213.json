@@ -1,0 +1,77 @@
+{
+  "id": "session-summary-rail-tooltip-20261213",
+  "request": "左侧对话时间轴的摘要悬浮卡会自动消失，刷新后又出现；修复摘要导航重渲染时的悬浮卡闪失，并在原生 Aide 中重新编译和实际验收。",
+  "baseline": "44e7333169d4fecb8a7f2d6824fffe7ae248db1e",
+  "initial_status": "M internal/server/knowledge_map.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/startup-progress.js\n M internal/server/web/startup-progress.ts\n?? docs/tasks/aide-init-recovery-20261212.json\n?? docs/tasks/native-aide-main-rebuild-20261213.json",
+  "acceptance": [
+    "同一会话的摘要导航因消息/运行状态更新而重渲染时，鼠标仍悬停或键盘焦点仍位于同一条目标记，摘要卡继续显示。",
+    "切换会话、焦点离开或鼠标离开标记时，旧摘要卡正常关闭，不把其他会话内容带入新会话。",
+    "不改当前输入框、恢复草稿、消息内容或摘要数据。",
+    "通过原生 Aide 官方构建入口重新编译并启动，实际检查左侧摘要导航和未发送草稿。"
+  ],
+  "scope": [
+    "internal/server/web/session-summary-rail.ts 与其 npm run build:ts 生成的 session-summary-rail.js",
+    "internal/server/web/app.ts 与其 npm run build:ts 生成的 app.js",
+    "docs/tasks/session-summary-rail-tooltip-20261213.json",
+    "原生 Aide 官方构建与当前工作台只读验收"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户报告会话时间线左侧的摘要悬浮卡自动消失、刷新后再现；修复需让同一条目在导航重绘时保持显示，并保留未发送草稿。",
+      "evidence": [
+        "用户消息及截图：#421 的会话摘要导航标记与左侧摘要悬浮卡可见，用户说明摘要卡会自动消失、刷新后恢复。",
+        "当前客户端为原生 Aide；工作区和已有未发送草稿需要保留。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "摘要浮层在 session-summary-rail.render 每次重绘时被 clear() 无条件隐藏；renderSession 也会在每次普通会话渲染前显式 clear()。保留当前悬停/焦点的 entry id 和 session id，重绘后只在同一会话仍存在同一条目时恢复浮层，并让已移除标记的迟到 mouseleave/blur 不关闭新浮层。",
+      "evidence": [
+        "internal/server/web/session-summary-rail.ts：render() 无条件 clear()，marker mouseleave/blur 会 hideTooltip；普通列表重绘会替换 rail marker。",
+        "internal/server/web/app.ts：renderSession() 先无条件 clear()，随后再次 render()，导致自动状态刷新销毁悬浮卡。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "修改 TypeScript 源码：同一会话/条目的活动悬浮卡在重绘后恢复；普通会话重绘不再预先 clear；只有失焦/离开自身标记才关闭浮层。此前试探的会话列表副标题缓存已撤销。",
+      "evidence": [
+        "internal/server/web/session-summary-rail.ts：记录活动条目、会话与触发方式；render 重建后恢复仍悬停/聚焦的匹配 marker，并对旧 marker 的迟到关闭事件加身份校验。",
+        "internal/server/web/app.ts：只在切换到无会话或 assistant session 时显式清空摘要导航。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "./build.command 以退出码 0 完成；Docker 源码镜像和原生客户端已更新。Aide 服务健康。原生 Aide 打开 #421 后，点击摘要标记触发时间线载入，卡片仍显示；草稿“继续”保留在输入框，未发送。",
+      "evidence": [
+        "最终 npm run build:ts 通过，TypeScript 编译及 JS 生成完成；Docker 源码镜像 aide:source-0653b625c3392f1386bd 已创建并由容器使用。",
+        "原生客户端实际运行，容器状态 running/healthy，https://localhost:9999/ 返回 HTTP 200。",
+        "原生 Aide #421：点击左侧摘要标记触发历史时间线载入后，悬浮卡仍在；离开标记转到输入框后卡片关闭，符合交互预期。",
+        "恢复草稿列表中的“继续”已还原到任务输入框；未发送，其他会话内容未改。",
+        "完整自动化测试套件未运行；本轮完成源码构建和原生界面验收。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新本任务记录，准确描述时间线摘要悬浮卡问题、实现和验收结果。",
+      "evidence": [
+        "docs/tasks/session-summary-rail-tooltip-20261213.json 记录问题、修复范围、原生构建与界面验收结果。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未遗留临时测试文件；保留工作区中原有且与本任务无关的修改。",
+      "evidence": [
+        "git status 复核后，原有 knowledge_map、startup-progress 和会话恢复任务文件仍保留；本任务只增加任务记录并修改摘要导航源码及生成 JS。"
+      ]
+    },
+    "release": {
+      "status": "not_requested",
+      "summary": "未提交或推送。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅还原本任务对 internal/server/web/session-summary-rail.ts 与 internal/server/web/app.ts 的修改，并重新运行 build.command；不得覆盖其它工作区改动。",
+  "handoff": "原生 Aide 已运行，当前显示 #421；未发送的“继续”在输入框中，左侧摘要卡片会在标记重绘且仍悬停/聚焦时保持显示，在离开标记后关闭。"
+}
