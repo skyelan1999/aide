@@ -35,22 +35,34 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "原生编译及可移植宿主测试通过，正在验证隔离运行。",
+      "status": "pass",
+      "summary": "Windows 原生构建、锁故障注入、真实 Aide 工具调用及 Go 竞态测试通过。",
       "evidence": [
-        "python scripts/test_windows_native_host.py：36 项通过。",
-        "python scripts/test_windows_launcher_compile.py --native-only：Win32 编译、链接、自测及命令检查通过。"
+        "build.bat --project aide-build-d462-9c1f --no-browser 退出 0，耗时 313.4 秒。",
+        "隔离实例持有 startup.lock 3 秒并请求刷新，释放后 9.2 秒内确认 helper-ready；/healthz status=ok、voipReady=true、integrity=pending（历史会话延迟校验）。",
+        "python scripts/test_windows_native_host.py：36 项通过，覆盖长轮次让锁、刷新优先和超时放行。",
+        "python scripts/test_windows_launcher_compile.py：Win32 编译、自测及 BAT/CMD 入口测试通过。",
+        "go build -p 2 ./internal/...、go vet -p 2 ./internal/server 和范围续读定向测试通过。",
+        "go test -race -p 2 ./internal/server 的执行契约故障矩阵和 Codex 重试测试通过，共 13 个测试及子测试。",
+        "SHA-256 校验通过的 Codex Bridge 0.4.0 使用 gpt-6.3-astra 完成真实工具调用。Aide 流式工具循环执行隔离文件 read_file，并由模型回传文件内容，测试耗时 16.72 秒。",
+        "生产 Codex 管理端口 17888 保持占用；隔离实例未替换生产管理端。独立桥接测试使用临时回环端口。"
       ]
     },
     "documentation": {
-      "status": "in_progress",
-      "summary": "更新 Windows 启动器文档与构建验收记录。",
-      "evidence": []
+      "status": "pass",
+      "summary": "更新 Windows 启动器调度说明和任务验收记录。",
+      "evidence": [
+        "python scripts/check_docs.py：617 个 Markdown 文件、3398 个本地链接通过。"
+      ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "保留正式服务及用户已有文件，清理本次隔离资源。",
-      "evidence": []
+      "status": "blocked",
+      "summary": "隔离 Docker 项目及专用构建器已清理。自动审批审查拒绝递归删除生成的测试克隆，目录保留。",
+      "evidence": [
+        "docker_clean 退出 0；专用 bootstrap 构建器移除；正式实例健康。",
+        "测试克隆位于 .agent-state/build-main-d4623d2c-9c1f；保留原有未跟踪文件。",
+        "#918 测试工作台和对应隔离服务保留供真实麦克风验收。"
+      ]
     },
     "release": {
       "status": "not_run",
@@ -60,5 +72,25 @@
   },
   "release_authorization": "用户要求修复问题并推送合并。",
   "rollback": "通过对应修复提交的 Git revert 回退，无数据迁移。",
-  "handoff": "#1175 验收后更新；#918 仍需真实麦克风听写。"
+  "handoff": "#1175 修复已通过 Windows 隔离实测。#918 仍需设备使用者完成真实麦克风授权与听写。未运行全量 Release。",
+  "source_commit": "c0ff548b339328b7befe1e14c4d36af3a4747d85",
+  "artifacts": {
+    "runtime_image": "sha256:90fc0f636983f2341d93e45a2feb9ecd12fd2022c51ffa58b892da7bfe2d900f",
+    "native_launcher_sha256": "56b09821ab25b5d0b203d2528d4e9f1533704195e764ac61ae6d8991f57afc30",
+    "native_source_fingerprint": "aa2340b204e81868c8064c9cb1b3a8b7452ec4d4cde4d563c800d5cfc8562d07"
+  },
+  "local_evidence_sha256": {
+    "build-host-lock-1175.log": "857f16eb4fcf0c440b7f9b52ff2e1f547fe2f87c1f07b9736228b3cd271e3c5d",
+    "build-host-lock-1175-launcher.json": "4275695f6041d8711e0ffaca410c5424b5c9ae027249aa8e2cce00a207f70b84",
+    "build-host-lock-1175-cleanup.log": "6e8643077b76ed3d817ba919fe5b9b1c2d02ecf4c89f66df809b0fa556aff520",
+    "windows-host-lock-integration.json": "b76ecf028c0dbc81e8442dccb099a23ddf8fe19b74772dbce38fceb5b204f996",
+    "windows-host-lock-native-full.log": "68a0b5f6a535cdc9f00679055be3abbb642927ade0233a3e2ef3bf5ad4cdb94e",
+    "windows-host-lock-go-checks.log": "0d98565585b5f9ca19b5eed208904c5ccaffd7e7657339f98f2c957cd20ed8d3",
+    "windows-host-lock-fault-race.log": "97ec79bce06968f307b0bd46dead8dc2b6232c962d86c750c4333975f52f9355",
+    "codex-live-aide-tool-loop-retry.log": "a5d49f87b192d4d82d4610a9d113550a7c33527901e390efb2202e52faeb8290",
+    "codex-live-acceptance.go": "74782af651b9c180e314972ab97032ebc65c85f7d8f2bfa3dab950c27dfd5fb3",
+    "codex-live-overlay.json": "53aa2d8ae42a0ab47b24b9af9e403eb4a84134b685f073754ee7686d6e790f23",
+    "codex-live-run.py": "8a1949c9f3e113b8a7ae9def79fa3d41ba6f451144a991d204b6ba85c9c90866"
+  },
+  "local_evidence_directory": ".agent-state/speech-918-8e5c"
 }

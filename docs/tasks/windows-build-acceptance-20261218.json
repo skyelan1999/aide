@@ -48,8 +48,9 @@
     },
     "cleanup": {
       "status": "blocked",
-      "summary": "隔离资源清理情况见交接。自动审查拒绝递归删除生成的测试克隆，保留该目录。",
+      "summary": "隔离 Docker 项目及专用构建器已清理，正式实例保持健康。自动审批审查拒绝递归删除生成的测试克隆，目录保留。",
       "evidence": [
+        "docker_clean 退出 0，专用 bootstrap 构建器已移除。",
         "隔离副本位于 .agent-state/build-main-d4623d2c-9c1f。"
       ]
     },
@@ -61,7 +62,7 @@
   },
   "release_authorization": "用户授权推送及合并源码修复，未授权全量 Release。",
   "rollback": "本记录为文档。源码修复可通过对应 PR 的 Git revert 回退。",
-  "handoff": "14b2b0d2 构建及容器健康检查通过，宿主刷新异常见 #1175。#918 仍需真实麦克风听写。生成的测试克隆因自动审查限制保留。",
+  "handoff": "14b2b0d2 构建发现 #1175，修复和复测见对应任务。#918 仍需真实麦克风听写。测试克隆因自动审批限制保留。",
   "source_commit": "14b2b0d2fe572fe67f8b2f4c5dd08f22a1ddac80",
   "artifacts": {
     "runtime_image": "sha256:040690b766592f76c6347136e9f014aefbcdb5576e143319cae806e1e27f2e65",
@@ -81,5 +82,11 @@
       "build-main-d462-attempt1.log": "88518168d44773ab9c36e024ea99fe376766b3bb1303f36bfd141100f848c9d3",
       "build-main-d462-cleanup.log": "6e8643077b76ed3d817ba919fe5b9b1c2d02ecf4c89f66df809b0fa556aff520"
     }
+  },
+  "follow_up": {
+    "issue": 1175,
+    "task": "windows-host-lock-1175-20261218",
+    "source_commit": "c0ff548b339328b7befe1e14c4d36af3a4747d85",
+    "summary": "修复后重新运行 build.bat，助手刷新及语音就绪检查通过。真实 Codex Bridge 工具调用经 Aide read_file 和结果回传验收通过。"
   }
 }
