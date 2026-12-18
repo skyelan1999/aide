@@ -7,9 +7,9 @@ import (
 	"aide/internal/shellcmd"
 )
 
-// terminalBenchReviewPaths extracts only explicit, literal path arguments
-// from a simple command in the trial's default working directory. It does not
-// infer implicit outputs or grant permission to access any path.
+// terminalBenchReviewPaths extracts path-shaped literal arguments from a
+// simple command in the trial's default working directory. These are candidates
+// only, without knowledge of the command's behavior or implicit outputs.
 func terminalBenchReviewPaths(command string) []string {
 	commands, joins, ok := shellcmd.LiteralCommands(command)
 	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 2 {
