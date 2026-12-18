@@ -178,11 +178,11 @@ func (a *App) exchangeBench(parent context.Context, task *Task, bridge terminalB
 	return a.exchangeBenchRequest(parent, task, bridge, request, timeoutSec, result, false)
 }
 
-// reviewRead permits only a bounded file read while this exact trial is
+// reviewRead permits bounded read-only evidence while this exact trial is
 // reviewing a pending command. It never permits shell execution or writes.
 func (a *App) exchangeBenchRequest(parent context.Context, task *Task, bridge terminalBenchBridge, request map[string]any, timeoutSec int, result any, reviewRead bool) error {
 	a.mu.Lock()
-	reviewing := reviewRead && (request["op"] == "read" || request["op"] == "executable_metadata") && task != nil &&
+	reviewing := reviewRead && (request["op"] == "read" || request["op"] == "executable_metadata" || request["op"] == "path_metadata") && task != nil &&
 		task.Status == "awaiting_clarification" && task.ApprovalState == "reviewing" &&
 		task.approvalCtx != nil && !task.approvalAnswered
 	current := a.benchCurrentLocked(task, bridge) && (task.Status == "running" || reviewing) && a.workspaceMode() != "ssh"
