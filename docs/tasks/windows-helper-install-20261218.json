@@ -38,7 +38,8 @@
         "python scripts/test_windows_launcher_compile.py --native-only：退出 0。",
         "使用 VS2022 编译 windows_stop_recovery.cpp 并运行隔离夹具：9 项故障结果通过，包含短暂及持续文件占用。",
         "无网络 Docker 容器运行 python3 scripts/test_launcher_data.py：48 项通过，4.438 秒。",
-        "同一容器 go build ./internal/...、go vet ./internal/server 退出 0。"
+        "同一容器 go build ./internal/...、go vet ./internal/server 退出 0。",
+        "合并最新主分支 ae286f61 后，在另一隔离容器中运行 Go 构建、vet 和 TestBenchReviewRelative 均通过。本分支的 Go 源码与主分支一致。"
       ]
     },
     "documentation": {
@@ -63,6 +64,8 @@
   },
   "release_authorization": "用户授权推送和合并修复；未授权全量发布。",
   "rollback": "通过 Git revert 对应的辅助程序安装修复提交恢复原行为。",
-  "handoff": "主分支更新后需重新验证受影响内容并等待 PR CI。GitHub 的审批门禁以实际状态为准。",
-  "tested_source_tree": "e1d0dec1c49ad3b84bad127898b19472fdefdf32"
+  "handoff": "Windows 故障夹具及迁移测试通过，Go 源码与最新主分支一致。提交后等待 PR CI 和 GitHub 审批，未启动全量 Release。",
+  "tested_source_tree": "e1d0dec1c49ad3b84bad127898b19472fdefdf32",
+  "verified_main": "ae286f6117dabe235a4086701a2ba9ce8d1b49aa",
+  "merged_source_tree": "8c84ee10d6984d651e7cade8a6de9fee7b2b0f3f"
 }
