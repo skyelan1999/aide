@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -207,5 +208,54 @@ func TestToolLoopDoesNotContinuePartialNonTransientStream(t *testing.T) {
 	}
 	if out != "partial output" || attempts.Load() != 1 {
 		t.Fatalf("out=%q provider attempts=%d, want saved partial output and no retry", out, attempts.Load())
+	}
+}
+
+func TestProviderRequestRetryDelayRoutingBudget(t *testing.T) {
+	routing := errors.New("Codex: workspace routing discovery failed")
+	for attempt, want := range []time.Duration{time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second, 0} {
+		delay, limit := providerRequestRetryDelay(routing, attempt+1)
+		if delay != want || limit != 4 {
+			t.Fatalf("routing attempt %d: delay=%v limit=%d", attempt+1, delay, limit)
+		}
+	}
+	for _, err := range []error{
+		context.Canceled,
+		newProviderHTTPError(http.StatusUnauthorized, routing),
+		newProviderHTTPError(http.StatusBadRequest, routing),
+	} {
+		if delay, _ := providerRequestRetryDelay(err, 1); delay != 0 {
+			t.Fatalf("permanent error %v unexpectedly retried after %v", err, delay)
+		}
+	}
+	if delay, limit := providerRequestRetryDelay(errors.New("connection refused"), 3); delay != 0 || limit != 2 {
+		t.Fatalf("ordinary error: delay=%v limit=%d", delay, limit)
+	}
+}
+
+func TestToolLoopRecoversAfterThreeCodexRoutingErrors(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) <= 3 {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"error\":{\"message\":\"Codex: workspace routing discovery failed\"}}\n\n"))
+			return
+		}
+		flusher, _ := w.(http.Flusher)
+		sseSeq(w, flusher, []string{
+			`{"choices":[{"delta":{"content":"done"}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		})
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
+	if err != nil || out != "done" || attempts.Load() != 4 {
+		t.Fatalf("output=%q attempts=%d err=%v", out, attempts.Load(), err)
 	}
 }

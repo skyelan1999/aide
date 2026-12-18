@@ -155,6 +155,25 @@ func retryableProviderFailure(err error) bool {
 	return retryable
 }
 
+// providerRequestRetryDelay keeps the ordinary retry budget small. Codex can
+// spend several minutes discovering a workspace before reporting this
+// particular transient error, so give it a bounded additional recovery window.
+// Permanent HTTP errors and cancellation never enter the retry schedule.
+func providerRequestRetryDelay(err error, attempt int) (time.Duration, int) {
+	if !retryableProviderFailure(err) {
+		return 0, 0
+	}
+	delays := [...]time.Duration{time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second}
+	limit := maxProviderRequestRetries
+	if strings.Contains(strings.ToLower(err.Error()), "codex: workspace routing discovery failed") {
+		limit = len(delays)
+	}
+	if attempt < 1 || attempt > limit {
+		return 0, limit
+	}
+	return delays[attempt-1], limit
+}
+
 // toolLoop 与模型交互并执行工具调用（≤10 轮）；写操作只生成提案（P2/P3 原则保留）。
 // 返回最终答复与该步骤的完整对话链（含工具调用与原始结果，R05 证据链跨步骤保留）。
 // 每轮实际发出的请求体以快照记录（R08-04：预览与真实请求的可比证据）。
@@ -696,17 +715,22 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err))
 			}
 			// (c) 上游/网络错误（HTTP 5xx、断连、超时）：有限重试应对网关抖动。
-			// 这些请求尚未执行工具，因此重试不会重复工作区副作用；最多初次请求加两次重试。
+			// These requests have not dispatched tools. Retry only before any
+			// visible output, preserving the checkpoint and cancellation paths.
 			if !retryableProviderFailure(err) {
 				return partialResult(round, out, input, err)
 			}
 			recoveredAfterRetry := false
-			for retryAttempt := 1; retryAttempt <= maxProviderRequestRetries; retryAttempt++ {
+			for retryAttempt := 1; ; retryAttempt++ {
+				delay, retryLimit := providerRequestRetryDelay(err, retryAttempt)
+				if delay == 0 {
+					return partialResult(round, out, input, err)
+				}
 				if checkpointErr := a.checkpointExecution(task, stepName, input, "model_retry", nil, ""); checkpointErr != nil {
 					return "", input, checkpointErr
 				}
-				a.publishStream(task.ID, streamEvent{Event: "note", Text: fmt.Sprintf("上游模型请求失败，正在自动重试 %d/%d…", retryAttempt, maxProviderRequestRetries), Round: round})
-				backoff := time.NewTimer(time.Second * time.Duration(1<<(retryAttempt-1)))
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: fmt.Sprintf("上游模型请求失败，正在自动重试 %d/%d…", retryAttempt, retryLimit), Round: round})
+				backoff := time.NewTimer(delay)
 				select {
 				case <-ctx.Done():
 					backoff.Stop()
@@ -744,7 +768,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if roundCtx.Err() != nil {
 					return partialResult(round, out, input, roundCtx.Err())
 				}
-				if !retryableProviderFailure(err) || retryAttempt == maxProviderRequestRetries {
+				if !retryableProviderFailure(err) {
 					return partialResult(round, out, input, err)
 				}
 			}

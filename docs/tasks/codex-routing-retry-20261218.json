@@ -1,0 +1,60 @@
+{
+  "id": "codex-routing-retry-20261218",
+  "request": "Recover transient Codex workspace routing discovery failures with bounded retries",
+  "baseline": "0d90283aae8d122e289ce9e2ad64fd1c165684d6",
+  "initial_status": "clean linked checkout",
+  "acceptance": [
+    "A transient Codex routing error can recover after three failures before output.",
+    "Permanent HTTP errors and cancellation are not retried.",
+    "Other transient errors retain their existing retry budget and tool dispatch remains checkpointed."
+  ],
+  "scope": [
+    "Model tool-loop retry schedule and synthetic provider tests.",
+    "Document bounded retry behavior without changing approval or tool execution."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Recover a transient routing failure without changing tool authorization.",
+      "evidence": []
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Use a bounded, cancellable schedule only for the identified Codex error.",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Retain checkpoints and existing partial-output handling while retrying before dispatch.",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Synthetic provider regressions, Go build and vet passed.",
+      "evidence": [
+        "Targeted server tests passed in 77.605s in golang:1.26.",
+        "go build -mod=vendor ./internal/... and go vet -mod=vendor ./internal/server exited 0."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document retry limits and persistent outage behavior.",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed changes and whitespace.",
+      "evidence": [
+        "git diff --check passed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Release is subject to PR and main CI.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized fixes, push and CI.",
+  "rollback": "Revert the retry schedule change.",
+  "handoff": "Verify the synthetic provider tests and CI before merging."
+}
