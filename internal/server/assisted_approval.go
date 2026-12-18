@@ -354,10 +354,50 @@ func terminalBenchReviewFilePriority(p, command string, requested map[string]boo
 	if command != "" && strings.Contains(command, p) {
 		return 0
 	}
+	commands, joins, ok := shellcmd.LiteralCommands(command)
+	// A simple command runs in the trial's /app working directory. Match
+	// complete literal arguments so relative source paths get the same
+	// priority as absolute ones. Do not infer a directory across shell
+	// commands, wrappers, or explicit directory-changing options.
+	if ok && len(commands) == 1 && len(joins) == 0 && len(commands[0]) > 1 {
+		words := commands[0]
+		switch path.Base(words[0]) {
+		case "cd", "pushd", "popd", "env", "sudo", "setpriv", "runuser", "sh", "bash", "zsh", "dash", "fish":
+		default:
+			changesDirectory := false
+			for _, word := range words[1:] {
+				if word == "-C" || word == "--chdir" || strings.HasPrefix(word, "--chdir=") ||
+					word == "--directory" || strings.HasPrefix(word, "--directory=") {
+					changesDirectory = true
+					break
+				}
+			}
+			if !changesDirectory {
+				for _, word := range words[1:] {
+					if word == "" || path.IsAbs(word) || strings.HasPrefix(word, "-") || strings.ContainsAny(word, "\\\x00\r\n") {
+						continue
+					}
+					parent := false
+					for _, part := range strings.Split(word, "/") {
+						if part == ".." {
+							parent = true
+							break
+						}
+					}
+					if parent {
+						continue
+					}
+					candidate, err := benchPath(path.Clean(word))
+					if err == nil && candidate == p {
+						return 0
+					}
+				}
+			}
+		}
+	}
 	if requested[p] {
 		return 1
 	}
-	commands, _, ok := shellcmd.LiteralCommands(command)
 	if ok {
 		for _, words := range commands {
 			if len(words) < 2 {
