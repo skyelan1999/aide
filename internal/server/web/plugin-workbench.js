@@ -232,6 +232,14 @@
             }
         }
         catch (_) { } speechSession = ''; speechRecognition = null; speechStart.hidden = true; speechStop.hidden = true; };
+        const recoverSpeech = async (message) => {
+            await item.stopSpeech();
+            if (invalid())
+                return;
+            speechEvent('error', message);
+            speechStart.hidden = false;
+            services.toast(message);
+        };
         speechStop.onclick = (event) => { if (event.isTrusted)
             void item.stopSpeech(); };
         speechStart.onclick = async (event) => {
@@ -244,7 +252,7 @@
                     speechSession = session;
                     speechEvent('authorizing', '正在等待系统麦克风和语音识别授权…');
                     let authorizationTimer;
-                    const value = await Promise.race([nativeSpeech()({ action: 'start', session }), new Promise((_, reject) => { authorizationTimer = setTimeout(() => reject(Error('系统语音授权超时。请在系统设置 → 隐私与安全性 → 语音识别中检查 Aide 权限后重试。')), 20000); })]).finally(() => clearTimeout(authorizationTimer));
+                    const value = await Promise.race([nativeSpeech()({ action: 'start', session }), new Promise((_, reject) => { authorizationTimer = setTimeout(() => reject(Error('本机语音授权等待超时，请重新点击开始并及时确认系统提示。')), 20000); })]).finally(() => clearTimeout(authorizationTimer));
                     if (invalid() || speechSession !== session) {
                         await nativeSpeech()({ action: 'stop', session });
                         return;
@@ -267,8 +275,7 @@
                             void item.stopSpeech();
                     }
                     catch (error) {
-                        speechEvent('error', error.message);
-                        void item.stopSpeech();
+                        await recoverSpeech(error.message);
                     } }, 350);
                 }
                 else {
@@ -295,9 +302,7 @@
                 speechTimer = setTimeout(() => { speechEvent('stopped', '已达到15分钟单段录音上限'); void item.stopSpeech(); }, 15 * 60 * 1000);
             }
             catch (error) {
-                speechEvent('error', error.message);
-                void item.stopSpeech(error.message);
-                services.toast(error.message);
+                await recoverSpeech(error.message);
             }
         };
         const stopOnHide = () => { if (document.hidden)

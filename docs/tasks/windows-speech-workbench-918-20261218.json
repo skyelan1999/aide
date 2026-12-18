@@ -15,6 +15,11 @@
     "scripts/windows_desktop_policy.cpp",
     "scripts/windows_desktop_smoke.cpp",
     "scripts/windows-speech-workbench-bridge.test.cjs",
+    "internal/server/web/plugin-workbench.ts",
+    "internal/server/web/plugin-workbench.js",
+    "scripts/plugin-workbench.test.cjs",
+    "docs/plugin-protocol.md",
+    "docs/en/plugin-protocol.md",
     ".github/workflows/aide-ci.yml",
     "docs/architecture/windows-desktop.md",
     "docs/tasks/windows-speech-workbench-918-20261218.json"
@@ -32,8 +37,8 @@
     },
     "implementation": {
       "status": "pass",
-      "summary": "为插件工作台注入独立语音桥，限制原生消息到规范工作台路由，并保留每次录音的本机确认。",
-      "evidence": ["native/windows-launcher/desktop.hpp", "native/windows-launcher/desktop_policy.hpp", "scripts/windows-speech-workbench-bridge.test.cjs"]
+      "summary": "为插件工作台注入独立语音桥，限制原生消息路由并保留每次录音确认。授权失败或超时后恢复重试入口。",
+      "evidence": ["native/windows-launcher/desktop.hpp", "native/windows-launcher/desktop_policy.hpp", "internal/server/web/plugin-workbench.ts", "scripts/windows-speech-workbench-bridge.test.cjs"]
     },
     "verification": {
       "status": "blocked",
@@ -42,6 +47,8 @@
         "Windows 原生启动器构建通过，SHA256 73ab7ee34815cf613398459ef07a0cb56c0b0aaf7b4d5495280a88a36ee98f36",
         "Windows WebView2 桌面冒烟程序编译通过，新增工作台语音桥与会话撤销检查",
         "node --test scripts/windows-speech-workbench-bridge.test.cjs scripts/plugin-workbench.test.cjs：38 通过",
+        "补充超时重试后工作台测试 39 通过，TypeScript 构建、源文件检查及全部类型检查通过",
+        "重编隔离服务后，真实 Windows WebView2 工作台显示本机录音入口",
         "python -m unittest scripts.test_windows_desktop：3 通过",
         "python scripts/test_windows_speech_bridge.py：通过，未打开麦克风",
         "pwsh -NoProfile -File scripts/test_windows_speech_offline.ps1：合成中文 WAV 识别通过",

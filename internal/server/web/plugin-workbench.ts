@@ -96,15 +96,20 @@ interface Window {
   const speechEvent=(state: any,message: any,text?: any): void=>{if(!invalid())item.port?.postMessage({protocol:1,event:'speech.local',result:{state,message,...(typeof text==='string'?{text:text.slice(0,60000)}:{})}});};
   const nativeSpeech=()=>window.AideNativeSpeech;
   item.stopSpeech=async(reason?: any): Promise<void>=>{clearInterval(speechPoll);clearTimeout(speechTimer);speechPoll=null;speechTimer=null;try{speechRecognition?.stop();if(speechSession){const value=await nativeSpeech()?.({action:'stop',session:speechSession});if(value)speechEvent('stopped',typeof reason==='string'?reason:'本机录音已停止，请核对逐字稿',value.text||'');}}catch(_){}speechSession='';speechRecognition=null;speechStart.hidden=true;speechStop.hidden=true;};
+  const recoverSpeech=async(message: string): Promise<void>=>{
+   await item.stopSpeech();
+   if(invalid())return;
+   speechEvent('error',message);speechStart.hidden=false;services.toast(message);
+  };
   speechStop.onclick=(event: any): void=>{if(event.isTrusted)void item.stopSpeech();};
   speechStart.onclick=async(event: any): Promise<void>=>{if(!event.isTrusted||invalid()||!plugin.workbench.microphone||!plugin.workbench.onDeviceSpeech)return;speechStart.hidden=true;try{
    if(nativeSpeech()){
     const session=crypto.randomUUID();speechSession=session;
     speechEvent('authorizing','正在等待系统麦克风和语音识别授权…');
-    let authorizationTimer: any;const value=await Promise.race([nativeSpeech()({action:'start',session}),new Promise((_,reject)=>{authorizationTimer=setTimeout(()=>reject(Error('系统语音授权超时。请在系统设置 → 隐私与安全性 → 语音识别中检查 Aide 权限后重试。')),20000);})]).finally(()=>clearTimeout(authorizationTimer));
+    let authorizationTimer: any;const value=await Promise.race([nativeSpeech()({action:'start',session}),new Promise((_,reject)=>{authorizationTimer=setTimeout(()=>reject(Error('本机语音授权等待超时，请重新点击开始并及时确认系统提示。')),20000);})]).finally(()=>clearTimeout(authorizationTimer));
     if(invalid()||speechSession!==session){await nativeSpeech()({action:'stop',session});return;}
     if(value.error)throw Error(value.error);speechStop.hidden=false;speechEvent(value.state||'recording',value.message||'本机录音中');
-    speechPoll=setInterval(async(): Promise<void>=>{if(invalid()){void item.stopSpeech();return;}try{const value=await nativeSpeech()({action:'status',session});if(speechSession!==session)return;if(value.error)throw Error(value.error);speechEvent(value.state,value.message||'本机录音中',value.text);if(value.state!=='recording'&&value.state!=='starting')void item.stopSpeech();}catch(error: any){speechEvent('error',error.message);void item.stopSpeech();}},350);
+    speechPoll=setInterval(async(): Promise<void>=>{if(invalid()){void item.stopSpeech();return;}try{const value=await nativeSpeech()({action:'status',session});if(speechSession!==session)return;if(value.error)throw Error(value.error);speechEvent(value.state,value.message||'本机录音中',value.text);if(value.state!=='recording'&&value.state!=='starting')void item.stopSpeech();}catch(error: any){await recoverSpeech(error.message);}},350);
    }else{
     const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!Ctor||!('processLocally' in Ctor.prototype))throw Error('当前浏览器不支持强制离线识别。请使用 Aide Mac 桌面版或支持本机识别的浏览器。');
@@ -113,7 +118,7 @@ interface Window {
     recognition.onresult=(e: any): void=>{const text=Array.from(e.results).map((r: any)=>r[0]?.transcript||'').join('');speechEvent('recording','本机录音中',text);};recognition.onerror=(e: any): void=>{speechEvent('error','本机语音失败：'+e.error);void item.stopSpeech();};recognition.onend=(): void=>speechEvent('stopped','录音已停止，请核对逐字稿');recognition.start();speechStop.hidden=false;speechEvent('recording','本机录音中');
    }
    speechTimer=setTimeout(()=>{speechEvent('stopped','已达到15分钟单段录音上限');void item.stopSpeech();},15*60*1000);
-  }catch(error: any){speechEvent('error',error.message);void item.stopSpeech(error.message);services.toast(error.message);}};
+  }catch(error: any){await recoverSpeech(error.message);}};
   const stopOnHide=(): void=>{if(document.hidden)void item.stopSpeech();};document.addEventListener('visibilitychange',stopOnHide,{signal:abort.signal});
 
   // Presentation only: never expose host credentials, settings, or arbitrary CSS.

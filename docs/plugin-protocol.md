@@ -510,6 +510,8 @@ A pricing catalog may also declare the optional `accountBalance` adapter `xiaomi
 
 Mac 桌面版使用宿主原生语音识别并要求本机处理；不满足时明确报错。其他浏览器仅在支持 `SpeechRecognition.processLocally` 且中文离线资源可用时启动，否则拒绝，不回退到云端识别。隐藏页面、关闭工作台或作用域失效会停止录音；单段最长 15 分钟，发送给插件的文本最多 60,000 字符。麦克风授权属于设备和系统，声明能力并不自动授予权限。本功能与助理持续语音、TTS 及插件工具执行分别管理。
 
+本机授权失败或等待超时后，宿主恢复“开始本机录音”按钮。用户可再次点击并确认系统提示。
+
 ## Project briefing message extraction (local candidate)
 
 A workbench may declare `projectMessages: true` without declaring any tools. `projectMessages` or `mobileCapture` independently creates a scoped bridge; a page declaring neither capability, tools nor another bridge feature receives no bridge. Undeclared tools/capabilities remain unavailable. The parent advertises the `project.messages` capability and accepts `client.projectMessages({projectId, projectName, path, fromDate, toDate})` through its scoped MessageChannel. Dates use Asia/Shanghai, inclusive, with a maximum 31-day range. `path` is optional and must be a safe workspace-relative `.pp` path. This capability is not an AI tool and is unavailable to undeclared, disabled, expired, locked, or changed workbench instances. Request replay and concurrent-call rules remain in force.
