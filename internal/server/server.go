@@ -2308,6 +2308,10 @@ func (a *App) tokenStatsHandler(w http.ResponseWriter, r *http.Request) {
 	keyCostByCurrency := map[string]map[string]float64{}
 	keyEstimatedCostByCurrency := map[string]map[string]float64{}
 	perKey := map[string]TokenDay{}
+	callRecords := append([]TokenCallRec(nil), a.tokenCalls...)
+	for i := range callRecords {
+		callRecords[i] = displayTokenCallTiming(callRecords[i])
+	}
 	for _, c := range a.tokenCalls {
 		currency := c.Currency
 		if currency == "" { // Version 2 records were CNY before currency was explicit.
@@ -2381,7 +2385,7 @@ func (a *App) tokenStatsHandler(w http.ResponseWriter, r *http.Request) {
 		// R08：已计价/未计价拆分；旧版汇总没有逐调用与计价证据，费用必须显示为未知
 		"pricedTotals":   priced,
 		"unpricedTotals": unpriced,
-		"callRecords":    a.tokenCalls,
+		"callRecords":    callRecords,
 	})
 }
 

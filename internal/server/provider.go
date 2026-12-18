@@ -120,6 +120,10 @@ func applyProviderRequestTiming(snapshot *RequestSnapshot, started time.Time, us
 	_, snapshot.TPOTMillis, snapshot.DecodeTokensPerSecond = tokenUsageTiming(started, usage)
 }
 
+// Events can be delivered together after buffering. A sub-millisecond span
+// cannot reliably measure token generation speed at this observation point.
+const minimumTokenTimingWindow = time.Millisecond
+
 func tokenUsageTiming(started time.Time, usage TokenUsage) (ttftMillis int64, tpotMillis, decodeTokensPerSecond float64) {
 	first := usage.firstOutputAt
 	if started.IsZero() || first.IsZero() {
@@ -128,17 +132,25 @@ func tokenUsageTiming(started time.Time, usage TokenUsage) (ttftMillis int64, tp
 	if !first.Before(started) {
 		ttftMillis = first.Sub(started).Milliseconds()
 	}
-	if usage.Completion <= 1 || !usage.lastOutputAt.After(first) {
+	if usage.Completion <= 1 || usage.lastOutputAt.Sub(first) < minimumTokenTimingWindow {
 		return ttftMillis, 0, 0
 	}
 	seconds := usage.lastOutputAt.Sub(first).Seconds()
-	if seconds <= 0 {
-		return ttftMillis, 0, 0
-	}
 	tokens := float64(usage.Completion - 1)
 	tpotMillis = seconds * 1000 / tokens
 	decodeTokensPerSecond = tokens / seconds
 	return ttftMillis, tpotMillis, decodeTokensPerSecond
+}
+
+// displayTokenCallTiming filters older measurements using the same window
+// without changing the persisted usage or cost snapshot.
+func displayTokenCallTiming(call TokenCallRec) TokenCallRec {
+	if call.Completion <= 1 || call.TPOTMillis <= 0 ||
+		call.TPOTMillis*float64(call.Completion-1) < float64(minimumTokenTimingWindow)/float64(time.Millisecond) {
+		call.TPOTMillis = 0
+		call.DecodeTokensPerSecond = 0
+	}
+	return call
 }
 
 // providerUsage carries both DeepSeek's explicit cache counters and the
