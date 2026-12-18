@@ -337,17 +337,24 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 	}
 	wanted := terminalBenchReadSignature(p, ranges)
 	needsVerification := false
+	crossedExecution := false
 	for i := len(task.ToolUses) - 1; i >= 0; i-- {
 		use := task.ToolUses[i]
 		switch use.Tool {
 		case "run_shell":
 			var args struct{ Command string }
-			if json.Unmarshal([]byte(use.Args), &args) != nil ||
-				!strings.HasPrefix(use.Result, "exit code: 0") || !terminalBenchMetadataRead(args.Command) {
+			if json.Unmarshal([]byte(use.Args), &args) != nil || !strings.HasPrefix(use.Result, "exit code: 0") {
 				return ""
 			}
-			// A literal diagnostic can still resolve to an unexpected executable.
-			// Check the actual file through the bridge before suppressing a read.
+			if !terminalBenchMetadataRead(args.Command) {
+				// A successful execution can change files. Only consider advancing a
+				// byte range when its live snapshot can be checked below.
+				if _, byteRange := ranges["byteOffset"]; !byteRange || verify == nil {
+					return ""
+				}
+				crossedExecution = true
+			}
+			// Diagnostics and executions both require a live bridge check.
 			needsVerification = true
 			continue
 		case "write_file":
@@ -378,6 +385,11 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 			if !strings.HasPrefix(use.Result, "Harbor file "+p+" ") && !strings.HasPrefix(use.Result, "Harbor file missing: "+p) {
 				// The most recent identical read failed, so a retry may recover.
 				return ""
+			}
+			if crossedExecution {
+				if _, _, ok := terminalBenchNextRepeatedByteRange(use, p, ranges); !ok {
+					return ""
+				}
 			}
 			_, byteRange := ranges["byteOffset"]
 			if (needsVerification && verify == nil) || (verify != nil && (needsVerification || byteRange) && !verify(use)) {
