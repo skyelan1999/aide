@@ -260,3 +260,64 @@ func TestToolLoopBatchesReasoningWithoutLosingContent(t *testing.T) {
 		t.Fatalf("missing provider request timing: %+v", task.RequestSnapshots)
 	}
 }
+
+func TestTokenUsageTimingRejectsUnmeasurableBurst(t *testing.T) {
+	started := time.Unix(1000, 0)
+	usage := TokenUsage{
+		Completion: 18, Estimated: true,
+		firstOutputAt: started.Add(10 * time.Second),
+		lastOutputAt:  started.Add(10*time.Second + 32*time.Microsecond),
+	}
+	ttft, tpot, rate := tokenUsageTiming(started, usage)
+	if ttft != 10000 || tpot != 0 || rate != 0 {
+		t.Fatalf("unmeasurable burst: ttft=%d tpot=%g rate=%g", ttft, tpot, rate)
+	}
+}
+
+func TestTokenUsageTimingWindowBoundary(t *testing.T) {
+	started := time.Unix(1000, 0)
+	first := started.Add(250 * time.Millisecond)
+	for _, tc := range []struct {
+		name               string
+		span               time.Duration
+		wantTPOT, wantRate float64
+	}{
+		{"before window", -time.Millisecond, 0, 0},
+		{"below window", time.Millisecond - time.Microsecond, 0, 0},
+		{"at window", time.Millisecond, 0.1, 10000},
+		{"normal", time.Second, 100, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ttft, tpot, rate := tokenUsageTiming(started, TokenUsage{Completion: 11, firstOutputAt: first, lastOutputAt: first.Add(tc.span)})
+			if ttft != 250 || tpot != tc.wantTPOT || rate != tc.wantRate {
+				t.Fatalf("ttft=%d tpot=%g rate=%g", ttft, tpot, rate)
+			}
+		})
+	}
+}
+
+func TestTokenStatsFiltersUnmeasurableHistoricalTiming(t *testing.T) {
+	a := testApp(t)
+	a.tokenCalls = []TokenCallRec{
+		{Model: "burst", Completion: 18, Total: 28, TTFTMillis: 10000, TPOTMillis: 0.001, DecodeTokensPerSecond: 1000000, Cost: 2},
+		{Model: "normal", Completion: 11, Total: 21, TTFTMillis: 250, TPOTMillis: 100, DecodeTokensPerSecond: 10, Cost: 3},
+	}
+	w := request(a, "GET", "/api/token-stats", nil)
+	requireStatus(t, w, 200)
+	var result struct {
+		CallRecords []TokenCallRec `json:"callRecords"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.CallRecords) != 2 {
+		t.Fatalf("unexpected records: %+v", result.CallRecords)
+	}
+	burst, normal := result.CallRecords[0], result.CallRecords[1]
+	if burst.TTFTMillis != 10000 || burst.TPOTMillis != 0 || burst.DecodeTokensPerSecond != 0 || burst.Completion != 18 || burst.Total != 28 || burst.Cost != 2 {
+		t.Fatalf("unexpected burst view: %+v", burst)
+	}
+	if normal.TPOTMillis != 100 || normal.DecodeTokensPerSecond != 10 || a.tokenCalls[0].TPOTMillis != 0.001 {
+		t.Fatalf("valid timing or original record changed: normal=%+v original=%+v", normal, a.tokenCalls[0])
+	}
+}
