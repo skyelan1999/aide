@@ -1,4 +1,5 @@
 #pragma once
+#include "worker_schedule.hpp"
 // One distributed executable, isolated user-session tasks, one owned process job.
 inline json nativeIdentity(HANDLE process,DWORD pid){FILETIME created{},exited{},kernel{},user{};if(!GetProcessTimes(process,&created,&exited,&kernel,&user))throw std::runtime_error("Cannot identify native process lifetime");return {{"pid",pid},{"created",(uint64_t(created.dwHighDateTime)<<32)|created.dwLowDateTime}};}
 inline bool nativeAlive(const json& identity){
@@ -22,17 +23,31 @@ struct NativeWorker {
  }
 };
 inline bool nativeStopping(){return fs::exists(stateRoot/L"stop");}
+inline std::string nativePendingHelperRefresh(){
+ auto requested=stateRoot/L"helper-refresh",available=stateRoot/L"helper-ready";realPath(requested);realPath(available);
+ if(!fs::exists(requested))return {};
+ auto request=read(requested,256);
+ return fs::exists(available)&&read(available,256)==request?std::string():request;
+}
+struct NativeWorkerTurn {
+ NativeWorkerSchedule& schedule;
+ ~NativeWorkerTurn(){schedule.finished(GetTickCount64());}
+};
 inline bool nativeControllerMatches(const std::string& generation){auto status=nativeControllerStatus();return status.value("running",false)&&status.value("generation","")==generation;}
 inline int nativeWorkerLoop(Launcher& app,const std::string& role,const std::string& generation){
- bool warmed=false,seeded=false;std::string lastRefresh;auto nextCheck=GetTickCount64();app.allowDesktop=false;
+ bool warmed=false,seeded=false;std::string lastRefresh;NativeWorkerSchedule schedule;app.allowDesktop=false;
  for(int i=0;i<20&&!nativeControllerMatches(generation)&&!nativeStopping();i++)Sleep(100);
  if(!nativeControllerMatches(generation))throw std::runtime_error("Native worker requires its live controller generation");
  observeNativeStop=true;nativeStopPath=stateRoot/L"stop";setenvw(L"AIDE_NATIVE_CONTROLLER_GENERATION",wide(generation));
  while(!nativeStopping()&&nativeControllerMatches(generation)){
-  if(GetTickCount64()<nextCheck){Sleep(200);continue;}nextCheck=GetTickCount64()+2000;
+  if(!schedule.due(GetTickCount64())){Sleep(200);continue;}
+  NativeWorkerTurn turn{schedule};
   try{
    NativeLock lifecycle(stateRoot/L"startup.lock");if(!lifecycle.owns()){nativeTaskStatus(role,"waiting","Another lifecycle operation owns this installation");continue;}
    if(nativeStopping())break;
+   if(role=="update"&&schedule.deferUpdate(nativePendingHelperRefresh(),GetTickCount64())){
+    nativeTaskStatus(role,"waiting","Host helper refresh has priority");continue;
+   }
    auto blocker=stateRoot/L"host-stop-required";realPath(blocker);if(fs::exists(blocker)){nativeTaskStatus(role,"blocked","A previous host action needs a confirmed stop");continue;}
    SetEnvironmentVariableW(L"AIDE_PORT",nullptr);SetEnvironmentVariableW(L"COMPOSE_PROJECT_NAME",nullptr);app.restore();app.engine(false);nativeTaskStatus(role,"working");
    auto cid=app.container();if(cid.empty()){nativeTaskStatus(role,"waiting","Application is not running");continue;}

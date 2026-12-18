@@ -1,4 +1,5 @@
 #include "../native/windows-launcher/host_state.hpp"
+#include "../native/windows-launcher/worker_schedule.hpp"
 #include <iostream>
 #include <vector>
 using aide_host::Json;
@@ -24,6 +25,12 @@ struct Host {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 int main(){try{
  int checks=0;auto pass=[&](const char* name){std::cout<<"PASS "<<name<<'\n';checks++;};
+ {NativeWorkerSchedule s;require(s.due(0),"initial turn not due");s.finished(15000);
+  require(!s.due(15001)&&!s.due(16999)&&s.due(17000),"long turn immediately reacquired lock");
+  require(s.deferUpdate("refresh-1",17000)&&s.deferUpdate("refresh-1",46999),"refresh did not receive priority");
+  require(!s.deferUpdate("refresh-1",47000),"failed refresh blocked updates indefinitely");
+  require(s.deferUpdate("refresh-2",47001)&&!s.deferUpdate("",47002)&&s.deferUpdate("refresh-2",47003),"refresh priority did not reset");
+  pass("long worker turns yield the lock and helper refresh has bounded priority");}
  for(const auto& sample:std::vector<std::pair<std::string,std::string>>{{"C:/plain","C:/plain"},{"C:/cost$$money","C:/cost$money"},{"C:/$${USER}/$$$$literal","C:/${USER}/$$literal"}}){require(aide_host::composeLiteral(sample.first)==sample.second,"Compose literal bind path changed");pass("resolved Compose bind source preserves literal dollars");}
  for(const auto& prefix:{"  "," *"}){auto expected=std::string(64,'e');require(aide_host::checksum(expected+prefix+"image.tar.gz\r\n","image.tar.gz")==expected,"checksum parse failed");pass("tagged thin-package checksum supports text/binary SHA256SUMS");}
  for(const auto& bad:{std::string("bad  image.tar.gz\n"),std::string(64,'e')+"  image.tar.gz\n"+std::string(64,'f')+"  image.tar.gz\n",std::string(64,'e')+"  unrelated.tar.gz\n"}){bool rejected=false;try{aide_host::checksum(bad,"image.tar.gz");}catch(const std::exception&){rejected=true;}require(rejected,"ambiguous/unpinned image checksum accepted");pass("tagged thin-package refuses invalid/duplicate/missing checksum");}

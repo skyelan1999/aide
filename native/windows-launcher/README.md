@@ -82,6 +82,9 @@ can restart without abandoning the helper processes or creating an unbounded
 number of workers. The Job allows at most 32 active processes. Mutating lifecycle
 operations share one exclusive installation lock, including directory Apply;
 `host-status` reads local state without waiting for that lock or Docker.
+Worker intervals begin when each turn ends. A pending helper refresh has up to
+30 seconds of priority over the update worker, so a failed refresh cannot block
+updates indefinitely. An update already holding the lock is allowed to finish.
 
 The default is a background process in the current user's login session, with
 that user's Docker context and interactive folder picker. Startup starts it;
