@@ -79,7 +79,7 @@ class BridgeLauncherTests(unittest.TestCase):
             for name,body in {
                 'uname':'#!/bin/sh\necho Darwin\n',
                 'ps':'#!/bin/sh\necho node scripts/safari-bridge.js\n',
-                'node':'#!/bin/sh\nif [ "$1" = -e ]; then sleep .05;exit 0;fi\nprintf spawned\\n >> "$BRIDGE_TEST_SPAWNS"\nexec sleep 30\n'
+                'node':'#!/bin/sh\nif [ "$1" = -e ]; then test -s "$BRIDGE_TEST_SPAWNS"; exit $?; fi\nsleep .1\nprintf "spawned\\n" >> "$BRIDGE_TEST_SPAWNS"\nexec sleep 30\n'
             }.items():
                 p=root/'bin'/name;p.write_text(body);p.chmod(0o700)
             env={**os.environ,'PATH':str(root/'bin')+os.pathsep+os.environ['PATH'],'BRIDGE_TEST_SPAWNS':str(root/'spawns')}
