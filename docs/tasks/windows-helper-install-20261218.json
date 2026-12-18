@@ -1,0 +1,71 @@
+{
+  "id": "windows-helper-install-20261218",
+  "request": "更新 Windows Docker 迁移修复草稿，保留主分支已验证的数据导入方案并加固原生辅助程序安装重试",
+  "baseline": "3ede040521d9c5cdd2c35e15f72e10b2bf4e6fbb",
+  "initial_status": "PR #1114 分支 3ede0405 工作区干净，合并主分支 49a93c3b 时出现四个迁移相关冲突。",
+  "acceptance": [
+    "保留主分支已验收的 Docker 绑定迁移方案及源数据保护。",
+    "Windows 辅助程序在受保护的目标目录暂存，校验后原子安装，短暂占用有界重试。",
+    "运行 Windows 原生编译与文件占用故障测试，迁移测试、Go 构建和 vet、文档检查。"
+  ],
+  "scope": [
+    "native/windows-launcher/main.cpp",
+    "docs/architecture/launcher-storage.md",
+    "本任务验收记录及 PR #1114 的历史记录"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对 #1114 与已合并 #1159、#1162，保留新版迁移实现。",
+      "evidence": [
+        "主分支 49a93c3b；原草稿 3ede0405。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "辅助程序在目标私有目录暂存，复用 moveState 的有限重试和路径检查。",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "解决旧草稿与主分支的迁移冲突，保留目标目录暂存和原子安装。",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Windows 原生编译、真实文件占用故障夹具和隔离容器检查通过。",
+      "evidence": [
+        "python scripts/test_windows_launcher_compile.py --native-only：退出 0。",
+        "使用 VS2022 编译 windows_stop_recovery.cpp 并运行隔离夹具：9 项故障结果通过，包含短暂及持续文件占用。",
+        "无网络 Docker 容器运行 python3 scripts/test_launcher_data.py：48 项通过，4.438 秒。",
+        "同一容器 go build ./internal/...、go vet ./internal/server 退出 0。",
+        "合并最新主分支 ae286f61 后，在另一隔离容器中运行 Go 构建、vet 和 TestBenchReviewRelative 均通过。本分支的 Go 源码与主分支一致。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新启动器数据与辅助程序安装说明。",
+      "evidence": [
+        "python3 scripts/check_docs.py：582 个 Markdown、3390 个本地链接通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已删除本次创建的无挂载验证容器和生成的源归档，保留脱敏验证日志。",
+      "evidence": [
+        "验证容器退出 0 后按完整容器 ID 删除。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次准备合并源码修复，未启动全量 Release 或部署生产。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权推送和合并修复；未授权全量发布。",
+  "rollback": "通过 Git revert 对应的辅助程序安装修复提交恢复原行为。",
+  "handoff": "Windows 故障夹具及迁移测试通过，Go 源码与最新主分支一致。提交后等待 PR CI 和 GitHub 审批，未启动全量 Release。",
+  "tested_source_tree": "e1d0dec1c49ad3b84bad127898b19472fdefdf32",
+  "verified_main": "ae286f6117dabe235a4086701a2ba9ce8d1b49aa",
+  "merged_source_tree": "8c84ee10d6984d651e7cade8a6de9fee7b2b0f3f"
+}
