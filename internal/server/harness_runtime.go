@@ -80,7 +80,7 @@ func filterTaskTools(task *Task, tools []any) []any {
 				case "view_image":
 					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app, /output, /workspace, or /results (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
 				case "read_file":
-					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. Partial reads are read-only and do not authorize edits to existing files."
+					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. A repeated byte range may return the next verified chunk, marked with requestedByteOffset and servedByteOffset. Partial reads are read-only and do not authorize edits to existing files."
 					props["offset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based line offset; pair with limit"}
 					props["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 512, "description": "Optional line count; pair with offset; response is capped at 12 KiB"}
 					props["byteOffset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based UTF-8 byte offset for a long line; pair with byteLimit"}

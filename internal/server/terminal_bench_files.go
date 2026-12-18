@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -170,6 +171,9 @@ func (a *App) revalidateTerminalBenchSnapshot(ctx context.Context, t *Task, b te
 		if len(ranges) == 0 && strings.HasPrefix(use.Result, "Harbor file "+p+" rangeSHA256=") {
 			ranges = map[string]any{"byteOffset": int64(0), "byteLimit": int64(maxBenchRangeBytes)}
 		}
+		if ranges, err = terminalBenchServedReadRanges(use.Result, p, ranges); err != nil {
+			return false
+		}
 	}
 	s, err := a.benchSnapshotForReview(ctx, t, b, p, "", "", ranges, reviewRead)
 	return err == nil && terminalBenchReviewSnapshotMatches(use, p, s)
@@ -268,6 +272,65 @@ func terminalBenchReadSignature(p string, ranges map[string]any) string {
 	return string(encoded)
 }
 
+func terminalBenchRangeMetadata(result, p string) map[string]string {
+	header, _, hasContent := strings.Cut(result, "\n")
+	prefix := "Harbor file " + p + " rangeSHA256="
+	if !hasContent || !strings.HasPrefix(header, prefix) {
+		return nil
+	}
+	fields := map[string]string{}
+	for _, field := range strings.Fields(strings.TrimPrefix(header, "Harbor file "+p+" ")) {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok || fields[key] != "" {
+			return nil
+		}
+		fields[key] = value
+	}
+	return fields
+}
+
+// A repeated byte-range request can return the next verified chunk. Keep the
+// requested and served offsets in the receipt so later evidence checks read
+// the exact range that was actually returned.
+func terminalBenchServedReadRanges(result, p string, ranges map[string]any) (map[string]any, error) {
+	meta := terminalBenchRangeMetadata(result, p)
+	if meta["continued"] == "" {
+		return ranges, nil
+	}
+	requested, okRequested := benchInteger(ranges["byteOffset"])
+	limit, okLimit := benchInteger(ranges["byteLimit"])
+	markedRequested, errRequested := strconv.ParseInt(meta["requestedByteOffset"], 10, 64)
+	served, errServed := strconv.ParseInt(meta["servedByteOffset"], 10, 64)
+	if meta["continued"] != "true" || meta["range"] != "bytes" || !okRequested || !okLimit ||
+		errRequested != nil || errServed != nil || markedRequested != requested ||
+		served <= requested || served > maxBenchInspectableFile || limit < 1 || limit > maxBenchRangeBytes {
+		return nil, errors.New("Harbor 分段回执的读取范围无效")
+	}
+	return map[string]any{"byteOffset": served, "byteLimit": limit}, nil
+}
+
+func terminalBenchNextRepeatedByteRange(use ToolUse, p string, requested map[string]any) (map[string]any, string, bool) {
+	meta := terminalBenchRangeMetadata(use.Result, p)
+	if use.Tool != "read_file" || meta["range"] != "bytes" || meta["more"] != "true" ||
+		!validOutputLimitHash(meta["snapshotID"]) {
+		return nil, "", false
+	}
+	current, err := terminalBenchServedReadRanges(use.Result, p, requested)
+	if err != nil {
+		return nil, "", false
+	}
+	start, okStart := benchInteger(current["byteOffset"])
+	limit, okLimit := benchInteger(current["byteLimit"])
+	next, errNext := strconv.ParseInt(meta["nextByteOffset"], 10, 64)
+	size, errSize := strconv.ParseInt(meta["size"], 10, 64)
+	if !okStart || !okLimit || errNext != nil || errSize != nil || start < 0 || limit < 1 ||
+		limit > maxBenchRangeBytes || next <= start || next-start > limit ||
+		next >= size || size > maxBenchInspectableFile {
+		return nil, "", false
+	}
+	return map[string]any{"byteOffset": next, "byteLimit": limit}, meta["snapshotID"], true
+}
+
 func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]any, verify func(ToolUse) bool) string {
 	if task == nil || !task.TerminalBenchBridgeRequired {
 		return ""
@@ -316,7 +379,8 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 				// The most recent identical read failed, so a retry may recover.
 				return ""
 			}
-			if needsVerification && (verify == nil || !verify(use)) {
+			_, byteRange := ranges["byteOffset"]
+			if (needsVerification && verify == nil) || (verify != nil && (needsVerification || byteRange) && !verify(use)) {
 				return ""
 			}
 			header := strings.SplitN(use.Result, "\n", 2)[0]
@@ -358,16 +422,29 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 			return "", errors.New(terminalBenchImageReadDirective)
 		}
 	}
+	var continuedFrom, continuedAt int64
+	var continuationSnapshot string
 	if op == "read_file" {
 		a.mu.Lock()
 		// Bridge verification takes the application lock, so scan a copy.
 		history := &Task{TerminalBenchBridgeRequired: t.TerminalBenchBridgeRequired, ToolUses: append([]ToolUse(nil), t.ToolUses...)}
 		a.mu.Unlock()
+		var verified ToolUse
 		duplicateGuidance := terminalBenchRepeatedReadGuidance(history, p, ranges, func(use ToolUse) bool {
-			return a.revalidateTerminalBenchSnapshot(ctx, t, b, use, false)
+			if a.revalidateTerminalBenchSnapshot(ctx, t, b, use, false) {
+				verified = use
+				return true
+			}
+			return false
 		})
 		if duplicateGuidance != "" {
-			return "", errors.New(duplicateGuidance)
+			next, snapshot, ok := terminalBenchNextRepeatedByteRange(verified, p, ranges)
+			if !ok {
+				return "", errors.New(duplicateGuidance)
+			}
+			continuedFrom, _ = benchInteger(ranges["byteOffset"])
+			continuedAt, _ = benchInteger(next["byteOffset"])
+			ranges, continuationSnapshot = next, snapshot
 		}
 	}
 	content, ok := args["content"].(string)
@@ -384,6 +461,9 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	}
 	if err != nil {
 		return "", err
+	}
+	if continuationSnapshot != "" && approvalFingerprint(before.Version) != continuationSnapshot {
+		return "", errors.New("文件在分段读取期间发生变化；请从 byteOffset=0 重新读取")
 	}
 	a.mu.Lock()
 	if !a.benchCurrentLocked(t, b) || ctx.Err() != nil || t.Status != "running" {
@@ -437,6 +517,9 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 				meta += fmt.Sprintf(" nextOffset=%d", before.NextOffset)
 			} else {
 				meta += fmt.Sprintf(" nextByteOffset=%d", before.NextByteOffset)
+			}
+			if continuationSnapshot != "" {
+				meta += fmt.Sprintf(" continued=true requestedByteOffset=%d servedByteOffset=%d", continuedFrom, continuedAt)
 			}
 			meta += fmt.Sprintf(" more=%t", before.More)
 			return "Harbor file " + p + " rangeSHA256=" + before.Hash + " " + meta + "\n" + before.Content, nil
