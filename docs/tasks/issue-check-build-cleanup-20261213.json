@@ -1,0 +1,289 @@
+{
+  "id": "issue-check-build-cleanup-20261213",
+  "request": "清理本地aide的分支保持干净，然后更新到最新进行重新编译，使用build的脚本，然后把issue里的问题都测了，通过的就关闭，没过的修一下然后更新推送即可",
+  "baseline": "25b6951daf71a91569484fadd5e21d266c2a3450",
+  "initial_status": "The root worktree began at 25b6951daf71a91569484fadd5e21d266c2a3450 on codex/windows-native-speech-918 with tracked files clean. It was then fast-forwarded to origin/main at 1f22471b1d411d9fed3a76fa77a8c922c0f44fd2. GitHub operator confirmed as skyelan1999. Shared worktrees and their dirty contents were preserved; only a redundant local backup branch and stale remote refs were removed.",
+  "acceptance": [
+    "Keep local main at the latest origin/main; keep the repair on its own codex branch; prune stale remote refs and remove only the redundant local backup branch created during the preceding push setup. Preserve all worktree-attached branches and their contents.",
+    "On Windows run the repository entry point build.bat against latest source and record the exact command, result, source SHA, and image/artifact identity; distinguish successful compilation from app startup and do not restart production services.",
+    "Refresh and review every currently open issue in skyelan1999/aide (initial snapshot: #1079, #1044, #932, #925, #924, #922, #918), prioritizing reports by skyelan1999 newest-first; verify against current source and relevant task/worktree evidence.",
+    "Close an issue only after the reported behavior passes or its fix is implemented, regression-tested, and accepted; reproduce and fix failures, link evidence/commit to the issue, and push authorized source changes.",
+    "Keep environment-dependent or unreproduced reports open with a specific limitation and next verification step; no release or production deployment is part of this request."
+  ],
+  "scope": [
+    "Local Aide branch/worktree inventory, safe branch cleanup, origin/main synchronization, build.bat output, and local Docker data preparation",
+    "Open issues #1079, #1044, #932, #925, #924, #922, and #918 in skyelan1999/aide, including focused source, regression tests, task evidence, issue comments/state, and authorized source pushes",
+    "docs/tasks/issue-check-build-cleanup-20261213.json and a compact docs/reviews/2026-12-13 issue/build handoff if needed"
+  ],
+  "git": {
+    "branch": "codex/windows-docker-vfs-migration",
+    "head": "f19daa1064dda66daecb9e63a2b98093b978b2a3",
+    "origin_main": "44e7333169d4fecb8a7f2d6824fffe7ae248db1e",
+    "tracked_diff": "Source changes committed; task evidence is being committed separately.",
+    "diff_check": "pass",
+    "status": "Local main is fast-forwarded to origin/main 44e7333169d4fecb8a7f2d6824fffe7ae248db1e. Repair commit 98482da4 is pushed on codex/windows-docker-vfs-migration and tracked by origin; draft PR #1114 targets main. All other worktree-attached branches and dirty contents are preserved. Task evidence is committed separately. The only untracked residue is the empty .aide-update-agent.lock/owner.lock; ignored generated diagnostics and the intentionally preserved failed import stage remain.",
+    "pushed_commit": "98482da4aedddd0ab068b184d97010ed43e2bf7c",
+    "push_result": "PASS; source commit 98482da4, task evidence commit 9ef5cc9a, and Windows fixture repair commit f19daa10 are pushed to origin/codex/windows-docker-vfs-migration.",
+    "ci_failure_repair": "Windows Desktop Check run 49115254709 failed on PR head 9ef5cc9a in explicit-recovery because the synthetic Docker info JSON omitted NCPU; production startup rejected it as an invalid CPU report. Added NCPU=4 to scripts/windows_stop_recovery.cpp. Native launcher compile/self-test rerun passed; updated fixture awaits the next hosted Windows run.",
+    "evidence_commit": "9ef5cc9a2bf47ca4c2943169372a5bdd12eddd42",
+    "fixture_repair_commit": "f19daa1064dda66daecb9e63a2b98093b978b2a3"
+  },
+  "build_result": {
+    "entrypoint": ".\\build.bat",
+    "environment": "PATH prefixed with C:\\Windows\\System32\\WindowsPowerShell\\v1.0; AIDE_OPEN_BROWSER=0; AIDE_CN_SOURCE_FALLBACK=0; AIDE_LAUNCHER_NO_PAUSE=1; temporary process-only AIDE_LOCAL_ROOT=D:\\git\\aide to keep /local within the approved repo share. The existing .env was not changed.",
+    "attempt_history": "Initial runs stopped before data prep because D:\\git\\aide was not shared. After the user authorized that share, Docker Desktop NTFS VFS normalized POSIX modes and the helper correctly failed closed. The Windows ACL-based policy and regression tests were added. A verified embedded helper install then failed once during cross-directory replacement; staging was moved into the protected destination directory with bounded retries. Compose next stalled because /context resolved to the adjacent Harness directory, which was not shared, and .env resolved /local to an overly broad drive root. After the user authorized the read-only Harness share, a per-process AIDE_LOCAL_ROOT override limited /local to the approved repo. origin/main advanced during the run, so the fix was rebased to 44e73331 and the tests/build were rerun on that latest base.",
+    "result": "PASS on latest origin/main 44e73331 plus source commit 98482da4: .\\build.bat exit 0; current source and native images compiled; persistent storage preparation completed; Aide reports ready at https://localhost:8097/; container is healthy and /healthz returns status=ok. This is local development only; no release or production deployment.",
+    "git_sha": "98482da4aedddd0ab068b184d97010ed43e2bf7c",
+    "source_fingerprint": "bafe44473e8604951fdcc53dcc0bd9a0f71df53915c14d5918846a98c6bb47fa",
+    "source_image": "aide:source-7971c40e191256dd80c6 sha256:697070c3aabc4442993d82b47e59d290126e066f8ff9f0ded0eb3ddf727729ed (3,212,337,144 bytes); aide.srcsha bafe44473e8604951fdcc53dcc0bd9a0f71df53915c14d5918846a98c6bb47fa",
+    "native_image": "aide:native-7971c40e191256dd80c6 sha256:3ddd6cc71e642ce14bc52460221c38d53fb1b70e0964336ef44668e707342121 (2,173,547,362 bytes)",
+    "launcher": "Root aide-launcher.exe SHA256 70A150FE09A592D6530F71FB3417EAE919329CCE95398A6B60C9A952CF311AE6; embedded compiled host launcher-d89897cb2d8e737d43a7b94fb8847cc87ba2e7d0e9cbf69778333554e43eb93a.exe SHA256 D89897CB2D8E737D43A7B94FB8847CC87BA2E7D0E9CBF69778333554E43EB93A",
+    "failure_evidence": "The first data failure showed Docker Desktop VFS mode normalization (files 0644/0600 surfaced as 0755 and directories as 0777), while current-user ACL on .aide-data remained protected. New Windows policy compares content/path/type/link and relies on that host ACL; POSIX mode checks remain strict. An embedded-helper atomic install failed once and now stages within the protected destination with bounded transient-lock retries. The exact current Compose context and local-root scope were then made mountable without changing .env; final build on latest origin/main passed."
+  },
+  "docker": {
+    "repository_share": "The user authorized D:\\git\\aide first, then D:\\git\\Harness for the existing /context read-only bind. Docker Desktop settings were updated to add only the authorized paths while preserving all pre-existing share entries; the engine was restarted with the official Docker Desktop CLI. Read-only probes for both paths passed.",
+    "service_state": "Aide container aide-native-7971c40e191256dd-aide-1 is running healthy at 127.0.0.1:8097 from source image sha256:697070c3aabc4442993d82b47e59d290126e066f8ff9f0ded0eb3ddf727729ed. /healthz returned service=aide/status=ok; root returned HTTP 200. No production service was restarted.",
+    "diagnostic_artifacts": "The owned stopped data diagnostic container was removed. An ignored .aide-data/.diagnostic-persist tree, preserved failed import stage, and an embedded-helper .new file from the earlier failed attempt remain. The empty untracked .aide-update-agent.lock/owner.lock also remains; prior cleanup attempts were rejected by automatic approval review. No source files or user data were placed in the diagnostic tree."
+  },
+  "test_runs": [
+    {
+      "command": "python -X utf8 scripts/test_windows_speech_bridge.py",
+      "result": "PASS; synthetic SAPI bridge session boundary; microphone inactive."
+    },
+    {
+      "command": "python -X utf8 scripts/test_windows_computer_uia.py",
+      "result": "PASS; synthetic field/button discovery; password values omitted."
+    },
+    {
+      "command": "node --test scripts/desktop-capture.test.cjs scripts/plugin-workbench.test.cjs scripts/plugin-workbench-tabs.test.cjs scripts/plugin-workbench-client.test.cjs",
+      "result": "PASS 52/52; contract tests only, no actual foreground capture into a live draft."
+    },
+    {
+      "command": "python -X utf8 scripts/ci/windows_computer_bridge.py",
+      "result": "Exit 0; health/app resolution passed; foreground policy skipped screenshot/input checks (NOT_RUN)."
+    },
+    {
+      "command": "python -X utf8 scripts/test_windows_launcher_compile.py --native-only",
+      "result": "PASS on latest rebased source; VS2022 Win32 compile/link, native self-test and launcher contracts; CMD proxy fixtures skipped."
+    },
+    {
+      "command": "python -X utf8 scripts/test_windows_desktop.py",
+      "result": "FAIL before test execution because host c++ resolves to broken MinGW and even a minimal program exits 3221225477 before main; the policy source compiled and ran under Visual Studio 2022 MSVC (PASS)."
+    },
+    {
+      "command": "docker run --rm --pull never --network none --mount type=bind,source=D:/git/aide,target=/repo,readonly --entrypoint python3 sha256:6c8b3b0da498bc45fca91af6a26f18b647c3519c9cafeb0a2186101484a568e2 -X utf8 /repo/scripts/test_launcher_data.py",
+      "result": "PASS 47/47 on latest rebased source; tests and helper were read-only mounted from the checkout."
+    },
+    {
+      "command": "python -X utf8 scripts/check_docs.py",
+      "result": "PASS; 609 Markdown files, 3394 local links, JPEG signatures, FR-01..100."
+    },
+    {
+      "command": "git diff --check origin/main...HEAD",
+      "result": "PASS."
+    },
+    {
+      "command": ".\\build.bat",
+      "result": "PASS exit 0 on latest origin/main plus fix; source/native images built, migration completed, Aide ready and container healthy."
+    },
+    {
+      "command": "curl.exe -k --max-time 10 -fsS https://localhost:8097/healthz",
+      "result": "PASS; status=ok, service=aide; Docker container health=healthy."
+    },
+    {
+      "command": "curl.exe -k --max-time 10 -I https://localhost:8097/",
+      "result": "PASS; HTTP 200. UI screenshot inspection was NOT_RUN because Computer Use returned GetCursorPos access denied (0x80070005)."
+    },
+    {
+      "command": "Docker read-only bind probes for D:/git/aide and D:/git/Harness",
+      "result": "PASS after user-authorized Docker Desktop shares were registered."
+    },
+    {
+      "command": "DeepSeek Flash high-reasoning request for issue #1079",
+      "result": "NOT_RUN; user authorized one paid request, but the running container has no AI_API_KEY and no AI_MODEL configured. No request was sent."
+    },
+    {
+      "command": "GitHub Actions Windows Desktop Check run 204 (49115254709)",
+      "result": "FAIL at scripts/ci/windows_stop_recovery.py explicit-recovery: actual launcher rejected the synthetic Docker info response because NCPU was absent. Failure was in the test fixture response; scripts/windows_stop_recovery.cpp updated to include NCPU=4. Hosted rerun pending."
+    },
+    {
+      "command": "python -X utf8 scripts/test_windows_launcher_compile.py --native-only",
+      "result": "PASS after fixture update; VS2022 compile/link, native self-test, and launcher contracts."
+    },
+    {
+      "command": "GET https://localhost:8097/api/config (redacted status only)",
+      "result": "PASS read-only check: activeModel empty, no model entries, and the default DeepSeek provider has no saved API key. Key values were not read or printed; the authorized paid request remains NOT_RUN."
+    },
+    {
+      "command": "GitHub Actions Aide CI run 1420 (49116404362)",
+      "result": "PASS on commit f19daa1064dda66daecb9e63a2b98093b978b2a3; quick, go, and gate jobs passed."
+    },
+    {
+      "command": "GitHub Actions Windows Desktop Check run 205 (49116404371)",
+      "result": "PASS on commit f19daa1064dda66daecb9e63a2b98093b978b2a3; AMD64, ARM64, and native-ui jobs passed, including the Windows stop-recovery test after adding NCPU=4 to its Docker fixture."
+    }
+  ],
+  "issue_results": [
+    {
+      "number": 1079,
+      "state": "open",
+      "status": "partial",
+      "evidence": "PR #1100 is merged and CI passed. The single authorized paid DeepSeek Flash request was not sent because the local Aide container has no AI_API_KEY or AI_MODEL; configure the provider locally before retrying the exact high-reasoning empty-length continuation scenario.",
+      "comment_id": 7673097428
+    },
+    {
+      "number": 1044,
+      "state": "open",
+      "status": "partial",
+      "evidence": "PRs #1043/#1052/#1061 are merged; local JS suite passed 52/52. No connected SSH/X11 graphical session was available to validate opening a live split in an independent window.",
+      "comment_id": 7673097651
+    },
+    {
+      "number": 932,
+      "state": "open",
+      "status": "partial",
+      "evidence": "PR #1099 is merged; local bridge health/app resolution passed. Foreground activation policy skipped screenshot/input, so end-to-end desktop parity is not accepted.",
+      "comment_id": 7673097884
+    },
+    {
+      "number": 925,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Native desktop policy smoke and CI compile/native-ui checks passed. Multi-DPI/theme/window/tab screenshots were not reviewed; local UI screenshot capture was unavailable.",
+      "comment_id": 7673098139
+    },
+    {
+      "number": 924,
+      "state": "open",
+      "status": "partial",
+      "evidence": "Synthetic UIA smoke passed and password values were omitted. Real target-application workflows and session/focus acceptance remain untested.",
+      "comment_id": 7673098362
+    },
+    {
+      "number": 922,
+      "state": "open",
+      "status": "partial",
+      "evidence": "PR #1038 is merged and capture/draft contract tests passed 52/52. Actual Windows foreground capture into the active Aide draft was not run.",
+      "comment_id": 7673098598
+    },
+    {
+      "number": 918,
+      "state": "open",
+      "status": "partial",
+      "evidence": "PR #1099 is merged; SAPI bridge/workbench tests passed without activating the microphone. Actual microphone permission and offline Chinese WebView2 transcription were not tested.",
+      "comment_id": 7673098801
+    },
+    {
+      "number": 1113,
+      "state": "closed",
+      "status": "pass",
+      "evidence": "Windows Docker Desktop build.bat and /healthz passed locally; Windows VFS regressions passed 47/47; VS2022 native compile/self-test and docs check passed. Aide CI run 1420 and Windows Desktop Check run 205 passed on f19daa1064dda66daecb9e63a2b98093b978b2a3. The only initial CI failure was the synthetic Docker fixture missing NCPU; fixed in scripts/windows_stop_recovery.cpp and rerun passed. Closed after linked issue acceptance comment.",
+      "pr": 1114,
+      "comment_id": 7673099019,
+      "closed_at": "2026-12-13T13:45:04Z"
+    }
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Confirmed GitHub operator skyelan1999. Refreshed all currently open reports by that author: original #1079, #1044, #932, #925, #924, #922, #918 plus newly filed #1113. All 8 remain open because acceptance is incomplete. Latest origin/main is 44e73331.",
+      "evidence": [
+        "gh api user --jq .login => skyelan1999",
+        "gh issue list --repo skyelan1999/aide --state open --limit 1000 --json number,title,author,createdAt,updatedAt,labels,url => 7 open issues on 2026-12-13",
+        "GitHub issue search repo:skyelan1999/aide is:issue is:open author:skyelan1999 returned the 8 open issues above on 2026-12-13."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "For Windows, use the native launcher current-user-only ACL as the host privacy boundary when Docker Desktop normalizes Linux POSIX mode bits; continue strict content/path/type/link checks and preserve POSIX mode comparisons on POSIX hosts. Stage verified embedded helpers under their protected destination and retry only bounded transient file-lock errors.",
+      "evidence": [
+        "python -X utf8 scripts/agent-route.py route --request ...",
+        "docs/architecture/launcher-storage.md",
+        "native/windows-launcher/main.cpp privateDirectory ACL"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Implemented Windows ACL-based permission policy, content/link regression tests, documentation, and safe embedded helper installation. Commit 98482da4 is pushed, rebased on latest origin/main, and linked from draft PR #1114 / Issue #1113.",
+      "evidence": [
+        "Commit 98482da4aedddd0ab068b184d97010ed43e2bf7c",
+        "Draft PR #1114 https://github.com/skyelan1999/aide/pull/1114",
+        "Issue #1113 https://github.com/skyelan1999/aide/issues/1113",
+        "Latest source tests, Windows build, and local health evidence in build_result and test_runs"
+      ]
+    },
+    "verification": {
+      "status": "partial",
+      "summary": "Local migration tests (47/47), MSVC native compile/self-test, docs check, build.bat, container health, and HTTP home response passed. Aide CI run 1420 and Windows Desktop Check run 205 passed on the source-plus-fixture commit f19daa1064dda66daecb9e63a2b98093b978b2a3. Original issues remain open where issue-specific live API, SSH/X11, desktop capture, multi-DPI visual, real-app UIA, or microphone/offline speech acceptance was not run. UI screenshot inspection was NOT_RUN after GetCursorPos access denied.",
+      "evidence": [
+        "build_result",
+        "test_runs",
+        "issue_results",
+        "Draft PR #1114 checks: Aide CI run 49114967436 and Windows Desktop Check run 49114967488 (in progress)",
+        "GitHub issue comments posted on #1079, #1044, #932, #925, #924, #922, #918, and #1113 with current evidence and remaining acceptance",
+        "Windows Desktop Check run 49115254709 failed only at the stop-recovery fixture's Docker info response; fixture now includes NCPU=4.",
+        "Aide CI 1420 and Windows Desktop Check 205 passed; #1113 was closed after the local build, health check, migration tests, and linked CI acceptance."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Updated launcher-storage architecture and this task record with build, test, issue, and cleanup evidence.",
+      "evidence": [
+        "docs/architecture/launcher-storage.md",
+        "docs/tasks/issue-check-build-cleanup-20261213.json"
+      ]
+    },
+    "cleanup": {
+      "status": "partial",
+      "summary": "Local main is current at origin/main; repair work is on a separate pushed branch with source, fixture repair, and task evidence commits. Other worktrees and their contents were preserved. Empty untracked launcher lock and ignored generated diagnostics remain because prior cleanup attempts were rejected by automatic review.",
+      "evidence": [
+        "git status --short --branch",
+        "PowerShell path and directory metadata checks",
+        "Automatic approval review rejection: blocked by policy"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No version bump, merge, release, or production deployment was requested or performed. Source changes and evidence are pushed; PR #1114 remains open as draft pending review.",
+      "evidence": [
+        "Local main equals origin/main 44e7333169d4fecb8a7f2d6824fffe7ae248db1e",
+        "Source commit 98482da4 and fixture/evidence commit f19daa10 pushed to origin/codex/windows-docker-vfs-migration",
+        "Aide CI run 1420 and Windows Desktop Check run 205 passed on f19daa10",
+        "Issue #1113 closed after acceptance; PR #1114 remains draft/open/unmerged",
+        "No production service was restarted"
+      ]
+    }
+  },
+  "release_authorization": "User authorized fixing failures and pushing source updates, plus one actual paid DeepSeek Flash high-reasoning request. The paid request remains unused because AI_API_KEY/AI_MODEL are not configured in the local Aide container. No release authorization was inferred.",
+  "rollback": "Docker Desktop file sharing now includes the user-authorized repo and read-only context directory; prior share entries were preserved. The local Aide container is running from the latest source build on 127.0.0.1:8097. .env was not modified; AIDE_LOCAL_ROOT was overridden only for the build process to keep /local within the approved repository share. No release or production deployment occurred.",
+  "handoff": "Windows Docker Desktop VFS fix 98482da4 and fixture/evidence commit f19daa10 are pushed to codex/windows-docker-vfs-migration. Draft PR #1114 is open and unmerged. Aide CI run 1420 and Windows Desktop Check run 205 passed on f19daa10. Issue #1113 is closed after build, /healthz, 47/47 migration regressions, native compile, docs, and CI acceptance. Keep the original #1079, #1044, #932, #925, #924, #922 and #918 open: #1079 has no local saved API key or model and its paid request was not sent; #1044 needs SSH/X11; #932 needs foreground desktop interaction; #925 needs DPI/theme/window/tab screenshots; #924 needs a real target app; #922 needs active-draft capture; #918 needs microphone/offline Chinese recognition. Aide is healthy locally at 127.0.0.1:8097. No release/deployment occurred. Empty untracked launcher lock and ignored diagnostic artifacts remain.",
+  "pull_request": {
+    "number": 1114,
+    "url": "https://github.com/skyelan1999/aide/pull/1114",
+    "title": "Fix Windows Docker Desktop storage startup",
+    "state": "open",
+    "draft": true,
+    "base": "main",
+    "head": "codex/windows-docker-vfs-migration",
+    "head_sha": "98482da4aedddd0ab068b184d97010ed43e2bf7c",
+    "created_at": "2026-12-13T13:23:17Z",
+    "checks": [
+      {
+        "name": "Aide CI",
+        "run_id": 49116404362,
+        "commit": "f19daa1064dda66daecb9e63a2b98093b978b2a3",
+        "status": "success"
+      },
+      {
+        "name": "Windows Desktop Check",
+        "run_id": 49116404371,
+        "commit": "f19daa1064dda66daecb9e63a2b98093b978b2a3",
+        "status": "success",
+        "jobs": "compile amd64, compile arm64, native-ui"
+      }
+    ],
+    "state_note": "Issue #1113 remains open pending PR checks and linked acceptance.",
+    "last_observed_head": "f19daa1064dda66daecb9e63a2b98093b978b2a3",
+    "repair": "scripts/windows_stop_recovery.cpp reports NCPU=4 in the synthetic Docker info response. CI rerun passed on commit f19daa1064dda66daecb9e63a2b98093b978b2a3."
+  }
+}

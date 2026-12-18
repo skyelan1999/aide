@@ -467,13 +467,13 @@ public:
   const unsigned char* end=role=="local-mounts"?aide_local_mounts_end:aide_message_lan_end;
   auto expected=role=="local-mounts"?embedded_local_mounts_sha256:embedded_message_lan_sha256;
   if(fs::exists(file)&&sha256(file)==expected)return file;
-  auto stage=stateRoot/(wide(name)+L".new-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));realPath(stage);
+  auto stage=folder/(wide(name)+L".new-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));realPath(stage);
   struct Cleanup{fs::path p;~Cleanup(){std::error_code error;fs::remove(p,error);}}cleanup{stage};
   {Handle output(CreateFileW(stage.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));if(!output.valid())throw std::runtime_error("Cannot materialize embedded host component");
    size_t size=reinterpret_cast<uintptr_t>(end)-reinterpret_cast<uintptr_t>(begin);for(size_t offset=0;offset<size;){DWORD count=0,n=DWORD(std::min<size_t>(65536,size-offset));if(!WriteFile(output.h,begin+offset,n,&count,nullptr)||count!=n)throw std::runtime_error("Cannot write embedded host component");offset+=n;}if(!FlushFileBuffers(output.h))throw std::runtime_error("Cannot commit embedded host component");}
   if(sha256(stage)!=expected)throw std::runtime_error("Embedded host component SHA256 mismatch");
   if(role=="local-mounts")stopDirectory(stage);else{auto dir=root/L".aide-data/storage/data/messages/lan-bridge";if(fs::exists(dir))required(run(stage,{L"-stop",L"-dir",dir.wstring()}),"Previous LAN component did not stop");}
-  if(!MoveFileExW(stage.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Cannot install verified embedded host component");return file;
+  moveState(stage,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH,"Cannot install verified embedded host component");return file;
  }
  bool messageLanHelperNeedsRefresh(){auto file=root/L".aide-data/message-lan"/wide("aide-message-lan-windows-"+hostArch()+".exe");realPath(file);return !fs::exists(file)||sha256(file)!=embedded_message_lan_sha256;}
  fs::path directoryHelper;bool directoryAvailable=false;
