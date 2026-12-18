@@ -19,17 +19,43 @@ const (
 	terminalBenchReadFileNudgeAfter   = 8
 )
 
-// Successful reads can legitimately recur after a new command or verified
-// write. Keep the ordinary lifetime count for guidance, while measuring
-// read-only stagnation within the latest period of task progress.
-type terminalBenchReadRepeats struct {
-	counts toolRepeatCounts
+const terminalBenchShellRepeatWindow = 32
+
+// Track read-only stagnation separately from recent successful shell calls.
+// Failed calls and other tools retain their ordinary lifetime counts.
+type terminalBenchToolRepeats struct {
+	counts       toolRepeatCounts
+	recentShells []string
 }
 
-func (c *terminalBenchReadRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
+func successfulBenchShell(call ToolCall, result string, ok bool) bool {
+	return ok && call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")
+}
+
+func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
 	if ok && lifetime == 1 && ((call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")) ||
 		(call.Function.Name == "write_file" && strings.HasPrefix(result, "Harbor file verified "))) {
 		c.counts = toolRepeatCounts{bySignature: make(map[string]int)}
+	}
+	// Every tool call advances the window, including writes and reads. Hash
+	// receipts so the bounded window does not retain full shell output.
+	signature := ""
+	if successfulBenchShell(call, result, ok) {
+		digest := sha256.Sum256([]byte(call.Function.Arguments + "\x00" + result))
+		signature = string(digest[:])
+	}
+	c.recentShells = append(c.recentShells, signature)
+	if len(c.recentShells) > terminalBenchShellRepeatWindow {
+		c.recentShells = c.recentShells[1:]
+	}
+	if signature != "" {
+		count := 0
+		for _, recent := range c.recentShells {
+			if recent == signature {
+				count++
+			}
+		}
+		return count
 	}
 	if !ok || call.Function.Name != "read_file" || !strings.HasPrefix(result, "Harbor file ") {
 		return lifetime
@@ -248,7 +274,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		environmentPool.toolBudget = maxToolCalls
 	}
 	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
-	benchReadRepeats := terminalBenchReadRepeats{}
+	benchToolRepeats := terminalBenchToolRepeats{}
 	reflectionAvoidKey, reflectionDiverged := a.toolReflectionRecovery(task)
 	var lastOut string
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
@@ -1184,7 +1210,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			repeats := repeatCounts.observe(call, result)
 			pauseRepeats := repeats
 			if task.TerminalBenchBridgeRequired {
-				pauseRepeats = benchReadRepeats.observe(call, result, execution.OK, repeats)
+				pauseRepeats = benchToolRepeats.observe(call, result, execution.OK, repeats)
+				if successfulBenchShell(call, result, execution.OK) {
+					repeats = pauseRepeats
+				}
 			}
 			if repeats >= 3 && repeatCounts.emptyCollections > 0 {
 				result += "\n\n[系统提示] 连续收取没有就绪的 worker。如果只需等待正在运行的任务，请用 environment_collect_ready(wait=true) 等待下一项结果；如果没有未完成的任务，请继续主任务。"

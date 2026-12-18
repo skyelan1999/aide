@@ -402,7 +402,7 @@ func TestTerminalBenchReadFileStreak(t *testing.T) {
 
 func TestTerminalBenchReadRepeatsAfterTaskProgress(t *testing.T) {
 	global := toolRepeatCounts{bySignature: make(map[string]int)}
-	var scoped terminalBenchReadRepeats
+	var scoped terminalBenchToolRepeats
 	read := readCall("read_file", `{"path":"/app/solve.py","byteOffset":0,"byteLimit":12288}`)
 	command := readCall("run_shell", `{"command":"check"}`)
 	observe := func(call ToolCall, result string, ok bool) int {
@@ -1148,5 +1148,53 @@ func TestBenchMissingRunMarker(t *testing.T) {
 		if result := a.executeToolCall(context.Background(), call, task, nil); !strings.Contains(result, "隔离标记缺失") {
 			t.Fatal(result)
 		}
+	}
+}
+
+func TestTerminalBenchSuccessfulShellRepeatsAfterProgress(t *testing.T) {
+	global := toolRepeatCounts{bySignature: make(map[string]int)}
+	var scoped terminalBenchToolRepeats
+	command := readCall("run_shell", `{"command":"pwd"}`)
+	progress := readCall("write_file", `{"path":"/app/result.txt"}`)
+	observe := func(call ToolCall, result string, ok bool) int {
+		return scoped.observe(call, result, ok, global.observe(call, result))
+	}
+	for i := 0; i < 40; i++ {
+		for j := 0; j < terminalBenchShellRepeatWindow; j++ {
+			observe(progress, fmt.Sprintf("Harbor file verified %d-%d", i, j), true)
+		}
+		if got := observe(command, "exit code: 0\n/app", true); got != 1 {
+			t.Fatalf("successful shell after distinct work counted %d, want 1", got)
+		}
+	}
+	for i := 2; i <= 8; i++ {
+		if got := observe(command, "exit code: 0\n/app", true); got != i {
+			t.Fatalf("consecutive successful shell counted %d, want %d", got, i)
+		}
+	}
+	for i := 1; i <= 8; i++ {
+		observe(progress, fmt.Sprintf("Harbor file verified failure %d", i), true)
+		if got := observe(command, "exit code: 1\nfailed", false); got != i {
+			t.Fatalf("failed shell lifetime counted %d, want %d", got, i)
+		}
+	}
+}
+
+func TestTerminalBenchSuccessfulShellRepeatWindow(t *testing.T) {
+	global := toolRepeatCounts{bySignature: make(map[string]int)}
+	var scoped terminalBenchToolRepeats
+	first := readCall("run_shell", `{"command":"pwd"}`)
+	other := readCall("run_shell", `{"command":"ls"}`)
+	observe := func(call ToolCall, result string) int {
+		return scoped.observe(call, result, true, global.observe(call, result))
+	}
+	for i := 1; i <= 8; i++ {
+		if got := observe(first, "exit code: 0\n/app"); got != i {
+			t.Fatalf("repeated successful shell counted %d, want %d", got, i)
+		}
+		observe(other, "exit code: 0\nfile")
+	}
+	if got := observe(first, "exit code: 0\n/other"); got != 1 {
+		t.Fatalf("changed shell result counted %d, want 1", got)
 	}
 }
