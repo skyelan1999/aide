@@ -4,13 +4,13 @@ function fixture(response={protocol:1,url:'/plugin-workbench/'+'a'.repeat(64)}){
  const opened=[],nodes=[],events={},focus={count:0,focus(){this.count++;}};
  function node(tag){const n={tag,contentWindow:{messages:[],postMessage(data,target,ports){this.messages.push({data,target,ports});}},children:[],attributes:{},append(...a){this.children.push(...a);},setAttribute(k,v){this.attributes[k]=v;},focus(){},click(){this.clicked=true;},remove(){this.removed=true;}};nodes.push(n);return n;}
  let themeChange;const root={dataset:{theme:'light',palette:'blue'}};
- let modal=false;const document={querySelector:()=>modal?{}:null,documentElement:root,activeElement:focus,createElement:node,body:node('body'),addEventListener:(k,f)=>events[k]=f};let confirmResult=true;let interval,blocked=false,scope='one',enabled=true;const errors=[];
+ let modal=false;const document={querySelector:()=>modal?{}:null,documentElement:root,activeElement:focus,createElement:node,body:node('body'),addEventListener:(k,f)=>events[k]=f};let confirmResult=true;let interval,speechTimeout,blocked=false,scope='one',enabled=true;const errors=[];
  class MessageChannel{constructor(){const make=()=>({received:[],closed:false,start(){},close(){this.closed=true;},postMessage(value){this.other.received.push(value);return this.other.onmessage?.({data:value});}});this.port1=make();this.port2=make();this.port1.other=this.port2;this.port2.other=this.port1;}}
  const urls=new Set();const urlAPI={createObjectURL(){const u='blob:test-'+urls.size;urls.add(u);return u;},revokeObjectURL(u){urls.delete(u);}};
  class MutationObserver{constructor(fn){themeChange=fn;}observe(){}disconnect(){themeChange=null;}}
  let now=Date.now();class TestDate extends Date{static now(){return now;}}
- const window={confirm:()=>confirmResult,open:(...args)=>opened.push(args),addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]},navigator={userActivation:{isActive:false}},ctx={window,navigator,document,Date:TestDate,MutationObserver,getComputedStyle:()=>({getPropertyValue:()=>root.dataset.theme==='light'?'#f2f3f5':'#202328'}),requestAnimationFrame:fn=>(fn(),1),cancelAnimationFrame:()=>{},AbortController,MessageChannel,ArrayBuffer,Blob,TextDecoder,URLSearchParams,encodeURIComponent,URL:urlAPI,crypto:{randomUUID:()=>"speech-session"},setTimeout:()=>1,clearTimeout:()=>{},setInterval:f=>(interval=f,1),clearInterval:()=>{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../internal/server/web/plugin-workbench.js'),'utf8'),ctx);
- return{activate:(active=true)=>navigator.userActivation.isActive=active,advance:ms=>now+=ms,modal:value=>modal=value,confirm:value=>confirmResult=value,opened,window,root,themeChange:()=>themeChange?.(),controller:window.AidePluginWorkbench,urls,nodes,events,focus,errors,services:{api:async()=>response,t:x=>x,toast:x=>errors.push(x),blocked:()=>blocked,scope:()=>scope,enabled:()=>enabled},tick:()=>interval(),block:()=>blocked=true,changeScope:()=>scope='two',disable:()=>enabled=false};
+ const window={confirm:()=>confirmResult,open:(...args)=>opened.push(args),addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]},navigator={userActivation:{isActive:false}},ctx={window,navigator,document,Date:TestDate,MutationObserver,getComputedStyle:()=>({getPropertyValue:()=>root.dataset.theme==='light'?'#f2f3f5':'#202328'}),requestAnimationFrame:fn=>(fn(),1),cancelAnimationFrame:()=>{},AbortController,MessageChannel,ArrayBuffer,Blob,TextDecoder,URLSearchParams,encodeURIComponent,URL:urlAPI,crypto:{randomUUID:()=>"speech-session"},setTimeout:(fn,ms)=>{if(ms===20000)speechTimeout=fn;return 1;},clearTimeout:()=>{},setInterval:f=>(interval=f,1),clearInterval:()=>{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../internal/server/web/plugin-workbench.js'),'utf8'),ctx);
+ return{activate:(active=true)=>navigator.userActivation.isActive=active,advance:ms=>now+=ms,modal:value=>modal=value,confirm:value=>confirmResult=value,opened,window,root,themeChange:()=>themeChange?.(),controller:window.AidePluginWorkbench,urls,nodes,events,focus,errors,services:{api:async()=>response,t:x=>x,toast:x=>errors.push(x),blocked:()=>blocked,scope:()=>scope,enabled:()=>enabled},tick:()=>interval(),expireSpeech:()=>speechTimeout?.(),block:()=>blocked=true,changeScope:()=>scope='two',disable:()=>enabled=false};
 }
 const plugin={id:'test',enabled:true,workbench:{protocol:1,title:'Test'}};
 test('workbench uses sandbox without same-origin or credentials and close unloads the frame',async()=>{const f=fixture();await f.controller.open(plugin,f.services);const frame=f.nodes.find(n=>n.tag==='iframe');assert.equal(frame.attributes.sandbox,'allow-scripts allow-downloads');assert.equal(frame.attributes.allow,'fullscreen *');assert.equal(frame.attributes.allowfullscreen,'');assert.equal(frame.src,'/plugin-workbench/'+'a'.repeat(64));f.controller.close();assert.equal(frame.src,'about:blank');assert.equal(f.focus.count,1);});
@@ -193,7 +193,25 @@ test('native speech failure never constructs the browser recognizer',async()=>{
  const frame=f.nodes.find(n=>n.tag==='iframe');f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
  await frame.contentWindow.messages[0].ports[0].postMessage({protocol:1,requestId:'prepare',method:'speech.local',arguments:{action:'prepare',lang:'zh-CN'}});
  await f.nodes.find(n=>n.textContent==='开始本机录音').onclick({isTrusted:true});
- assert.equal(calls[0].action,'start');assert.equal(browserStarts,0);f.controller.close();
+ const start=f.nodes.find(n=>n.textContent==='开始本机录音');
+ assert.equal(calls[0].action,'start');assert.equal(browserStarts,0);assert.equal(start.hidden,false);
+ await start.onclick({isTrusted:true});assert.equal(calls.filter(c=>c.action==='start').length,2);
+ f.controller.close();
+});
+
+test('native authorization timeout stops the session and permits a fresh retry',async()=>{
+ const f=fixture(bridgeResponse),calls=[];
+ f.window.AideNativeSpeech=args=>{calls.push(args);return args.action==='start'?new Promise(()=>{}):Promise.resolve({state:'stopped'});};
+ await f.controller.open({...bridgePlugin,workbench:{...bridgePlugin.workbench,microphone:true,onDeviceSpeech:true}},f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
+ const port=frame.contentWindow.messages[0].ports[0];
+ await port.postMessage({protocol:1,requestId:'prepare',method:'speech.local',arguments:{action:'prepare',lang:'zh-CN'}});
+ const start=f.nodes.find(n=>n.textContent==='开始本机录音'),pending=start.onclick({isTrusted:true});
+ f.expireSpeech();await pending;
+ assert.deepEqual(calls.map(c=>c.action),['start','stop']);
+ assert.equal(calls[0].session,calls[1].session);assert.equal(start.hidden,false);
+ assert.equal(port.received.at(-1).result.state,'error');assert.match(port.received.at(-1).result.message,/超时/);
+ f.controller.close();
 });
 test('closing during native authorization stops a late successful session',async()=>{
  const f=fixture(bridgeResponse),calls=[];let finish;

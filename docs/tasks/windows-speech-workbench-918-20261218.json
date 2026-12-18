@@ -1,0 +1,82 @@
+{
+  "id": "windows-speech-workbench-918-20261218",
+  "request": "修复 Windows WebView2 插件工作台本机语音桥接缺失，验证 Issue #918 的真实入口并补回归测试",
+  "baseline": "f757a97ffd34224bd64fcee5c49a174ab17b805f",
+  "initial_status": "?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json",
+  "acceptance": [
+    "Windows WebView2 插件工作台可到达本机语音授权，未经确认不采音",
+    "桥接仅暴露给顶层插件工作台，其他原生操作保持原有范围",
+    "覆盖原生路由、消息响应及撤销回归，验证真实工作台入口",
+    "真实麦克风听写仍需设备使用者确认并核对结果"
+  ],
+  "scope": [
+    "native/windows-launcher/desktop.hpp",
+    "native/windows-launcher/desktop_policy.hpp",
+    "scripts/windows_desktop_policy.cpp",
+    "scripts/windows_desktop_smoke.cpp",
+    "scripts/windows-speech-workbench-bridge.test.cjs",
+    "internal/server/web/plugin-workbench.ts",
+    "internal/server/web/plugin-workbench.js",
+    "scripts/plugin-workbench.test.cjs",
+    "docs/plugin-protocol.md",
+    "docs/en/plugin-protocol.md",
+    ".github/workflows/aide-ci.yml",
+    "docs/architecture/windows-desktop.md",
+    "docs/tasks/windows-speech-workbench-918-20261218.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "在隔离 Docker 服务和真实 Windows WebView2 中复现 #918 插件工作台点击录音后误走浏览器识别。",
+      "evidence": ["GitHub Issue #918", "WebView2 中显示当前浏览器不支持强制离线识别"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "为顶层插件工作台单独提供语音桥，其他原生操作保持原有授权范围。",
+      "evidence": ["native/windows-launcher/desktop_policy.hpp", "native/windows-launcher/desktop.hpp"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "为插件工作台注入独立语音桥，限制原生消息路由并保留每次录音确认。授权失败或超时后恢复重试入口。",
+      "evidence": ["native/windows-launcher/desktop.hpp", "native/windows-launcher/desktop_policy.hpp", "internal/server/web/plugin-workbench.ts", "scripts/windows-speech-workbench-bridge.test.cjs"]
+    },
+    "verification": {
+      "status": "blocked",
+      "summary": "Windows WebView2 已复现原故障，修复版已弹出本机语音确认框。真实麦克风确认和听写需要设备使用者操作，尚未获得听写结果。",
+      "evidence": [
+        "Windows 原生启动器构建通过，SHA256 73ab7ee34815cf613398459ef07a0cb56c0b0aaf7b4d5495280a88a36ee98f36",
+        "Windows WebView2 桌面冒烟程序编译通过，新增工作台语音桥与会话撤销检查",
+        "node --test scripts/windows-speech-workbench-bridge.test.cjs scripts/plugin-workbench.test.cjs：38 通过",
+        "补充超时重试后工作台测试 39 通过，TypeScript 构建、源文件检查及全部类型检查通过",
+        "重编隔离服务后，真实 Windows WebView2 工作台显示本机录音入口",
+        "python -m unittest scripts.test_windows_desktop：3 通过",
+        "python scripts/test_windows_speech_bridge.py：通过，未打开麦克风",
+        "pwsh -NoProfile -File scripts/test_windows_speech_offline.ps1：合成中文 WAV 识别通过",
+        "go build ./internal/... 与 go vet ./internal/server：通过",
+        "go test ./internal/server -run Test.*Workbench -count=1：通过，27.930 秒，隔离容器提供 Node.js",
+        "合并 origin/main 49a93c3b6968493c56d369e26653c7b35d1fb77d 后重新运行 Go 构建、vet 和工作台测试均通过，测试耗时 31.701 秒",
+        "隔离 Docker 服务中的真实 WebView2 已显示原生确认框，真实录音尚未验证",
+          "合并 origin/main ae286f61 后，Go 构建、vet 和 TestBenchReviewRelative 通过；测试源码提交 2715cabf1d271fff7a6bf109c57cb53dc78e6fa4。",
+          "合并 #1114 的主分支 6c4ade55 后，Windows VS2022 原生启动器编译、链接及自检再次通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Windows 桌面语音桥接说明并运行文档检查。",
+      "evidence": ["PYTHONUTF8=1 python scripts/check_docs.py：617 个 Markdown 文件、3398 个本地链接通过"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已移除本次专用构建卷。保留隔离工作台和服务，供设备使用者完成麦克风确认。",
+      "evidence": ["专用构建卷已移除", "aide-speech-918-8e5c 测试服务运行正常"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅合并源码修复，未启动全量 Release。Issue #918 需真实麦克风验收后关闭。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权推送并合并修复，未启动全量 Release。",
+  "rollback": "回退本次合并提交即可恢复原有工作台桥接行为。",
+  "handoff": "修复及自动化检查已完成。真实麦克风确认和听写尚待设备使用者操作，Issue #918 保持开放。隔离测试服务仍在运行。未发布 Release。"
+}

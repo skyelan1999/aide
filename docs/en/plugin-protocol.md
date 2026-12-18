@@ -51,6 +51,8 @@ After connecting, check for the `speech.local` handshake capability, then call `
 
 The Mac desktop host requires on-device Chinese recognition; unsupported configurations return an error. Other browsers must support `SpeechRecognition.processLocally` with a locally available Chinese language pack; there is no cloud-recognition fallback. Hiding the page, closing the workbench, or losing its scope stops recording. A recording lasts at most 15 minutes, and event text is capped at 60,000 characters. This capability is separate from assistant listening, TTS, and plugin tool permissions.
 
+The Windows desktop host uses local SAPI recognition and requires confirmation for each session. After local authorization fails or times out, the host shows the Start local recording button again so the user can retry.
+
 ## Services and lifecycle
 
 Modules can declare `provides` and `requires`, each with up to 64 unique service names. Synchronous dependency-ordered `apply(ctx)` registers real values using `ctx.provide` and consumes them using `ctx.consume`. Undeclared consumption, missing/duplicate providers, cycles, unregistered declared services and duplicate tool names fail the surface. Cleanup runs in reverse order.
