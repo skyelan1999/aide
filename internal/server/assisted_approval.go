@@ -634,8 +634,15 @@ history:
 					// Keying all reads by path alone retained only the latest chunk,
 					// which could hide imports or initialization needed for review.
 					if args.ByteOffset != nil && args.ByteLimit != nil {
-						rangeMode, rangeStart = "bytes", *args.ByteOffset
-						key = fmt.Sprintf("file %s byte range offset=%d limit=%d", p, *args.ByteOffset, *args.ByteLimit)
+						ranges, err := terminalBenchServedReadRanges(u.Result, p, map[string]any{
+							"byteOffset": *args.ByteOffset, "byteLimit": *args.ByteLimit,
+						})
+						if err != nil {
+							continue
+						}
+						start, _ := benchInteger(ranges["byteOffset"])
+						rangeMode, rangeStart = "bytes", start
+						key = fmt.Sprintf("file %s byte range offset=%d limit=%d", p, start, *args.ByteLimit)
 					} else if args.Offset != nil && args.Limit != nil {
 						rangeMode, rangeStart = "lines", *args.Offset
 						key = fmt.Sprintf("file %s line range offset=%d limit=%d", p, *args.Offset, *args.Limit)
