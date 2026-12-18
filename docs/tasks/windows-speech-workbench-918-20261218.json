@@ -55,7 +55,8 @@
         "go build ./internal/... 与 go vet ./internal/server：通过",
         "go test ./internal/server -run Test.*Workbench -count=1：通过，27.930 秒，隔离容器提供 Node.js",
         "合并 origin/main 49a93c3b6968493c56d369e26653c7b35d1fb77d 后重新运行 Go 构建、vet 和工作台测试均通过，测试耗时 31.701 秒",
-        "隔离 Docker 服务中的真实 WebView2 已显示原生确认框，真实录音尚未验证"
+        "隔离 Docker 服务中的真实 WebView2 已显示原生确认框，真实录音尚未验证",
+          "合并 origin/main ae286f61 后，Go 构建、vet 和 TestBenchReviewRelative 通过；测试源码提交 2715cabf1d271fff7a6bf109c57cb53dc78e6fa4。"
       ]
     },
     "documentation": {
