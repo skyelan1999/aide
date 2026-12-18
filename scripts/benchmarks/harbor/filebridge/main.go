@@ -30,6 +30,7 @@ const resolve = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_N
 type request struct {
 	Op           string
 	Path         string
+	Paths        []string
 	Names        []string
 	BlockedRoots []string
 	SkillsRoot   string
@@ -42,6 +43,7 @@ type request struct {
 }
 type snapshot struct {
 	Executables []executableMetadata `json:",omitempty"`
+	Paths       []pathMetadata       `json:",omitempty"`
 	// These facts describe the checks performed by the file helper.
 	Regular        bool   `json:"Regular,omitempty"`
 	LinkCount      uint64 `json:"LinkCount,omitempty"`
@@ -514,6 +516,10 @@ func run() (snapshot, error) {
 	if r.Op == "executable_metadata" {
 		metadata, err := inspectExecutables(root, r.Names, r.BlockedRoots)
 		return snapshot{Executables: metadata}, err
+	}
+	if r.Op == "path_metadata" {
+		metadata, err := inspectPaths(root, r.Paths, r.BlockedRoots)
+		return snapshot{Paths: metadata}, err
 	}
 	s, err := operate(root, r)
 	if err == nil {

@@ -126,6 +126,11 @@ func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 			jsonOut(w, 200, map[string]any{"Executables": []string{"fixture"}})
 			return
 		}
+		if req.Op == "path_metadata" {
+			metadataCalls.Add(1)
+			jsonOut(w, 200, map[string]any{"Paths": []string{"fixture"}})
+			return
+		}
 		if req.Op != "read" || req.Path != "/app/config.json" {
 			t.Error("unexpected review request")
 			http.Error(w, "invalid", 400)
@@ -147,6 +152,11 @@ func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 	}, 10, &metadata, true) != nil || metadataCalls.Load() != 1 {
 		t.Fatal("pending review did not collect bounded executable metadata")
 	}
+	if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{
+		"op": "path_metadata", "paths": []string{"/app/config.json"},
+	}, 10, &metadata, true) != nil || metadataCalls.Load() != 2 {
+		t.Fatal("pending review did not collect bounded path metadata")
+	}
 	for _, op := range []string{"shell", "write"} {
 		if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{"op": op}, 1, &map[string]any{}, true) == nil {
 			t.Fatalf("review allowed %s", op)
@@ -163,8 +173,13 @@ func TestBenchReviewReadIsBoundToPendingTrial(t *testing.T) {
 	task.approvalAnswered = true
 	if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{
 		"op": "executable_metadata", "names": []string{"python3"},
-	}, 10, &metadata, true) == nil || metadataCalls.Load() != 1 {
+	}, 10, &metadata, true) == nil || metadataCalls.Load() != 2 {
 		t.Fatal("metadata review continued after approval was answered")
+	}
+	if a.exchangeBenchRequest(context.Background(), task, bridge, map[string]any{
+		"op": "path_metadata", "paths": []string{"/app/config.json"},
+	}, 10, &metadata, true) == nil || metadataCalls.Load() != 2 {
+		t.Fatal("path metadata review continued after approval was answered")
 	}
 	if a.revalidateTerminalBenchEvidence(context.Background(), task, bridge, use) || calls.Load() != 1 {
 		t.Fatal("review read continued after the approval was answered")

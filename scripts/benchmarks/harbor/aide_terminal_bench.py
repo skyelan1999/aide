@@ -295,6 +295,20 @@ class HarborCommandBroker:
             client.cancel()
         await asyncio.gather(*clients, return_exceptions=True)
 
+    def _blocked_mounts(self) -> list[str]:
+        mounts = getattr(self.environment, "_host_mounts", None)
+        if not isinstance(mounts, list) or len(mounts) > 128:
+            raise ValueError("unknown trial mount boundaries")
+        blocked = []
+        for mount in mounts:
+            target = mount.get("target") if isinstance(mount, dict) else None
+            if (not isinstance(target, str) or len(target) > 1024 or not target.startswith("/")
+                    or str(PurePosixPath(target)) != target or ".." in PurePosixPath(target).parts
+                    or any(c in target for c in (chr(0), chr(10), chr(13), chr(92)))):
+                raise ValueError("invalid trial mount boundary")
+            blocked.append(target)
+        return blocked
+
     def _guard_path(self, path: str, operation: str | None = None) -> None:
         if not isinstance(path, str) or len(path) > 1024:
             raise ValueError("outside the trial roots")
@@ -382,7 +396,7 @@ class HarborCommandBroker:
         cmd = (f"printf '%s  %s\\n' '{digest}' '{dest}' | sha256sum -c - >/dev/null"
                f" && '{dest}' '{encoded}'")
         result = await self.environment.exec(cmd, timeout_sec=(
-            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata"} else 20))
+            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata", "path_metadata"} else 20))
         limit = 6 * 1024 * 1024 if data["Op"] == "image" else 256 * 1024
         if result.return_code != 0 or not result.stdout or len(result.stdout) > limit:
             return {"Error": "trial file helper or integrity check failed"}
@@ -417,22 +431,30 @@ class HarborCommandBroker:
                         or (not p.is_absolute() and len(p.parts) != 1)
                         or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}", p.name)):
                     raise ValueError("invalid executable name")
-            mounts = getattr(self.environment, "_host_mounts", None)
-            if not isinstance(mounts, list) or len(mounts) > 128:
-                raise ValueError("unknown trial mount boundaries")
-            blocked = []
-            for mount in mounts:
-                target = mount.get("target") if isinstance(mount, dict) else None
-                if (not isinstance(target, str) or len(target) > 1024 or not target.startswith("/")
-                        or str(PurePosixPath(target)) != target or ".." in PurePosixPath(target).parts
-                        or any(c in target for c in (chr(0), chr(10), chr(13), chr(92)))):
-                    raise ValueError("invalid trial mount boundary")
-                blocked.append(target)
+            blocked = self._blocked_mounts()
             try:
                 return await self._run_file_helper(
                     {"Op": "executable_metadata", "Names": names, "BlockedRoots": blocked})
             except (RuntimeError, OSError):
                 return {"Error": "executable metadata unavailable"}
+        if payload.get("op") == "path_metadata":
+            paths = payload.get("paths")
+            if (not isinstance(paths, list) or not 1 <= len(paths) <= 16
+                    or any(not isinstance(p, str) for p in paths) or len(set(paths)) != len(paths)):
+                raise ValueError("invalid path metadata request")
+            blocked = self._blocked_mounts()
+            for p in paths:
+                self._guard_path(p)
+                name = PurePosixPath(p).name.lower()
+                if (name in {"id_rsa", "id_ed25519", "credentials", "credentials.json", "auth.json",
+                             "access-token", "authorized_keys", "shadow"}
+                        or PurePosixPath(name).suffix in {".pem", ".key", ".p12"}):
+                    raise ValueError("credential path blocked")
+            try:
+                return await self._run_file_helper(
+                    {"Op": "path_metadata", "Paths": paths, "BlockedRoots": blocked})
+            except (RuntimeError, OSError):
+                return {"Error": "path metadata unavailable"}
         if payload.get("op") in {"read", "write", "image"}:
             try:
                 if payload["op"] in {"read", "image"}:

@@ -338,6 +338,24 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await broker._dispatch({**base, "names": ["npm"]})
 
+    async def test_path_metadata_is_scoped_to_trial_paths(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/app/bound"}]), "s", "test-only")
+        broker._run_file_helper = AsyncMock(return_value={"Paths": [{"Type": "regular"}]})
+        broker.bind_run("r")
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10, "op": "path_metadata"}
+        paths = ["/app/input.src", "/output/result.bin"]
+        await broker._dispatch({**base, "paths": paths})
+        broker._run_file_helper.assert_awaited_once_with(
+            {"Op": "path_metadata", "Paths": paths, "BlockedRoots": ["/app/bound"]})
+        for invalid in ([], ["/etc/passwd"], ["/app/.env"], ["/app/id_rsa"], ["/app/secret.key"],
+                        ["/app/../etc/passwd"], ["/app/bound/input"], ["/app/a", "/app/a"],
+                        ["/app/a"] * 17):
+            with self.subTest(paths=invalid), self.assertRaises(ValueError):
+                await broker._dispatch({**base, "paths": invalid})
+        with self.assertRaises(ValueError):
+            await broker._dispatch({**base, "runId": "other", "paths": paths})
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+
     async def test_file_helper_failures_stay_in_band_and_never_retry_writes(self):
         class BrokenEnvironment:
             _host_mounts = []
@@ -583,6 +601,10 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         content="literal $(echo hi) 文本\n"
         first=await request("write",path=path,content=content,version="missing")
         self.assertEqual(first["Content"],content)
+        meta = await request("path_metadata", paths=[path, "/app/absent.txt"])
+        self.assertEqual([p["Type"] for p in meta["Paths"]], ["regular", "missing"], meta)
+        self.assertEqual(meta["Paths"][0]["Links"], 1)
+        await request("path_metadata", paths=["/app/bound/file.txt"], expected=400)
         self.assertEqual(first,await request("read",path=path))
         second=await request("write",path=path,content="next",version=first["Version"])
         self.assertEqual(second["Content"],"next")
