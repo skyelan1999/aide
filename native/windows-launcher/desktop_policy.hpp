@@ -19,6 +19,22 @@ inline bool terminalViewerPath(const std::wstring& path) {
 inline bool workbenchRoot(const std::wstring& u,const std::wstring& origin) {
  return authRoot(u,origin)||(!controls(u)&&u.rfind(origin+L"/#",0)==0&&u.size()<=8192);
 }
+// Plugin workbenches open as top-level popups with a canonical fragment.
+// Only this route receives the speech bridge. Other native operations still
+// require authRoot, and the speech operation requires explicit consent.
+inline bool speechWorkbenchRoot(const std::wstring& u,const std::wstring& origin) {
+ const auto prefix=origin+L"/#pluginWorkbench=";
+ if(controls(u)||u.size()>8192||u.rfind(prefix,0)!=0||u.find(L'#',prefix.size())!=u.npos)return false;
+ const auto end=u.find(L'&',prefix.size());
+ if(end==u.npos||end==prefix.size()||end-prefix.size()>64||u.compare(end,11,L"&workspace=")!=0)return false;
+ const auto alnum=[](wchar_t c){return (c>=L'a'&&c<=L'z')||(c>=L'0'&&c<=L'9');};
+ if(!alnum(u[prefix.size()])||!std::all_of(u.begin()+prefix.size(),u.begin()+end,
+    [&](wchar_t c){return alnum(c)||c==L'_'||c==L'-';}))return false;
+ const auto workspace=end+11, next=u.find(L'&',workspace);
+ if(workspace>=u.size()||next==workspace)return false;
+ if(next==u.npos)return true;
+ return u.compare(next,11,L"&selection=")==0&&next+11<u.size()&&u.find(L'&',next+1)==u.npos;
+}
 inline bool external(const std::wstring& u) {
  if(controls(u))return false;
  auto offset=u.rfind(L"https://",0)==0?8:u.rfind(L"http://",0)==0?7:0;

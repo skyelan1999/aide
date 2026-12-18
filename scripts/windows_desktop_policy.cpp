@@ -8,6 +8,17 @@ int main(){using namespace aide_desktop;std::wstring origin=L"https://localhost:
  assert(authRoot(origin+L"/",origin));for(auto path:{L"/#pluginWorkbench=compare",L"/?external=1",L"/plugin-workbench/owned",L"/#token=fixture",L"/#%70luginWorkbench=compare"})assert(!authRoot(origin+path,origin));
  assert(workbenchRoot(origin+L"/#pluginWorkbench=terminal",origin));
  for(auto path:{L"/?test=1",L"/plugin-workbench/frame",L"/plugin-viewer/frame/window",L"/#x\n"})assert(!workbenchRoot(origin+path,origin));
+ for(auto path:{L"/#pluginWorkbench=speech-acceptance&workspace=local%7C%7C",
+               L"/#pluginWorkbench=terminal&workspace=local%7CC%3A%5Cdata%7C&selection=%7B%7D"})
+  assert(speechWorkbenchRoot(origin+path,origin));
+ for(auto path:{L"/",L"/#pluginWorkbench=terminal",L"/#pluginWorkbench=terminal&workspace=",
+                L"/#pluginWorkbench=../x&workspace=local",L"/#pluginWorkbench=Terminal&workspace=local",
+                L"/#pluginWorkbench=terminal&workspace=local&file=x",
+                L"/#pluginWorkbench=terminal&workspace=local&selection=",
+                L"/#pluginWorkbench=terminal&workspace=local&selection=x&file=x",
+                L"/#pluginWorkbench=terminal&workspace=local#x",L"/?x=1#pluginWorkbench=terminal&workspace=local"})
+  assert(!speechWorkbenchRoot(origin+path,origin));
+ assert(!speechWorkbenchRoot(L"https://localhost:9998/#pluginWorkbench=terminal&workspace=local",origin));
  const auto viewer=L"/plugin-viewer/"+std::wstring(64,L'a')+L"/window";
  assert(terminalViewerPath(viewer));
  for(auto tail:{L"/",L"?x=1",L"#x",L"\n"})assert(!terminalViewerPath(viewer+tail));

@@ -159,23 +159,29 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  if(finished||!testApp||!testApp->window)return;
  if(GetTickCount()-began>90000){finish(false,"Timed out in phase "+std::to_string(phase));return;}
  if(phase==0){pollScript(L"({ready:window.fixtureReady===true,native:window.fixtureNativeReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false)||!v.value("native",false))return;RECT work{},bounds{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);GetWindowRect(testApp->window,&bounds);if(bounds.left<work.left||bounds.top<work.top||bounds.right>work.right||bounds.bottom>work.bottom)throw std::runtime_error("Desktop default window exceeds work area");compactChromeChecks();results["windowFitsWorkArea"]=true;results["localTLSPin"]=true;results["nativeHelloProbe"]=true;phase=1;phaseStarted=GetTickCount();testApp->active()->web->ExecuteScript(L"document.getElementById('open').click();",nullptr);});}
- else if(phase==1&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixturePluginReady===true,blocked:window.fixtureNativeBlocked===true,viewer:typeof window.AideNativeWorkbenchWindow?.open==='function'})",[](const json& v){
+ else if(phase==1&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixturePluginReady===true,blocked:window.fixtureNativeBlocked===true,viewer:typeof window.AideNativeWorkbenchWindow?.open==='function',speech:typeof window.AideNativeSpeech==='function'})",[](const json& v){
    if(!v.is_object()||!v.value("ready",false))return;
    if(!v.value("blocked",false))throw std::runtime_error("Plugin page exposed native authentication");
    if(!v.value("viewer",false)){
     if(GetTickCount()-phaseStarted>12000)throw std::runtime_error("Plugin workbench tab did not receive the native viewer bridge");
     return;
    }
+   if(!v.value("speech",false)){
+    if(GetTickCount()-phaseStarted>12000)throw std::runtime_error("Plugin workbench tab did not receive the native speech bridge");
+    return;
+   }
    quietTabsChecks();results["appTabs"]=testApp->tabs.size()==2;results["sharedStorageSandboxPort"]=true;results["pluginNativeBridgeBlocked"]=true;phase=22;
-   testApp->active()->web->ExecuteScript(L"window.fixturePopupViewer=null;AideNativeWorkbenchWindow.open('/plugin-viewer/'+'a'.repeat(64)+'/window').then(v=>window.fixturePopupViewer=v||{});",nullptr);
+   // A revoked status probe exercises the bridge without opening the microphone.
+   testApp->active()->web->ExecuteScript(L"window.fixtureSpeechProbe=null;AideNativeSpeech({action:'status',session:'00000000-0000-0000-0000-000000000000'}).then(()=>window.fixtureSpeechProbe='unexpected',e=>window.fixtureSpeechProbe=e.name==='NotAllowedError'&&e.message==='Speech session revoked'?'revoked':'error');window.fixturePopupViewer=null;AideNativeWorkbenchWindow.open('/plugin-viewer/'+'a'.repeat(64)+'/window').then(v=>window.fixturePopupViewer=v||{});",nullptr);
  });}
  else if(phase==22){
-   pollScript(L"window.fixturePopupViewer",[](const json& v){
-    if(v.is_null())return;
-    if(!v.is_object()||!v.contains("id"))throw std::runtime_error("Native viewer rejected the scoped route from a workbench tab");
+   pollScript(L"({viewer:window.fixturePopupViewer,speech:window.fixtureSpeechProbe})",[](const json& v){
+    if(!v.is_object()||!v.contains("viewer")||!v.contains("speech")||v["viewer"].is_null()||v["speech"].is_null())return;
+    if(v["speech"]!="revoked")throw std::runtime_error("Native speech did not reject a revoked session");
+    if(!v["viewer"].is_object()||!v["viewer"].contains("id"))throw std::runtime_error("Native viewer rejected the scoped route from a workbench tab");
     auto view=FindWindowW((testApp->className+L"_Graphics").c_str(),nullptr);
     if(!view||view==testApp->window||GetWindow(view,GW_OWNER)!=nullptr||(GetWindowLongPtrW(view,GWL_EXSTYLE)&(WS_EX_APPWINDOW|WS_EX_TOOLWINDOW))!=WS_EX_APPWINDOW||testApp->tabs.size()!=2)throw std::runtime_error("Workbench viewer did not open a separate window");
-    results["pluginTabOpenedNativeViewer"]=true;phase=23;
+    results["pluginTabOpenedNativeViewer"]=true;results["pluginSpeechRevocation"]=true;phase=23;
     testApp->active()->web->ExecuteScript(L"AideNativeWorkbenchWindow.close(window.fixturePopupViewer.id)",nullptr);
    });
  }

@@ -194,7 +194,8 @@ struct Desktop {
    }
    send(tab,id,appCapture.request(options));return;
   }
-  if(!authRoot(source,origin)||tab!=active()||!IsWindowVisible(window)||IsIconic(window))return;
+  if((!authRoot(source,origin)&&!(operation=="speech"&&speechWorkbenchRoot(source,origin)))||
+     tab!=active()||!IsWindowVisible(window)||IsIconic(window))return;
   if(operation=="appearance"){try{chrome.apply(window,bar,body["options"]);}catch(...){}return;}
   auto reject=[&](const char* name,const char* message){send(tab,id,{{"error",{{"name",name},{"message",message}}}});};
   if(operation=="speech"){
@@ -291,20 +292,41 @@ struct Desktop {
    const call=(operation,options)=>new Promise(resolve=>{const id=String(++seq);const timer=setTimeout(()=>{pending.delete(id);resolve({});},10000);pending.set(id,{resolve,timer});chrome.webview.postMessage({id,operation,options});});
    Object.defineProperty(window,'AideNativeWorkbenchWindow',{value:Object.freeze({viewerOnly:true,open:path=>call('viewer.open',{path}),close:viewer=>call('viewer.close',{viewer})})});
   })();)JS";
+  const wchar_t* workbenchSpeechScript=LR"JS((()=>{
+   if(window!==top||location.pathname!=='/'||location.search||!window.chrome?.webview||
+      Object.prototype.hasOwnProperty.call(window,'AideNativeSpeech'))return;
+   const route=new URLSearchParams(location.hash.slice(1)),plugin=route.get('pluginWorkbench');
+   if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(plugin||'')||!route.get('workspace')||route.has('file'))return;
+   // Keep workbench requests separate from the main page and viewer bridges.
+   let sequence=700000000;const pending=new Map();
+   chrome.webview.addEventListener('message',event=>{
+    const m=event.data;if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;
+    pending.delete(m.id);clearTimeout(p.timer);
+    if(m.result?.error)p.reject(new DOMException(typeof m.result.error==='string'?m.result.error:
+      (m.result.error.message||'Native speech request failed'),'NotAllowedError'));
+    else p.resolve(m.result);
+   });
+   const request=options=>new Promise((resolve,reject)=>{
+    const id=String(++sequence),timer=setTimeout(()=>{pending.delete(id);reject(new DOMException('Native speech request expired','NotAllowedError'));},125000);
+    pending.set(id,{resolve,reject,timer});chrome.webview.postMessage({id,operation:'speech',options});
+   });
+   Object.defineProperty(window,'AideNativeSpeech',{value:request,writable:false,configurable:false});
+  })();)JS";
   // NewWindowRequested transfers the new WebView's contents: all injected
   // scripts must be installed before set_NewWindow. Use one registration and
   // only complete the pending popup from its completion handler.
   // A popup can inherit its first document before the target WebView starts
   // document-created scripts. Reconcile the viewer-only bridge on the
   // committed local workbench route, without injecting the biometric bridge.
-  auto viewerNavigation=callback<ICoreWebView2NavigationCompletedEventHandler,ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs*>([this,tab,viewerScript](ICoreWebView2* web,auto* args){
+  auto viewerNavigation=callback<ICoreWebView2NavigationCompletedEventHandler,ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs*>([this,tab,viewerScript,workbenchSpeechScript](ICoreWebView2* web,auto* args){
    BOOL success=FALSE;if(tab->closed||FAILED(args->get_IsSuccess(&success))||!success)return S_OK;
    LPWSTR raw=nullptr;if(FAILED(web->get_Source(&raw)))return S_OK;
    const auto uri=takeString(raw);
    if(workbenchRoot(uri,origin)&&uri.rfind(origin+L"/#pluginWorkbench=",0)==0)web->ExecuteScript(viewerScript,nullptr);
+   if(speechWorkbenchRoot(uri,origin))web->ExecuteScript(workbenchSpeechScript,nullptr);
    return S_OK;});
   checked(tab->web->add_NavigationCompleted(viewerNavigation.get(),&token),"Native viewer navigation callback unavailable");
-  const std::wstring bridges=std::wstring(viewerScript)+script;
+  const std::wstring bridges=std::wstring(viewerScript)+workbenchSpeechScript+script;
   auto installed=callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([ready](HRESULT result,LPCWSTR){ready(SUCCEEDED(result));return S_OK;});
   checked(tab->web->AddScriptToExecuteOnDocumentCreated(bridges.c_str(),installed.get()),"Native bridge initialization failed");
  }

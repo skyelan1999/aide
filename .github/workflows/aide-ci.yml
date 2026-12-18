@@ -54,6 +54,7 @@ jobs:
           python3 scripts/test_build_cn_sources.py
           python3 scripts/agent-route.py verify quick
           node --test scripts/codex-host-control.test.cjs
+          node --test scripts/windows-speech-workbench-bridge.test.cjs
           node scripts/ci/browser-navigation-errors.test.cjs
           python3 -m unittest discover -s scripts/ci -p 'test_*.py' -v
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
