@@ -108,15 +108,16 @@ func sameExecutableMetadata(a, b *unix.Stat_t) bool {
 	return a.Dev == b.Dev && a.Ino == b.Ino && a.Mode == b.Mode && a.Uid == b.Uid && a.Gid == b.Gid
 }
 
-// Resolve only candidates in known system directories. Earlier unknown PATH
-// entries make resolution uncertain; they are never inspected.
+// Resolve candidates in known system directories and explicit toolchain bin
+// directories. Earlier unknown PATH entries remain uninspected and uncertain.
 func executableCandidate(root int, name string, blocked []string) (string, bool) {
 	if path.IsAbs(name) {
 		return name, true
 	}
 	certain := true
 	for _, dir := range strings.Split(os.Getenv("PATH"), ":") {
-		if !executableBinDir(dir) {
+		toolchainDir := path.IsAbs(dir) && path.Clean(dir) == dir && executableToolchainTarget(path.Join(dir, name))
+		if !executableBinDir(dir) && !toolchainDir {
 			certain = false
 			continue
 		}
@@ -132,6 +133,10 @@ func executableCandidate(root int, name string, blocked []string) (string, bool)
 		var st unix.Stat_t
 		err = unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 		unix.Close(fd)
+		if err != nil && !errors.Is(err, unix.ENOENT) {
+			certain = false
+			continue
+		}
 		if err == nil && (st.Mode&unix.S_IFMT == unix.S_IFLNK ||
 			(st.Mode&unix.S_IFMT == unix.S_IFREG && st.Mode&0111 != 0)) {
 			return path.Join(dir, name), certain

@@ -198,3 +198,11 @@ Current fingerprint 689dec44ba3eccb8822096146d3210b8b9e3abe1580a7183917235478809
 用户回复“可以”后，在隔离候选18189通过 Safari 将输入区开关设为“帮我审批”。本机模拟审核器仅对 `echo ui-fixture > approval-ui-fixture.txt` 返回 approve，其他命令返回 manual；没有调用付费模型。页面显示“已自动放行”，任务 `e4958818edec2f94081ab260794a6783` completed，工具结果 exit code: 0，文件内容 `ui-fixture\n`。持久化审核状态 approved，日志0600包含5条模型请求/工具派发/结果摘要事件。完成任务保留当时 autoReview=true 的快照，输入区已恢复“审批 · 手动”off。截图：`/private/tmp/aide-harness-ui-evidence/assisted-approved.png` 与 `assisted-restored-manual.png`。
 
 此项证明开关、独立审核、派发、保存及返回手动的运行链路，不证明真实模型判断质量。全部明确的机制集成要求已按最新 JSON 逐项验收；无正式服务替换、付费模型验收、提交/推送或公开发布。隔离候选保留，本机模拟器 session88923 仅用于该候选。
+
+## Harbor 分段读取
+
+重复请求同一字节范围时，若原回执仍与文件版本及内容一致，且还有下一段，文件桥返回下一段。回执以 `requestedByteOffset` 和 `servedByteOffset` 标明请求与实际范围。后续审核按实际范围重新核验。文件变化时要求从起点重新读取。已读完的范围仍抑制重复调用，分段读取不授予写入权限。
+
+## Harbor 审核工具元数据
+
+字面命令使用显式降权分隔符或简单环境包装时，审核桥同时采集明确指定的嵌套可执行文件元数据。环境包装仅解析简单选项和赋值，路径不明确时停止采集。元数据仅供独立审核，受保护操作仍须按原规则处理。
