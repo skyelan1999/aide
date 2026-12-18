@@ -19,6 +19,13 @@ func TestBenchExecutableNamesAreLiteralAndScoped(t *testing.T) {
 		{"/home/test/.opam/switch/bin/compiler source.v", []string{"/home/test/.opam/switch/bin/compiler"}},
 		{"/usr/bin/setpriv --reuid=1000 -- /home/test/.opam/switch/bin/compiler source.v", []string{"/usr/bin/setpriv", "/home/test/.opam/switch/bin/compiler"}},
 		{"/usr/sbin/runuser -u test -- /home/test/.cargo/bin/tool", []string{"/usr/sbin/runuser", "/home/test/.cargo/bin/tool"}},
+		{"/usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups -- /usr/bin/env -i HOME=/app PATH=/usr/bin:/bin /home/test/.opam/switch/bin/compiler source.v", []string{"/usr/bin/setpriv", "/usr/bin/env", "/home/test/.opam/switch/bin/compiler"}},
+		{"/usr/bin/env -i HOME=/app /usr/bin/id", []string{"/usr/bin/env", "/usr/bin/id"}},
+		{"/usr/bin/env -S '/usr/bin/id -u'", []string{"/usr/bin/env"}},
+		{"/usr/bin/env PATH=/tmp compiler", []string{"/usr/bin/env"}},
+		{"/usr/bin/setpriv -- /usr/bin/env -i PATH=/tmp compiler", []string{"/usr/bin/setpriv", "/usr/bin/env"}},
+		{"/usr/bin/env -i BAD-KEY=value /usr/bin/id", []string{"/usr/bin/env"}},
+
 		{"/home/test/.ssh/bin/tool --check", nil},
 		{"/home/test/.opam/../.ssh/bin/tool --check", nil},
 		{"npm test; npm test", []string{"npm"}},
