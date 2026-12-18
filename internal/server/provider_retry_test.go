@@ -30,7 +30,7 @@ func TestToolLoopRetriesTransientProviderFailureTwice(t *testing.T) {
 	a := testApp(t)
 	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 	registerHarnessFixtureTask(t, a, task)
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
@@ -67,7 +67,7 @@ func TestToolLoopRetriesCodexWorkspaceRoutingStreamError(t *testing.T) {
 	a := testApp(t)
 	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 	registerHarnessFixtureTask(t, a, task)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
@@ -107,7 +107,7 @@ func TestToolLoopStopsRetryingAfterPermanentProviderFailure(t *testing.T) {
 			a := testApp(t)
 			task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 			registerHarnessFixtureTask(t, a, task)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			_, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
 			if err == nil {
@@ -160,7 +160,7 @@ func TestToolLoopContinuesPartialTransientStreamWithoutExecutingFragment(t *test
 	a := testApp(t)
 	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "Continue the task and report completion.", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 	registerHarnessFixtureTask(t, a, task)
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "run_shell", "parameters": map[string]any{"type": "object"}}}}
 
@@ -200,7 +200,7 @@ func TestToolLoopDoesNotContinuePartialNonTransientStream(t *testing.T) {
 	a := testApp(t)
 	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "Continue safely.", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 	registerHarnessFixtureTask(t, a, task)
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, nil, task, nil, 0)
 	if err == nil || !strings.Contains(err.Error(), "workspace state conflict") {
@@ -213,9 +213,9 @@ func TestToolLoopDoesNotContinuePartialNonTransientStream(t *testing.T) {
 
 func TestProviderRequestRetryDelayRoutingBudget(t *testing.T) {
 	routing := errors.New("Codex: workspace routing discovery failed")
-	for attempt, want := range []time.Duration{time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second, 0} {
+	for attempt, want := range []time.Duration{time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second, 90 * time.Second, 3 * time.Minute, 5 * time.Minute, 5 * time.Minute, 0} {
 		delay, limit := providerRequestRetryDelay(routing, attempt+1)
-		if delay != want || limit != 4 {
+		if delay != want || limit != 8 {
 			t.Fatalf("routing attempt %d: delay=%v limit=%d", attempt+1, delay, limit)
 		}
 	}
@@ -230,6 +230,12 @@ func TestProviderRequestRetryDelayRoutingBudget(t *testing.T) {
 	}
 	if delay, limit := providerRequestRetryDelay(errors.New("connection refused"), 3); delay != 0 || limit != 2 {
 		t.Fatalf("ordinary error: delay=%v limit=%d", delay, limit)
+	}
+	if delay, limit := providerRequestRetryDelayWithRouting(errors.New("connection refused"), 5, true); delay != 90*time.Second || limit != 8 {
+		t.Fatalf("routing recovery after a transient error: delay=%v limit=%d", delay, limit)
+	}
+	if delay, _ := providerRequestRetryDelayWithRouting(newProviderHTTPError(http.StatusUnauthorized, routing), 5, true); delay != 0 {
+		t.Fatalf("permanent error unexpectedly retried after %v", delay)
 	}
 }
 
@@ -252,10 +258,44 @@ func TestToolLoopRecoversAfterThreeCodexRoutingErrors(t *testing.T) {
 	a := testApp(t)
 	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
 	registerHarnessFixtureTask(t, a, task)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	out, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
 	if err != nil || out != "done" || attempts.Load() != 4 {
 		t.Fatalf("output=%q attempts=%d err=%v", out, attempts.Load(), err)
+	}
+}
+
+func TestToolLoopCancelsCodexRoutingRecovery(t *testing.T) {
+	var attempts atomic.Int32
+	requested := make(chan struct{}, 1)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
+		http.Error(w, "Codex: workspace routing discovery failed", http.StatusServiceUnavailable)
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	parent, stop := context.WithTimeout(context.Background(), 60*time.Second)
+	defer stop()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	go func() {
+		select {
+		case <-requested:
+			time.Sleep(100 * time.Millisecond)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	_, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
+	if !errors.Is(err, context.Canceled) || attempts.Load() != 1 {
+		t.Fatalf("err=%v attempts=%d, want cancellation with one request", err, attempts.Load())
 	}
 }

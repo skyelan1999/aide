@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
@@ -155,17 +156,29 @@ func retryableProviderFailure(err error) bool {
 	return retryable
 }
 
-// providerRequestRetryDelay keeps the ordinary retry budget small. Codex can
-// spend several minutes discovering a workspace before reporting this
-// particular transient error, so give it a bounded additional recovery window.
-// Permanent HTTP errors and cancellation never enter the retry schedule.
+const codexRoutingRecoveryWindow = 45 * time.Minute
+
+func codexRoutingFailure(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "codex: workspace routing discovery failed")
+}
+
+// Routing discovery can fail for several minutes per request. Once observed,
+// keep the bounded recovery policy for subsequent transient errors in this
+// request chain. Other providers and permanent errors retain the short budget.
 func providerRequestRetryDelay(err error, attempt int) (time.Duration, int) {
+	return providerRequestRetryDelayWithRouting(err, attempt, codexRoutingFailure(err))
+}
+
+func providerRequestRetryDelayWithRouting(err error, attempt int, routing bool) (time.Duration, int) {
 	if !retryableProviderFailure(err) {
 		return 0, 0
 	}
-	delays := [...]time.Duration{time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second}
+	delays := [...]time.Duration{
+		time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second,
+		90 * time.Second, 3 * time.Minute, 5 * time.Minute, 5 * time.Minute,
+	}
 	limit := maxProviderRequestRetries
-	if strings.Contains(strings.ToLower(err.Error()), "codex: workspace routing discovery failed") {
+	if routing {
 		limit = len(delays)
 	}
 	if attempt < 1 || attempt > limit {
@@ -563,7 +576,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			a.mu.Unlock()
 			return prose, unissuedTools
 		}
-		requestModel := func() (string, []ToolCall, TokenUsage, string, error) {
+		requestModel := func(requestCtx context.Context) (string, []ToolCall, TokenUsage, string, error) {
 			requestCfg := cfg
 			activeRequestTools = tools
 			requestRecoveryAttempt = qwenRecoveryAttemptPending
@@ -571,7 +584,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if requestRecoveryAttempt > 0 {
 				requestCfg = qwenOutputLimitRequest(requestCfg, requestRecoveryAttempt)
 			}
-			out, calls, usage, finish, err := completeStream(roundCtx, requestCfg, input, requestParams, activeRequestTools, rec, onDelta, onReasoning)
+			out, calls, usage, finish, err := completeStream(requestCtx, requestCfg, input, requestParams, activeRequestTools, rec, onDelta, onReasoning)
 			// SSE reports an entirely empty declared call as an empty completion.
 			// Treat it like the equivalent JSON reply at the tool protocol boundary.
 			var empty *emptyCompletionError
@@ -581,7 +594,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return out, calls, usage, finish, err
 		}
 		requestStarted := time.Now()
-		out, calls, usage, finish, err := requestModel()
+		out, calls, usage, finish, err := requestModel(roundCtx)
 		streamDeltas.close()
 		flushReasoning(true)
 		prose, unissuedTools := markSnapshotComplete(requestStarted, time.Now(), usage, finish, err, out, calls)
@@ -721,8 +734,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return partialResult(round, out, input, err)
 			}
 			recoveredAfterRetry := false
+			var routingDeadline time.Time
 			for retryAttempt := 1; ; retryAttempt++ {
-				delay, retryLimit := providerRequestRetryDelay(err, retryAttempt)
+				if routingDeadline.IsZero() && codexRoutingFailure(err) {
+					routingDeadline = time.Now().Add(codexRoutingRecoveryWindow)
+				}
+				routingRecovery := !routingDeadline.IsZero()
+				delay, retryLimit := providerRequestRetryDelayWithRouting(err, retryAttempt, routingRecovery)
 				if delay == 0 {
 					return partialResult(round, out, input, err)
 				}
@@ -730,18 +748,29 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return "", input, checkpointErr
 				}
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: fmt.Sprintf("上游模型请求失败，正在自动重试 %d/%d…", retryAttempt, retryLimit), Round: round})
+				retryCtx := roundCtx
+				cancelRetry := func() {}
+				if routingRecovery {
+					retryCtx, cancelRetry = context.WithDeadline(roundCtx, routingDeadline)
+					// Spread concurrent sessions across the recovery interval.
+					delay += time.Duration(rand.Int64N(int64(delay/4) + 1))
+				}
 				backoff := time.NewTimer(delay)
 				select {
-				case <-ctx.Done():
+				case <-retryCtx.Done():
 					backoff.Stop()
-					return partialResult(round, out, input, ctx.Err())
-				case <-roundCtx.Done():
-					backoff.Stop()
-					return partialResult(round, out, input, roundCtx.Err())
+					retryErr := retryCtx.Err()
+					cancelRetry()
+					if routingRecovery && roundCtx.Err() == nil {
+						return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err, retryErr))
+					}
+					return partialResult(round, out, input, retryErr)
 				case <-backoff.C:
 				}
 				requestStarted = time.Now()
-				out, calls, usage, finish, err = requestModel()
+				out, calls, usage, finish, err = requestModel(retryCtx)
+				retryErr := retryCtx.Err()
+				cancelRetry()
 				flushReasoning(true)
 				prose, unissuedTools = markSnapshotComplete(requestStarted, time.Now(), usage, finish, err, out, calls)
 				if err != nil {
@@ -750,6 +779,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				a.mu.Lock()
 				task.Usage = addUsage(task.Usage, usage)
 				a.mu.Unlock()
+				if routingRecovery && retryErr != nil && roundCtx.Err() == nil {
+					return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err, retryErr))
+				}
 				if retry, recoverErr := recoverLength(); recoverErr != nil {
 					return partialResult(round, out, input, recoverErr)
 				} else if retry {
