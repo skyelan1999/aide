@@ -42,3 +42,43 @@ func TestRepeatedReadGuidanceIgnoresSourceText(t *testing.T) {
 		t.Fatalf("source content changed guidance: %q", got)
 	}
 }
+
+func TestTerminalBenchRepeatedFullReadAfterExecution(t *testing.T) {
+	const file = "/app/source.py"
+	read := ToolUse{Tool: "read_file", Args: `{"path":"/app/source.py"}`, Result: "Harbor file " + file + " SHA256 abc\nsource"}
+	command := ToolUse{Tool: "run_shell", Args: `{"command":"python3 /app/check.py"}`, Result: "exit code: 0\nchecked"}
+	for _, tc := range []struct {
+		name          string
+		last          ToolUse
+		verify, match bool
+		want          bool
+	}{
+		{"unchanged", command, true, true, true},
+		{"changed", command, true, false, false},
+		{"no verification", command, false, false, false},
+		{"failed command", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, true, true, false},
+		{"write boundary", ToolUse{Tool: "write_file", Args: `{"path":"/app/source.py","content":"new"}`}, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{read, tc.last}}
+			calls := 0
+			var verify func(ToolUse) bool
+			if tc.verify {
+				verify = func(use ToolUse) bool {
+					calls++
+					if use.Result != read.Result {
+						t.Fatal("unexpected receipt")
+					}
+					return tc.match
+				}
+			}
+			got := terminalBenchRepeatedReadGuidance(task, file, nil, verify)
+			if strings.HasPrefix(got, terminalBenchSuppressedReadPrefix) != tc.want {
+				t.Fatalf("guidance=%q want suppression=%v", got, tc.want)
+			}
+			if tc.last.Tool == "run_shell" && strings.HasPrefix(tc.last.Result, "exit code: 0") && tc.verify && calls != 1 {
+				t.Fatalf("expected one live verification, got %d", calls)
+			}
+		})
+	}
+}

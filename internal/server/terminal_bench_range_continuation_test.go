@@ -127,3 +127,52 @@ func TestBenchRangeContinuationAfterExecutionRequiresLiveMatch(t *testing.T) {
 		})
 	}
 }
+
+func TestBenchRepeatedFullReadAfterExecutionUsesLiveBridge(t *testing.T) {
+	a := testApp(t)
+	task := &Task{ID: "trial-run", Status: "running", TerminalBenchBridgeRequired: true}
+	session := &Session{ID: "trial-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+	a.sessions[session.ID] = session
+	a.benchBridges = make(map[string]terminalBenchBridge)
+	var changed atomic.Bool
+	var reads atomic.Int32
+	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Op, Path string }
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "read" || req.Path != "/app/source.py" {
+			t.Error("invalid bridge request")
+			http.Error(w, "invalid", http.StatusBadRequest)
+			return
+		}
+		reads.Add(1)
+		content, version := "original", "v1"
+		if changed.Load() {
+			content, version = "updated", "v2"
+		}
+		jsonOut(w, http.StatusOK, benchFileSnapshot{
+			Exists: true, Version: version, Hash: approvalFingerprint(content), Content: content,
+		})
+	}))
+	defer trial.Close()
+	a.benchBridges[session.ID] = terminalBenchBridge{SessionID: session.ID, URL: trial.URL, Token: "fixture"}
+	args := map[string]any{"path": "/app/source.py"}
+	result, err := a.terminalBenchFile(context.Background(), task, "read_file", args)
+	if err != nil || !strings.HasSuffix(result, "\noriginal") {
+		t.Fatalf("initial read=%q err=%v", result, err)
+	}
+	task.ToolUses = append(task.ToolUses,
+		ToolUse{Tool: "read_file", Args: `{"path":"/app/source.py"}`, Result: result},
+		ToolUse{Tool: "run_shell", Args: `{"command":"python3 /app/check.py"}`, Result: "exit code: 0"},
+	)
+	before := reads.Load()
+	if _, err := a.terminalBenchFile(context.Background(), task, "read_file", args); err == nil || !strings.Contains(err.Error(), "重复读取已抑制") {
+		t.Fatalf("unchanged read should be suppressed: %v", err)
+	}
+	if reads.Load() != before+1 {
+		t.Fatal("unchanged receipt was not verified once")
+	}
+	changed.Store(true)
+	result, err = a.terminalBenchFile(context.Background(), task, "read_file", args)
+	if err != nil || !strings.HasSuffix(result, "\nupdated") {
+		t.Fatalf("changed file must be read again: %q, %v", result, err)
+	}
+}
