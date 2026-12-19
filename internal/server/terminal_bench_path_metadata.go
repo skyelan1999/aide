@@ -53,5 +53,14 @@ func terminalBenchReviewPaths(command string) []string {
 			break
 		}
 	}
+	// Some compilers derive output names from the input. Observe only the
+	// bounded candidates for recognized invocations, without assuming that
+	// the command will write them or that they are safe to overwrite.
+	for _, p := range coqReviewOutputPaths(words) {
+		if !seen[p] && len(paths) < 16 {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
 	return paths
 }

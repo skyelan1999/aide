@@ -43,6 +43,47 @@ func validMetadataPath(p string) bool {
 	return true
 }
 
+// Coq auxiliary files are metadata-only exceptions. Each must be tied to a
+// visible, explicitly requested .v source. Hidden file contents remain blocked.
+func coqMetadataSource(p string, paths []string) bool {
+	if p != path.Clean(p) || len(p) > 1024 || strings.ContainsAny(p, "\\\x00\r\n") {
+		return false
+	}
+	base := path.Base(p)
+	var source string
+	if strings.HasPrefix(base, ".") && strings.HasSuffix(base, ".aux") {
+		stem := strings.TrimSuffix(strings.TrimPrefix(base, "."), ".aux")
+		if !coqMetadataStem(stem) {
+			return false
+		}
+		source = path.Join(path.Dir(p), stem+".v")
+	} else if p != "/app/.lia.cache" && p != "/app/.nia.cache" {
+		return false
+	}
+	for _, candidate := range paths {
+		if !validMetadataPath(candidate) || !strings.HasSuffix(candidate, ".v") {
+			continue
+		}
+		stem := strings.TrimSuffix(path.Base(candidate), ".v")
+		if coqMetadataStem(stem) && (source == "" || candidate == source) {
+			return true
+		}
+	}
+	return false
+}
+
+func coqMetadataStem(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && (r >= '0' && r <= '9' || r == '_')) {
+			return false
+		}
+	}
+	return true
+}
+
 func inspectPaths(root int, paths, blocked []string) ([]pathMetadata, error) {
 	if len(paths) == 0 || len(paths) > 16 || len(blocked) > 128 {
 		return nil, errors.New("invalid path metadata request")
@@ -54,7 +95,7 @@ func inspectPaths(root int, paths, blocked []string) ([]pathMetadata, error) {
 	}
 	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
-		if !validMetadataPath(p) || seen[p] {
+		if (!validMetadataPath(p) && !coqMetadataSource(p, paths)) || seen[p] {
 			return nil, errors.New("invalid or duplicate path")
 		}
 		seen[p] = true

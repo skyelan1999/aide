@@ -58,3 +58,37 @@ func TestPathMetadataDoesNotFollowLinksOrReadContents(t *testing.T) {
 		t.Fatal("accepted invalid mount boundary")
 	}
 }
+
+func TestCoqMetadataIsBoundToVisibleSource(t *testing.T) {
+	paths := []string{"/app/Proof.v", "/app/.Proof.aux", "/app/.lia.cache", "/app/.nia.cache"}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(root, "app", ".Proof.aux")); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	got, err := inspectPaths(fd, paths, nil)
+	if err != nil || len(got) != 4 || got[1].Type != "symlink" || got[2].Type != "missing" {
+		t.Fatalf("metadata=%+v err=%v", got, err)
+	}
+	for _, invalid := range [][]string{
+		{"/app/.Proof.aux"}, {"/app/Other.v", "/app/.Proof.aux"},
+		{"/app/Proof.v", "/app/.env"}, {"/app/Proof.v", "/app/.other.cache"},
+		{"/app/Proof.v", "/app/.hidden/.Proof.aux"}, {"/app/.hidden/Proof.v", "/app/.hidden/.Proof.aux"},
+		{"/app/.lia.cache"}, {"/app/Proof.v", "/output/.lia.cache"},
+	} {
+		if _, err := inspectPaths(fd, invalid, nil); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+	got, err = inspectPaths(fd, paths, []string{"/app/.Proof.aux"})
+	if err != nil || got[1].Type != "unavailable" {
+		t.Fatalf("mount boundary: %+v %v", got, err)
+	}
+}

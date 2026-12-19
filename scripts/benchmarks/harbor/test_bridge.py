@@ -356,6 +356,25 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
             await broker._dispatch({**base, "runId": "other", "paths": paths})
         self.assertEqual(broker._run_file_helper.await_count, 1)
 
+    async def test_coq_auxiliary_metadata_is_bound_and_mount_scoped(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[]), "s", "test-only")
+        broker._run_file_helper = AsyncMock(return_value={"Paths": []})
+        broker.bind_run("r")
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10, "op": "path_metadata"}
+        paths = ["/app/Proof.v", "/app/Proof.vo", "/app/.Proof.aux", "/app/.lia.cache", "/app/.nia.cache"]
+        await broker._dispatch({**base, "paths": paths})
+        broker._run_file_helper.assert_awaited_once_with(
+            {"Op": "path_metadata", "Paths": paths, "BlockedRoots": []})
+        for invalid in (["/app/.Proof.aux"], ["/app/Other.v", "/app/.Proof.aux"],
+                        ["/app/Proof.v", "/app/.env"], ["/app/Proof.v", "/app/.other.cache"],
+                        ["/app/Proof.v", "/app/.hidden/.Proof.aux"], ["/app/.lia.cache"]):
+            with self.subTest(paths=invalid), self.assertRaises(ValueError):
+                await broker._dispatch({**base, "paths": invalid})
+        broker.environment._host_mounts = [{"target": "/app/.Proof.aux"}]
+        with self.assertRaises(ValueError):
+            await broker._dispatch({**base, "paths": paths})
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+
     async def test_file_helper_failures_stay_in_band_and_never_retry_writes(self):
         class BrokenEnvironment:
             _host_mounts = []
@@ -605,6 +624,10 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([p["Type"] for p in meta["Paths"]], ["regular", "missing"], meta)
         self.assertEqual(meta["Paths"][0]["Links"], 1)
         await request("path_metadata", paths=["/app/bound/file.txt"], expected=400)
+        coq_meta = await request("path_metadata", paths=["/app/Proof.v", "/app/.Proof.aux", "/app/.lia.cache"])
+        self.assertEqual([p["Type"] for p in coq_meta["Paths"]], ["missing", "missing", "missing"], coq_meta)
+        await request("path_metadata", paths=["/app/Proof.v", "/app/.Other.aux"], expected=400)
+        await request("read", path="/app/.Proof.aux", expected=400)
         self.assertEqual(first,await request("read",path=path))
         second=await request("write",path=path,content="next",version=first["Version"])
         self.assertEqual(second["Content"],"next")
