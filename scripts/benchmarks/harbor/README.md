@@ -13,6 +13,8 @@ AIDE_TERMINAL_BENCH=1 ./build.command
 
 桥接默认关闭。启动包含该开关的服务后，适配器仅使用本地 HTTPS 接口和本机数据目录内的 TLS 证书。默认地址为 `https://127.0.0.1:8097`，数据目录为 `.aide-data/storage/data`。可通过 `AIDE_API_URL` 和 `AIDE_DATA_DIR` 指定该实例。不要把令牌、密码、私钥或运行结果写入 Git。
 
+在 macOS 原生 AIDE 服务上运行时，可同时设置 `AIDE_TERMINAL_BENCH=1` 和 `AIDE_TERMINAL_BENCH_LOCALHOST=1`。在 Harbor 的代理环境配置中设置 `AIDE_TERMINAL_BENCH_BRIDGE_HOST=127.0.0.1`。服务仅在 macOS 接受该显式启用的回环地址，桥接仍要求逐会话授权。默认的容器地址 `host.docker.internal` 保持不变。测试结束后移除两个服务端开关并重新启动该测试实例。
+
 ## 离线验证
 
 以下命令对接模拟模型与临时无网络容器，不启动正式跑分。Python 命令在已安装 Harbor 的虚拟环境内运行。

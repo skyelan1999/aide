@@ -107,6 +107,21 @@ TASK_TOKEN_BUDGET = 8_000_000
 TASK_MAX_TURNS = 240
 
 
+def _bench_bridge_host(value: str | None) -> str:
+    """Only the Docker host alias or an explicit native loopback is supported."""
+    host = "host.docker.internal" if value is None else value
+    if host not in ("host.docker.internal", "127.0.0.1"):
+        raise RuntimeError("Invalid AIDE Terminal-Bench bridge host")
+    return host
+
+
+def _bench_bridge_url(host: str, port: int) -> str:
+    host = _bench_bridge_host(host)
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise RuntimeError("Invalid AIDE Terminal-Bench bridge port")
+    return f"http://{host}:{port}/execute"
+
+
 def _bench_limit(value: str | None, default: int, minimum: int, maximum: int, name: str) -> int:
     if value is None:
         return default
@@ -750,6 +765,7 @@ class TerminalBenchAideAgent(BaseAgent):
         return await asyncio.to_thread(self._api_sync, method, path, payload)
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        bridge_host = _bench_bridge_host(self._get_env("AIDE_TERMINAL_BENCH_BRIDGE_HOST"))
         model_name = (self._get_env("AIDE_TERMINAL_BENCH_MODEL") or "gpt-6.1-terra").strip()
         reasoning_effort = (self._get_env("AIDE_TERMINAL_BENCH_REASONING_EFFORT") or "auto").strip()
         token_budget = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_TOKEN_BUDGET"), TASK_TOKEN_BUDGET, 0, 10_000_000, "AIDE_TERMINAL_BENCH_TOKEN_BUDGET")
@@ -830,7 +846,7 @@ class TerminalBenchAideAgent(BaseAgent):
             binding = await self._api(
                 "PUT",
                 f"/api/sessions/{session_id}/terminal-bench-bridge",
-                {"url": f"http://host.docker.internal:{port}/execute", "token": bridge_token,
+                {"url": _bench_bridge_url(bridge_host, port), "token": bridge_token,
                  "protocol": PROTOCOL, **({"skillsRoot": skills_root} if skills_root else {})},
             )
             bridge_bound = True
