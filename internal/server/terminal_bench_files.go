@@ -191,8 +191,23 @@ func terminalBenchReviewSnapshotMatches(use ToolUse, p string, s benchFileSnapsh
 			use.Result == "Harbor file verified "+p+" SHA256 "+s.Hash && s.Content == args.Content
 	}
 	header, content, ok := strings.Cut(use.Result, "\n")
-	if !ok || content != s.Content {
+	if !ok {
 		return false
+	}
+	if content != s.Content {
+		// Older receipts could contain the exact system guidance appended for
+		// a repeated read. Accept only that generated suffix after comparing
+		// the live content. Arbitrary trailing text is never treated as a receipt.
+		raw := header + "\n" + s.Content
+		guidance, found := strings.CutPrefix(use.Result, raw+"\n\n")
+		const prefix = "[系统提示] 相同 read_file 参数和结果已出现 "
+		number, hasNumber := strings.CutPrefix(guidance, prefix)
+		countText, _, hasEnd := strings.Cut(number, " ")
+		count, err := strconv.Atoi(countText)
+		if !found || !hasNumber || !hasEnd || err != nil || count < 3 ||
+			guidance != repeatedToolResultGuidance("read_file", raw, count) {
+			return false
+		}
 	}
 	if s.RangeKind == "" {
 		return header == "Harbor file "+p+" SHA256 "+s.Hash

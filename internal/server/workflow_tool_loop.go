@@ -1301,7 +1301,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// Result 保留完整原始结果（计量/验收依据）；Preview 供界面展示
 			// #45：子任务记录的工具调用归属到对应子 Agent（带会话编号/标题），
 			// 主任务自身调用（含 spawn_subagent）归主 Agent。
-			tu := ToolUse{Tool: call.Function.Name, Args: call.Function.Arguments, Result: result, Preview: display, CallID: call.ID, CompletedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+			recordedResult := result
+			if task.TerminalBenchBridgeRequired && call.Function.Name == "read_file" && execution.OK {
+				// Keep the verified file receipt separate from model-facing guidance.
+				// Appending guidance to the receipt makes later snapshot checks
+				// compare the guidance against the actual file content.
+				recordedResult = execution.Content
+			}
+			tu := ToolUse{Tool: call.Function.Name, Args: call.Function.Arguments, Result: recordedResult, Preview: display, CallID: call.ID, CompletedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 			if task.ParentSessionID != "" {
 				tu.Who = "sub"
 				tu.ChildSessionID = task.ChildSessionID
