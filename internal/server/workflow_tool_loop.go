@@ -20,17 +20,21 @@ const (
 	terminalBenchReadFileNudgeAfter   = 8
 )
 
-const terminalBenchShellRepeatWindow = 32
+const terminalBenchToolRepeatWindow = 32
 
-// Track read-only stagnation separately from recent successful shell calls.
-// Failed calls and other tools retain their ordinary lifetime counts.
+// Track recent successful shell calls and suppressed reads separately from
+// lifetime counts for other tool results.
 type terminalBenchToolRepeats struct {
-	counts       toolRepeatCounts
-	recentShells []string
+	counts      toolRepeatCounts
+	recentCalls []string
 }
 
 func successfulBenchShell(call ToolCall, result string, ok bool) bool {
 	return ok && call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")
+}
+
+func suppressedBenchRead(call ToolCall, result string) bool {
+	return call.Function.Name == "read_file" && strings.HasPrefix(result, terminalBenchSuppressedReadPrefix)
 }
 
 func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
@@ -39,19 +43,23 @@ func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool
 		c.counts = toolRepeatCounts{bySignature: make(map[string]int)}
 	}
 	// Every tool call advances the window, including writes and reads. Hash
-	// receipts so the bounded window does not retain full shell output.
+	// receipts so the bounded window does not retain full tool output.
 	signature := ""
-	if successfulBenchShell(call, result, ok) {
-		digest := sha256.Sum256([]byte(call.Function.Arguments + "\x00" + result))
+	if successfulBenchShell(call, result, ok) || suppressedBenchRead(call, result) {
+		digest := sha256.Sum256([]byte(call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result))
 		signature = string(digest[:])
 	}
-	c.recentShells = append(c.recentShells, signature)
-	if len(c.recentShells) > terminalBenchShellRepeatWindow {
-		c.recentShells = c.recentShells[1:]
+	c.recentCalls = append(c.recentCalls, signature)
+	if len(c.recentCalls) > terminalBenchToolRepeatWindow {
+		c.recentCalls = c.recentCalls[1:]
 	}
 	if signature != "" {
+		// A hard lifetime limit still catches persistent reads across progress.
+		if suppressedBenchRead(call, result) && lifetime >= 24 {
+			return lifetime
+		}
 		count := 0
-		for _, recent := range c.recentShells {
+		for _, recent := range c.recentCalls {
 			if recent == signature {
 				count++
 			}
@@ -1276,7 +1284,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			pauseRepeats := repeats
 			if task.TerminalBenchBridgeRequired {
 				pauseRepeats = benchToolRepeats.observe(call, result, execution.OK, repeats)
-				if successfulBenchShell(call, result, execution.OK) {
+				if successfulBenchShell(call, result, execution.OK) || suppressedBenchRead(call, result) {
 					repeats = pauseRepeats
 				}
 			}
