@@ -1159,7 +1159,7 @@ func TestTerminalBenchSuccessfulShellRepeatsAfterProgress(t *testing.T) {
 		return scoped.observe(call, result, ok, global.observe(call, result))
 	}
 	for i := 0; i < 40; i++ {
-		for j := 0; j < terminalBenchShellRepeatWindow; j++ {
+		for j := 0; j < terminalBenchToolRepeatWindow; j++ {
 			observe(progress, fmt.Sprintf("Harbor file verified %d-%d", i, j), true)
 		}
 		if got := observe(command, "exit code: 0\n/app", true); got != 1 {
@@ -1195,5 +1195,47 @@ func TestTerminalBenchSuccessfulShellRepeatWindow(t *testing.T) {
 	}
 	if got := observe(first, "exit code: 0\n/other"); got != 1 {
 		t.Fatalf("changed shell result counted %d, want 1", got)
+	}
+}
+
+func TestTerminalBenchSuppressedReadRepeatWindow(t *testing.T) {
+	read := readCall("read_file", `{"path":"/app/input.txt"}`)
+	progress := readCall("run_shell", `{"command":"check"}`)
+	result := terminalBenchSuppressedReadPrefix + "Harbor file /app/input.txt more=false" + terminalBenchSuppressedReadSeparator + "reuse"
+	newObserver := func() func(ToolCall, string, bool) int {
+		global := toolRepeatCounts{bySignature: make(map[string]int)}
+		var scoped terminalBenchToolRepeats
+		return func(call ToolCall, result string, ok bool) int {
+			return scoped.observe(call, result, ok, global.observe(call, result))
+		}
+	}
+	observe := newObserver()
+	for i := 1; i < 24; i++ {
+		for j := 0; j < terminalBenchToolRepeatWindow; j++ {
+			observe(progress, fmt.Sprintf("exit code: 0\nprogress %d-%d", i, j), true)
+		}
+		if got := observe(read, result, false); got != 1 {
+			t.Fatalf("spaced suppressed read %d counted %d, want 1", i, got)
+		}
+	}
+	if got := observe(read, result, false); got != 24 {
+		t.Fatalf("persistent reads must retain the lifetime limit, got %d", got)
+	}
+	observe = newObserver()
+	for i := 1; i <= 8; i++ {
+		if got := observe(read, result, false); got != i {
+			t.Fatalf("recent suppressed read %d counted %d", i, got)
+		}
+		observe(progress, fmt.Sprintf("exit code: 0\nprogress %d", i), true)
+	}
+	if got := observe(read, result+" changed", true); got != 1 {
+		t.Fatalf("changed receipt counted %d, want 1", got)
+	}
+	observe = newObserver()
+	for i := 1; i <= 8; i++ {
+		observe(progress, fmt.Sprintf("exit code: 0\nprogress %d", i), true)
+		if got := observe(read, "Harbor file read failed", false); got != i {
+			t.Fatalf("ordinary failed read counted %d, want %d", got, i)
+		}
 	}
 }

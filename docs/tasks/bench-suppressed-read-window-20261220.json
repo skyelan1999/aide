@@ -1,0 +1,68 @@
+{
+  "id": "bench-suppressed-read-window-20261220",
+  "request": "Prevent Harbor suppressed reads separated by progress from being counted as an immediate loop",
+  "baseline": "a7e8a88318b9139fadf6c6af7a93ee3a3418551c",
+  "initial_status": "Linked checkout at baseline; regression test added before task record.",
+  "acceptance": [
+    "Suppressed reads separated by at least 32 tool calls do not accumulate toward the immediate pause threshold.",
+    "Repeated suppressed reads within the window still pause at the existing threshold and retain a lifetime cap of 24.",
+    "Failed reads and other tools retain their existing repetition behavior."
+  ],
+  "scope": [
+    "Harbor tool repetition tracking and targeted regression tests.",
+    "Document the bounded window and lifetime limit."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Correct false pauses during successful work while retaining loop protection.",
+      "evidence": [
+        "Issue #1202 and the observed native session establish the failure mode."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Track suppressed reads in the existing 32-call window alongside successful shell receipts, with a separate lifetime cap.",
+      "evidence": [
+        "The focused regression failed before the change with a spaced read counted twice."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Hash tool name, arguments and receipt for bounded repeat tracking. Preserve existing handling for other results.",
+      "evidence": [
+        "workflow_tool_loop.go and terminal_bench_test.go cover the change."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Targeted tests, Go build and vet passed.",
+      "evidence": [
+        "go test -p 2 -mod=vendor ./internal/server -run \"^(TestTerminalBench|TestBench)\" -count=1 passed.",
+        "go build -p 2 -mod=vendor ./internal/... and go vet -p 2 -mod=vendor ./internal/server passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document recent-call and lifetime bounds.",
+      "evidence": [
+        "Harness integration documentation updated; scripts/check_docs.py passed."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Formatted Go files and reviewed the diff.",
+      "evidence": [
+        "git diff --check passed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "PR and main CI remain to be verified.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized fixes, push and CI.",
+  "rollback": "Revert the repetition tracking change.",
+  "handoff": "Verify PR CI, main CI and a native AIDE retest."
+}
