@@ -77,14 +77,23 @@ func repeatedToolResultGuidance(toolName, result string, repeats int) string {
 		if newline := strings.IndexByte(header, '\n'); newline >= 0 {
 			header = header[:newline]
 		}
-		if strings.Contains(header, "more=true") {
+		// A suppressed read includes an explanatory sentence with both more=true
+		// and more=false. Only the embedded receipt describes the actual range.
+		if embedded, ok := strings.CutPrefix(header, terminalBenchSuppressedReadPrefix); ok {
+			var found bool
+			header, _, found = strings.Cut(embedded, terminalBenchSuppressedReadSeparator)
+			if !found {
+				header = ""
+			}
+		}
+		if strings.HasPrefix(header, "Harbor file ") && strings.Contains(header, " rangeSHA256=") && strings.HasSuffix(header, " more=true") {
 			digestNote := ""
 			if strings.Contains(header, "rangeSHA256=") {
 				digestNote = " rangeSHA256 只摘要当前片段；相同 snapshotID 表示分段来自同一文件版本。"
 			}
 			return fmt.Sprintf("[系统提示] 相同 read_file 参数和结果已出现 %d 次。当前回执包含 more=true；下一次必须保持同一路径和范围模式，并把 offset 或 byteOffset 精确设为回执的 nextOffset 或 nextByteOffset，limit 保持不变且字节范围不超过 12 KiB。不要重读旧范围。%s", repeats, digestNote)
 		}
-		if strings.Contains(result, "up to 32768 bytes") {
+		if strings.HasPrefix(header, "Harbor 文件读取不可用") && strings.Contains(header, "up to 32768 bytes") {
 			return fmt.Sprintf("[系统提示] 相同 read_file 参数和结果已出现 %d 次；完整读取超过 32 KiB。改用 read_file 的 byteOffset=0、byteLimit=12288 开始分段，并且只在 more=true 时使用回执的 nextByteOffset 继续；若有界读取仍报告文件类型或链接限制，停止并说明阻碍，不要用 shell 或其他通道绕过文件桥接。", repeats)
 		}
 		return fmt.Sprintf("[系统提示] 相同 read_file 参数和结果已出现 %d 次；复用已有内容。若最新回执是未完成分段，只能按它返回的 nextOffset 或 nextByteOffset 继续；若 more=false，转入任务操作。", repeats)
