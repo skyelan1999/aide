@@ -345,6 +345,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	a.mu.Unlock()
 	toolNoticeCorrected := false
 	unobservedToolCorrections := 0
+	lastUnobservedCorrectionToolUses := -1
 	malformedToolCallCorrections := 0 // Never execute or repeatedly accept unnamed tool calls.
 	webReadCorrections := 0           // At most one correction for a research answer without a real page attempt.
 	clarificationCorrections := 0     // Bound prose-question repair to one extra model round.
@@ -1003,14 +1004,21 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if task.TerminalBenchBridgeRequired {
 				a.mu.Lock()
 				unobserved := unobservedBenchToolFailure(out, tools, task.ToolUses)
+				toolUses := len(task.ToolUses)
 				a.mu.Unlock()
 				if unobserved != "" {
-					if unobservedToolCorrections > 0 || round+1 >= maxRounds {
+					if unobservedToolCorrections >= maxUnobservedBenchToolCorrections ||
+						(unobservedToolCorrections > 0 && toolUses <= lastUnobservedCorrectionToolUses) || round+1 >= maxRounds {
 						return out, input, fmt.Errorf("%w：工具 %s 的失败声明缺少调用记录。已有进度已保留。", errDeliveryIncomplete, unobserved)
 					}
 					unobservedToolCorrections++
+					lastUnobservedCorrectionToolUses = toolUses
+					correction := fmt.Sprintf("【工具证据纠正】本轮记录中没有 %s 的调用，不能声称它返回错误。若完成任务需要该工具，请使用提供的工具协议实际调用并依据结果继续。若无法调用，请如实说明未调用及已知原因。", unobserved)
+					if unobserved == "view_image" {
+						correction += " Harbor 试次的 view_image 通过试次桥读取图像，无需选择本地执行环境。请先确定真实图像路径。"
+					}
 					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning},
-						Message{Role: "user", Content: fmt.Sprintf("【工具证据纠正】本轮记录中没有 %s 的调用，不能声称它返回错误。若完成任务需要该工具，请使用提供的工具协议实际调用并依据结果继续。若无法调用，请如实说明未调用及已知原因。", unobserved)})
+						Message{Role: "user", Content: correction})
 					a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在核对工具失败声明的调用记录…", Round: round})
 					saveCheckpoint()
 					continue
