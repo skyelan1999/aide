@@ -1067,11 +1067,10 @@ func TestTerminalBenchRepeatedReadAcrossDiagnosticsRequiresLiveMatch(t *testing.
 	}
 	task.ToolUses = task.ToolUses[:1]
 	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "run_shell", Args: `{"command":"python /app/source.py"}`, Result: "exit code: 0"})
-	if got := terminalBenchRepeatedReadGuidance(task, file, nil, func(ToolUse) bool {
-		t.Fatal("must not cross an execution")
-		return true
-	}); got != "" {
-		t.Fatalf("read after execution suppressed: %q", got)
+	if got := terminalBenchRepeatedReadGuidance(task, file, nil, func(use ToolUse) bool {
+		return use.Result == read.Result
+	}); !strings.HasPrefix(got, terminalBenchSuppressedReadPrefix) {
+		t.Fatalf("verified read after execution was not suppressed: %q", got)
 	}
 }
 

@@ -364,12 +364,14 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 				return ""
 			}
 			if !terminalBenchMetadataRead(args.Command) {
-				// A successful execution can change files. Only consider advancing a
-				// byte range when its live snapshot can be checked below.
-				if _, byteRange := ranges["byteOffset"]; !byteRange || verify == nil {
+				// A successful execution can change files. Reuse a receipt only
+				// after live verification, for both full and ranged reads.
+				if verify == nil {
 					return ""
 				}
-				crossedExecution = true
+				if _, byteRange := ranges["byteOffset"]; byteRange {
+					crossedExecution = true
+				}
 			}
 			// Diagnostics and executions both require a live bridge check.
 			needsVerification = true
