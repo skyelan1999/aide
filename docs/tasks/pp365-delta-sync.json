@@ -1,0 +1,70 @@
+{
+  "id": "pp365-delta-sync",
+  "request": "Support incremental PP365 saves and reduce repeated client work.",
+  "baseline": "b5f3d44292c6406b08a179071a63ef889398b6c3",
+  "initial_status": "Aide tracked files clean at start. The plugin already contained untracked duplicate-name files; they were left untouched.",
+  "acceptance": [
+    "Existing remote files use negotiated delta saves with version preconditions and exact byte verification.",
+    "Servers without delta support do not receive full-file writes.",
+    "Preserve user drafts when a save conflicts.",
+    "Verify the client against the supported relay and installed application."
+  ],
+  "scope": [
+    "Generic Aide pp365 client transport, TLS compatibility and protocol tests.",
+    "Coordinate with the separately maintained relay and client plugin."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Existing cloud saves should transfer changes and the plugin should respond more quickly.",
+      "evidence": [
+        "User request and existing save flow."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Negotiate delta support, preserve exact bytes and use conditional saves. Keep legacy formats readable.",
+      "evidence": [
+        "Protocol compatibility is documented alongside the relay implementation."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Implemented delta generation, negotiation, conditional writes and pinned TLS connection recovery.",
+      "evidence": [
+        "Generic Aide client and protocol tests."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Client checks and a manual save through the installed application passed. Live concurrent editing and exact public upload byte counts remain unmeasured.",
+      "evidence": [
+        "Aide targeted Go tests, build and vet were run against the repository dependencies.",
+        "The installed application opened a synthetic public relay file, saved an edit, and the relay displayed a new revision and audit entry. The temporary share was revoked.",
+        "The native macOS build matched the installed executable identity. Exact public network byte counts were not captured."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented compatibility, resource behavior and coordinated upgrade order.",
+      "evidence": [
+        "Protocol documentation maintained in the relay repository."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Preserved pre-existing untracked files and stopped the isolated browser test server.",
+      "evidence": [
+        "git diff --check and repository status reviewed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "The daily installation and relay were updated with user authorization. Marketplace publication and a tagged release were not performed.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "The user subsequently authorized daily deployment, public relay integration, and merging and pushing source changes.",
+  "rollback": "Preserve local work before reverting the coordinated source changes. Restore the previous Aide, plugin and pp365 versions together; retain the pp365 data volume and master key.",
+  "handoff": "Monitor authorization latency on the daily installation. Verify simultaneous edits on the public relay if a multi-user acceptance run is requested."
+}

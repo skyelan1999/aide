@@ -2,10 +2,14 @@ package server
 
 import (
 	"aide/internal/messaging"
+	"bytes"
+	"compress/zlib"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +24,7 @@ func TestPP365Reference(t *testing.T) {
 	grant, token := "v1."+strings.Repeat("A", 124), strings.Repeat("c", 64)
 	var exchanges, saves atomic.Int32
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawQuery != "" {
+		if r.URL.RawQuery != "" && r.URL.RawQuery != "revision="+rev {
 			t.Error("unexpected query")
 		}
 		if r.Method == "POST" && r.URL.Path == "/v1/shares/exchange" && r.Header.Get("Authorization") == "Bearer "+grant {
@@ -34,10 +38,18 @@ func TestPP365Reference(t *testing.T) {
 		}
 		switch r.Method {
 		case "GET":
+			w.Header().Set("Accept-Patch", "application/vnd.pp365.delta+json")
 			w.Header().Set("ETag", `"`+rev+`"`)
 			w.Header().Set("X-PP365-Revision", rev)
 			w.Write([]byte(`{"tasks":[]}`))
-		case "PUT":
+		case "PATCH":
+			if r.Header.Get("Content-Type") != "application/vnd.pp365.delta+json" {
+				t.Error("missing delta media type")
+			}
+			var delta ppDelta
+			if json.NewDecoder(r.Body).Decode(&delta) != nil || delta.Encoding != "raw" || delta.Size != len(`{"tasks":[1]}`) {
+				t.Error("invalid delta")
+			}
 			if r.Header.Get("If-Match") != `"`+rev+`"` || r.Header.Get("X-PP365-Conflict-Policy") != "reject" || r.Header.Get("Idempotency-Key") == "" {
 				t.Error("missing conditional write")
 			}
@@ -169,5 +181,105 @@ func TestPP365LinkRestrictions(t *testing.T) {
 	}
 	if _, err = newPP365Client(g); err == nil {
 		t.Fatal("local connection without pin")
+	}
+}
+
+// A server whose zlib output differs must reject before writing. The client
+// retries as a byte delta and never falls back to a full-file PUT.
+func TestPP365DeltaCompatibility(t *testing.T) {
+	t.Setenv("AIDE_PP365_LOCAL_HOST", "127.0.0.1")
+	doc, rev, next := strings.Repeat("d", 32), strings.Repeat("a", 32), strings.Repeat("b", 32)
+	grant, token := "v1."+strings.Repeat("A", 124), strings.Repeat("c", 64)
+	wrap := func(label string) []byte {
+		var compressed bytes.Buffer
+		z := zlib.NewWriter(&compressed)
+		_, _ = z.Write(append([]byte("SQLite format 3\x00"), bytes.Repeat([]byte(label), 500)...))
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return []byte(`{"storage":"sqlite-zlib-base64","database":"` + base64.StdEncoding.EncodeToString(compressed.Bytes()) + `"}`)
+	}
+	original, changed := wrap("old"), wrap("new")
+	for _, supports := range []bool{true, false} {
+		t.Run(fmt.Sprintf("supports=%v", supports), func(t *testing.T) {
+			var patches atomic.Int32
+			remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "POST" && r.URL.Path == "/v1/shares/exchange" {
+					json.NewEncoder(w).Encode(pp365Session{Token: token, Document: doc, Permission: "write", Name: "test.pp", Expires: time.Now().Unix() + 900})
+					return
+				}
+				if r.URL.Path != "/v1/documents/"+doc {
+					t.Error("unexpected path")
+					w.WriteHeader(404)
+					return
+				}
+				switch r.Method {
+				case "GET":
+					if supports {
+						w.Header().Set("Accept-Patch", "application/vnd.pp365.delta+json")
+					}
+					w.Header().Set("ETag", `"`+rev+`"`)
+					w.Header().Set("X-PP365-Revision", rev)
+					_, _ = w.Write(original)
+				case "PATCH":
+					n := patches.Add(1)
+					var d ppDelta
+					if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+						t.Error(err)
+						w.WriteHeader(400)
+						return
+					}
+					if n == 1 {
+						if d.Encoding != "sqlite-zlib9-v1" {
+							t.Error(d.Encoding)
+						}
+						w.WriteHeader(422)
+						_, _ = io.WriteString(w, `{"error":"delta_representation_mismatch"}`)
+						return
+					}
+					if n != 2 || d.Encoding != "raw" {
+						t.Error("expected exact byte delta")
+						w.WriteHeader(400)
+						return
+					}
+					var result []byte
+					for _, op := range d.Ops {
+						if op.Copy != nil {
+							i, n := op.Copy[0], op.Copy[1]
+							result = append(result, original[i:i+n]...)
+						} else {
+							result = append(result, op.Data...)
+						}
+					}
+					if !bytes.Equal(result, changed) {
+						t.Error("incorrect raw delta")
+					}
+					w.Header().Set("ETag", `"`+next+`"`)
+					json.NewEncoder(w).Encode(map[string]string{"id": next})
+				default:
+					t.Error("unexpected method", r.Method)
+					w.WriteHeader(405)
+				}
+			}))
+			defer remote.Close()
+			a := testApp(t)
+			src := Source{ID: "pp-test", Type: "pp365", Enabled: true, RW: true}
+			fingerprint := sha256.Sum256(remote.Certificate().Raw)
+			link := remote.URL + "/share/" + doc + "#access=" + grant + "&cert=" + hex.EncodeToString(fingerprint[:])
+			requireStatus(t, request(a, "PUT", "/api/sources", map[string]any{"sources": []Source{src}, "secrets": map[string]any{src.ID: map[string]string{"pp365": link}}}), 200)
+			src, _ = a.findSource(src.ID)
+			_, version, err := a.readPP365(t.Context(), src, "test.pp", maxExternalTextFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := a.writePP365(t.Context(), src, "test.pp", version, changed)
+			if supports {
+				if err != nil || !strings.HasSuffix(got, "."+next) || patches.Load() != 2 {
+					t.Fatal(got, err, patches.Load())
+				}
+			} else if err == nil || patches.Load() != 0 {
+				t.Fatal("old server received a write", err, patches.Load())
+			}
+		})
 	}
 }
