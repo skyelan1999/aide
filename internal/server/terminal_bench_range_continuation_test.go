@@ -69,8 +69,20 @@ func TestBenchRepeatedByteReadContinuesVerifiedRanges(t *testing.T) {
 			t.Fatalf("review evidence lost served range %s", offset)
 		}
 	}
+	// The model can ask to review the original range after an automatic
+	// continuation finishes. Re-deliver it once against the same snapshot.
+	for _, want := range []string{"abcd", "efgh", "ij"} {
+		result, err := a.terminalBenchFile(context.Background(), task, "read_file", args)
+		if err != nil || !strings.HasSuffix(result, "\n"+want) {
+			t.Fatalf("replay %q: result=%q err=%v", want, result, err)
+		}
+		if want == "abcd" && strings.Contains(strings.SplitN(result, "\n", 2)[0], "continued=true") {
+			t.Fatalf("original range marked as continuation: %q", result)
+		}
+		task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: rawArgs, Result: result})
+	}
 	if _, err := a.terminalBenchFile(context.Background(), task, "read_file", args); err == nil || !strings.Contains(err.Error(), "重复读取已抑制") {
-		t.Fatalf("completed range should stop continuation: %v", err)
+		t.Fatalf("a second replay should remain suppressed: %v", err)
 	}
 	changed.Store(true)
 	if _, err := a.terminalBenchFile(context.Background(), task, "read_file", args); err == nil || !strings.Contains(err.Error(), "文件在分段读取期间发生变化") {
@@ -91,6 +103,36 @@ func TestBenchRejectsInvalidContinuedRange(t *testing.T) {
 		if _, err := terminalBenchServedReadRanges(result, p, requested); err == nil {
 			t.Fatalf("accepted invalid metadata %q", metadata)
 		}
+	}
+}
+
+func TestBenchReplayCompletedRangeRequiresOriginalMatchingVersion(t *testing.T) {
+	const p = "/app/source.py"
+	const args = `{"path":"/app/source.py","byteOffset":0,"byteLimit":4}`
+	snapshot := strings.Repeat("a", 64)
+	header := "Harbor file " + p + " rangeSHA256=chunk snapshotID=" + snapshot + " range=bytes"
+	original := ToolUse{Tool: "read_file", Args: args, Result: header + " size=10 nextByteOffset=4 more=true\nabcd"}
+	final := ToolUse{Tool: "read_file", Args: args, Result: header + " size=10 nextByteOffset=10 more=false continued=true requestedByteOffset=0 servedByteOffset=8\nij"}
+	requested := map[string]any{"byteOffset": int64(0), "byteLimit": int64(4)}
+	for _, tc := range []struct {
+		name string
+		uses []ToolUse
+		last ToolUse
+		want bool
+	}{
+		{"matching", []ToolUse{original, final}, final, true},
+		{"no original", []ToolUse{final}, final, false},
+		{"already replayed", []ToolUse{original, final, original}, final, false},
+		{"different version", []ToolUse{original, final}, ToolUse{Tool: final.Tool, Args: args, Result: strings.Replace(final.Result, snapshot, strings.Repeat("b", 64), 1)}, false},
+		{"not finished", []ToolUse{original, final}, ToolUse{Tool: final.Tool, Args: args, Result: strings.Replace(final.Result, "more=false", "more=true", 1)}, false},
+		{"invalid offset", []ToolUse{original, final}, ToolUse{Tool: final.Tool, Args: args, Result: strings.Replace(final.Result, "requestedByteOffset=0", "requestedByteOffset=1", 1)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, ok := terminalBenchReplayCompletedRange(&Task{ToolUses: tc.uses}, tc.last, p, requested)
+			if ok != tc.want {
+				t.Fatalf("replay allowed=%v want=%v", ok, tc.want)
+			}
+		})
 	}
 }
 
