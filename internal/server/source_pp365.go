@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -41,19 +42,52 @@ type pp365Session struct {
 
 type pp365Client struct {
 	mu                   sync.Mutex
+	cacheMu              sync.Mutex
+	cacheRevision        string
+	cacheData            []byte
+	deltaSupported       bool
 	http                 *http.Client
 	origin, doc, binding string
 	session              pp365Session
 	signer               func([]byte) ([]byte, []byte, error)
 }
 
+// A pinned endpoint may be behind a network that resets TLS connections
+// carrying SNI. Retry only transport resets, keeping the same certificate
+// pin, hostname and validity checks in VerifyConnection.
+func dialPP365PinnedTLS(ctx context.Context, network, address string, dial func(context.Context, string, string) (net.Conn, error), config *tls.Config) (net.Conn, error) {
+	handshake := func(cfg *tls.Config) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		secured := tls.Client(conn, cfg)
+		handshakeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		err = secured.HandshakeContext(handshakeCtx)
+		cancel()
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return secured, nil
+	}
+	conn, err := handshake(config)
+	if err == nil || ctx.Err() != nil || !(errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+		return conn, err
+	}
+	withoutSNI := config.Clone()
+	withoutSNI.ServerName = ""
+	return handshake(withoutSNI)
+}
+
 var (
-	pp365ID          = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	pp365Token       = regexp.MustCompile(`^(v1\.[a-zA-Z0-9_-]{124}|[0-9a-f]{64})$`)
-	errPP365Link     = errors.New("请粘贴完整的 pp365 HTTPS 访问链接，包含 #access 加密凭据")
-	errPP365Device   = errors.New("设备校验未通过，请在 pp365 设备页核对指纹，确认后重试")
-	errPP365Auth     = errors.New("pp365 访问已失效，请检查链接有效期、授权和设备状态")
-	errPP365Conflict = errors.New("pp365 文件已有更新，请保留草稿，重新打开核对后再保存")
+	pp365ID                = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	pp365Token             = regexp.MustCompile(`^(v1\.[a-zA-Z0-9_-]{124}|[0-9a-f]{64})$`)
+	errPP365Link           = errors.New("请粘贴完整的 pp365 HTTPS 访问链接，包含 #access 加密凭据")
+	errPP365Device         = errors.New("设备校验未通过，请在 pp365 设备页核对指纹，确认后重试")
+	errPP365Auth           = errors.New("pp365 访问已失效，请检查链接有效期、授权和设备状态")
+	errPP365Conflict       = errors.New("pp365 文件已有更新，请保留草稿，重新打开核对后再保存")
+	errPP365Representation = errors.New("pp365 无法重建原始压缩格式")
 )
 
 func parsePP365Link(raw string) (pp365Grant, error) {
@@ -150,6 +184,11 @@ func newPP365Client(g pp365Grant) (*pp365Client, error) {
 		}
 		return nil, errors.New("pp365 host unavailable")
 	}
+	if g.Pin != "" && !local && net.ParseIP(host) == nil {
+		transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			return dialPP365PinnedTLS(ctx, network, address, transport.DialContext, cfg)
+		}
+	}
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &pp365Client{http: client, origin: "https://" + u.Host, doc: strings.TrimPrefix(u.Path, "/share/"), binding: g.Device}, nil
@@ -163,6 +202,9 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+		if method == http.MethodPatch {
+			req.Header.Set("Content-Type", "application/vnd.pp365.delta+json")
+		}
 	}
 	if base != "" {
 		req.Header.Set("If-Match", `"`+base+`"`)
@@ -175,6 +217,17 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 	}
 	if res.StatusCode == http.StatusOK {
 		return res, nil
+	}
+	if res.StatusCode == http.StatusUnprocessableEntity && method == http.MethodPatch {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem)
+		res.Body.Close()
+		if problem.Error == "delta_representation_mismatch" {
+			return nil, errPP365Representation
+		}
+		return nil, errors.New("pp365 增量保存失败，请检查文件格式")
 	}
 	res.Body.Close()
 	switch res.StatusCode {
@@ -387,7 +440,29 @@ func (a *App) readPP365(ctx context.Context, src Source, path string, limit int6
 	if !json.Valid(data) {
 		return nil, "", errors.New("pp365 文件格式无效")
 	}
+	c.rememberRevision(rev, data, res.Header.Get("Accept-Patch") == "application/vnd.pp365.delta+json")
 	return data, c.binding + "." + rev, nil
+}
+
+// Keep at most one immutable baseline per active source. Large files can be
+// reloaded by revision without retaining them in memory.
+func (c *pp365Client) rememberRevision(rev string, data []byte, supported bool) {
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	c.cacheRevision, c.deltaSupported = rev, supported
+	c.cacheData = nil
+	if len(data) <= 16<<20 {
+		c.cacheData = bytes.Clone(data)
+	}
+}
+
+func (c *pp365Client) cachedRevision(rev string) ([]byte, bool) {
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	if c.cacheRevision != rev || c.cacheData == nil {
+		return nil, false
+	}
+	return c.cacheData, c.deltaSupported
 }
 
 func (a *App) writePP365(ctx context.Context, src Source, path, version string, data []byte) (string, error) {
@@ -405,7 +480,44 @@ func (a *App) writePP365(ctx context.Context, src Source, path, version string, 
 	if c.binding != binding {
 		return "", errPP365Conflict
 	}
-	res, err := c.do(ctx, http.MethodPut, "/v1/documents/"+c.doc, token, data, base)
+	baseline, supported := c.cachedRevision(base)
+	if baseline == nil {
+		// Read the immutable base revision, including after a host restart or
+		// an uncertain response. This also negotiates delta support.
+		res, err := c.do(ctx, http.MethodGet, "/v1/documents/"+c.doc+"?revision="+base, token, nil, "")
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		if res.Header.Get("X-PP365-Revision") != base || res.Header.Get("ETag") != `"`+base+`"` {
+			return "", errPP365Conflict
+		}
+		baseline, err = io.ReadAll(io.LimitReader(res.Body, maxExternalTextFile+1))
+		if err != nil || int64(len(baseline)) > maxExternalTextFile || !json.Valid(baseline) {
+			return "", errors.New("pp365 基线读取失败")
+		}
+		supported = res.Header.Get("Accept-Patch") == "application/vnd.pp365.delta+json"
+		c.rememberRevision(base, baseline, supported)
+	}
+	if !supported {
+		return "", errors.New("pp365 服务端不支持增量保存，请先升级服务端；未上传文件")
+	}
+	delta, stored, err := makePPDelta(baseline, data)
+	if err != nil {
+		return "", err
+	}
+	if int64(len(stored)) > maxExternalTextFile {
+		return "", errors.New("增量保存后的 PP 文件超过大小限制")
+	}
+	res, err := c.do(ctx, http.MethodPatch, "/v1/documents/"+c.doc, token, delta, base)
+	if errors.Is(err, errPP365Representation) {
+		// The server rejected this representation before writing anything.
+		// Retry with an exact byte delta, never a full-file PUT.
+		delta, err = makePPRawDelta(baseline, data)
+		if err == nil {
+			res, err = c.do(ctx, http.MethodPatch, "/v1/documents/"+c.doc, token, delta, base)
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -417,6 +529,7 @@ func (a *App) writePP365(ctx context.Context, src Source, path, version string, 
 		res.Header.Get("ETag") != `"`+result.ID+`"` {
 		return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
 	}
+	c.rememberRevision(result.ID, stored, true)
 	return binding + "." + result.ID, nil
 }
 
