@@ -1,0 +1,71 @@
+{
+  "id": "1210",
+  "request": "Repair bounded Harbor tool evidence recovery after real intervening tool calls; preserve authorization and fail closed on repeated unsupported claims.",
+  "baseline": "5f1d7b3797862f2a0de9d3a877a20bb458ca9148",
+  "initial_status": "Linked worktree at main 5f1d7b37. Original checkout changes preserved.",
+  "acceptance": [
+    "Harbor 模型在新的实际工具记录之后可再次纠正未调用工具的失败声明。",
+    "没有新调用的重复声明仍停止；单次运行最多纠正三次。",
+    "图像工具提示说明试次桥，现有授权与调用证据检查保持不变。"
+  ],
+  "scope": [
+    "Harbor 工具证据纠正、后端回归测试和 Harbor 使用说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "修复有新工具调用后仍立即暂停的问题。",
+      "evidence": [
+        "Issue #1210"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "以工具记录数量判断是否有新调用，单次运行最多纠正三次。",
+      "evidence": [
+        "仅在 Harbor 任务启用；保留原有证据与审批检查。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加有界恢复和 Harbor 图像工具提示。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/tool_notice.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、内部包构建和 server vet 通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run Test\\(UnobservedBenchToolFailure\\|ToolLoopRepairsUnobservedBenchToolFailure\\) -count=1",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "回归覆盖新调用后恢复、连续声明停止和次数上限。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明纠正上限和试次桥边界。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md",
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "格式化代码并审阅差异。",
+      "evidence": [
+        "gofmt；git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和日常 CI 合并，不执行全量发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 可恢复单次纠正行为。",
+  "handoff": "合并并通过 CI 后，以原生 AIDE 继续验证。公开问题 #1210 在实际验收后关闭。"
+}

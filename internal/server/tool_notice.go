@@ -69,6 +69,10 @@ func toolResponseProse(prompt, out, finish string, tools []any, calls []ToolCall
 
 const unissuedToolCorrection = "【工具协议纠正】上一次响应没有提供结构化工具调用，进度文字没有执行任何工具。若完成当前任务仍需工具，请通过本次请求提供的 tools 返回 tool_calls 和真实参数；依据实际工具结果继续。若无需工具，可以直接回答。"
 
+// A new recorded tool use permits another correction, subject to this
+// run-wide limit. Repeating an unsupported claim without a new call still stops.
+const maxUnobservedBenchToolCorrections = 3
+
 // An explicit tool-result claim must have a corresponding call in the run.
 // Keep the matcher narrow so examples and descriptions of possible failures
 // remain ordinary prose.

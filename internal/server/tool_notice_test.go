@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -201,6 +202,83 @@ func TestToolLoopRepairsUnobservedBenchToolFailure(t *testing.T) {
 			}
 			if !repeated && (err != nil || out != "I have not inspected the image.") {
 				t.Fatalf("corrected claim: %q, %v", out, err)
+			}
+		})
+	}
+}
+
+func TestToolLoopRepairsUnobservedBenchToolFailureAfterRecordedCalls(t *testing.T) {
+	const claim = "view_image returned an error: no execution environment is selected."
+	for _, bounded := range []bool{false, true} {
+		t.Run(map[bool]string{false: "recovery_after_call", true: "run_limit"}[bounded], func(t *testing.T) {
+			a := testApp(t)
+			var reads, requests, corrections atomic.Int32
+			const token = "test-only-capability"
+			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Op       string
+					Protocol int
+				}
+				if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "read" || req.Protocol != 2 || r.Header.Get("Authorization") != "Bearer "+token {
+					t.Error("invalid Harbor read request")
+					http.Error(w, "bad request", http.StatusForbidden)
+					return
+				}
+				reads.Add(1)
+				content := "fixture input"
+				jsonOut(w, http.StatusOK, benchFileSnapshot{Exists: true, Version: "v1", Content: content, Hash: approvalFingerprint(content)})
+			}))
+			defer trial.Close()
+
+			task := &Task{ID: newID(), Mode: "chat", Prompt: "Inspect the input and image", Status: "running",
+				TerminalBenchBridgeRequired: true, Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1),
+				AgentToolsSet: true, AgentTools: []string{"read_file", "view_image"}}
+			session := &Session{ID: "fixture-" + task.ID, ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+			a.mu.Lock()
+			a.sessions[session.ID] = session
+			a.benchBridges = map[string]terminalBenchBridge{session.ID: {SessionID: session.ID, URL: trial.URL, Token: token}}
+			if err := a.save(session); err != nil {
+				a.mu.Unlock()
+				t.Fatal(err)
+			}
+			a.mu.Unlock()
+
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Messages []Message }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				n := int(requests.Add(1))
+				last := req.Messages[len(req.Messages)-1]
+				if last.Role == "user" && strings.Contains(last.Content, "【工具证据纠正】") {
+					corrections.Add(1)
+					if !strings.Contains(last.Content, "通过试次桥") {
+						t.Error("missing Harbor image guidance")
+					}
+				}
+				msg := Message{Role: "assistant"}
+				finish := "stop"
+				switch {
+				case n%2 == 0 && (bounded || n == 2):
+					finish = "tool_calls"
+					msg.ToolCalls = []ToolCall{readCall("read_file", fmt.Sprintf(`{"path":"/app/input-%d.txt"}`, n))}
+				case !bounded && n >= 4:
+					msg.Content = "I have not inspected the image."
+				default:
+					msg.Content = claim
+				}
+				jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": msg, "finish_reason": finish}}})
+			}))
+			defer provider.Close()
+
+			out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"},
+				[]Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
+			if bounded {
+				if !errors.Is(err, errDeliveryIncomplete) || requests.Load() != 7 || reads.Load() != 3 || corrections.Load() != 3 {
+					t.Fatalf("bounded recovery: out=%q err=%v requests=%d reads=%d corrections=%d", out, err, requests.Load(), reads.Load(), corrections.Load())
+				}
+			} else if err != nil || out != "I have not inspected the image." || requests.Load() < 4 || reads.Load() != 1 || corrections.Load() != 2 {
+				t.Fatalf("recovery: out=%q err=%v requests=%d reads=%d corrections=%d", out, err, requests.Load(), reads.Load(), corrections.Load())
 			}
 		})
 	}
