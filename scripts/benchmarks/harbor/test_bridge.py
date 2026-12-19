@@ -38,6 +38,19 @@ class LocalFixture:
 
 
 class TestBridge(unittest.IsolatedAsyncioTestCase):
+    def test_bench_bridge_host_and_url(self):
+        host = aide_terminal_bench._bench_bridge_host
+        url = aide_terminal_bench._bench_bridge_url
+        self.assertEqual(host(None), "host.docker.internal")
+        self.assertEqual(url(host(None), 12345), "http://host.docker.internal:12345/execute")
+        self.assertEqual(url(host("127.0.0.1"), 12345), "http://127.0.0.1:12345/execute")
+        for value in ("", "localhost", "127.1", "127.0.0.2", "example.org", "127.0.0.1:12345"):
+            with self.subTest(host=value), self.assertRaises(RuntimeError):
+                host(value)
+        for port in (0, 80, 65536, "12345", True):
+            with self.subTest(port=port), self.assertRaises(RuntimeError):
+                url("127.0.0.1", port)
+
     def test_benchmark_limits(self):
         limit = aide_terminal_bench._bench_limit
         self.assertEqual(limit(None, TASK_TOKEN_BUDGET, 0, 10_000_000, "tokens"), 8_000_000)
