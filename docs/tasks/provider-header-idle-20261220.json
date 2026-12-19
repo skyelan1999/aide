@@ -1,0 +1,72 @@
+{
+  "id": "provider-header-idle-20261220",
+  "request": "Apply stream idle timeout while waiting for response headers",
+  "baseline": "9a56a75eff4884fcaf64e01b912ea11055400885",
+  "initial_status": "基线 9a56a75e；隔离工作树无其他改动。",
+  "acceptance": [
+    "初次流式请求及兼容重试等待响应头超出空闲阈值时取消请求并报告超时。",
+    "响应头到达刷新空闲计时；已有 SSE、非 SSE 和 HTTP 错误路径保持可用。"
+  ],
+  "scope": [
+    "internal/server/provider_complete.go、相关流式回归测试与连续性说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "初次请求和兼容重试在等待响应头时均可超过空闲阈值。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1206"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有空闲监视器，覆盖请求发送、重试和流读取，收到响应头刷新计时。",
+      "evidence": [
+        "internal/server/provider.go",
+        "internal/server/provider_complete.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在发送请求前启动监视器，保留父级取消及原有流式处理。",
+      "evidence": [
+        "internal/server/provider_complete.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Go 1.26.12 原生构建 internal 全部包、server vet、定向流式回归及 race 均通过。修复前初次和重试测试均复现失败。文档检查通过。",
+      "evidence": [
+        "internal/server/provider_stream_test.go",
+        "TestCompleteStreamStopsWhileWaitingForHeaders",
+        "TestCompleteStreamHeadersRefreshIdleTimeout",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "go test -race -mod=vendor ./internal/server -run TestCompleteStream",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充流式响应等待与取消语义。",
+      "evidence": [
+        "docs/architecture/continuity-roadmap.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "改动仅涉及流式调用、测试与对应文档。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和 CI 合入后，原生运行验证另行记录。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本次提交，恢复原流式等待行为。",
+  "handoff": "关联 #1206。回归使用本地模拟 HTTP 服务；真实桥接与原生基准须在合入后单独验证。"
+}

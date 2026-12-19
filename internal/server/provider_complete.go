@@ -259,6 +259,16 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	defer func() { cacheLease.finish(cacheSuccess, cacheText, cacheCalls) }()
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
+	// The initial request and any compatibility retry can both stall before
+	// headers arrive. Keep the same idle watchdog active throughout the call.
+	idleWatch := startStreamIdleWatch(streamCtx, cancelStream, idleTimeout)
+	defer idleWatch.stop()
+	connectionError := func(err error) error {
+		if idleWatch.expired() {
+			return fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
+		}
+		return fmt.Errorf("模型连接失败: %w", err)
+	}
 	promptEstimate := estimateProviderRequestPromptTokens(cfg, messages, tools)
 	send := func(bodyBytes []byte) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(streamCtx, "POST", strings.TrimRight(cfg.BaseURL, "/")+endpoint, bytes.NewReader(bodyBytes))
@@ -275,7 +285,11 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			}
 		}
 		client := &http.Client{Timeout: providerStreamTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
-		return client.Do(req)
+		resp, err := client.Do(req)
+		if err == nil {
+			idleWatch.activity()
+		}
+		return resp, err
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -286,7 +300,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	}
 	resp, err := send(b)
 	if err != nil {
-		return "", nil, TokenUsage{}, "", fmt.Errorf("模型连接失败: %w", err)
+		return "", nil, TokenUsage{}, "", connectionError(err)
 	}
 	if resp.StatusCode == 400 && !usesOpenAIResponses(cfg) && !usesGemini(cfg) {
 		// 兼容性重试：去掉 stream_options 再试一次（只重试 400，且只此一次）。
@@ -301,7 +315,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		}
 		resp, err = send(b)
 		if err != nil {
-			return "", nil, TokenUsage{}, "", fmt.Errorf("模型连接失败: %w", err)
+			return "", nil, TokenUsage{}, "", connectionError(err)
 		}
 	}
 	defer func() { resp.Body.Close() }()
@@ -340,6 +354,9 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			Usage providerUsage `json:"usage"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+			if idleWatch.expired() {
+				return "", nil, TokenUsage{}, "", connectionError(err)
+			}
 			return "", nil, TokenUsage{}, "", errors.New("模型返回了无效 JSON")
 		}
 		if len(out.Choices) == 0 {
@@ -378,8 +395,6 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	var finishReason string
 	var streamErr error
 	var usage *providerUsage
-	idleWatch := startStreamIdleWatch(streamCtx, cancelStream, idleTimeout)
-	defer idleWatch.stop()
 	stream := newOpenAIProviderEventStream(resp.Body)
 	wireLimit := chatStreamWireLimit(params.MaxTokens)
 	deltaBytes := 0
