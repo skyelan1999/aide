@@ -68,3 +68,65 @@ func toolResponseProse(prompt, out, finish string, tools []any, calls []ToolCall
 }
 
 const unissuedToolCorrection = "【工具协议纠正】上一次响应没有提供结构化工具调用，进度文字没有执行任何工具。若完成当前任务仍需工具，请通过本次请求提供的 tools 返回 tool_calls 和真实参数；依据实际工具结果继续。若无需工具，可以直接回答。"
+
+// An explicit tool-result claim must have a corresponding call in the run.
+// Keep the matcher narrow so examples and descriptions of possible failures
+// remain ordinary prose.
+var benchToolResultClaim = regexp.MustCompile(`(?i)\b([a-z][a-z0-9_]*)\b[\x60'"\s:：，,]*(?:实际)?(?:返回(?:了)?|报错(?:为)?|调用失败|执行失败|failed\b|returned\b|errored\b)`)
+var benchToolFailureDetail = regexp.MustCompile(`(?i)^(?:error\b|failure\b|错误|报错|失败|no execution environment|not available|unavailable|permission denied|access denied|denied\b)`)
+
+func startsWithBenchToolFailure(detail string) bool {
+	trim := " \t\r\n`'\"“”‘’：:，,=[]()"
+	detail = strings.TrimLeft(detail, trim)
+	for {
+		before := detail
+		for _, prefix := range []string{"an ", "a ", "the ", "with ", "一个", "一条", "的是", "了", "为", "是"} {
+			if len(detail) >= len(prefix) && strings.EqualFold(detail[:len(prefix)], prefix) {
+				detail = strings.TrimLeft(detail[len(prefix):], trim)
+				break
+			}
+		}
+		if before == detail {
+			break
+		}
+	}
+	return benchToolFailureDetail.MatchString(detail)
+}
+
+func unobservedBenchToolFailure(out string, tools []any, uses []ToolUse) string {
+	offered := requestToolNames(tools)
+	called := make(map[string]bool)
+	for _, use := range uses {
+		called[use.Tool] = true
+	}
+	fenced := false
+	for _, line := range strings.Split(out, "\n") {
+		text := strings.TrimSpace(line)
+		if strings.HasPrefix(text, "```") || strings.HasPrefix(text, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || strings.HasPrefix(text, ">") {
+			continue
+		}
+		for _, match := range benchToolResultClaim.FindAllStringSubmatchIndex(text, -1) {
+			name := text[match[2]:match[3]]
+			if !offered[name] || called[name] {
+				continue
+			}
+			prefix := strings.ToLower(text[:match[2]])
+			if strings.Contains(prefix, "如果") || strings.Contains(prefix, "假如") ||
+				strings.HasSuffix(strings.TrimSpace(prefix), "if") {
+				continue
+			}
+			claim := text[match[2]:match[1]]
+			if strings.Contains(claim, "失败") || strings.Contains(claim, "报错") ||
+				strings.HasSuffix(strings.ToLower(claim), "failed") ||
+				strings.HasSuffix(strings.ToLower(claim), "errored") ||
+				startsWithBenchToolFailure(text[match[1]:]) {
+				return name
+			}
+		}
+	}
+	return ""
+}

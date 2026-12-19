@@ -139,3 +139,69 @@ func TestToolLoopRepairsUnissuedToolNotice(t *testing.T) {
 		})
 	}
 }
+
+func TestUnobservedBenchToolFailure(t *testing.T) {
+	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+	for _, tc := range []struct {
+		name, output, want string
+		uses               []ToolUse
+	}{
+		{"explicit Chinese", "`view_image` 实际返回了 ‘No execution environment is selected for this turn’。", "view_image", nil},
+		{"explicit English", "view_image returned an error.", "view_image", nil},
+		{"failure verb", "view_image 调用失败。", "view_image", nil},
+		{"recorded", "view_image returned an error.", "", []ToolUse{{Tool: "view_image", Result: "error"}}},
+		{"not offered", "read_file returned an error.", "", nil},
+		{"success", "view_image returned successfully, with no errors.", "", nil},
+		{"conditional", "如果 view_image 返回错误，请重试。", "", nil},
+		{"quoted", "> view_image returned an error.", "", nil},
+		{"code", "```text\nview_image returned an error.\n```", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := unobservedBenchToolFailure(tc.output, tools, tc.uses); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestToolLoopRepairsUnobservedBenchToolFailure(t *testing.T) {
+	const claim = "view_image returned an error: no execution environment is selected."
+	for _, repeated := range []bool{false, true} {
+		t.Run(map[bool]string{false: "corrected", true: "repeated"}[repeated], func(t *testing.T) {
+			a := testApp(t)
+			var requests atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Messages []Message }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				count := requests.Add(1)
+				out := claim
+				if count == 2 {
+					last := req.Messages[len(req.Messages)-1]
+					if last.Role != "user" || !strings.Contains(last.Content, "没有 view_image 的调用") {
+						t.Error("missing evidence correction")
+					}
+					if !repeated {
+						out = "I have not inspected the image."
+					}
+				}
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: out}, "finish_reason": "stop"}}})
+			}))
+			defer provider.Close()
+			task := &Task{ID: newID(), Mode: "chat", Prompt: "Inspect the image", Status: "running", TerminalBenchBridgeRequired: true, Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1)}
+			registerHarnessFixtureTask(t, a, task)
+			tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+			out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, tools, task, nil, 0)
+			if requests.Load() != 2 || len(task.ToolUses) != 0 {
+				t.Fatalf("requests=%d tools=%d", requests.Load(), len(task.ToolUses))
+			}
+			if repeated && !errors.Is(err, errDeliveryIncomplete) {
+				t.Fatalf("repeated claim: %q, %v", out, err)
+			}
+			if !repeated && (err != nil || out != "I have not inspected the image.") {
+				t.Fatalf("corrected claim: %q, %v", out, err)
+			}
+		})
+	}
+}

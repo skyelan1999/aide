@@ -1,0 +1,68 @@
+{
+  "id": "bench-tool-evidence-20261220",
+  "request": "Require evidence for explicit Harbor tool failure claims",
+  "baseline": "f59b20a7d5cbfb259c63a92f53b56d5e71aa7252",
+  "initial_status": "Linked worktree at main f59b20a7; original checkout user changes preserved.",
+  "acceptance": [
+    "Explicit Harbor tool failure claims require a recorded call to the offered tool.",
+    "Actual tool results and quoted, hypothetical, or fenced examples remain unaffected.",
+    "Corrections are bounded and never grant tool or approval permissions."
+  ],
+  "scope": [
+    "Harbor-only tool result claim validation and regression tests.",
+    "Harness integration documentation."
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Check explicit unobserved tool failures from the native trial.",
+      "evidence": [
+        "Issue #1204 records the public symptom."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Check offered tool names against actual run receipts and allow one correction.",
+      "evidence": [
+        "Only Terminal-Bench tasks are checked; approval behavior is unchanged."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Add bounded correction and tests for observed and unobserved tool claims.",
+      "evidence": [
+        "internal/server/tool_notice.go, tool_notice_test.go and workflow_tool_loop.go."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Focused tests, build and vet passed.",
+      "evidence": [
+        "go test -p 2 -mod=vendor ./internal/server -run \"^(TestUnobservedBench|TestToolLoop.*Unobserved|TestTerminalBench|TestBench|TestToolNotice)\" -count=1 passed.",
+        "go build -p 2 -mod=vendor ./internal/... and go vet -p 2 -mod=vendor ./internal/server passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document the evidence check and limits.",
+      "evidence": [
+        "Harness integration documentation updated; python3 scripts/check_docs.py passed."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Formatted Go files and reviewed the diff.",
+      "evidence": [
+        "gofmt and git diff --check passed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "PR and main CI and native retest pending.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized fixes, push, merge and CI.",
+  "rollback": "Revert the Harbor-only tool result claim correction.",
+  "handoff": "Verify PR and main CI, then retest with native AIDE. Issue #1204 remains open until native verification."
+}

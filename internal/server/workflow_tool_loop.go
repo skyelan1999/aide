@@ -344,6 +344,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	}
 	a.mu.Unlock()
 	toolNoticeCorrected := false
+	unobservedToolCorrections := 0
 	malformedToolCallCorrections := 0 // Never execute or repeatedly accept unnamed tool calls.
 	webReadCorrections := 0           // At most one correction for a research answer without a real page attempt.
 	clarificationCorrections := 0     // Bound prose-question repair to one extra model round.
@@ -998,6 +999,22 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "尚未收到工具调用，正在请求模型使用工具协议…", Round: round})
 				saveCheckpoint()
 				continue
+			}
+			if task.TerminalBenchBridgeRequired {
+				a.mu.Lock()
+				unobserved := unobservedBenchToolFailure(out, tools, task.ToolUses)
+				a.mu.Unlock()
+				if unobserved != "" {
+					if unobservedToolCorrections > 0 || round+1 >= maxRounds {
+						return out, input, fmt.Errorf("%w：工具 %s 的失败声明缺少调用记录。已有进度已保留。", errDeliveryIncomplete, unobserved)
+					}
+					unobservedToolCorrections++
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning},
+						Message{Role: "user", Content: fmt.Sprintf("【工具证据纠正】本轮记录中没有 %s 的调用，不能声称它返回错误。若完成任务需要该工具，请使用提供的工具协议实际调用并依据结果继续。若无法调用，请如实说明未调用及已知原因。", unobserved)})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在核对工具失败声明的调用记录…", Round: round})
+					saveCheckpoint()
+					continue
+				}
 			}
 			if needsRead {
 				if webReadCorrections == 0 && round+1 < maxRounds {
