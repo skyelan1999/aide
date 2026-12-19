@@ -1,6 +1,7 @@
 package server
 
 import (
+	"path"
 	"reflect"
 	"strconv"
 	"strings"
@@ -34,5 +35,25 @@ func TestTerminalBenchReviewPaths(t *testing.T) {
 	}
 	if got := terminalBenchReviewPaths(command); len(got) != 16 {
 		t.Fatalf("expected bounded list, got %d", len(got))
+	}
+}
+
+func TestTerminalBenchReviewCoqOutputs(t *testing.T) {
+	want := []string{"/app/Main.v", "/app/Main.vo", "/app/Main.vos", "/app/Main.vok", "/app/Main.glob", "/app/.Main.aux", "/app/.lia.cache", "/app/.nia.cache"}
+	got := terminalBenchReviewPaths("coqc -q -vok -noglob -native-compiler no -Q . Top Main.v")
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, command := range []string{
+		"coqc -o elsewhere.vo Main.v", "coqc -unknown Main.v",
+		"coqc ../Main.v", "coqc Main.v && echo done", "coqc \"$FILE\"",
+		"coqc -native-compiler yes Main.v",
+	} {
+		got := terminalBenchReviewPaths(command)
+		for _, p := range got {
+			if strings.HasPrefix(path.Base(p), ".") {
+				t.Errorf("%q unexpectedly inferred %q", command, p)
+			}
+		}
 	}
 }

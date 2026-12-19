@@ -38,6 +38,23 @@ def _toolchain_executable(name: str) -> bool:
             and all(valid(part) for part in parts[3:-2]))
 
 
+def _coq_metadata_source(path: str, paths: list[str]) -> str | None:
+    """Bind a hidden metadata candidate to a visible Coq source in this request."""
+    p = PurePosixPath(path)
+    if str(p) != path or len(path) > 1024 or any(c in path for c in "\r\n\0\\"):
+        return None
+    match = re.fullmatch(r"\.([A-Za-z][A-Za-z0-9_]{0,127})\.aux", p.name)
+    expected = str(p.with_name(match[1] + ".v")) if match else None
+    if expected is None and path not in {"/app/.lia.cache", "/app/.nia.cache"}:
+        return None
+    for source in paths:
+        candidate = PurePosixPath(source)
+        if (candidate.suffix == ".v" and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,127}", candidate.stem)
+                and (expected is None or source == expected)):
+            return source
+    return None
+
+
 def _harbor_scope_summary(environment: BaseEnvironment) -> str:
     raw_mounts = getattr(environment, "_host_mounts", []) or []
     mount_descriptions = []
@@ -444,7 +461,15 @@ class HarborCommandBroker:
                 raise ValueError("invalid path metadata request")
             blocked = self._blocked_mounts()
             for p in paths:
-                self._guard_path(p)
+                source = _coq_metadata_source(p, paths)
+                if source is None:
+                    self._guard_path(p)
+                else:
+                    # Only stat metadata for the bound auxiliary/cache path.
+                    # Both the source and the actual target must avoid mounts.
+                    self._guard_path(source)
+                    if any(PurePosixPath(p).is_relative_to(root) for root in blocked):
+                        raise ValueError("bind mount blocked")
                 name = PurePosixPath(p).name.lower()
                 if (name in {"id_rsa", "id_ed25519", "credentials", "credentials.json", "auth.json",
                              "access-token", "authorized_keys", "shadow"}
