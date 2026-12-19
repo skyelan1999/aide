@@ -31,6 +31,8 @@ type benchFileSnapshot struct {
 
 const maxBenchRangeBytes = 12 << 10
 const maxBenchInspectableFile = 256 << 20
+const terminalBenchSuppressedReadPrefix = "Harbor 文件重复读取已抑制：该精确路径和范围已有成功回执，本次无需重复读取（"
+const terminalBenchSuppressedReadSeparator = "）。rangeSHA256 仅摘要当前片段，"
 
 func benchPath(name string) (string, error) {
 	if !strings.HasPrefix(name, "/") {
@@ -411,7 +413,7 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 				return ""
 			}
 			header := strings.SplitN(use.Result, "\n", 2)[0]
-			return "Harbor 文件重复读取已抑制：该精确路径和范围已有成功回执，本次无需重复读取（" + header + "）。rangeSHA256 仅摘要当前片段，snapshotID 标识同一文件版本；more=true 时严格使用 nextOffset 或 nextByteOffset 继续，more=false 时停止读取并使用已有内容。"
+			return terminalBenchSuppressedReadPrefix + header + terminalBenchSuppressedReadSeparator + "snapshotID 标识同一文件版本；more=true 时严格使用 nextOffset 或 nextByteOffset 继续，more=false 时停止读取并使用已有内容。"
 		default:
 			// Unknown tools may have changed state; allow a fresh read.
 			return ""
