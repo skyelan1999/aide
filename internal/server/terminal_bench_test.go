@@ -57,6 +57,7 @@ func TestBenchTrialTools(t *testing.T) {
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
 					Op, SessionID, RunID, Path, Command, Content, Version string
+					Paths                                                 []string
 					TimeoutSec, Protocol                                  int
 					Offset, Limit, ByteOffset, ByteLimit                  *int64
 				}
@@ -67,6 +68,13 @@ func TestBenchTrialTools(t *testing.T) {
 				}
 				if req.Op == "executable_metadata" {
 					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
+					return
+				}
+				if req.Op == "path_metadata" {
+					if scenario != "timeout" || len(req.Paths) != 1 || req.Paths[0] != "/app/proof" {
+						t.Errorf("unexpected metadata request: %v", req.Paths)
+					}
+					jsonOut(w, 200, map[string]any{"Paths": []any{map[string]any{"Path": "/app/proof", "Type": "missing"}}})
 					return
 				}
 				if req.Op == "shell" {
