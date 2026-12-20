@@ -82,3 +82,23 @@ func TestShellFailureDWGConverterDoesNotInventCapabilityFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestShellFailureDebianOwnershipQueryUsesActualError(t *testing.T) {
+	tests := []struct {
+		name, command, output, want string
+	}{
+		{"unowned_path", "dpkg-query -S /opt/example/bin/tool", "[stderr]\ndpkg-query: no path found matching pattern /opt/example/bin/tool", "未找到匹配的文件归属"},
+		{"unknown_package", "dpkg-query -W example", "[stderr]\ndpkg-query: no packages found matching example", "未找到匹配的软件包"},
+		{"sudo_query", "sudo -n dpkg-query -S /opt/example", "[stderr]\ndpkg-query: no path found matching pattern /opt/example", "未找到匹配的文件归属"},
+		{"permission", "dpkg-query -S /opt/example", "[stderr]\ndpkg-query: error: permission denied", "权限不足"},
+		{"missing_command", "dpkg-query -S /opt/example", "[stderr]\nbash: dpkg-query: command not found", "命令不存在"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := analyzeShellFailure(tc.command, tc.output, 1, nil)
+			if !strings.Contains(got, tc.want) || strings.Contains(got, "无法用 apt/sudo 安装") {
+				t.Fatalf("wrong package query diagnosis: %s", got)
+			}
+		})
+	}
+}

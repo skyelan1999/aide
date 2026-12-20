@@ -194,7 +194,7 @@ Git 文件比较接口见 [Markdown 编辑与文件历史](architecture/markdown
 
 ## 任务、工具与执行环境
 
-任务由 `workflow.go` 驱动模型/工具往返。文件读取在允许范围内执行；文件修改形成提案，命令按沙箱和审批规则执行。已有文件可通过附件或任务内完整读取形成一致基线，不能把只读节选当作完整版本。
+任务由 `workflow.go` 驱动模型/工具往返。文件读取在允许范围内执行；文件修改形成提案，命令按沙箱和审批规则执行。已有文件可通过附件或任务内完整读取形成一致基线，不能把只读节选当作完整版本。 Debian 的 `dpkg-query` 查询无匹配时，失败反馈说明包数据库中未找到对应记录，并引导核对实际路径和安装来源。查询的权限错误和命令缺失沿用各自的诊断。
 
 本地工作区的 `install_python_dependencies` 默认创建或复用 `.cache/aide/venv`，任务子目录可通过 `venvDir` 使用其下同名环境。在线 `packages` 或离线 `localPaths` 都安装进该 venv，后续普通 `python3`/`python` 由服务端注入 `PATH`、`VIRTUAL_ENV` 并清空旧 `PYTHONPATH`，不改系统 Python 或镜像。`pythonVersion=3.x` 优先使用已有解释器或 uv；缺失时通过临时 venv 在工作区 `.cache/aide/uv-bootstrap` 引导 uv，独立解释器与缓存分别位于 `.cache/aide/python-runtimes`、`.cache/aide/uv-cache`。已有环境复用且核对版本，不静默删除；`pythonRuntime=pinned` 继续使用独立隔离解释器，不进入普通 venv。旧 `targetDir` 保留 `pip --target + PYTHONPATH` 兼容行为，与 `venvDir` 互斥。
 
