@@ -752,6 +752,16 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 		return "", err
 	}
 	metadata["path"], metadata["sourceSHA256"], metadata["sourceBytes"] = p, s.Hash, len(s.Image)
+	if sink.textOnly {
+		grid, err := imageTextGrid(encoded, metadata)
+		if err != nil {
+			return "", err
+		}
+		sink.mu.Lock()
+		sink.benchPixelGrids = append(sink.benchPixelGrids, grid)
+		sink.mu.Unlock()
+		metadata["textEvidence"] = "An approximate pixel grid is provided to the text-only model."
+	}
 	text, err := json.Marshal(metadata)
 	return string(text), err
 }

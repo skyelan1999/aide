@@ -1,0 +1,83 @@
+{
+  "id": "1240",
+  "request": "修复 Harbor 文本模型缺少图像像素证据与错误声明纠正",
+  "baseline": "988977f2d171c3e3e25766087175ef873671779a",
+  "initial_status": "clean linked checkout before changes",
+  "acceptance": [
+    "显式不支持视觉时提供有界像素网格和来源信息",
+    "视觉模型保留图像附件",
+    "仅使用最近一次主会话有效回执纠正错误声明"
+  ],
+  "scope": [
+    "internal/server/image_text_grid.go",
+    "internal/server/plugin_images.go",
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_image_recovery.go",
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/image_text_grid_test.go",
+    "internal/server/terminal_bench_text_image_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/1240.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现文本模型未获得像素证据及错误声明未被纠正",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1240",
+        "TestBenchTextModelReceivesRasterEvidence 修复前失败"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对显式不支持视觉的 Harbor 调用提供有界近似网格",
+      "evidence": [
+        "来源摘要和裁剪坐标随网格传递"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "生成确定性网格并核对最近一次图像回执",
+      "evidence": [
+        "internal/server/image_text_grid.go",
+        "internal/server/terminal_bench_image_recovery.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、静态检查和文档检查通过。快速检查 365 项中仅离线启动夹具受本机磁盘低于 10 GiB 影响，隔离磁盘夹具复测通过。",
+      "evidence": [
+        "Go image grid、Harbor 和图像回执定向测试",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py",
+        "离线启动 15 项测试使用隔离磁盘容量夹具通过；CI 另行验证"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录文本网格能力和限制",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查变更并保留工作区",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未执行产品发布，合并和 CI 由关联 PR 跟踪",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1240"
+      ]
+    }
+  },
+  "release_authorization": "用户授权提交、推送、合并并跟踪 CI，未要求产品发布。",
+  "rollback": "回滚关联修复提交即可恢复原行为。",
+  "handoff": "保留本地测试证据。"
+}

@@ -1,10 +1,48 @@
 package server
 
 import (
+	"encoding/hex"
+	"encoding/json"
 	"path"
 	"regexp"
 	"strings"
 )
+
+// A successful image receipt is stronger evidence than a later unsupported
+// claim that the image tool failed. Only the latest main-agent call qualifies.
+func terminalBenchContradictedImageFailure(out string, tools []any, uses []ToolUse) bool {
+	otherUses := make([]ToolUse, 0, len(uses))
+	var latest *ToolUse
+	for i := len(uses) - 1; i >= 0; i-- {
+		use := &uses[i]
+		if use.Tool == "view_image" {
+			if use.Who != "sub" && latest == nil {
+				latest = use
+			}
+			continue
+		}
+		otherUses = append(otherUses, *use)
+	}
+	if latest == nil || unobservedBenchToolFailure(out, tools, otherUses) != "view_image" {
+		return false
+	}
+	var receipt struct {
+		Path           string `json:"path"`
+		SourceSHA256   string `json:"sourceSHA256"`
+		RenderedSHA256 string `json:"renderedSHA256"`
+	}
+	if json.Unmarshal([]byte(latest.Result), &receipt) != nil || receipt.Path == "" {
+		return false
+	}
+	for _, digest := range []string{receipt.SourceSHA256, receipt.RenderedSHA256} {
+		b, err := hex.DecodeString(digest)
+		if err != nil || len(b) != 32 {
+			return false
+		}
+	}
+	claimedPath, valid := benchSingleImageMention(out)
+	return valid && (claimedPath == "" || claimedPath == receipt.Path)
+}
 
 // The ordinary image tool validates the path, bridge capability, image bytes
 // and permissions for every recovery read.
