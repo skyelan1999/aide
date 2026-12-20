@@ -223,6 +223,8 @@ Harbor 会话中，模型明确声称已提供的工具返回错误时，Aide �
 
 Harbor 在成功执行 shell 命令后，再次请求相同文件范围时会通过试次文件桥重新核验已有回执。内容一致时抑制重复的完整读取。内容变化、核验失败、命令失败或发生文件写入时允许重新读取。字节分段仍按已核验版本继续。
 
+主动抑制的重复读取返回带有已有回执的成功空操作结果，不增加工具失败次数，也不附加本地工作区指令。重复调用保护仍生效，此类结果不会重置流式恢复次数。
+
 Harbor 完成交付提示要求逐条核对原题的验收条件，优先使用题目提供的测试或独立于生成逻辑的检查，覆盖边界、单位和约束。生成器内部检查不能替代独立验证；无法核验的条件应如实说明。此提示不改变工具权限或评分规则。
 
 真实 Codex Bridge 的 Harbor 读取验收可通过 `TestLiveCodexHarborRead` 显式启用。设置 `AIDE_LIVE_CODEX_HARBOR=1` 和 `AIDE_LIVE_CODEX_URL`、`AIDE_LIVE_CODEX_KEY`、`AIDE_LIVE_CODEX_MODEL` 后，在 Linux 测试环境运行 `go test ./internal/server -run '^TestLiveCodexHarborRead$' -count=1`。测试使用只读的本地试次夹具，验证实际工具调用和结果回传。模型请求会消耗所配置服务的额度，默认测试不会发起请求。

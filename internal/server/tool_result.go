@@ -100,6 +100,9 @@ func (a *App) executeToolResult(ctx context.Context, call ToolCall, task *Task, 
 		Display:    clip(strings.TrimSpace(content), 1600),
 		SideEffect: toolResultSideEffect(call.Function.Name),
 	}
+	if task != nil && task.TerminalBenchBridgeRequired && suppressedBenchRead(call, content) {
+		return result
+	}
 	result.ContextMessages = a.projectInstructionMessagesForRead(task, call, result)
 	return result
 }

@@ -1443,12 +1443,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			} else if task.TerminalBenchBridgeRequired {
 				readFileStagnationNudged = false
 			}
-			if lengthRetryUsed && !isErr && repeats == 1 && repeatCounts.emptyCollections == 0 {
+			freshToolProgress := !isErr && !(task.TerminalBenchBridgeRequired && suppressedBenchRead(call, execution.Content))
+			if lengthRetryUsed && freshToolProgress && repeats == 1 && repeatCounts.emptyCollections == 0 {
 				// Allow a new recovery after fresh tool progress. Reused
 				// receipts and identical or failed calls cannot re-arm it.
 				lengthRecoveryAttempts = 0
 			}
-			if !isErr && repeats == 1 && repeatCounts.emptyCollections == 0 && call.Function.Name != "update_plan" {
+			if freshToolProgress && repeats == 1 && repeatCounts.emptyCollections == 0 && call.Function.Name != "update_plan" {
 				// Partial-stream retries are bounded until a new tool result
 				// is recorded. Later interruptions are independent of that
 				// recovered request chain.

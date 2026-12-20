@@ -34,6 +34,14 @@ const maxBenchInspectableFile = 256 << 20
 const terminalBenchSuppressedReadPrefix = "Harbor 文件重复读取已抑制：该精确路径和范围已有成功回执，本次无需重复读取（"
 const terminalBenchSuppressedReadSeparator = "）。rangeSHA256 仅摘要当前片段，"
 
+// A suppressed read reuses an existing receipt and performs no new read.
+// Keep it distinct from failures so the dispatcher can report a no-op.
+type terminalBenchReadSuppressedError struct {
+	guidance string
+}
+
+func (e *terminalBenchReadSuppressedError) Error() string { return e.guidance }
+
 func benchPath(name string) (string, error) {
 	if !strings.HasPrefix(name, "/") {
 		name = "/app/" + name
@@ -520,7 +528,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 				var replay bool
 				replaySnapshot, replay = terminalBenchReplayCompletedRange(history, verified, p, ranges)
 				if !replay {
-					return "", errors.New(duplicateGuidance)
+					return "", &terminalBenchReadSuppressedError{guidance: duplicateGuidance}
 				}
 			} else {
 				continuedFrom, _ = benchInteger(ranges["byteOffset"])
