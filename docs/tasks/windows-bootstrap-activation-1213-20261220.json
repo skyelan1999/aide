@@ -86,5 +86,11 @@
   },
   "artifacts": {
     "cross_built_native_launcher_sha256": "9a6bd858a29f3c6a257d2d8091bd3e9b0e12b58323c7296d306a0bfe043b6ea8"
+  },
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    "scripts/windows-bootstrap.bat": "7ae7672a45528a1ff8de1b64cc20b02ac15f6340047387faa0d446065034f8c8",
+    "scripts/windows-activate-bootstrap.ps1": "e5e67be19289674c27617628f1ca65daa046a3e256541196072d08c5d07312ad",
+    "scripts/test_windows_bootstrap_activation.py": "e573dabae5373099d40f3e4457106f18e6ff94c890e62de80495a7bee2e94b4c"
   }
 }

@@ -77,5 +77,10 @@
   },
   "local_log_sha256": {
     "shell-eol-result.json": "f55491e8cb06fb61ce39d66cc52dd408486f7e2bb7193e7931f5bad994e323a0"
+  },
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    ".gitattributes": "5bb0cb2cdad6004b4e3d5c5f59eb05d5b0a16aca9517cf1f34ccee4411ea73a4",
+    "scripts/test_windows_checkout_line_endings.py": "e40955e37753b07017f78937481cc27811b486c08e130c9abb68744bcacdff29"
   }
 }

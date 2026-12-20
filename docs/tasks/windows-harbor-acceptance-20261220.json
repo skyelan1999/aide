@@ -113,5 +113,9 @@
     "真实麦克风播放录音未得到指定语句，WebView2 授权后的中文听写尚未验证。",
     "63 项模型无关原型故障场景在 Linux 容器通过，原型不代表产品端到端验收。",
     "快速验收环境包含平台与工具限制，未取得完整 quick 全绿；各项实际结果已记录。"
-  ]
+  ],
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    "internal/server/terminal_bench_codex_live_test.go": "cc4954ebc091cd213e645d4ccd434aa47e1dd619926c1805ef98054712795fcb"
+  }
 }

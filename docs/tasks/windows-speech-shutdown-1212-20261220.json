@@ -81,5 +81,11 @@
   "local_log_sha256": {
     "speech-perf.json": "06724bd881f0d609376a484d38ca2e8dd2cf1e3a686ee022e010a018a878b17e",
     "verified-speech-sapi.log": "9bfe3102785f8d56ec4dfdace9d5d867dfe0696d2aaa9ec7f55acc0dbd0276ad"
+  },
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    "native/windows-launcher/desktop_speech.hpp": "d71cd44094fe26df9deae163c98c66555d78ff8ef4204e3f983b71e534ec9813",
+    "scripts/test_windows_speech_bridge.py": "62ee9de531ec3912bd9831a757a3c02bbf3d2681a4919cf0688a7289bcc2e990",
+    "scripts/windows_speech_bridge_smoke.cpp": "5a40da9d9196c6bbe31ef4a3121e988a5db305cd18d418f0908bb6c48132a485"
   }
 }
