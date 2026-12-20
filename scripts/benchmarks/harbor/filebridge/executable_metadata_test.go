@@ -207,3 +207,44 @@ func TestScopedToolchainDigestOnlyForRegularELF(t *testing.T) {
 		t.Fatalf("blocked target: %+v", m)
 	}
 }
+
+func TestExecutableCandidateSkipsOnlyAbsentAllowedDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"usr/bin", "home/test/.local"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "usr/bin/tool"), []byte("fixture"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	t.Setenv("PATH", "/home/test/.local/bin:/usr/bin")
+	check := func(blocked []string, wantCertain bool) {
+		t.Helper()
+		got, certain := executableCandidate(fd, "tool", blocked)
+		if got != "/usr/bin/tool" || certain != wantCertain {
+			t.Fatalf("candidate %q, certain %v, want system tool and %v", got, certain, wantCertain)
+		}
+	}
+	check(nil, true)
+	check([]string{"/home/test/.local"}, false)
+	bin := filepath.Join(root, "home/test/.local/bin")
+	if err := os.Symlink("/usr/bin", bin); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, false)
+	if err := os.Remove(bin); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("not a directory"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, false)
+	t.Setenv("PATH", "/tmp/uninspected:/usr/bin")
+	check(nil, false)
+}
