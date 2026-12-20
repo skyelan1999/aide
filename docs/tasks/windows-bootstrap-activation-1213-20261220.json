@@ -1,0 +1,90 @@
+{
+  "id": "windows-bootstrap-activation-1213-20261220",
+  "request": "修复 Windows build.bat 在启动器激活时的文件共享冲突并通过故障注入复测",
+  "baseline": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "initial_status": "M docs/architecture/harness-integration.md\n M docs/architecture/windows-desktop.md\n M native/windows-launcher/desktop_speech.hpp\n M scripts/test_windows_speech_bridge.py\n M scripts/windows_speech_bridge_smoke.cpp\n?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json\n?? docs/tasks/windows-harbor-acceptance-20261220.json\n?? docs/tasks/windows-speech-shutdown-1212-20261220.json\n?? internal/server/terminal_bench_codex_live_test.go",
+  "acceptance": [
+    "真实 Windows 共享锁解除后启动器激活成功。",
+    "锁持续时有界失败且保留原目标。",
+    "在隔离源码副本重跑 build.bat。"
+  ],
+  "scope": [
+    "Windows 首次源码构建的启动器替换",
+    "真实文件共享锁故障注入和 Windows CI"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "隔离 build.bat 编译成功后在 activate-exe 阶段出现文件共享错误。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1213",
+        "随后未加锁探测 5 次均成功，原锁持有者未确认。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用同文件系统原子替换，对共享或拒绝访问错误进行有界重试。",
+      "evidence": [
+        "其他 Windows 错误直接失败，保留原目标。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "引导脚本调用 Windows 原生文件移动帮助脚本。",
+      "evidence": [
+        "scripts/windows-activate-bootstrap.ps1",
+        "scripts/windows-bootstrap.bat"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "真实锁注入与 Windows build.bat 隔离构建通过。",
+      "evidence": [
+        "Windows 5.1 PowerShell 下 3 个真实文件锁测试通过。",
+        "隔离 build.bat 退出 0，耗时 1361.843 秒；服务状态检查退出 0。",
+        "专用 Docker 环境和引导构建器清理均退出 0。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充 Windows 引导重试行为和 CI 验收。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md",
+        ".github/workflows/windows-desktop-check.yml"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离构建资源已停止并清理。",
+      "evidence": [
+        "仅清理本次专用项目，保留已有 Aide 服务。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未启动全量 Release。",
+      "evidence": [
+        "用户授权源码推送合并。"
+      ]
+    }
+  },
+  "release_authorization": "用户授权源码推送合并，未授权全量 Release。",
+  "rollback": "通过 Git revert 回退引导帮助脚本、测试和对应调用。",
+  "handoff": "等待隔离 build.bat 重试及 CI 结果。",
+  "source_commit": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "source_sha256": {
+    "scripts/windows-bootstrap.bat": "69e8713ec542ae34b01e9359af91e76ee35b41e0d093589cf095a6f1cbd2ffd2",
+    "scripts/windows-activate-bootstrap.ps1": "e5e67be19289674c27617628f1ca65daa046a3e256541196072d08c5d07312ad",
+    "scripts/test_windows_bootstrap_activation.py": "e573dabae5373099d40f3e4457106f18e6ff94c890e62de80495a7bee2e94b4c"
+  },
+  "local_log_sha256": {
+    "build-bat-before-fix.log": "ffa7260f8988d432f8cf19948df15238ec14e296b7f46d476ddeeef72e8769e7",
+    "build-bat-result.json": "62d72e4d793d70a6a8625d54c7e7c384a3d989720977f7efe26d810b38285432",
+    "build-bat.log": "cd38fe3c5ee9b8f0f725108550d13d2ceae7082b4b89f5639ae53f1587ea905b",
+    "build-bat-status.log": "0e3a89f9bdd31e95788eb4d7d1f4ccbb96cbf00a56aed0028e6edb33338fba4e",
+    "build-bat-cleanup.log": "6e8643077b76ed3d817ba919fe5b9b1c2d02ecf4c89f66df809b0fa556aff520"
+  },
+  "artifacts": {
+    "cross_built_native_launcher_sha256": "9a6bd858a29f3c6a257d2d8091bd3e9b0e12b58323c7296d306a0bfe043b6ea8"
+  }
+}

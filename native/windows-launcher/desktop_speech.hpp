@@ -74,6 +74,13 @@ inline void clearSpeechEvent(SPEVENT& event) {
     event = {};
 }
 
+inline void stopLocalSpeechRecognition(ISpRecognizer* recognizer, ISpRecoGrammar* grammar, bool active) {
+    // This recognizer is in-process and owned by the current speech worker.
+    // Purge buffered audio before releasing the grammar and audio device.
+    if (recognizer) recognizer->SetRecoState(SPRST_INACTIVE_WITH_PURGE);
+    if (active && grammar) grammar->SetDictationState(SPRS_INACTIVE);
+}
+
 // Owns the recognizer on a dedicated COM thread. The thread waits without
 // opening the microphone; only an explicit start request activates dictation.
 class LocalSpeech {
@@ -170,7 +177,7 @@ class LocalSpeech {
                 clearSpeechEvent(event);
             }
         }
-        if (active && grammar) grammar->SetDictationState(SPRS_INACTIVE);
+        stopLocalSpeechRecognition(recognizer, grammar, active);
         if (grammar) grammar->Release();
         if (context) context->Release();
         if (recognizer) recognizer->Release();

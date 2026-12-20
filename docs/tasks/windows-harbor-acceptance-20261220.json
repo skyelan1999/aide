@@ -1,0 +1,117 @@
+{
+  "id": "windows-harbor-acceptance-20261220",
+  "request": "继续测试 Windows Aide 开放问题，验证 Harbor 最近修复和语音验收，修复可复现问题并推送合并",
+  "baseline": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "initial_status": "?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json",
+  "acceptance": [
+    "核对并复测已合并的 Harbor 修复，关闭有证据的集中 Issue。",
+    "使用 Codex Bridge 实际调用 Harbor 只读工具并核对结果。",
+    "在 Windows 验证本机语音关闭路径，保留无法核验的真实听写验收。"
+  ],
+  "scope": [
+    "Harbor 工具循环、文件桥和故障回归",
+    "Windows 桌面与启动器隔离构建、语音验收"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对账号、主分支及开放报告。",
+      "evidence": [
+        "gh api user 确认为 skyelan1999，基线为 47143aac6c38fd768bb9fdef80f4654afb60ce79",
+        "#1189、#1191、#1193、#1195、#1198、#1200、#1202、#1204 对应已合并修复。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用无网络 Docker 编译测试及独立试次夹具，保留现有服务。",
+      "evidence": [
+        "Go 服务按 Linux 容器目标验证；Windows 宿主单独编译和测试。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充显式启用的 Codex Bridge Harbor 读取验收。",
+      "evidence": [
+        "internal/server/terminal_bench_codex_live_test.go 使用临时只读 HTTP 试次夹具。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Harbor 定向、竞态、构建和实际模型工具调用通过。",
+      "evidence": [
+        "86 个 server 定向测试、10 个文件桥测试、8 个竞态测试通过；go build ./internal/... 与 go vet ./internal/server 通过。",
+        "Harbor Python 25 项中 24 项通过，1 项因嵌套 Docker 跳过。",
+        "真实 Codex Bridge 通过生产上下文调用 read_file 并回传结果。",
+        "主分支 CI https://github.com/skyelan1999/aide/actions/runs/50548920915",
+        "Linux 隔离原型故障矩阵 63/63，通过的范围仅限研究原型。",
+        "Windows TypeScript 源覆盖、7 组类型检查和隔离重编译全部通过。",
+        "Windows 快速验收初次 365 项中 33 项失败，涉及自动换行、Shell 工具与符号链接权限；检出换行已在 #1214、#1215 修复。",
+        "Linux 离线快速验收使用旧 Windows 工作树快照，365 项中 6 项失败，包含已修复的换行和容器缺少编译器、zip。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 实际模型验收说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离 Windows 构建、服务检查和专用 Docker 清理完成。",
+      "evidence": [
+        "build.bat 退出 0，服务状态退出 0，专用 Docker 清理退出 0。",
+        "Windows 原生核心 36 项检查通过，启动恢复 18 个场景、更新故障 22 个场景通过，另 1 个 Windows 符号链接场景跳过。",
+        "临时测试容器已移除，已有 Aide 服务保留。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未启动全量 Release。",
+      "evidence": [
+        "用户授权源码推送合并。"
+      ]
+    }
+  },
+  "release_authorization": "用户授权修复、推送及合并源码，未授权全量 Release。",
+  "rollback": "代码与文档可通过对应合并 PR 的 Git revert 回退。",
+  "handoff": "#1189、#1191、#1193、#1195、#1198、#1200、#1202、#1204 已依据 CI 和测试关闭。#918 的 WebView2 真实麦克风识别仍未验证，保持开放。#1212、#1213、#1214 待合并后关闭。",
+  "source_commit": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "closed_issues": [
+    1189,
+    1191,
+    1193,
+    1195,
+    1198,
+    1200,
+    1202,
+    1204
+  ],
+  "source_sha256": {
+    "internal/server/terminal_bench_codex_live_test.go": "cc4954ebc091cd213e645d4ccd434aa47e1dd619926c1805ef98054712795fcb"
+  },
+  "local_log_sha256": {
+    "linux-verification.json": "58a55aa4233bce958be05031321b8a63e0a89e66d17bdc22b43b0bc2187eb854",
+    "harbor-python-result.json": "885733890b21553ea81d1ea0a8611bd82fc7e96796d86083c0b5157df616cd48",
+    "live-harbor-result.json": "077247fafdea59d39c8d1f8f1231fa3bd7493d96b52c9404ab670b258f132261",
+    "live-harbor.log": "5042cb12ce15613118b1a1d5505a16a8baaa2ab02438dfe83126a1f84106657c",
+    "contract-fault-matrix.json": "31a4147a24809ad2b17153814e109fb371405f6c365441f602448fc9e148042e",
+    "windows-verified.json": "121c880132ee883100d717753242738eeb15e5fc645bbf4883b88a818c28c9b8",
+    "build-bat-result.json": "62d72e4d793d70a6a8625d54c7e7c384a3d989720977f7efe26d810b38285432",
+    "build-bat.log": "cd38fe3c5ee9b8f0f725108550d13d2ceae7082b4b89f5639ae53f1587ea905b",
+    "build-bat-status.log": "0e3a89f9bdd31e95788eb4d7d1f4ccbb96cbf00a56aed0028e6edb33338fba4e",
+    "build-bat-cleanup.log": "6e8643077b76ed3d817ba919fe5b9b1c2d02ecf4c89f66df809b0fa556aff520",
+    "typescript-final.json": "ef8251eaea86d9948a70cf104f5afdc94edb76505f33ca562f664647a1e1b0ee",
+    "typescript-final.log": "bb82a852699796d3d90a4bfde060b0881c3be25dba61a2cec7d0b5262fcfda79",
+    "linux-quick-final.json": "fab5b7886c7ac92c7ddb91a611f93f06e647c31cd57d42ab479d856ac7617149",
+    "linux-quick-final-result.json": "f919888351ea24add0267bd4ee0b23de4c277fead1621abbd7fea51d8d291b0d",
+    "shell-eol-result.json": "f55491e8cb06fb61ce39d66cc52dd408486f7e2bb7193e7931f5bad994e323a0",
+    "web-checkout-result.json": "c79e498313a91eecd78a63ade25d27e8b97e332548b2d365e401fd4f65eed408"
+  },
+  "limitations": [
+    "Windows 原生 Go 服务构建使用 Unix 系统调用；服务目标在 Linux Docker 验证。",
+    "真实麦克风播放录音未得到指定语句，WebView2 授权后的中文听写尚未验证。",
+    "63 项模型无关原型故障场景在 Linux 容器通过，原型不代表产品端到端验收。",
+    "快速验收环境包含平台与工具限制，未取得完整 quick 全绿；各项实际结果已记录。"
+  ]
+}

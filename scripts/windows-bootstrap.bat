@@ -64,7 +64,7 @@ set "AIDE_BOOT_STAGE=stop-owned-controller"
 "%AIDE_BOOT_EXE%" host-stop --root "%CD%"
 if errorlevel 1 goto bootstrap_failed
 set "AIDE_BOOT_STAGE=activate-exe"
-move /y "%AIDE_BOOT_EXE%" "%~dp0..\aide-launcher.exe" >nul
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows-activate-bootstrap.ps1" -Source "%AIDE_BOOT_EXE%" -Destination "%~dp0..\aide-launcher.exe"
 if errorlevel 1 goto bootstrap_failed
 call :bootstrap_cleanup recycle
 if errorlevel 1 exit /b 1
