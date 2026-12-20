@@ -1,0 +1,79 @@
+{
+  "id": "1238",
+  "request": "修复 Shell 审批请求缺失工具标识并验证 #1238",
+  "baseline": "bd8e7767eb6f03dc3b485036d5c8f87c64d778a2",
+  "initial_status": "clean linked checkout before changes",
+  "acceptance": [
+    "Shell 审批携带 run_shell 标识",
+    "审核收到限定路径元数据和执行候选信息",
+    "人工审核拒绝时不执行命令，依赖安装保留专用标识"
+  ],
+  "scope": [
+    "internal/server/harness_runtime.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "internal/server/terminal_bench_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/1238.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "修复已复现的审批请求工具标识缺失",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1238",
+        "TestBenchShellReviewCarriesToolIdentity 的修复前失败"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在 Shell 请求中传递真实工具标识，保留依赖安装专用标识",
+      "evidence": [
+        "approvedShell 与 reviewPendingCommand 的调用链"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充 run_shell 标识并覆盖端到端审核负载",
+      "evidence": [
+        "internal/server/harness_runtime.go",
+        "internal/server/terminal_bench_shell_review_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建与静态检查、文档和快速检查通过。完整服务端测试另行运行。",
+      "evidence": [
+        "go test -p 3 -mod=vendor ./internal/server -run 定向审批与 Harbor 回归",
+        "go build -p 3 -mod=vendor ./internal/...",
+        "go vet -p 3 -mod=vendor ./internal/server",
+        "python3 scripts/check_docs.py",
+        "python3 scripts/agent-route.py verify quick"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Shell 审核行为说明",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审阅变更并移除本次创建的依赖链接，保留用户工作区。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未执行产品发布。代码合并与 CI 通过关联 PR 跟踪。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1238"
+      ]
+    }
+  },
+  "release_authorization": "用户授权提交、推送、合并并跟踪 CI，未要求产品发布。",
+  "rollback": "回滚关联修复提交即可恢复原行为。",
+  "handoff": "保留现有工作区和本地测试证据。"
+}
