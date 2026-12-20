@@ -1,0 +1,73 @@
+{
+  "id": "1223",
+  "request": "修复模型流空闲超时误分类，并允许受限配置长推理桥接空闲等待",
+  "baseline": "c2c55641eee36dcb74ee62fd64b561b514531fb1",
+  "initial_status": "Linked clean worktree; original checkout changes preserved.",
+  "acceptance": [
+    "请求头等待、心跳流和部分正文后的空闲超时分类为 TIMEOUT 并允许既有有界恢复。",
+    "用户取消保持不可重试。",
+    "max/xhigh 可使用受限本地配置，默认及其他推理级别保持原值。"
+  ],
+  "scope": [
+    "模型流空闲计时、错误分类、回归测试和架构说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认空闲超时被分类为普通错误，导致工具循环无法恢复。",
+      "evidence": [
+        "Issue #1223",
+        "本地流式请求回归复现"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用可识别的超时错误，限定本地长推理空闲配置范围。",
+      "evidence": [
+        "保留总请求时限、取消与原重试策略。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现超时类型和长推理空闲上限配置。",
+      "evidence": [
+        "internal/server/provider.go",
+        "internal/server/provider_complete.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归先失败后通过，定向测试、server vet、内部构建和 365 项快速门禁通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run \"^(TestProviderStreamIdleTimeoutClassification|TestProviderMaxReasoningIdleOverride|TestCompleteStreamStopsAfterIdleTimeout|TestCompleteStreamStopsWhileWaitingForHeaders|TestCompleteStreamHeadersRefreshIdleTimeout|TestTaskExecutionBudgetDefaults)$\" -count=1",
+        "go vet -mod=vendor ./internal/server",
+        "go build -mod=vendor ./internal/...",
+        "python3 scripts/agent-route.py verify quick，365 项通过",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录默认值、范围和心跳行为。",
+      "evidence": [
+        "docs/architecture/continuity-roadmap.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "格式化并审阅限定范围的差异。",
+      "evidence": [
+        "gofmt",
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和日常 CI 合并。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 恢复原超时类型和配置行为。",
+  "handoff": "合并并通过 CI 后，用最新 main 的原生 AIDE 验证。"
+}

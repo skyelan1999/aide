@@ -265,7 +265,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	defer idleWatch.stop()
 	connectionError := func(err error) error {
 		if idleWatch.expired() {
-			return fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
+			return providerStreamIdleError{duration: idleTimeout}
 		}
 		return fmt.Errorf("模型连接失败: %w", err)
 	}
@@ -408,7 +408,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		}
 		if nextErr != nil {
 			if idleWatch.expired() {
-				return content.String(), nil, TokenUsage{}, "", fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
+				return content.String(), nil, TokenUsage{}, "", providerStreamIdleError{duration: idleTimeout}
 			}
 			if streamCtx.Err() != nil {
 				return content.String(), nil, TokenUsage{}, "", streamCtx.Err()
@@ -424,7 +424,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 		select {
 		case <-streamCtx.Done():
 			if idleWatch.expired() {
-				return content.String(), nil, TokenUsage{}, "", fmt.Errorf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", idleTimeout)
+				return content.String(), nil, TokenUsage{}, "", providerStreamIdleError{duration: idleTimeout}
 			}
 			return content.String(), nil, TokenUsage{}, "", streamCtx.Err()
 		default:
