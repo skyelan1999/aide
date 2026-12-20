@@ -136,3 +136,24 @@ func testTerminalBenchImageRecoveryDispatch(t *testing.T, explicit bool) {
 		t.Fatalf("out=%q err=%v imageCalls=%d pixels=%t", out, err, imageCalls.Load(), pixels.Load())
 	}
 }
+
+func TestTerminalBenchImageRecoveryStatReceipt(t *testing.T) {
+	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+	claim := "view_image returned an error for /app/fixture/diagram.png"
+	for _, tc := range []struct {
+		name, receipt, want string
+	}{
+		{"stat quoted", "regular file /app/fixture/diagram.png -> '/app/fixture/diagram.png'", "/app/fixture/diagram.png"},
+		{"listing", "-rw-r--r-- 1 user group 12 /app/fixture/diagram.png", "/app/fixture/diagram.png"},
+		{"symlink", "symbolic link /app/fixture/diagram.png -> '/app/other.png'", ""},
+		{"different target", "regular file /app/fixture/diagram.png -> '/app/other.png'", ""},
+		{"non-file", "directory /app/fixture/diagram.png", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uses := []ToolUse{{Tool: "run_shell", Result: "exit code: 0\n" + tc.receipt + "\n"}}
+			if got := terminalBenchImageRecoveryPath(claim, "", tools, uses); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}

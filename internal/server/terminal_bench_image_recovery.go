@@ -42,6 +42,18 @@ func benchSingleImageMention(text string) (string, bool) {
 	return candidate, true
 }
 
+// Accept the exact regular-file form produced by stat's %F %n -> %N,
+// as well as ordinary listing output. A quoted name must match in full.
+func benchImageFileReceipt(line, candidate string) bool {
+	line = strings.TrimSpace(line)
+	if line == "regular file "+candidate+" -> '"+candidate+"'" {
+		return true
+	}
+	fields := strings.Fields(line)
+	return len(fields) >= 3 && fields[len(fields)-1] == candidate &&
+		(strings.HasPrefix(line, "regular file ") || strings.HasPrefix(fields[0], "-"))
+}
+
 // A successful shell receipt is required for paths inferred from a model
 // response. An explicit user request naming the tool and path is also sufficient
 // to attempt the ordinary, permission-checked image read.
@@ -59,9 +71,7 @@ func terminalBenchImageRecoveryPath(out, prompt string, tools []any, uses []Tool
 			continue
 		}
 		for _, line := range strings.Split(use.Result, "\n")[1:] {
-			fields := strings.Fields(line)
-			if len(fields) >= 3 && fields[len(fields)-1] == candidate &&
-				(strings.Contains(line, "regular file") || strings.HasPrefix(fields[0], "-")) {
+			if benchImageFileReceipt(line, candidate) {
 				return candidate
 			}
 		}
