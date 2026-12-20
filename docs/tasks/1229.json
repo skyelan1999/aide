@@ -1,0 +1,72 @@
+{
+  "id": "1229",
+  "request": "Fix Harbor unobserved tool claim recognition when explicit past calls include intervening text",
+  "baseline": "eab3760c043230fdb4e71bd7c75001225fa03db4",
+  "initial_status": "独立工作树基线与 origin/main 一致，原工作区改动保留。",
+  "acceptance": [
+    "识别明确声称已调用工具且在操作说明后报告失败的输出。",
+    "保留引用、条件、成功和已有调用回执的正常处理。",
+    "通过真实结构化图像工具回执的回归测试。"
+  ],
+  "scope": [
+    "Harbor 工具失败声明识别、回归测试和文档。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对未调用工具却声称失败的本地试次与公开源码。",
+      "evidence": [
+        "Issue #1229 公开源码截图",
+        "本地试次工具回执"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "对明确过去调用的描述设置长度与句界限制，保留条件和否定处理。",
+      "evidence": [
+        "复用现有工具回执与纠正流程。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "扩展明确过去调用的结果识别，并覆盖实际图像桥恢复。",
+      "evidence": [
+        "internal/server/tool_notice.go",
+        "internal/server/tool_notice_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、Go 构建、静态检查和最终 quick 门禁通过。",
+      "evidence": [
+        "定向测试覆盖显式描述、条件、分句和真实图像桥调用。",
+        "go build ./internal/... 与 go vet ./internal/server 通过。",
+        "python3 scripts/agent-route.py verify quick 通过。",
+        "macOS 全量 Go 服务测试超时，沙箱相关失败已在 origin/main 定向复现。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 工具声明核对说明。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md",
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时依赖链接并核对变更范围。",
+      "evidence": [
+        "git diff --check 通过，原工作区改动保留。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR、CI 和原生 AIDE 验收。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 恢复原有识别规则。",
+  "handoff": "合并后使用最新 main 构建原生 AIDE 并验证。"
+}

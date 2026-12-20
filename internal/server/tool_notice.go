@@ -79,6 +79,9 @@ const maxConsecutiveUnobservedBenchToolCorrections = 2
 // Keep the matcher narrow so examples and descriptions of possible failures
 // remain ordinary prose.
 var benchToolResultClaim = regexp.MustCompile(`(?i)\b([a-z][a-z0-9_]*)\b(?:[ \t]*\([^()\r\n]{0,512}\))?[\x60'"\s:：，,]*(?:实际)?(?:返回(?:了)?|报错(?:为)?|调用失败|执行失败|failed\b|returned\b|errored\b)`)
+
+// An explicit past call may describe the action between its name and result.
+var benchToolExplicitCallResultClaim = regexp.MustCompile(`(?i)(?:实际|已经|刚刚|刚才|已)(?:调用|执行|使用)[ \t\x60'"]*([a-z][a-z0-9_]*)\b[^\r\n。！？!?；;，,]{0,40}?[，,]?[ \t]*(?:返回(?:了)?|报错(?:为)?|调用失败|执行失败)`)
 var benchToolFailureDetail = regexp.MustCompile(`(?i)^(?:error\b|failure\b|错误|报错|失败|no execution environment|not available|unavailable|permission denied|access denied|denied\b)`)
 
 func startsWithBenchToolFailure(detail string) bool {
@@ -116,37 +119,52 @@ func unobservedBenchToolFailure(out string, tools []any, uses []ToolUse) string 
 		if fenced || strings.HasPrefix(text, ">") {
 			continue
 		}
-		for _, match := range benchToolResultClaim.FindAllStringSubmatchIndex(text, -1) {
-			name := text[match[2]:match[3]]
-			if !offered[name] || called[name] {
-				continue
-			}
-			prefix := strings.ToLower(text[:match[2]])
-			if strings.Contains(prefix, "如果") || strings.Contains(prefix, "假如") ||
-				strings.HasSuffix(strings.TrimSpace(prefix), "if") {
-				continue
-			}
-			claim := text[match[2]:match[1]]
-			detail := text[match[1]:]
-			// Tool results may follow a colon on the next line, sometimes
-			// formatted as inline code.
-			if strings.ContainsAny(detail, ":：") && strings.Trim(detail, " \t\r\n:：\x60'\"") == "" {
-				for next := lineIndex + 1; next < len(lines) && next <= lineIndex+3; next++ {
-					candidate := strings.TrimSpace(lines[next])
-					if candidate == "" {
+		for _, pattern := range []*regexp.Regexp{benchToolResultClaim, benchToolExplicitCallResultClaim} {
+			for _, match := range pattern.FindAllStringSubmatchIndex(text, -1) {
+				name := text[match[2]:match[3]]
+				if !offered[name] || called[name] {
+					continue
+				}
+				prefix := strings.ToLower(text[:match[2]])
+				if strings.Contains(prefix, "如果") || strings.Contains(prefix, "假如") ||
+					strings.HasSuffix(strings.TrimSpace(prefix), "if") {
+					continue
+				}
+				if pattern == benchToolExplicitCallResultClaim {
+					before := strings.TrimSpace(strings.ToLower(text[:match[0]]))
+					conditionalOrInstruction := false
+					for _, suffix := range []string{"若", "倘若", "假设", "例如", "比如", "请", "需要", "应该", "可以", "可能", "将", "会", "未", "没有", "不曾"} {
+						if strings.HasSuffix(before, suffix) {
+							conditionalOrInstruction = true
+							break
+						}
+					}
+					if conditionalOrInstruction {
 						continue
 					}
-					if !strings.HasPrefix(candidate, ">") && !strings.HasPrefix(candidate, "\x60\x60\x60") && !strings.HasPrefix(candidate, "~~~") {
-						detail = candidate
-					}
-					break
 				}
-			}
-			if strings.Contains(claim, "失败") || strings.Contains(claim, "报错") ||
-				strings.HasSuffix(strings.ToLower(claim), "failed") ||
-				strings.HasSuffix(strings.ToLower(claim), "errored") ||
-				startsWithBenchToolFailure(detail) {
-				return name
+				claim := text[match[2]:match[1]]
+				detail := text[match[1]:]
+				// Tool results may follow a colon on the next line, sometimes
+				// formatted as inline code.
+				if strings.ContainsAny(detail, ":：") && strings.Trim(detail, " \t\r\n:：\x60'\"") == "" {
+					for next := lineIndex + 1; next < len(lines) && next <= lineIndex+3; next++ {
+						candidate := strings.TrimSpace(lines[next])
+						if candidate == "" {
+							continue
+						}
+						if !strings.HasPrefix(candidate, ">") && !strings.HasPrefix(candidate, "\x60\x60\x60") && !strings.HasPrefix(candidate, "~~~") {
+							detail = candidate
+						}
+						break
+					}
+				}
+				if strings.HasSuffix(claim, "失败") || strings.HasSuffix(claim, "报错") || strings.HasSuffix(claim, "报错为") ||
+					strings.HasSuffix(strings.ToLower(claim), "failed") ||
+					strings.HasSuffix(strings.ToLower(claim), "errored") ||
+					startsWithBenchToolFailure(detail) {
+					return name
+				}
 			}
 		}
 	}

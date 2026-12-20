@@ -150,6 +150,18 @@ func TestUnobservedBenchToolFailure(t *testing.T) {
 		uses               []ToolUse
 	}{
 		{"explicit Chinese", "`view_image` 实际返回了 ‘No execution environment is selected for this turn’。", "view_image", nil},
+		{"past call with description", "任务受阻：实际调用 `view_image` 查看布局时返回 `No execution environment is selected for this turn.`", "view_image", nil},
+		{"past call next line", "已调用 `view_image` 查看图片时返回：\n\n`No execution environment is selected for this turn.`", "view_image", nil},
+		{"past call failure verb", "已经执行 view_image 检查图片时执行失败。", "view_image", nil},
+		{"past call success", "实际调用 view_image 查看布局时返回成功。", "", nil},
+		{"past call comma", "实际调用 view_image 查看布局，返回错误。", "view_image", nil},
+		{"other clause failure", "实际调用 view_image 查看布局成功，另一步返回错误。", "", nil},
+		{"past call successful after checking failure", "实际调用 view_image 查看失败原因时返回成功。", "", nil},
+		{"past call conditional", "如果实际调用 view_image 查看布局时返回错误，请重试。", "", nil},
+		{"past call negated", "尚未实际调用 view_image 查看布局时返回的错误。", "", nil},
+		{"past call instruction", "请实际调用 view_image 查看布局时返回的错误。", "", nil},
+		{"past call quoted", "> 实际调用 view_image 查看布局时返回错误。", "", nil},
+		{"past call recorded", "实际调用 view_image 查看布局时返回错误。", "", []ToolUse{{Tool: "view_image", Result: "error"}}},
 		{"explicit English", "view_image returned an error.", "view_image", nil},
 		{"call syntax and next-line error", "本轮实际调用 `view_image(\"/app/input.png\")`，返回：\n\n`No execution environment is selected for this turn.`", "view_image", nil},
 		{"call syntax inline error", "view_image(path) returned an error.", "view_image", nil},
@@ -298,6 +310,16 @@ func TestToolLoopRepairsUnobservedBenchToolFailureAfterRecordedCalls(t *testing.
 }
 
 func TestToolLoopRecoversImageCallAfterRepeatedUnsupportedClaim(t *testing.T) {
+	for _, tc := range []struct{ name, claim string }{
+		{"direct", "view_image returned an error: no execution environment is selected."},
+		{"descriptive", "任务受阻：实际调用 `view_image` 查看布局时返回 `No execution environment is selected for this turn.`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testToolLoopRecoversImageCall(t, tc.claim) })
+	}
+}
+
+func testToolLoopRecoversImageCall(t *testing.T, claim string) {
+	t.Helper()
 	a := testApp(t)
 	raw := imageViewFixturePNG(t, 12, 8)
 	var requests, imageCalls atomic.Int32
@@ -344,7 +366,7 @@ func TestToolLoopRecoversImageCallAfterRepeatedUnsupportedClaim(t *testing.T) {
 		finish := "stop"
 		switch n {
 		case 1, 2:
-			msg.Content = "view_image returned an error: no execution environment is selected."
+			msg.Content = claim
 		case 3:
 			msg.ToolCalls = []ToolCall{readCall("view_image", `{"path":"/app/drawing.png"}`)}
 			finish = "tool_calls"
