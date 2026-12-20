@@ -20,7 +20,7 @@ def check(binary, folder, installation):
     def fixture(name, source=True, exe=binary):
         root=folder/('BAT '+name+' \u4e2d\u6587 space');root.mkdir();(root/'scripts').mkdir()
         for action in ACTIONS:shutil.copy2(ROOT/(action+'.bat'),root)
-        for script in ('windows-entrypoint.bat','windows-bootstrap.bat','windows-build-proxy.bat','windows-build-source.ps1'):shutil.copy2(ROOT/'scripts'/script,root/'scripts')
+        for script in ('windows-entrypoint.bat','windows-bootstrap.bat','windows-build-proxy.bat','windows-build-source.ps1','windows-activate-bootstrap.ps1'):shutil.copy2(ROOT/'scripts'/script,root/'scripts')
         if source:
             (root/'go.mod').touch();(root/'Dockerfile').touch()
         if exe:shutil.copy2(exe,root/'aide-launcher.exe')

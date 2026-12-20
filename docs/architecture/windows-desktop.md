@@ -6,6 +6,8 @@
 
 Git 源码目录运行 `build.bat` 编译当前单 EXE 宿主与后端镜像，成功后启动；后续 `start.bat` 复用已安装的版本，不隐式编译。已有后台服务、Docker 项目、端口及数据迁移流程保持。Mac 的 AppKit 宿主不参与 Windows 构建。
 
+首次引导激活启动器时会在同一文件系统内替换目标。Windows 暂时拒绝文件移动或报告共享冲突时，引导最多重试 12 次。超过次数或遇到其他错误时构建停止，保留原启动器。相关验收见 [#1213](https://github.com/skyelan1999/aide/issues/1213)。
+
 Windows 窗口使用 Microsoft Edge WebView2 Runtime；窗口、标签和系统面板由原生 C++ 宿主管理，不显示浏览器地址栏。需要系统已经安装兼容的 WebView2 Runtime。缺少或初始化失败会报告错误，不静默打开普通浏览器，也不自动下载/安装 Runtime。SDK 只在显式构建时从官方 NuGet 下载，固定版本与 SHA256，Loader DLL 和许可声明嵌入原有单 EXE；启动时只释放并校验本安装私有缓存中的 Loader，不在线编译或下载 SDK。
 
 默认启动进入独立 Aide 窗口。同安装再次启动激活已有窗口，不启动第二份后台服务。`+` / `Ctrl+T` 新建工作台标签；活动标签常显 `×`，鼠标悬停其他标签也显示该标签的 `×`，点击关闭该标签，中键点击也可关闭；`Ctrl+W` 关闭当前标签。关闭非活动标签会保留当前标签，关闭活动标签则选择相邻标签。`Ctrl+Tab` 切换标签，`Ctrl+R` / `F5` 刷新，`Ctrl+,` 打开既有设置。原生标签共用该安装的 WebView2 profile，保留原有工作台内容、布局与插件沙箱；本地 `window.open` 由带 deferral 的 NewWindowRequested 接入应用内新标签，外部网页仅在用户操作时交系统浏览器。并发标签最多 16 个。
@@ -87,3 +89,9 @@ Windows 本机听写须在活动工作台发起，并且每次会话明确确认
 Windows 从已安装的 Microsoft SAPI 识别器中选择简体中文引擎，系统默认识别语言可以不同。安装了简体中文语音和识别组件的 Windows 可运行 `pwsh -File scripts/test_windows_speech_offline.ps1`，使用本地合成 WAV 验证离线中文听写。缺少组件时退出码为 77；该测试不打开麦克风，真实设备和 WebView2 的授权流程仍需单独验收。
 
 插件工作台在独立的顶层 WebView2 页面中打开时，Windows 宿主会为该页面注入仅用于语音的桥接。宿主核对工作台路由和活动窗口，每次开始录音都显示本机确认框。其他原生操作仍受各自的页面权限约束，插件沙箱只通过工作台消息通道请求语音能力。
+
+停止听写时，宿主先清除专用进程内识别器缓冲的音频，再释放语法和输入设备。`python scripts/test_windows_speech_bridge.py` 使用合成静音验证此关闭路径，不开启麦克风。
+
+Windows 源码检出会保留第一方 Web TypeScript 和 JavaScript 的 LF，避免生成结果及文本检查受 Git 自动换行影响。第三方资源继续保留上游字节。可运行 `python scripts/test_windows_checkout_line_endings.py` 验证启用 `core.autocrlf` 的实际检出。
+
+无扩展名的 `scripts/tts-setup` 和提交钩子也固定使用 LF，确保 Windows 检出的脚本可在 Linux 容器中运行。

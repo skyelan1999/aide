@@ -1,0 +1,85 @@
+{
+  "id": "windows-web-eol-1214-20261220",
+  "request": "Fix Windows checkout CRLF breaking first-party web source verification, preserving pinned vendor bytes, issue #1214",
+  "baseline": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "initial_status": "M .github/workflows/windows-desktop-check.yml\n M docs/architecture/harness-integration.md\n M docs/architecture/windows-desktop.md\n M native/windows-launcher/desktop_speech.hpp\n M scripts/test_windows_speech_bridge.py\n M scripts/windows-bootstrap.bat\n M scripts/windows_speech_bridge_smoke.cpp\n?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json\n?? docs/tasks/windows-bootstrap-activation-1213-20261220.json\n?? docs/tasks/windows-harbor-acceptance-20261220.json\n?? docs/tasks/windows-speech-shutdown-1212-20261220.json\n?? internal/server/terminal_bench_codex_live_test.go\n?? scripts/test_windows_bootstrap_activation.py\n?? scripts/windows-activate-bootstrap.ps1",
+  "acceptance": [
+    "Windows 启用 core.autocrlf 的检出保留第一方 Web 源码 LF。",
+    "第三方资源保持上游原始字节，相关检查通过。"
+  ],
+  "scope": [
+    "第一方 Web TypeScript、JavaScript 检出规则",
+    "真实 Git 检出回归和 Windows CI"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Windows 检出导致依赖 LF 的两项源码测试失败。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1214",
+        "规范化读取后的两项测试均通过。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "第一方 Web 源码固定 LF，保留第三方原始字节。",
+      "evidence": [
+        "vendor 的 -text 规则继续生效。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "更新 Git 属性并加入真实 Git 检出测试。",
+      "evidence": [
+        ".gitattributes",
+        "scripts/test_windows_checkout_line_endings.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Windows 独立检出副本通过五项定向检查。",
+      "evidence": [
+        "启用 core.autocrlf，重新检出 214 个第一方 Web 文件后，悬停预取、Markdown、URDF、PlantUML 同步和预算检查通过。",
+        "Windows Git 临时仓库测试验证嵌套源码与混合换行的第三方字节。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充 Windows 源码检出说明及 CI 回归。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md",
+        ".github/workflows/windows-desktop-check.yml"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检出副本仅用于测试，不修改用户的现有源码文件。",
+      "evidence": [
+        "隔离副本和日志位于本次 .agent-state 测试目录。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未启动全量 Release。",
+      "evidence": [
+        "用户授权源码推送和合并。"
+      ]
+    }
+  },
+  "release_authorization": "用户授权源码推送和合并，未授权全量 Release。",
+  "rollback": "通过 Git revert 回退 Web 源码检出属性和回归测试。",
+  "handoff": "#1214 通过 CI 并合并后关闭。",
+  "source_commit": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "source_sha256": {
+    ".gitattributes": "5542fb66bc9b8a12522b8bfdeb37939a14390ceec5dbac1a10c251c0be20b69f",
+    "scripts/test_windows_checkout_line_endings.py": "1858257e0462706d99eff3dcacc4424fb8590d4d5903c30036aadad98676e363"
+  },
+  "local_log_sha256": {
+    "web-checkout-result.json": "c79e498313a91eecd78a63ade25d27e8b97e332548b2d365e401fd4f65eed408"
+  },
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    ".gitattributes": "5bb0cb2cdad6004b4e3d5c5f59eb05d5b0a16aca9517cf1f34ccee4411ea73a4",
+    "scripts/test_windows_checkout_line_endings.py": "e40955e37753b07017f78937481cc27811b486c08e130c9abb68744bcacdff29"
+  }
+}

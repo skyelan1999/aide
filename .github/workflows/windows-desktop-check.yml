@@ -6,6 +6,13 @@ on:
       - 'native/windows-launcher/**'
       - 'scripts/build-windows-launcher.py'
       - 'scripts/windows_desktop*'
+      - 'scripts/test_windows_checkout_line_endings.py'
+      - 'scripts/test_windows_bootstrap_activation.py'
+      - 'scripts/test_windows_speech_bridge.py'
+      - 'scripts/windows-bootstrap.bat'
+      - 'scripts/windows-activate-bootstrap.ps1'
+      - 'scripts/windows_speech_bridge_smoke.cpp'
+      - '.gitattributes'
       - 'scripts/windows_stop*'
       - 'scripts/ci/windows_stop*'
       - 'scripts/ci/windows*desktop*'
@@ -15,6 +22,13 @@ on:
       - 'native/windows-launcher/**'
       - 'scripts/build-windows-launcher.py'
       - 'scripts/windows_desktop*'
+      - 'scripts/test_windows_checkout_line_endings.py'
+      - 'scripts/test_windows_bootstrap_activation.py'
+      - 'scripts/test_windows_speech_bridge.py'
+      - 'scripts/windows-bootstrap.bat'
+      - 'scripts/windows-activate-bootstrap.ps1'
+      - 'scripts/windows_speech_bridge_smoke.cpp'
+      - '.gitattributes'
       - 'scripts/windows_stop*'
       - 'scripts/ci/windows_stop*'
       - 'scripts/ci/windows*desktop*'
@@ -94,6 +108,8 @@ jobs:
           python scripts/test_windows_desktop_capture.py --output .agent-state/windows-desktop/capture-fixture.json || exit /b 1
           python scripts/test_windows_computer_uia.py || exit /b 1
           python scripts/test_windows_speech_bridge.py || exit /b 1
+          python scripts/test_windows_bootstrap_activation.py || exit /b 1
+          python scripts/test_windows_checkout_line_endings.py || exit /b 1
       - name: Actual isolated WebView2 app tabs, sandbox port, dialogs and auth guard
         shell: cmd
         run: python scripts/ci/windows_desktop_ui.py

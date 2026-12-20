@@ -1,0 +1,86 @@
+{
+  "id": "windows-shell-eol-1215-20261220",
+  "request": "Preserve LF for extensionless Unix entry points on Windows checkout, issue #1215",
+  "baseline": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "initial_status": "M .gitattributes\n M .github/workflows/windows-desktop-check.yml\n M docs/architecture/harness-integration.md\n M docs/architecture/windows-desktop.md\n M native/windows-launcher/desktop_speech.hpp\n M scripts/test_windows_speech_bridge.py\n M scripts/windows-bootstrap.bat\n M scripts/windows_speech_bridge_smoke.cpp\n?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json\n?? docs/tasks/windows-bootstrap-activation-1213-20261220.json\n?? docs/tasks/windows-harbor-acceptance-20261220.json\n?? docs/tasks/windows-speech-shutdown-1212-20261220.json\n?? docs/tasks/windows-web-eol-1214-20261220.json\n?? internal/server/terminal_bench_codex_live_test.go\n?? scripts/test_windows_bootstrap_activation.py\n?? scripts/test_windows_web_line_endings.py\n?? scripts/windows-activate-bootstrap.ps1",
+  "acceptance": [
+    "Windows Git 检出保留 Unix 无扩展名脚本和钩子的 LF。",
+    "Linux 容器运行听写模型安装脚本和校验回归通过。"
+  ],
+  "scope": [
+    "Git 检出属性及实际检出测试",
+    "Windows CI 和架构文档"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Linux 容器执行 Windows 检出的 tts-setup 失败。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1215",
+        "Bash 退出 2，报告 pipefail 后包含 CR。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "为两个 Unix 入口固定 LF。",
+      "evidence": [
+        "scripts/tts-setup",
+        "scripts/git-hooks/prepare-commit-msg"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "更新 Git 属性及真实 Git 检出回归。",
+      "evidence": [
+        ".gitattributes",
+        "scripts/test_windows_checkout_line_endings.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Linux 容器内脚本语法、帮助和 9 项校验测试通过。",
+      "evidence": [
+        "Windows 实际 Git 检出测试通过。",
+        "无网络容器中 bash -n、sh -n 和 test_tts_archive_integrity.py 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录 Windows 检出规则与 CI。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md",
+        ".github/workflows/windows-desktop-check.yml"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "专用容器已移除。",
+      "evidence": [
+        "未更改用户的 Git 钩子安装。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未启动全量 Release。",
+      "evidence": [
+        "用户授权源码推送与合并。"
+      ]
+    }
+  },
+  "release_authorization": "用户授权源码推送与合并，未授权全量 Release。",
+  "rollback": "通过 Git revert 回退相应的检出属性与测试。",
+  "handoff": "#1215 合并且 CI 通过后关闭。",
+  "source_commit": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "source_sha256": {
+    ".gitattributes": "5542fb66bc9b8a12522b8bfdeb37939a14390ceec5dbac1a10c251c0be20b69f",
+    "scripts/test_windows_checkout_line_endings.py": "1858257e0462706d99eff3dcacc4424fb8590d4d5903c30036aadad98676e363"
+  },
+  "local_log_sha256": {
+    "shell-eol-result.json": "f55491e8cb06fb61ce39d66cc52dd408486f7e2bb7193e7931f5bad994e323a0"
+  },
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    ".gitattributes": "5bb0cb2cdad6004b4e3d5c5f59eb05d5b0a16aca9517cf1f34ccee4411ea73a4",
+    "scripts/test_windows_checkout_line_endings.py": "e40955e37753b07017f78937481cc27811b486c08e130c9abb68744bcacdff29"
+  }
+}

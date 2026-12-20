@@ -1,0 +1,91 @@
+{
+  "id": "windows-speech-shutdown-1212-20261220",
+  "request": "修复 Windows 本机语音在停止后 SAPI 语法释放间歇阻塞的问题并验证",
+  "baseline": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "initial_status": "?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/tasks/codex-bridge-windows-20261215.json\n?? docs/tasks/windows-harbor-acceptance-20261220.json",
+  "acceptance": [
+    "使用真实 Windows SAPI 验证停止和释放不会阻塞。",
+    "使用合成音频验证关闭与会话撤销，保留真实麦克风验收限制。"
+  ],
+  "scope": [
+    "Windows 本机语音识别器清空缓冲与释放顺序",
+    "Windows SAPI 合成静音回归和架构说明"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "定位非默认输入设备下语法释放偶发阻塞。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1212"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "先清空当前工作线程拥有的进程内识别器，再停用并释放语法。",
+      "evidence": [
+        "复用现有 SAPI 识别器和会话边界。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "调整关闭顺序并补充合成 WAV 的真实 SAPI 回归。",
+      "evidence": [
+        "native/windows-launcher/desktop_speech.hpp",
+        "scripts/windows_speech_bridge_smoke.cpp"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Windows 实机验证合成音频及设备关闭。",
+      "evidence": [
+        "真实 SAPI 静音回归通过；非默认输入设备关闭和析构连续 8 次通过，单次含 2 秒录音约 2.78 至 2.95 秒。",
+        "合成中文 WAV 识别 3/4 次并验证撤销；真实麦克风回放未匹配目标语句。",
+        "39 个 JS 测试通过，Windows 桌面相关单元测试通过。",
+        "真实 SAPI 合成静音停止及 COM 释放 20 次，p50 36.61 ms、p95 45.093 ms、最大 47.388 ms。构建同时运行，结果不代表所有设备。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录停止顺序和合成音频测试方式。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未修改系统默认设备、权限和隐私设置，未保存录音。",
+      "evidence": [
+        "#918 的真实 WebView2 麦克风听写仍需可用语音输入。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未启动全量 Release。",
+      "evidence": [
+        "修复通过源码 PR 交付。"
+      ]
+    }
+  },
+  "release_authorization": "用户授权推送及合并源码，未授权全量 Release。",
+  "rollback": "通过 Git revert 回退本次语音关闭顺序及对应测试。",
+  "handoff": "#1212 合并且 CI 通过后关闭。#918 保持开放，真实 WebView2 录音授权与中文识别尚未验收。",
+  "source_commit": "47143aac6c38fd768bb9fdef80f4654afb60ce79",
+  "source_sha256": {
+    "native/windows-launcher/desktop_speech.hpp": "c2433584a3166f5ee530371bc6f7d715bd57e9cf774ede6fe2b29e49e2cce12c",
+    "scripts/test_windows_speech_bridge.py": "62ee9de531ec3912bd9831a757a3c02bbf3d2681a4919cf0688a7289bcc2e990",
+    "scripts/windows_speech_bridge_smoke.cpp": "728e832e5e406553a4e615828a094ec6285d5e09f5eeeab9ce3661f6219e72d3"
+  },
+  "artifacts": {
+    "native_launcher_sha256": "f9b9f3304f08bd77f19983934135dcfd52a2809078d081b95029019d4b4eb79d"
+  },
+  "local_log_sha256": {
+    "speech-perf.json": "06724bd881f0d609376a484d38ca2e8dd2cf1e3a686ee022e010a018a878b17e",
+    "verified-speech-sapi.log": "9bfe3102785f8d56ec4dfdace9d5d867dfe0696d2aaa9ec7f55acc0dbd0276ad"
+  },
+  "source_sha256_basis": "Windows 验收时的工作区原始字节。",
+  "git_blob_sha256": {
+    "native/windows-launcher/desktop_speech.hpp": "d71cd44094fe26df9deae163c98c66555d78ff8ef4204e3f983b71e534ec9813",
+    "scripts/test_windows_speech_bridge.py": "62ee9de531ec3912bd9831a757a3c02bbf3d2681a4919cf0688a7289bcc2e990",
+    "scripts/windows_speech_bridge_smoke.cpp": "5a40da9d9196c6bbe31ef4a3121e988a5db305cd18d418f0908bb6c48132a485"
+  }
+}
