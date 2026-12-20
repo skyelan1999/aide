@@ -35,14 +35,49 @@ func TestTerminalBenchImageRecoveryPath(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := terminalBenchImageRecoveryPath(tc.output, tc.tools, tc.uses); got != tc.want {
+			if got := terminalBenchImageRecoveryPath(tc.output, "", tc.tools, tc.uses); got != tc.want {
 				t.Fatalf("got %q want %q", got, tc.want)
 			}
 		})
 	}
 }
 
+func TestTerminalBenchImageRecoveryExplicitRequest(t *testing.T) {
+	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+	claim := "I could not verify it. `view_image` returned: No execution environment is selected for this turn."
+	for _, tc := range []struct{ name, prompt, output, want string }{
+		{"direct", "Use view_image to inspect /app/fixture/diagram.png.", claim, "/app/fixture/diagram.png"},
+		{"Chinese", "请调用 view_image 查看 /app/fixture/diagram.png", claim, "/app/fixture/diagram.png"},
+		{"quoted", "> Use view_image on /app/fixture/diagram.png", claim, ""},
+		{"example", "Example: use view_image on /app/fixture/diagram.png", claim, ""},
+		{"ambiguous", "Use view_image on /app/fixture/diagram.png or /app/other.jpg", claim, ""},
+		{"different", "Use view_image on /app/fixture/diagram.png", claim + " /app/other.jpg", ""},
+		{"traversal", "Use view_image on /app/../secret.png", claim, ""},
+		{"conditional", "Use view_image on /app/fixture/diagram.png", "If view_image returns an error, retry.", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := terminalBenchImageRecoveryPath(tc.output, tc.prompt, tools, nil); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+	if got := terminalBenchImageRecoveryPath(claim, "Use view_image on /app/fixture/diagram.png", nil, nil); got != "" {
+		t.Fatalf("disabled tool recovered: %q", got)
+	}
+	if got := terminalBenchImageRecoveryPath(claim, "Use view_image on /app/fixture/diagram.png", tools, []ToolUse{{Tool: "view_image", Result: "error"}}); got != "" {
+		t.Fatalf("previously called tool recovered: %q", got)
+	}
+}
+
 func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(map[bool]string{false: "shell evidence", true: "explicit request"}[explicit], func(t *testing.T) {
+			testTerminalBenchImageRecoveryDispatch(t, explicit)
+		})
+	}
+}
+
+func testTerminalBenchImageRecoveryDispatch(t *testing.T, explicit bool) {
 	a := testApp(t)
 	raw := imageViewFixturePNG(t, 12, 8)
 	var imageCalls, requests atomic.Int32
@@ -63,6 +98,10 @@ func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
 		TerminalBenchBridgeRequired: true, Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1),
 		AgentToolsSet: true, AgentTools: []string{"view_image"},
 		ToolUses: []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file 644 1234 /app/fixture/diagram.png\n"}}}
+	if explicit {
+		task.Prompt = "Use view_image to inspect /app/fixture/diagram.png."
+		task.ToolUses = nil
+	}
 	session := &Session{ID: "fixture-" + task.ID, ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
 	a.mu.Lock()
 	a.sessions[session.ID] = session
@@ -84,6 +123,9 @@ func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
 		msg := Message{Role: "assistant", Content: "Image inspected."}
 		if requests.Add(1) == 1 {
 			msg.Content = "实际调用 `view_image` 查看 `/app/fixture/diagram.png` 时返回错误。"
+			if explicit {
+				msg.Content = "`view_image` returned: No execution environment is selected for this turn."
+			}
 		}
 		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": msg, "finish_reason": "stop"}}})
 	}))
