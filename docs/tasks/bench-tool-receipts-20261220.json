@@ -1,0 +1,69 @@
+{
+  "id": "bench-tool-receipts-20261220",
+  "request": "修复普通文件 stat 回执识别和显式文本模型的图像工具结果传递。",
+  "baseline": "572362f893532284bbcda61c56c2b2e37dc263f8",
+  "initial_status": "独立工作树基于 origin/main。",
+  "acceptance": [
+    "精确匹配 stat 普通文件回执，拒绝链接和不同路径。",
+    "显式不支持视觉的模型不接收工具图像像素，并收到能力提示。",
+    "支持或未知的模型保持原有图像传递。"
+  ],
+  "scope": [
+    "图像工具回执和能力处理。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "本地试次复现回执识别缺失与文本模型图像输入限制。",
+      "evidence": [
+        "本地运行证据"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留正常工具权限和桥接校验，按显式模型能力处理工具图像。",
+      "evidence": [
+        "代码审查"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充普通文件回执解析和文本能力提示。",
+      "evidence": [
+        "定向回归"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、静态检查和文档检查通过。",
+      "evidence": [
+        "go test ./internal/server -run ^(TestTerminalBenchImageRecovery|TestPluginImages)",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新图像工具行为说明。",
+      "evidence": [
+        "docs/architecture/artifact-execution.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "修改限定于本次范围。",
+      "evidence": [
+        "独立工作树"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待合并和原生验证。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权提交、推送、合并并跟踪 CI。",
+  "rollback": "回退本次提交。",
+  "handoff": "合并后使用原生 AIDE 验证文本模型工具调用。"
+}

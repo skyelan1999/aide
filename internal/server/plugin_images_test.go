@@ -172,3 +172,27 @@ func TestPluginImagesAutoRouteDoesNotGateOnVisionMetadata(t *testing.T) {
 		t.Fatal("image metadata filtered out the task-appropriate model", selected.Model)
 	}
 }
+
+func TestPluginImagesExplicitTextOnlyModel(t *testing.T) {
+	sink := &pluginImageSink{images: []MessageImage{{MediaType: "image/png", DataURL: "data:image/png;base64,fixture"}}}
+	for _, tc := range []struct {
+		name, capability string
+		wantImage        bool
+	}{
+		{"unsupported", "unsupported", false},
+		{"supported", "supported", true},
+		{"unknown", "unknown", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Settings{Model: "fixture", Models: []ModelRef{{ID: "fixture", Capabilities: map[string]string{"vision": tc.capability}}}}
+			input := []Message{{Role: "user", Type: "tool_visual_evidence", Images: []MessageImage{{DataURL: "old"}}}}
+			out := appendPluginImagesForModel(input, sink, cfg)
+			if len(out) != 2 || (len(out[1].Images) > 0) != tc.wantImage || len(out[0].Images) != 0 {
+				t.Fatalf("unexpected image delivery: %#v", out)
+			}
+			if !tc.wantImage && !strings.Contains(out[1].Content, "does not support image input") {
+				t.Fatal("missing capability notice")
+			}
+		})
+	}
+}

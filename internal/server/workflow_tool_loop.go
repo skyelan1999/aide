@@ -1506,7 +1506,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if parallelReadBatch && ctx.Err() != nil {
 			return "", input, ctx.Err()
 		}
-		input = appendPluginImages(input, imageSink)
+		input = appendPluginImagesForModel(input, imageSink, cfg)
 		a.mu.Lock()
 		task.Steps[stepIndex].Content = toolNoticePrefix + strings.Join(toolCallNames(calls), ", ")
 		a.mu.Unlock()
