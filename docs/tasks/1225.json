@@ -1,0 +1,74 @@
+{
+  "id": "1225",
+  "request": "修复 Harbor 辅助审核缺少限定工具链可执行文件来源证据的问题",
+  "baseline": "91765c53d29f42bd998ceb40bd7fbfd28a1222f8",
+  "initial_status": "独立工作树，原工作区改动保留。",
+  "acceptance": [
+    "限定工具链普通 ELF 提供有界摘要与可选镜像比对。",
+    "镜像证据缺失或不匹配时保持独立审核。",
+    "临时容器不启动、不联网、不挂载，失败时清理。"
+  ],
+  "scope": [
+    "Harbor 文件桥、镜像证据、辅助审核说明、回归测试和文档。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认限定工具链仅返回未知格式导致审核缺少证据。",
+      "evidence": [
+        "Issue #1225 的公开源码截图",
+        "本地试次审核记录"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只读计算受限 ELF 摘要并与固定镜像比对，保留独立审批。",
+      "evidence": [
+        "镜像未启动且禁用网络，拒绝声明卷的镜像。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现受限文件摘要、镜像比对和有界超时。",
+      "evidence": [
+        "scripts/benchmarks/harbor/image_provenance.py",
+        "scripts/benchmarks/harbor/filebridge/executable_metadata.go",
+        "internal/server/assisted_approval.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Python、Go、Linux 容器回归和 quick 门禁通过。",
+      "evidence": [
+        "29 项 Python 测试通过，1 项按环境跳过。",
+        "Go internal 构建、server vet 和相关测试通过。",
+        "Linux ARM64 文件桥以 root 与非特权用户运行全部测试通过。",
+        "实际 Docker 镜像比对验证匹配及不匹配。",
+        "文档检查及 quick 门禁通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明摘要、隔离、限制及独立审核。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md",
+        "docs/architecture/session-approval.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已核对变更范围并移除临时依赖链接。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和 CI 合并后验证原生试次。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 恢复原有元数据行为。",
+  "handoff": "合并后使用最新 main 构建原生 AIDE 并验证。"
+}

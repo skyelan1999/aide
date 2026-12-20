@@ -24,6 +24,7 @@ AIDE_TERMINAL_BENCH=1 ./build.command
 ```sh
 go test -mod=vendor -run '^TestBench' ./internal/server
 AIDE_OFFLINE_DOCKER=1 python3 scripts/benchmarks/harbor/test_bridge.py -v
+python3 -m unittest discover -s scripts/benchmarks/harbor -p test_image_provenance.py
 ```
 
 Linux 上也可执行 `go test -mod=vendor ./scripts/benchmarks/harbor/filebridge` 检查文件操作。
@@ -48,6 +49,7 @@ Linux 上也可执行 `go test -mod=vendor ./scripts/benchmarks/harbor/filebridg
 - 仅在信任本机 Harbor 进程且核对了任务镜像、挂载和网络策略后运行。桥接按会话和 run 校验请求。容器命令使用 Harbor 的执行用户与网络、挂载权限，文件工具的路径限制仅适用于对应的文件操作。
 - `read_file` 和 `write_file` 处理 `/app`、`/output`、`/workspace`、`/results` 下最多 32 KiB 的普通 UTF-8 文件。已有文件先读取，写入需独立审核、版本校验和回读。拒绝链接、隐藏路径、检测到的跨挂载点和未创建的父目录。文件桥向审核提供与原文哈希绑定的文件类型、链接数及路径保护方式。设备 ID 回退无法排除同设备绑定挂载，审核中会明确标记。后续执行命令单独审批。
 - 试次文件审核保留原始授权和完整前后版本，序列化载荷上限为 160000 字节。发送前核对审核模型的上下文预算，超限时保持待人工确认。
+- 限定用户工具链的普通 ELF 文件可提供有界 SHA-256 摘要。Docker 桥在可用时与当前试次固定本地镜像的同一路径比较，只读取未启动、无网络且无挂载的临时容器。匹配仅说明当时字节一致，无法证明发布者、依赖或后续状态可信。证据缺失时继续独立审核，无法核实时保持人工确认。
 - 辅助审核保留只读路径检查之前的源码回执。经过可能修改文件的命令后，旧文件回执须通过当前试次的只读桥接重新核验；内容或分段版本变化、读取失败时不再使用该回执。每条命令仍独立审核。
 - 对可识别的单文件 Coq 编译调用，审核可查看候选产物和辅助文件的类型与链接数。隐藏辅助文件仅在与请求中的可见 .v 源文件匹配时提供元数据，文件内容仍不可读取。候选列表不能证明全部副作用，执行继续独立审核。
 - 生成和修改产物前核对目标、链接和挂载边界。已有文本通过 read_file 与 write_file 更新并回读。任务授权范围内必要的替换、清理或构建产物生成须在授权范围内独立审核；仅在任务要求不覆盖时排他创建。
