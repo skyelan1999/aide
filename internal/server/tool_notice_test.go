@@ -149,6 +149,10 @@ func TestUnobservedBenchToolFailure(t *testing.T) {
 	}{
 		{"explicit Chinese", "`view_image` 实际返回了 ‘No execution environment is selected for this turn’。", "view_image", nil},
 		{"explicit English", "view_image returned an error.", "view_image", nil},
+		{"call syntax and next-line error", "本轮实际调用 `view_image(\"/app/input.png\")`，返回：\n\n`No execution environment is selected for this turn.`", "view_image", nil},
+		{"call syntax inline error", "view_image(path) returned an error.", "view_image", nil},
+		{"call syntax success", "view_image(path) returned successfully.", "", nil},
+		{"call syntax conditional", "如果 view_image(path) 返回错误，请重试。", "", nil},
 		{"failure verb", "view_image 调用失败。", "view_image", nil},
 		{"recorded", "view_image returned an error.", "", []ToolUse{{Tool: "view_image", Result: "error"}}},
 		{"not offered", "read_file returned an error.", "", nil},
@@ -166,7 +170,7 @@ func TestUnobservedBenchToolFailure(t *testing.T) {
 }
 
 func TestToolLoopRepairsUnobservedBenchToolFailure(t *testing.T) {
-	const claim = "view_image returned an error: no execution environment is selected."
+	const claim = "本轮实际调用 `view_image(\"/app/input.png\")`，返回：\n\n`No execution environment is selected for this turn.`"
 	for _, repeated := range []bool{false, true} {
 		t.Run(map[bool]string{false: "corrected", true: "repeated"}[repeated], func(t *testing.T) {
 			a := testApp(t)

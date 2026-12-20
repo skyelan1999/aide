@@ -76,7 +76,7 @@ const maxUnobservedBenchToolCorrections = 3
 // An explicit tool-result claim must have a corresponding call in the run.
 // Keep the matcher narrow so examples and descriptions of possible failures
 // remain ordinary prose.
-var benchToolResultClaim = regexp.MustCompile(`(?i)\b([a-z][a-z0-9_]*)\b[\x60'"\s:：，,]*(?:实际)?(?:返回(?:了)?|报错(?:为)?|调用失败|执行失败|failed\b|returned\b|errored\b)`)
+var benchToolResultClaim = regexp.MustCompile(`(?i)\b([a-z][a-z0-9_]*)\b(?:[ \t]*\([^()\r\n]{0,512}\))?[\x60'"\s:：，,]*(?:实际)?(?:返回(?:了)?|报错(?:为)?|调用失败|执行失败|failed\b|returned\b|errored\b)`)
 var benchToolFailureDetail = regexp.MustCompile(`(?i)^(?:error\b|failure\b|错误|报错|失败|no execution environment|not available|unavailable|permission denied|access denied|denied\b)`)
 
 func startsWithBenchToolFailure(detail string) bool {
@@ -104,7 +104,8 @@ func unobservedBenchToolFailure(out string, tools []any, uses []ToolUse) string 
 		called[use.Tool] = true
 	}
 	fenced := false
-	for _, line := range strings.Split(out, "\n") {
+	lines := strings.Split(out, "\n")
+	for lineIndex, line := range lines {
 		text := strings.TrimSpace(line)
 		if strings.HasPrefix(text, "```") || strings.HasPrefix(text, "~~~") {
 			fenced = !fenced
@@ -124,10 +125,25 @@ func unobservedBenchToolFailure(out string, tools []any, uses []ToolUse) string 
 				continue
 			}
 			claim := text[match[2]:match[1]]
+			detail := text[match[1]:]
+			// Tool results may follow a colon on the next line, sometimes
+			// formatted as inline code.
+			if strings.ContainsAny(detail, ":：") && strings.Trim(detail, " \t\r\n:：\x60'\"") == "" {
+				for next := lineIndex + 1; next < len(lines) && next <= lineIndex+3; next++ {
+					candidate := strings.TrimSpace(lines[next])
+					if candidate == "" {
+						continue
+					}
+					if !strings.HasPrefix(candidate, ">") && !strings.HasPrefix(candidate, "\x60\x60\x60") && !strings.HasPrefix(candidate, "~~~") {
+						detail = candidate
+					}
+					break
+				}
+			}
 			if strings.Contains(claim, "失败") || strings.Contains(claim, "报错") ||
 				strings.HasSuffix(strings.ToLower(claim), "failed") ||
 				strings.HasSuffix(strings.ToLower(claim), "errored") ||
-				startsWithBenchToolFailure(text[match[1]:]) {
+				startsWithBenchToolFailure(detail) {
 				return name
 			}
 		}
