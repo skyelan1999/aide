@@ -42,7 +42,8 @@
       "evidence": [
         "Windows 5.1 PowerShell 下 3 个真实文件锁测试通过。",
         "隔离 build.bat 退出 0，耗时 1361.843 秒；服务状态检查退出 0。",
-        "专用 Docker 环境和引导构建器清理均退出 0。"
+        "专用 Docker 环境和引导构建器清理均退出 0。",
+        "Windows 实际 CMD 启动与代理夹具通过；CI 发现的辅助脚本漏复制已补齐。"
       ]
     },
     "documentation": {
@@ -75,7 +76,8 @@
   "source_sha256": {
     "scripts/windows-bootstrap.bat": "69e8713ec542ae34b01e9359af91e76ee35b41e0d093589cf095a6f1cbd2ffd2",
     "scripts/windows-activate-bootstrap.ps1": "e5e67be19289674c27617628f1ca65daa046a3e256541196072d08c5d07312ad",
-    "scripts/test_windows_bootstrap_activation.py": "e573dabae5373099d40f3e4457106f18e6ff94c890e62de80495a7bee2e94b4c"
+    "scripts/test_windows_bootstrap_activation.py": "e573dabae5373099d40f3e4457106f18e6ff94c890e62de80495a7bee2e94b4c",
+    "scripts/test_windows_bat_entrypoints.py": "c27bbeda477609353c5685f5a5b7161346ee7cef661bee267511c6df4a36887b"
   },
   "local_log_sha256": {
     "build-bat-before-fix.log": "ffa7260f8988d432f8cf19948df15238ec14e296b7f46d476ddeeef72e8769e7",
@@ -91,6 +93,7 @@
   "git_blob_sha256": {
     "scripts/windows-bootstrap.bat": "7ae7672a45528a1ff8de1b64cc20b02ac15f6340047387faa0d446065034f8c8",
     "scripts/windows-activate-bootstrap.ps1": "e5e67be19289674c27617628f1ca65daa046a3e256541196072d08c5d07312ad",
-    "scripts/test_windows_bootstrap_activation.py": "e573dabae5373099d40f3e4457106f18e6ff94c890e62de80495a7bee2e94b4c"
+    "scripts/test_windows_bootstrap_activation.py": "e573dabae5373099d40f3e4457106f18e6ff94c890e62de80495a7bee2e94b4c",
+    "scripts/test_windows_bat_entrypoints.py": "c27bbeda477609353c5685f5a5b7161346ee7cef661bee267511c6df4a36887b"
   }
 }

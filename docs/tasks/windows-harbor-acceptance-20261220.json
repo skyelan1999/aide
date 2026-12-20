@@ -46,7 +46,8 @@
         "Linux 隔离原型故障矩阵 63/63，通过的范围仅限研究原型。",
         "Windows TypeScript 源覆盖、7 组类型检查和隔离重编译全部通过。",
         "Windows 快速验收初次 365 项中 33 项失败，涉及自动换行、Shell 工具与符号链接权限；检出换行已在 #1214、#1215 修复。",
-        "Linux 离线快速验收使用旧 Windows 工作树快照，365 项中 6 项失败，包含已修复的换行和容器缺少编译器、zip。"
+        "Linux 离线快速验收使用旧 Windows 工作树快照，365 项中 6 项失败，包含已修复的换行和容器缺少编译器、zip。",
+        "第二轮 Windows clean checkout quick 365 项中 340 项通过，25 项失败，主要为 POSIX 工具、权限与平台专用测试。运行发生在 #1215 换行修复之前。"
       ]
     },
     "documentation": {
@@ -62,7 +63,8 @@
       "evidence": [
         "build.bat 退出 0，服务状态退出 0，专用 Docker 清理退出 0。",
         "Windows 原生核心 36 项检查通过，启动恢复 18 个场景、更新故障 22 个场景通过，另 1 个 Windows 符号链接场景跳过。",
-        "临时测试容器已移除，已有 Aide 服务保留。"
+        "临时测试容器已移除，已有 Aide 服务保留。",
+        "隔离源码副本保留在本机 .agent-state，递归删除被执行策略拒绝。"
       ]
     },
     "release": {
@@ -106,7 +108,9 @@
     "linux-quick-final.json": "fab5b7886c7ac92c7ddb91a611f93f06e647c31cd57d42ab479d856ac7617149",
     "linux-quick-final-result.json": "f919888351ea24add0267bd4ee0b23de4c277fead1621abbd7fea51d8d291b0d",
     "shell-eol-result.json": "f55491e8cb06fb61ce39d66cc52dd408486f7e2bb7193e7931f5bad994e323a0",
-    "web-checkout-result.json": "c79e498313a91eecd78a63ade25d27e8b97e332548b2d365e401fd4f65eed408"
+    "web-checkout-result.json": "c79e498313a91eecd78a63ade25d27e8b97e332548b2d365e401fd4f65eed408",
+    "windows-quick-final.json": "ca99eb646aa2dcffa18d2557f0b8e4b0c702123b8d47dbb5e9ff504a51d47c82",
+    "windows-quick-final-result.json": "017e654f131d9d2af283050b89624316fcabf42f6df4e1fe22288dcede031c91"
   },
   "limitations": [
     "Windows 原生 Go 服务构建使用 Unix 系统调用；服务目标在 Linux Docker 验证。",
