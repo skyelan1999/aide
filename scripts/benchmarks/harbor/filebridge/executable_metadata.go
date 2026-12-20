@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +27,7 @@ type executableLink struct {
 }
 type executableMetadata struct {
 	Name, Path, Resolved, Format, Error string
+	SHA256                              string
 	PathCertain                         bool
 	Regular                             bool
 	Mode                                string
@@ -54,7 +56,7 @@ func executableTarget(p string) bool {
 		strings.HasPrefix(p, "/usr/share/nodejs/")
 }
 
-// Permit metadata only for explicit executables in common user toolchains.
+// Permit bounded metadata and ELF digests for explicit toolchain executables.
 // Hidden directories outside this fixed set and arbitrary home files are excluded.
 func executableToolchainTarget(p string) bool {
 	if !path.IsAbs(p) || p != path.Clean(p) || len(p) > 1024 || strings.ContainsAny(p, "\\\x00\r\n") {
@@ -105,7 +107,8 @@ func executableBlocked(p string, roots []string) bool {
 }
 
 func sameExecutableMetadata(a, b *unix.Stat_t) bool {
-	return a.Dev == b.Dev && a.Ino == b.Ino && a.Mode == b.Mode && a.Uid == b.Uid && a.Gid == b.Gid
+	return a.Dev == b.Dev && a.Ino == b.Ino && a.Mode == b.Mode && a.Uid == b.Uid &&
+		a.Gid == b.Gid && a.Size == b.Size && a.Mtim == b.Mtim && a.Ctim == b.Ctim
 }
 
 // Resolve candidates in known system directories and explicit toolchain bin
@@ -242,13 +245,6 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 		}
 		result.Resolved, result.Mode, result.UID, result.GID = p, fmt.Sprintf("%04o", st.Mode&07777), st.Uid, st.Gid
 		result.Regular = true
-		if executableToolchainTarget(p) {
-			// User-managed tools may contain private data. Return metadata only,
-			// with no header read or claim about the executable format.
-			unix.Close(identity)
-			result.Format = "not-inspected"
-			return result
-		}
 		fd, err := openBeneath(root, strings.TrimPrefix(p, "/"), &unix.OpenHow{
 			Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve,
 		})
@@ -287,17 +283,44 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 		unix.Close(identity)
 		var head [4]byte
 		n, readErr := unix.Pread(fd, head[:], 0)
-		unix.Close(fd)
 		switch {
 		case readErr != nil:
 			result.Error = "executable format unavailable"
 		case n == 4 && string(head[:]) == "\x7fELF":
 			result.Format = "ELF"
+			// Only exact, scoped toolchain ELF files are eligible for a
+			// digest. No file bytes are returned to the caller. The digest
+			// can be compared with the immutable trial image by the broker.
+			if executableToolchainTarget(p) && st.Size > 0 && st.Size <= 256<<20 {
+				h := sha256.New()
+				buf := make([]byte, 256<<10)
+				for offset := int64(0); offset < st.Size; {
+					want := int64(len(buf))
+					if st.Size-offset < want {
+						want = st.Size - offset
+					}
+					n, e := unix.Pread(fd, buf[:want], offset)
+					if e != nil || n == 0 {
+						break
+					}
+					_, _ = h.Write(buf[:n])
+					offset += int64(n)
+					if offset == st.Size {
+						result.SHA256 = fmt.Sprintf("%x", h.Sum(nil))
+					}
+				}
+			}
 		case n >= 2 && string(head[:2]) == "#!":
 			result.Format = "script"
 		default:
 			result.Format = "other"
 		}
+		var after unix.Stat_t
+		if e := unix.Fstat(fd, &after); e != nil || !sameExecutableMetadata(&st, &after) {
+			result.Error = "executable changed during inspection"
+			result.Resolved, result.Regular, result.SHA256 = "", false, ""
+		}
+		unix.Close(fd)
 		return result
 	}
 	result.Error = "too many executable symlinks"

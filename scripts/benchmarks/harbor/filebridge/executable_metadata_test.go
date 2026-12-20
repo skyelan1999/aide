@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -96,7 +98,7 @@ func TestExecutableMetadataUnreadableFile(t *testing.T) {
 	}
 }
 
-func TestUserToolchainMetadataIsScopedAndDoesNotInspectContents(t *testing.T) {
+func TestUserToolchainMetadataIsScoped(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "home/test/.opam/switch/bin")
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -115,7 +117,8 @@ func TestUserToolchainMetadataIsScopedAndDoesNotInspectContents(t *testing.T) {
 	defer unix.Close(fd)
 	const tool = "/home/test/.opam/switch/bin/tool"
 	got, err := inspectExecutables(fd, []string{tool}, nil)
-	if err != nil || len(got) != 1 || !got[0].Regular || got[0].Format != "not-inspected" ||
+	if err != nil || len(got) != 1 || !got[0].Regular || got[0].Format != "ELF" ||
+		got[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte{0x7f, 'E', 'L', 'F'})) ||
 		got[0].Resolved != tool || len(got[0].Parents) == 0 {
 		t.Fatalf("unexpected toolchain metadata: %+v, %v", got, err)
 	}
@@ -152,7 +155,7 @@ func TestExecutablePathResolvesOnlyScopedToolchainDirectories(t *testing.T) {
 
 	t.Setenv("PATH", "/home/test/.opam/switch/bin:/usr/local/bin")
 	m := inspectExecutable(fd, "coqc", nil)
-	if !m.PathCertain || !m.Regular || m.Format != "not-inspected" || m.Resolved != "/home/test/.opam/switch/bin/coqc" {
+	if !m.PathCertain || !m.Regular || m.Format != "other" || m.Resolved != "/home/test/.opam/switch/bin/coqc" {
 		t.Fatalf("scoped toolchain was not resolved: %+v", m)
 	}
 	t.Setenv("PATH", "/home/test/.ssh/bin:/home/test/.opam/switch/bin:/usr/local/bin")
@@ -164,5 +167,43 @@ func TestExecutablePathResolvesOnlyScopedToolchainDirectories(t *testing.T) {
 	m = inspectExecutable(fd, "coqc", []string{"/home/test/.opam"})
 	if m.PathCertain || m.Resolved != "/usr/local/bin/coqc" {
 		t.Fatalf("blocked earlier PATH entry was treated as certain: %+v", m)
+	}
+}
+
+func TestScopedToolchainDigestOnlyForRegularELF(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "home/test/.opam/switch/bin")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	elf := []byte("\x7fELFfixture")
+	for name, data := range map[string][]byte{"tool": elf, "script": []byte("#!/bin/sh\n"), "plain": []byte("ordinary")} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	base := "/home/test/.opam/switch/bin/"
+	m := inspectExecutable(fd, base+"tool", nil)
+	want := fmt.Sprintf("%x", sha256.Sum256(elf))
+	if m.Error != "" || m.Format != "ELF" || m.SHA256 != want {
+		t.Fatalf("ELF metadata: %+v", m)
+	}
+	for _, name := range []string{"script", "plain"} {
+		m = inspectExecutable(fd, base+name, nil)
+		if m.Error != "" || m.SHA256 != "" {
+			t.Fatalf("unexpected digest: %+v", m)
+		}
+	}
+	if err := os.Symlink("tool", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	m = inspectExecutable(fd, base+"link", []string{base + "tool"})
+	if m.SHA256 != "" || m.Error == "" {
+		t.Fatalf("blocked target: %+v", m)
 	}
 }
