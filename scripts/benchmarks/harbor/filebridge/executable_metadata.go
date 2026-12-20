@@ -129,6 +129,10 @@ func executableCandidate(root int, name string, blocked []string) (string, bool)
 			continue
 		}
 		fd, err := executableDir(root, dir)
+		if errors.Is(err, unix.ENOENT) {
+			// A missing directory cannot contain an earlier candidate.
+			continue
+		}
 		if err != nil {
 			certain = false
 			continue
