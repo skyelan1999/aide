@@ -1417,6 +1417,12 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				// receipts and identical or failed calls cannot re-arm it.
 				lengthRecoveryAttempts = 0
 			}
+			if !isErr && repeats == 1 && repeatCounts.emptyCollections == 0 && call.Function.Name != "update_plan" {
+				// Partial-stream retries are bounded until a new tool result
+				// is recorded. Later interruptions are independent of that
+				// recovered request chain.
+				partialStreamContinuations = 0
+			}
 			if ctx.Err() != nil && !parallelReadBatch {
 				for _, skipped := range calls[callIndex+1:] {
 					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
