@@ -1021,6 +1021,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				a.mu.Lock()
 				unobserved := unobservedBenchToolFailure(out, tools, task.ToolUses)
+				imageContradiction := terminalBenchContradictedImageFailure(out, tools, task.ToolUses)
+				if imageContradiction {
+					unobserved = "view_image"
+				}
 				toolUses := len(task.ToolUses)
 				a.mu.Unlock()
 				if unobserved != "" {
@@ -1029,13 +1033,15 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					}
 					if unobservedToolCorrections >= maxUnobservedBenchToolCorrections ||
 						consecutiveUnobservedCorrections >= maxConsecutiveUnobservedBenchToolCorrections || round+1 >= maxRounds {
-						return out, input, fmt.Errorf("%w：工具 %s 的失败声明缺少调用记录。已有进度已保留。", errDeliveryIncomplete, unobserved)
+						return out, input, fmt.Errorf("%w：工具 %s 的失败声明与调用记录不符。已有进度已保留。", errDeliveryIncomplete, unobserved)
 					}
 					unobservedToolCorrections++
 					consecutiveUnobservedCorrections++
 					lastUnobservedCorrectionToolUses = toolUses
 					correction := fmt.Sprintf("【工具证据纠正】本轮记录中没有 %s 的调用，不能声称它返回错误。若完成任务需要该工具，请使用提供的工具协议实际调用并依据结果继续。若无法调用，请如实说明未调用及已知原因。", unobserved)
-					if unobserved == "view_image" {
+					if imageContradiction {
+						correction = "The latest view_image receipt succeeded. Use the returned metadata and any supplied pixel grid. Do not claim the tool failed or that an image attachment was seen. For more detail, request a source-pixel crop. Continue using the actual evidence."
+					} else if unobserved == "view_image" {
 						correction += " Harbor 试次的 view_image 通过试次桥读取图像，无需选择本地执行环境。请先确定真实图像路径。"
 						if consecutiveUnobservedCorrections > 1 {
 							correction += " 请在 tool_calls 中调用 view_image，并在 arguments 中提供 path 字段。文字中的调用示例不会执行。"
@@ -1185,7 +1191,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
 			return msg, input, nil
 		}
-		imageSink := &pluginImageSink{}
+		imageSink := &pluginImageSink{textOnly: modelExplicitlyTextOnly(cfg)}
 		parallelReadBatch := len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
 		var readBatchResults []ToolResult
 		beforeToolBlocks := make(map[string]*HarnessHookBlockError)
@@ -1369,7 +1375,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// #45：子任务记录的工具调用归属到对应子 Agent（带会话编号/标题），
 			// 主任务自身调用（含 spawn_subagent）归主 Agent。
 			recordedResult := result
-			if task.TerminalBenchBridgeRequired && call.Function.Name == "read_file" && execution.OK {
+			if task.TerminalBenchBridgeRequired && (call.Function.Name == "read_file" || call.Function.Name == "view_image") && execution.OK {
 				// Keep the verified file receipt separate from model-facing guidance.
 				// Appending guidance to the receipt makes later snapshot checks
 				// compare the guidance against the actual file content.
