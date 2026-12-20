@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -182,10 +184,13 @@ func TestToolLoopRepairsUnobservedBenchToolFailure(t *testing.T) {
 				}
 				count := requests.Add(1)
 				out := claim
-				if count == 2 {
+				if count >= 2 {
 					last := req.Messages[len(req.Messages)-1]
 					if last.Role != "user" || !strings.Contains(last.Content, "没有 view_image 的调用") {
 						t.Error("missing evidence correction")
+					}
+					if count == 3 && (!strings.Contains(last.Content, "tool_calls") || !strings.Contains(last.Content, "path")) {
+						t.Error("missing structured image call guidance")
 					}
 					if !repeated {
 						out = "I have not inspected the image."
@@ -198,7 +203,11 @@ func TestToolLoopRepairsUnobservedBenchToolFailure(t *testing.T) {
 			registerHarnessFixtureTask(t, a, task)
 			tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
 			out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"}, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, tools, task, nil, 0)
-			if requests.Load() != 2 || len(task.ToolUses) != 0 {
+			wantRequests := int32(2)
+			if repeated {
+				wantRequests = 3
+			}
+			if requests.Load() != wantRequests || len(task.ToolUses) != 0 {
 				t.Fatalf("requests=%d tools=%d", requests.Load(), len(task.ToolUses))
 			}
 			if repeated && !errors.Is(err, errDeliveryIncomplete) {
@@ -285,5 +294,70 @@ func TestToolLoopRepairsUnobservedBenchToolFailureAfterRecordedCalls(t *testing.
 				t.Fatalf("recovery: out=%q err=%v requests=%d reads=%d corrections=%d", out, err, requests.Load(), reads.Load(), corrections.Load())
 			}
 		})
+	}
+}
+
+func TestToolLoopRecoversImageCallAfterRepeatedUnsupportedClaim(t *testing.T) {
+	a := testApp(t)
+	raw := imageViewFixturePNG(t, 12, 8)
+	var requests, imageCalls atomic.Int32
+	var pixels atomic.Bool
+	const token = "test-only-capability"
+	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Op, Path, SessionID, RunID string
+			Protocol                   int
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Op != "image" ||
+			req.Path != "/app/drawing.png" || req.Protocol != 2 || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("invalid Harbor image request")
+			http.Error(w, "invalid request", http.StatusForbidden)
+			return
+		}
+		imageCalls.Add(1)
+		jsonOut(w, http.StatusOK, map[string]any{"image": base64.StdEncoding.EncodeToString(raw), "hash": hash(raw), "exists": true})
+	}))
+	defer trial.Close()
+	task := &Task{ID: newID(), Mode: "chat", Prompt: "Inspect the image", Status: "running",
+		TerminalBenchBridgeRequired: true, Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1),
+		AgentToolsSet: true, AgentTools: []string{"view_image"}}
+	session := &Session{ID: "fixture-" + task.ID, ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+	a.mu.Lock()
+	a.sessions[session.ID] = session
+	a.benchBridges = map[string]terminalBenchBridge{session.ID: {SessionID: session.ID, URL: trial.URL, Token: token}}
+	if err := a.save(session); err != nil {
+		a.mu.Unlock()
+		t.Fatal(err)
+	}
+	a.mu.Unlock()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if strings.Contains(string(body), "data:image/png;base64,") {
+			pixels.Store(true)
+		}
+		n := requests.Add(1)
+		msg := Message{Role: "assistant"}
+		finish := "stop"
+		switch n {
+		case 1, 2:
+			msg.Content = "view_image returned an error: no execution environment is selected."
+		case 3:
+			msg.ToolCalls = []ToolCall{readCall("view_image", `{"path":"/app/drawing.png"}`)}
+			finish = "tool_calls"
+		default:
+			msg.Content = "Image inspected."
+		}
+		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": msg, "finish_reason": finish}}})
+	}))
+	defer provider.Close()
+	cfg := Settings{BaseURL: provider.URL, Model: "fixture-vision", Models: []ModelRef{{ID: "fixture-vision", Vision: true}}}
+	out, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
+	if err != nil || out != "Image inspected." || requests.Load() < 4 || imageCalls.Load() != 1 ||
+		!pixels.Load() || len(task.ToolUses) == 0 || task.ToolUses[len(task.ToolUses)-1].Tool != "view_image" {
+		t.Fatalf("out=%q err=%v requests=%d imageCalls=%d pixels=%t uses=%v", out, err, requests.Load(), imageCalls.Load(), pixels.Load(), task.ToolUses)
 	}
 }

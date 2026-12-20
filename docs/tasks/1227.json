@@ -1,0 +1,70 @@
+{
+  "id": "1227",
+  "request": "修复 Harbor 未调用工具的失败声明重复出现后过早停止的问题",
+  "baseline": "b5c2c582200ae473b61718dfc028c18240e83544",
+  "initial_status": "独立工作树，基线与 origin/main 一致，原工作区改动保留。",
+  "acceptance": [
+    "同一声明首次纠正后允许一次更明确的结构化调用提示。",
+    "继续重复声明时停止，运行级纠正次数不超过三次。",
+    "图像调用仅通过已授权试次桥执行并保留真实证据。"
+  ],
+  "scope": [
+    "Harbor 工具声明恢复、回归测试和文档。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对缺少调用记录的重复声明和停止条件。",
+      "evidence": [
+        "Issue #1227 公开源码截图",
+        "本地试次调用记录"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "限制连续纠正次数，并保留运行级总上限。",
+      "evidence": [
+        "不构造工具调用或绕过审批。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加第二次结构化调用指引和连续纠正限制。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/tool_notice.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、构建、静态检查及 quick 门禁通过。",
+      "evidence": [
+        "Go 工具声明恢复及真实图像桥定向测试通过。",
+        "go build ./internal/... 和 go vet ./internal/server 通过。",
+        "python3 scripts/check_docs.py 和 agent-route verify quick 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 恢复行为说明。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对变更范围并移除临时依赖链接。",
+      "evidence": [
+        "git diff --check 通过，原工作区未改动。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和 CI 合并后验证原生试次。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 恢复原有纠正上限。",
+  "handoff": "合并后使用最新 main 构建原生 AIDE 并验证。"
+}
