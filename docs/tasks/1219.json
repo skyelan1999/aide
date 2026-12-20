@@ -1,0 +1,68 @@
+{
+  "id": "1219",
+  "request": "Reset partial-stream recovery after fresh successful tool progress",
+  "baseline": "3ac8f14f709f5673fdc082f80440799ddf096492",
+  "initial_status": "Linked worktree based on current main; original checkout preserved.",
+  "acceptance": [
+    "独立的流式中断在取得新的成功工具结果后可恢复。",
+    "无进展的连续中断仍受上限约束，不执行不完整工具调用。"
+  ],
+  "scope": [
+    "工具循环的部分流恢复计数、回归测试和架构说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现工具取得新结果后，旧中断计数仍累计导致暂停。",
+      "evidence": [
+        "Issue #1219"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅在非重复、非空且成功的非计划工具结果记录后重置计数。",
+      "evidence": [
+        "保留连续中断上限与工具审批。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "调整工具循环并增加有进展与无进展两项回归。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/provider_retry_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、server vet 和内部包构建通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run 'TestToolLoop(RearmsPartialStreamRecoveryAfterFreshToolProgress|BoundsPartialStreamRecoveryWithoutProgress)' -count=1",
+        "go vet -mod=vendor ./internal/server",
+        "go build -mod=vendor ./internal/..."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明流式中断恢复与计数边界。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查格式与差异。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和日常 CI 合并。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 可恢复原计数行为。",
+  "handoff": "合并并通过 CI 后，以最新 main 的原生 AIDE 继续验证。"
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -297,5 +298,74 @@ func TestToolLoopCancelsCodexRoutingRecovery(t *testing.T) {
 	_, _, err := a.toolLoop(ctx, Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "finish"}}, ProfileParams{}, nil, task, nil, 0)
 	if !errors.Is(err, context.Canceled) || attempts.Load() != 1 {
 		t.Fatalf("err=%v attempts=%d, want cancellation with one request", err, attempts.Load())
+	}
+}
+
+func TestToolLoopRearmsPartialStreamRecoveryAfterFreshToolProgress(t *testing.T) {
+	a, _, task := parallelFixture(t, 1)
+	task.WorkspaceMode = "local"
+	task.WorkspaceID = a.wsID()
+	task.Prompt = "Read three files and summarize them."
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := a.workspace.WriteFile(name, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		flusher := w.(http.Flusher)
+		switch n {
+		case 1, 3, 5:
+			sseSeq(w, flusher, []string{
+				`{"choices":[{"delta":{"content":"partial progress"}}]}`,
+				`{"error":{"message":"Codex request timed out","type":"bridge_error"}}`,
+			})
+		case 2, 4, 6:
+			name := map[int32]string{2: "a.txt", 4: "b.txt", 6: "c.txt"}[n]
+			args, err := json.Marshal(map[string]string{"path": name})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			sseSeq(w, flusher, []string{fmt.Sprintf(
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"read-%d","type":"function","function":{"name":"read_file","arguments":%q}}]},"finish_reason":"tool_calls"}]}`, n, string(args))})
+		default:
+			sseSeq(w, flusher, []string{`{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}`})
+		}
+	}))
+	defer provider.Close()
+
+	out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"},
+		[]Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
+	if err != nil || out != "done" || attempts.Load() < 7 || len(task.ToolUses) != 3 {
+		t.Fatalf("out=%q err=%v requests=%d tool receipts=%d", out, err, attempts.Load(), len(task.ToolUses))
+	}
+	for _, use := range task.ToolUses {
+		if use.Tool != "read_file" || !strings.Contains(use.Result, ".txt") {
+			t.Fatalf("unexpected tool receipt: %+v", use)
+		}
+	}
+}
+
+func TestToolLoopBoundsPartialStreamRecoveryWithoutProgress(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		sseSeq(w, w.(http.Flusher), []string{
+			`{"choices":[{"delta":{"content":"partial progress"}}]}`,
+			`{"error":{"message":"Codex request timed out","type":"bridge_error"}}`,
+		})
+	}))
+	defer provider.Close()
+	a := testApp(t)
+	task := &Task{ID: newID(), Mode: "chat", Status: "running", Prompt: "Continue safely.",
+		Steer: make(chan string, 4), Steps: []Step{{Name: "chat", Status: "running"}}}
+	registerHarnessFixtureTask(t, a, task)
+	_, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"},
+		[]Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, nil, task, nil, 0)
+	if !errors.Is(err, errDeliveryIncomplete) || attempts.Load() != 3 || len(task.ToolUses) != 0 {
+		t.Fatalf("err=%v requests=%d tool receipts=%d", err, attempts.Load(), len(task.ToolUses))
 	}
 }

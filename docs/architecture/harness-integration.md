@@ -220,3 +220,7 @@ Harbor 在成功执行 shell 命令后，再次请求相同文件范围时会通
 Harbor 完成交付提示要求逐条核对原题的验收条件，优先使用题目提供的测试或独立于生成逻辑的检查，覆盖边界、单位和约束。生成器内部检查不能替代独立验证；无法核验的条件应如实说明。此提示不改变工具权限或评分规则。
 
 真实 Codex Bridge 的 Harbor 读取验收可通过 `TestLiveCodexHarborRead` 显式启用。设置 `AIDE_LIVE_CODEX_HARBOR=1` 和 `AIDE_LIVE_CODEX_URL`、`AIDE_LIVE_CODEX_KEY`、`AIDE_LIVE_CODEX_MODEL` 后，在 Linux 测试环境运行 `go test ./internal/server -run '^TestLiveCodexHarborRead$' -count=1`。测试使用只读的本地试次夹具，验证实际工具调用和结果回传。模型请求会消耗所配置服务的额度，默认测试不会发起请求。
+
+## 流式中断恢复
+
+部分流式响应中断后，AIDE 保留已输出内容，重试期间不执行不完整的工具调用。连续中断次数有上限。记录新的成功工具结果后，恢复计数重新开始；重复回执、空结果和计划更新不会重置计数。审批和权限规则保持不变。
