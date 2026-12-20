@@ -36,12 +36,13 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "定向回归、Go 构建、静态检查及仓库快速检查通过。服务端全包测试另行运行。",
+      "summary": "定向回归、Go 构建、静态检查及仓库快速检查通过。补充的 macOS 服务端全包测试出现失败并在 600 秒超时；抽查两项在基线与候选均失败。",
       "evidence": [
         "go build ./internal/... 通过",
         "go vet ./internal/server 通过",
         "图像恢复定向测试通过",
-        "agent-route.py verify quick 通过"
+        "agent-route.py verify quick 通过",
+        "macOS 全包测试未通过，样本涉及不可用的内核沙箱与 Python 3.9 语法能力；基线复现两项"
       ]
     },
     "documentation": {
