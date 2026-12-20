@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// Recovery is limited to a single, explicitly named image that a successful
-// shell result identified as a regular file. The ordinary image tool still
-// validates the path, bridge capability, image bytes and permissions.
+// The ordinary image tool validates the path, bridge capability, image bytes
+// and permissions for every recovery read.
+var benchExplicitImageRequest = regexp.MustCompile("(?i)^(?:(?:please[ \\t]+)?(?:use|call|invoke)[ \\t]+|(?:请)?(?:使用|调用|用)[ \\t]*)[\\x60'\"]?view_image\\b")
 var benchImagePathMention = regexp.MustCompile(`(?i)/(?:app|output|workspace|results)/[a-z0-9_./-]+\.(?:png|jpe?g)`)
 
 func benchImagePathChar(c byte) bool {
@@ -16,30 +16,44 @@ func benchImagePathChar(c byte) bool {
 		c >= '0' && c <= '9' || strings.ContainsRune("_./-", rune(c))
 }
 
-func terminalBenchImageRecoveryPath(out string, tools []any, uses []ToolUse) string {
-	if unobservedBenchToolFailure(out, tools, uses) != "view_image" {
-		return ""
-	}
+func benchSingleImageMention(text string) (string, bool) {
 	var candidate string
-	for _, match := range benchImagePathMention.FindAllStringIndex(out, -1) {
-		if match[0] > 0 && benchImagePathChar(out[match[0]-1]) ||
-			match[1] < len(out) && benchImagePathChar(out[match[1]]) {
-			return ""
+	for _, match := range benchImagePathMention.FindAllStringIndex(text, -1) {
+		if match[0] > 0 && benchImagePathChar(text[match[0]-1]) {
+			return "", false
 		}
-		p := out[match[0]:match[1]]
+		if match[1] < len(text) && benchImagePathChar(text[match[1]]) {
+			// A sentence-ending period is not part of a path.
+			next := match[1] + 1
+			if text[match[1]] != '.' || next < len(text) && benchImagePathChar(text[next]) {
+				return "", false
+			}
+		}
+		p := text[match[0]:match[1]]
 		if clean, err := benchPath(p); err != nil || clean != p ||
 			!strings.EqualFold(path.Ext(p), ".png") && !strings.EqualFold(path.Ext(p), ".jpg") && !strings.EqualFold(path.Ext(p), ".jpeg") {
-			return ""
+			return "", false
 		}
 		if candidate != "" && candidate != p {
-			return ""
+			return "", false
 		}
 		candidate = p
 	}
-	if candidate == "" {
+	return candidate, true
+}
+
+// A successful shell receipt is required for paths inferred from a model
+// response. An explicit user request naming the tool and path is also sufficient
+// to attempt the ordinary, permission-checked image read.
+func terminalBenchImageRecoveryPath(out, prompt string, tools []any, uses []ToolUse) string {
+	if unobservedBenchToolFailure(out, tools, uses) != "view_image" {
 		return ""
 	}
-	for i := len(uses) - 1; i >= 0; i-- {
+	candidate, valid := benchSingleImageMention(out)
+	if !valid {
+		return ""
+	}
+	for i := len(uses) - 1; candidate != "" && i >= 0; i-- {
 		use := uses[i]
 		if use.Tool != "run_shell" || use.Who == "sub" || !strings.HasPrefix(use.Result, "exit code: 0\n") {
 			continue
@@ -50,6 +64,26 @@ func terminalBenchImageRecoveryPath(out string, tools []any, uses []ToolUse) str
 				(strings.Contains(line, "regular file") || strings.HasPrefix(fields[0], "-")) {
 				return candidate
 			}
+		}
+	}
+	// Only a direct instruction on the same line may supply a path without
+	// a shell receipt. Examples and quoted instructions do not qualify.
+	requested, valid := benchSingleImageMention(prompt)
+	if !valid || requested == "" || candidate != "" && candidate != requested {
+		return ""
+	}
+	fenced := false
+	for _, line := range strings.Split(prompt, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || strings.HasPrefix(line, ">") || !benchExplicitImageRequest.MatchString(line) {
+			continue
+		}
+		if p, ok := benchSingleImageMention(line); ok && p == requested {
+			return requested
 		}
 	}
 	return ""

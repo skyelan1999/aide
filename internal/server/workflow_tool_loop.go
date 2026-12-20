@@ -1004,7 +1004,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			if task.TerminalBenchBridgeRequired {
 				a.mu.Lock()
-				imagePath := terminalBenchImageRecoveryPath(out, tools, task.ToolUses)
+				imagePath := terminalBenchImageRecoveryPath(out, task.Prompt, tools, task.ToolUses)
 				a.mu.Unlock()
 				if imagePath != "" && round+1 < maxRounds {
 					// The host initiated this read. Preserve the provider response

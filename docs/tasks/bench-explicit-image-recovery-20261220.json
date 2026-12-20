@@ -1,0 +1,69 @@
+{
+  "id": "bench-explicit-image-recovery-20261220",
+  "request": "修复 Harbor 在用户明确指定图像路径和工具时虚报未调用失败的问题，保留正常授权与路径校验。",
+  "baseline": "bab41f33c1aede57b98a10a3d360d7b32f9ac39d",
+  "initial_status": "独立工作树基于 origin/main，保留原工作区改动。",
+  "acceptance": [
+    "直接指定工具和唯一合法图像路径时可执行一次正常只读核验。",
+    "路径不明确、工具未开放或已有调用时不自动重试。",
+    "保留权限、试次桥和图像校验。"
+  ],
+  "scope": [
+    "Harbor 图像证据恢复、定向回归和架构说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生合成图像测试复现未调用工具却声称环境不可用。",
+      "evidence": [
+        "本地原生图像冒烟记录"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅接受直接指令中唯一明确的合法路径，继续使用原有工具授权。",
+      "evidence": [
+        "正常图像工具继续验证桥权限与文件内容。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充直接指定图像路径时的恢复与边界测试。",
+      "evidence": [
+        "定向回归测试"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "图像恢复定向测试、Go 构建、静态检查和文档检查通过。",
+      "evidence": [
+        "go test ./internal/server -run ^TestTerminalBenchImageRecovery",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充直接图像请求的恢复条件。",
+      "evidence": [
+        "docs/architecture/artifact-execution.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅修改本次范围内文件。",
+      "evidence": [
+        "独立工作树"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR、CI 和原生验证。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权提交、推送、合并并跟踪 CI。",
+  "rollback": "回退本次提交，恢复仅使用成功命令回执的规则。",
+  "handoff": "合并后验证原生 AIDE 的桥接和图像调用。"
+}
