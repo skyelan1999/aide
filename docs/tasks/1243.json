@@ -1,0 +1,78 @@
+{
+  "id": "1243",
+  "request": "Clarify independent validation when a separate checker shares assumptions",
+  "baseline": "008af360ae2874656a09fdb8d9556aa9b5b4eecf",
+  "initial_status": "clean checkout at baseline; synthetic regression added before task record",
+  "acceptance": [
+    "交付提示明确区分同源校验与独立验证",
+    "数值和边界约束要求从规范重新推导并以不同方法复核",
+    "定向回归验证 Harbor 提示内容"
+  ],
+  "scope": [
+    "internal/server/context_preview.go",
+    "internal/server/terminal_bench_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/1243.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认现有提示未明确区分同源校验器",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1243",
+        "合成提示回归在基线失败"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅补充 Harbor 交付复核指引，保留原有审批边界",
+      "evidence": [
+        "internal/server/context_preview.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充规范重推和不同方法复核提示",
+      "evidence": [
+        "internal/server/context_preview.go",
+        "internal/server/terminal_bench_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、静态检查和文档检查通过。快速检查仅离线启动夹具受本机可用磁盘低于 10 GiB 影响，隔离磁盘容量夹具 15 项通过。",
+      "evidence": [
+        "TestBenchAutoReviewContextMatchesInlineWriteFlow 修复前失败、修复后通过",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py",
+        "快速检查 364/365，离线启动测试使用隔离容量夹具 15/15 通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 交付复核说明",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅包含提示、回归测试和文档",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "产品发布未执行，合并和 CI 由关联 PR 跟踪。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1243"
+      ]
+    }
+  },
+  "release_authorization": "用户授权提交、推送、合并并跟踪 CI，未执行产品发布。",
+  "rollback": "回滚关联修复提交即可恢复原提示。",
+  "handoff": "实际模型效果需通过后续原生试次核验。"
+}
