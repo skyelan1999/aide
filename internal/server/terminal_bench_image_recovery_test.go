@@ -14,22 +14,22 @@ import (
 
 func TestTerminalBenchImageRecoveryPath(t *testing.T) {
 	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
-	claim := "实际调用 `view_image` 查看 `/app/data/layout.png` 时返回错误。"
-	evidence := ToolUse{Tool: "run_shell", Result: "exit code: 0\nregular file 644 399251 /app/data/layout.png\n"}
+	claim := "实际调用 `view_image` 查看 `/app/fixture/diagram.png` 时返回错误。"
+	evidence := ToolUse{Tool: "run_shell", Result: "exit code: 0\nregular file 644 1234 /app/fixture/diagram.png\n"}
 	tests := []struct {
 		name, output, want string
 		tools              []any
 		uses               []ToolUse
 	}{
-		{"verified", claim, "/app/data/layout.png", tools, []ToolUse{evidence}},
+		{"verified", claim, "/app/fixture/diagram.png", tools, []ToolUse{evidence}},
 		{"no evidence", claim, "", tools, nil},
-		{"failed command", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 1\nregular file /app/data/layout.png\n"}}},
-		{"different file", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/data/layout.png.bak\n"}}},
-		{"not regular", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\ndirectory /app/data/layout.png\n"}}},
+		{"failed command", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 1\nregular file /app/fixture/diagram.png\n"}}},
+		{"different file", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/fixture/diagram.png.bak\n"}}},
+		{"not regular", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\ndirectory /app/fixture/diagram.png\n"}}},
 		{"not offered", claim, "", nil, []ToolUse{evidence}},
 		{"already called", claim, "", tools, []ToolUse{evidence, {Tool: "view_image", Result: "error"}}},
 		{"two paths", claim + " /app/other.jpg", "", tools, []ToolUse{evidence}},
-		{"conditional", "如果 view_image 返回错误，请检查 /app/data/layout.png。", "", tools, []ToolUse{evidence}},
+		{"conditional", "如果 view_image 返回错误，请检查 /app/fixture/diagram.png。", "", tools, []ToolUse{evidence}},
 		{"hidden", "view_image returned an error for /app/.hidden.png", "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/.hidden.png\n"}}},
 		{"traversal", "view_image returned an error for /app/../secret.png", "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/../secret.png\n"}}},
 	}
@@ -50,7 +50,7 @@ func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
 	const token = "test-only-capability"
 	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Op, Path string }
-		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "image" || req.Path != "/app/data/layout.png" || r.Header.Get("Authorization") != "Bearer "+token {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "image" || req.Path != "/app/fixture/diagram.png" || r.Header.Get("Authorization") != "Bearer "+token {
 			t.Error("invalid Harbor image request")
 			http.Error(w, "invalid request", http.StatusForbidden)
 			return
@@ -62,7 +62,7 @@ func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
 	task := &Task{ID: newID(), Mode: "chat", Prompt: "Inspect the image", Status: "running",
 		TerminalBenchBridgeRequired: true, Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1),
 		AgentToolsSet: true, AgentTools: []string{"view_image"},
-		ToolUses: []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file 644 399251 /app/data/layout.png\n"}}}
+		ToolUses: []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file 644 1234 /app/fixture/diagram.png\n"}}}
 	session := &Session{ID: "fixture-" + task.ID, ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
 	a.mu.Lock()
 	a.sessions[session.ID] = session
@@ -83,7 +83,7 @@ func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
 		}
 		msg := Message{Role: "assistant", Content: "Image inspected."}
 		if requests.Add(1) == 1 {
-			msg.Content = "实际调用 `view_image` 查看 `/app/data/layout.png` 时返回错误。"
+			msg.Content = "实际调用 `view_image` 查看 `/app/fixture/diagram.png` 时返回错误。"
 		}
 		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": msg, "finish_reason": "stop"}}})
 	}))
