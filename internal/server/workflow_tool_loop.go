@@ -1004,6 +1004,22 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			if task.TerminalBenchBridgeRequired {
 				a.mu.Lock()
+				imagePath := terminalBenchImageRecoveryPath(out, tools, task.ToolUses)
+				a.mu.Unlock()
+				if imagePath != "" && round+1 < maxRounds {
+					// The host initiated this read. Preserve the provider response
+					// separately so the synthetic call is never attributed to it.
+					args, _ := json.Marshal(map[string]string{"path": imagePath})
+					call := ToolCall{ID: "aide-image-recovery-" + newID(), Type: "function"}
+					call.Function.Name, call.Function.Arguments = "view_image", string(args)
+					calls = []ToolCall{call}
+					input = append(input, providerAssistantMessage(cfg, out, nil, usage),
+						Message{Role: "user", Content: "【工具证据纠正】此前没有实际调用图像工具。运行时将通过正常工具权限和试次桥只读核验已发现的图像，请依据实际结果继续。"},
+						Message{Role: "assistant", ToolCalls: calls})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在通过只读工具核验已发现的图像…", Round: round})
+					goto dispatchTools
+				}
+				a.mu.Lock()
 				unobserved := unobservedBenchToolFailure(out, tools, task.ToolUses)
 				toolUses := len(task.ToolUses)
 				a.mu.Unlock()
@@ -1143,6 +1159,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return out, input, nil
 		}
 		input = append(input, providerAssistantMessage(cfg, out, calls, usage))
+	dispatchTools:
 		if ctx.Err() != nil {
 			for _, call := range calls {
 				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})

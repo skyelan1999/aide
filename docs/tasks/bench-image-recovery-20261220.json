@@ -1,0 +1,71 @@
+{
+  "id": "bench-image-recovery-20261220",
+  "request": "修复 Harbor 图像工具未调用却重复声明失败导致暂停的问题，保留工具授权与证据检查。",
+  "baseline": "9fa643af0488b83fb5b510af3c4c1a4b1ec6b4c4",
+  "initial_status": "独立工作树基于 origin/main，原工作区已有改动保持不变。",
+  "acceptance": [
+    "仅对已明确命名且由成功命令确认的单个普通图像执行只读核验。",
+    "保留工具授权、路径与试次桥校验。",
+    "未满足证据条件时继续原有纠正流程。"
+  ],
+  "scope": [
+    "Harbor 图像工具误报恢复、回归测试与相关文档。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认未调用图像工具时重复失败声明触发暂停。",
+      "evidence": [
+        "Issue #1233 公共源码截图",
+        "本地隔离回归"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对唯一明确路径且已有成功普通文件回执的图像发起只读核验。",
+      "evidence": [
+        "沿用正常工具分发、权限和试次桥。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加保守的 Harbor 图像核验恢复及边界测试。",
+      "evidence": [
+        "模拟回归修复前失败，修复后通过。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、静态检查及仓库快速检查通过。补充的 macOS 服务端全包测试出现失败并在 600 秒超时；抽查两项在基线与候选均失败。",
+      "evidence": [
+        "go build ./internal/... 通过",
+        "go vet ./internal/server 通过",
+        "图像恢复定向测试通过",
+        "agent-route.py verify quick 通过",
+        "macOS 全包测试未通过，样本涉及不可用的内核沙箱与 Python 3.9 语法能力；基线复现两项"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新图像工具的 Harbor 恢复条件与权限边界。",
+      "evidence": [
+        "docs/architecture/artifact-execution.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清理临时依赖链接，保留原工作区。",
+      "evidence": [
+        "git diff --check 通过"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR 和合并后的 CI，未执行正式版本发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权提交、推送、合并并跟踪 CI。",
+  "rollback": "回退本次提交，恢复原有工具证据纠正流程。",
+  "handoff": "合并后构建最新 main 的原生 AIDE 并验证。"
+}
