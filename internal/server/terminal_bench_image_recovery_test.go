@@ -1,0 +1,96 @@
+package server
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestTerminalBenchImageRecoveryPath(t *testing.T) {
+	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+	claim := "实际调用 `view_image` 查看 `/app/data/layout.png` 时返回错误。"
+	evidence := ToolUse{Tool: "run_shell", Result: "exit code: 0\nregular file 644 399251 /app/data/layout.png\n"}
+	tests := []struct {
+		name, output, want string
+		tools              []any
+		uses               []ToolUse
+	}{
+		{"verified", claim, "/app/data/layout.png", tools, []ToolUse{evidence}},
+		{"no evidence", claim, "", tools, nil},
+		{"failed command", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 1\nregular file /app/data/layout.png\n"}}},
+		{"different file", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/data/layout.png.bak\n"}}},
+		{"not regular", claim, "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\ndirectory /app/data/layout.png\n"}}},
+		{"not offered", claim, "", nil, []ToolUse{evidence}},
+		{"already called", claim, "", tools, []ToolUse{evidence, {Tool: "view_image", Result: "error"}}},
+		{"two paths", claim + " /app/other.jpg", "", tools, []ToolUse{evidence}},
+		{"conditional", "如果 view_image 返回错误，请检查 /app/data/layout.png。", "", tools, []ToolUse{evidence}},
+		{"hidden", "view_image returned an error for /app/.hidden.png", "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/.hidden.png\n"}}},
+		{"traversal", "view_image returned an error for /app/../secret.png", "", tools, []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file /app/../secret.png\n"}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := terminalBenchImageRecoveryPath(tc.output, tc.tools, tc.uses); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
+	a := testApp(t)
+	raw := imageViewFixturePNG(t, 12, 8)
+	var imageCalls, requests atomic.Int32
+	var pixels atomic.Bool
+	const token = "test-only-capability"
+	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Op, Path string }
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "image" || req.Path != "/app/data/layout.png" || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("invalid Harbor image request")
+			http.Error(w, "invalid request", http.StatusForbidden)
+			return
+		}
+		imageCalls.Add(1)
+		jsonOut(w, http.StatusOK, map[string]any{"image": base64.StdEncoding.EncodeToString(raw), "hash": hash(raw), "exists": true})
+	}))
+	defer trial.Close()
+	task := &Task{ID: newID(), Mode: "chat", Prompt: "Inspect the image", Status: "running",
+		TerminalBenchBridgeRequired: true, Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 1),
+		AgentToolsSet: true, AgentTools: []string{"view_image"},
+		ToolUses: []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nregular file 644 399251 /app/data/layout.png\n"}}}
+	session := &Session{ID: "fixture-" + task.ID, ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}}
+	a.mu.Lock()
+	a.sessions[session.ID] = session
+	a.benchBridges = map[string]terminalBenchBridge{session.ID: {SessionID: session.ID, URL: trial.URL, Token: token}}
+	if err := a.save(session); err != nil {
+		a.mu.Unlock()
+		t.Fatal(err)
+	}
+	a.mu.Unlock()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if strings.Contains(string(body), "data:image/png;base64,") {
+			pixels.Store(true)
+		}
+		msg := Message{Role: "assistant", Content: "Image inspected."}
+		if requests.Add(1) == 1 {
+			msg.Content = "实际调用 `view_image` 查看 `/app/data/layout.png` 时返回错误。"
+		}
+		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": msg, "finish_reason": "stop"}}})
+	}))
+	defer provider.Close()
+	cfg := Settings{BaseURL: provider.URL, Model: "fixture-vision", Models: []ModelRef{{ID: "fixture-vision", Vision: true}}}
+	out, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
+	if err != nil || out != "Image inspected." || imageCalls.Load() != 1 || !pixels.Load() {
+		t.Fatalf("out=%q err=%v imageCalls=%d pixels=%t", out, err, imageCalls.Load(), pixels.Load())
+	}
+}
