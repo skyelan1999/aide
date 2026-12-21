@@ -15,7 +15,7 @@ interface Window {
    out[side]={path:v.path,source:v.source,directory:v.directory===true};
   }return out.left?out:undefined;
  }
- function close(force=false,reason='close') {if(!active)return;const item=active;if(item.documentDirty&&!force&&!window.confirm(item.services.t('插件中有未保存修改，仍要离开吗？')))return false;active=null;item.stopTerminalOutput?.();item.closeDetachedWindows?.();item.pendingViewerPopup?.close();item.stopSpeech?.();clearInterval(item.timer);clearTimeout(item.preloadTimer);if(item.startupTimer)clearTimeout(item.startupTimer);item.themeObserver?.disconnect();if(item.themeFrame)cancelAnimationFrame(item.themeFrame);const release=(): void=>{item.abort.abort();if(item.bridge)item.services.api('/plugins/'+encodeURIComponent(item.plugin.id)+'/workbench/'+item.bridge.instanceId,{method:'DELETE',keepalive:true}).catch(()=>{});};if(!force&&item.plugin.daemon&&item.plugin.workbench.closeBehavior==='detach'&&item.inflight)item.inflight.then(release,release);else release();if(item.port){try{item.port.postMessage({protocol:1,event:'scope.revoked'});}catch(_){}item.port.close();}if(item.editorId)item.services.api('/plugins/brdplan/editor/'+item.editorId,{method:'DELETE'}).catch(()=>{});if(item.download)URL.revokeObjectURL(item.download.url);if(item.listener)window.removeEventListener('message',item.listener);item.frame.src='about:blank';item.host.remove();item.reviewBack?.remove();item.focus?.focus();item.services.onClose?.(reason,!!item.documentDirty);return true;}
+ function close(force=false,reason='close') {if(!active)return;const item=active;if(item.documentDirty&&!force&&!window.confirm(item.services.t('插件中有未保存修改，仍要离开吗？')))return false;active=null;item.closeMarkdown?.();item.stopTerminalOutput?.();item.closeDetachedWindows?.();item.pendingViewerPopup?.close();item.stopSpeech?.();clearInterval(item.timer);clearTimeout(item.preloadTimer);if(item.startupTimer)clearTimeout(item.startupTimer);item.themeObserver?.disconnect();if(item.themeFrame)cancelAnimationFrame(item.themeFrame);const release=(): void=>{item.abort.abort();if(item.bridge)item.services.api('/plugins/'+encodeURIComponent(item.plugin.id)+'/workbench/'+item.bridge.instanceId,{method:'DELETE',keepalive:true}).catch(()=>{});};if(!force&&item.plugin.daemon&&item.plugin.workbench.closeBehavior==='detach'&&item.inflight)item.inflight.then(release,release);else release();if(item.port){try{item.port.postMessage({protocol:1,event:'scope.revoked'});}catch(_){}item.port.close();}if(item.editorId)item.services.api('/plugins/brdplan/editor/'+item.editorId,{method:'DELETE'}).catch(()=>{});if(item.download)URL.revokeObjectURL(item.download.url);if(item.listener)window.removeEventListener('message',item.listener);item.frame.src='about:blank';item.host.remove();item.reviewBack?.remove();item.focus?.focus();item.services.onClose?.(reason,!!item.documentDirty);return true;}
  async function open(plugin: any,services: any): Promise<any> {
   if(!services.preloading&&!services.document&&!services.inPage&&active?.preloaded&&active.plugin.id===plugin.id)return reveal(plugin.id);
   if(!services.preloading&&!services.document&&!services.inPage&&services.openPage)return services.openPage(plugin,services.selection);
@@ -36,7 +36,8 @@ interface Window {
   if(services.document){title.textContent=services.document.path;title.title=services.document.path;title.className='plugin-document-title';const picker=document.createElement('select');picker.setAttribute('aria-label',services.t('文件打开方式'));for(const p of [...(services.handlers||[plugin]),{id:'native',name:services.t('工作台原生预览')}]){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;picker.append(opt);}picker.value=plugin.id;picker.onchange=()=>{const id=picker.value;services.onSelect?.(id);picker.value=plugin.id;};header.append(picker);notice.textContent=services.t('插件文件预览')+' · '+services.document.path;}
 
   const locationStart=document.createElement('button');locationStart.type='button';locationStart.hidden=true;locationStart.textContent=services.t('获取当前位置');locationStart.title=services.t('向当前插件提供本次位置，用于查询');header.append(locationStart);
-  const item: any={host,frame,abort,focus,closeButton:button,preloaded:!!services.preloading,timer:null,preloadedTimer:null,services,plugin,port:null,bridge:null,listener:null,download:null,toolReady:null};active=item;item.preloadTimer=services.preloading?setTimeout(()=>{if(active===item&&item.preloaded)close(true,'preload-expired');},45000):null;item.reviewBack=reviewBack;const resumeReview=(): void=>{if(invalid())return;item.reviewing=false;host.hidden=false;reviewBack.hidden=true;};reviewBack.onclick=resumeReview;if(services.document)item.startupTimer=setTimeout(()=>{if(active===item&&!item.port)close(true,'error');},15000);if(!services.preloading)button.focus();
+  const markdownSessions=new Map<string,any>();
+  const item: any={host,frame,abort,focus,closeButton:button,preloaded:!!services.preloading,timer:null,preloadedTimer:null,services,plugin,port:null,bridge:null,listener:null,download:null,toolReady:null};active=item;item.closeMarkdown=()=>{for(const session of markdownSessions.values())session.close();markdownSessions.clear();};item.preloadTimer=services.preloading?setTimeout(()=>{if(active===item&&item.preloaded)close(true,'preload-expired');},45000):null;item.reviewBack=reviewBack;const resumeReview=(): void=>{if(invalid())return;item.reviewing=false;host.hidden=false;reviewBack.hidden=true;};reviewBack.onclick=resumeReview;if(services.document)item.startupTimer=setTimeout(()=>{if(active===item&&!item.port)close(true,'error');},15000);if(!services.preloading)button.focus();
   const invalid=(): boolean=>active!==item||services.blocked()||services.scope()!==scope||!services.enabled(plugin.id);
   const detachedWindows=new Map<string,{close:()=>Promise<void>;handle?:string}>();
   let terminalWindowSerial=0;
@@ -192,6 +193,38 @@ interface Window {
       if(busy&&!terminalStreamMethod){send({requestId:m.requestId,status:'error',error:'A call is already pending'});return;}
       if(sequenced){const match=/^r_([1-9][0-9]{0,14})$/.exec(m.requestId),number=match?Number(match[1]):0;if(!Number.isSafeInteger(number)||number<=highest){send({requestId:m.requestId,status:'error',error:'Invalid or replayed sequence'});return;}highest=number;}
       else{if(seen.has(m.requestId)||seen.size>=128){send({requestId:m.requestId,status:'error',error:'Duplicate or exhausted request'});return;}seen.add(m.requestId);}
+      if(m.method==='markdown.open'){
+       const args=m.arguments||{};
+       if(!window.AideWorkbenchMarkdown||!services.markdownScope||markdownSessions.size>=4||
+          Object.keys(args).some(key=>!['title','markdown'].includes(key))){
+        send({requestId:m.requestId,status:'error',error:'Markdown page request not permitted'});return;
+       }
+       let fallback: HTMLButtonElement | null=null;
+       try{
+        const session=window.AideWorkbenchMarkdown.create({
+         title:args.title,markdown:args.markdown,scope:services.markdownScope(),valid:()=>!invalid(),
+         emit:(value: any)=>{if(!invalid())item.port?.postMessage({protocol:1,...value});},
+         fallback:(open: ()=>boolean)=>{
+          fallback=document.createElement('button');fallback.type='button';fallback.textContent=services.t('打开 Markdown 编辑页');
+          fallback.onclick=(event: MouseEvent)=>{if(event.isTrusted&&!invalid()&&!open())services.toast(services.t('请允许 Aide 打开新页面后重试'));};
+          header.append(fallback);
+         },
+         removeFallback:()=>{fallback?.remove();fallback=null;},
+         closed:(id: string)=>{markdownSessions.delete(id);if(!invalid())item.port?.postMessage({protocol:1,event:'markdown.closed',sessionId:id});}
+        });
+        markdownSessions.set(session.id,session);
+        send({requestId:m.requestId,status:'result',result:{sessionId:session.id,opened:session.opened}});
+       }catch(error: any){send({requestId:m.requestId,status:'error',error:error.message});}
+       return;
+      }
+      if(m.method==='markdown.reply'){
+       const args=m.arguments||{},session=markdownSessions.get(args.sessionId);
+       if(!session||typeof args.ok!=='boolean'||typeof args.applyId!=='string'||
+          !session.reply(args.applyId,args.ok,String(args.error||'').slice(0,500))){
+        send({requestId:m.requestId,status:'error',error:'Markdown session is no longer current'});return;
+       }
+       send({requestId:m.requestId,status:'result',result:{received:true}});return;
+      }
       if(terminalClose){
        const args=m.arguments;
        if(plugin.id!=='terminal'||!args||Object.keys(args).length!==1||typeof args.handle!=='string'||!/^tv_[1-9][0-9]{0,14}$/.test(args.handle)){
@@ -362,7 +395,7 @@ interface Window {
       if(saved.result.warning)services.toast(saved.result.warning);
      }catch(error: any){if(!invalid())services.toast(error.message);}finally{item.inflight=null;busy=false;documentSave.disabled=false;}};
      const sendDocumentEvent=(result: any): void=>{if(!invalid())item.port?.postMessage({protocol:1,event:'document.saved',result});};
-     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save',...(plugin.id==='professional-project'?['file.pp365-save']:[]),...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
+     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save','markdown.live',...(plugin.id==='professional-project'?['file.pp365-save']:[]),...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
     };
    }
    frame.src=result.url;return true;

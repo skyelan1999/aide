@@ -207,7 +207,7 @@ function makeToolAPI(pluginDir, workspace = '/workspace', terminalContext, sourc
             }
         },
         listFiles: rel => fs2.readdirSync(safeJoin(rel), { withFileTypes: true }).map(e => (e.isDirectory() ? e.name + '/' : e.name)),
-        proposeWrite: (rel, content) => ({ proposal: { type: 'file', path: rel, content: String(content) } }),
+        proposeWrite: (rel, content, source) => ({ proposal: { type: 'file', path: rel, content: String(content), ...(source ? { source } : {}) } }),
         proposeCommand: cmd => ({ proposal: { type: 'command', command: String(cmd) } }),
         runPython: (script, input = {}, options = {}) => new Promise((resolve, reject) => {
             const rel = String(script || '').replace(/\\/g, '/');

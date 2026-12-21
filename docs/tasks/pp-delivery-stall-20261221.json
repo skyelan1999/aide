@@ -1,0 +1,55 @@
+{
+  "id": "pp-delivery-stall-20261221",
+  "request": "修复 Aide 对 PP 更新和撰写任务反复读取、交付未校验以及达到工具轮次上限仍显示完成的问题",
+  "baseline": "64a9eedb96cc8e6a6ee63d5beca2e74ef28398c7",
+  "initial_status": "M docs/plugin-protocol.md\n M internal/server/server.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/plugin-workbench-client.js\n M internal/server/web/plugin-workbench-client.ts\n M internal/server/web/plugin-workbench.js\n M internal/server/web/plugin-workbench.ts\n M internal/server/web/style.css\n?? \"AGENTS 2.md\"\n?? \"docs/tasks/pp365-delta-sync 2.json\"\n?? docs/tasks/workbench-markdown-live-editor.json\n?? \"internal/server/pp365_delta 2.go\"\n?? \"internal/server/pp365_delta_test 2.go\"\n?? \"internal/server/source_pp365 2.go\"\n?? \"internal/server/source_pp365_test 2.go\"\n?? \"internal/server/source_pp365_tls_test 2.go\"\n?? internal/server/web/workbench-markdown.js\n?? internal/server/web/workbench-markdown.ts\n?? internal/server/workbench_markdown_policy_test.go\n?? scripts/workbench-markdown.test.cjs",
+  "acceptance": [
+    "识别 PP 文件更新任务，未形成有效文件提案或写入证据时不标记交付完成。",
+    "重复读取或连续调用未形成新提案时提示转入写入，持续停滞时保留检查点并暂停。",
+    "已有文件按实际来源和读取版本生成审批提案，写入时检查权限与冲突。"
+  ],
+  "scope": [
+    "Aide 通用交付检查、工具循环和插件文件提案接口",
+    "项目插件的更新参数说明和来源保存适配"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "区分实际文件交付、待审批和未完成，防止重复读取与超限后误报完成。",
+      "evidence": ["用户反馈 PP 更新与撰写在多轮后仍未完成", "internal/server/task_delivery.go"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "用宿主读取的版本绑定提案，采用有界进度检查与可恢复暂停。",
+      "evidence": ["internal/server/plugin_stage_receipts.go", "internal/server/workflow_project_progress.go"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现 PP 格式检查、来源提案与版本校验、重复读取控制和轮次超限暂停；项目插件补充更新与保存参数。",
+      "evidence": ["internal/server/task_delivery_project.go", "internal/server/document_proposals.go", "internal/server/workflow_tool_loop.go"]
+    },
+    "verification": {
+      "status": "not_run",
+      "summary": "仅做源码编译和语法检查；尚未执行模型对话、日用安装或公网写入验收。",
+      "evidence": ["Go 构建使用临时覆盖配置排除工作区已有重复 Go 文件", "插件 JavaScript 语法检查"]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充插件提案来源和版本校验说明。",
+      "evidence": ["docs/plugin-protocol.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留已有工作区改动及重复文件；仅检查本次改动的格式。",
+      "evidence": ["git diff --check"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未安装、提交、合并、推送或发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "本次仅修复源码，未获得本次发布或重启授权。",
+  "rollback": "按本任务改动回退对应文件中的修改，保留原有工作区改动。",
+  "handoff": "下一步在日用 Aide 更新后，用合成 PP 项目进行一次完整更新、审批、保存和读回；当前未验证运行中的服务及公网来源。"
+}

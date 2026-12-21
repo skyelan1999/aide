@@ -50,6 +50,39 @@ func TestFileApplyFollowupToolsIncludeScopedDependencyRecovery(t *testing.T) {
 	}
 }
 
+func TestFileApplyFollowupUsesScopedPPReader(t *testing.T) {
+	contains := func(tools []string, wanted string) bool {
+		for _, tool := range tools {
+			if tool == wanted {
+				return true
+			}
+		}
+		return false
+	}
+	parent := &Task{
+		Files:    []Change{{Path: "云端验收.pp", Source: "pp-write", Applied: true}},
+		ToolUses: []ToolUse{{Tool: "pp_update"}},
+	}
+	tools := fileApplyFollowupTools(parent)
+	if !contains(tools, "pp_open") || !contains(tools, "route_plugins") || contains(tools, "pp_update") {
+		t.Fatalf("expected only project read access in follow-up: %v", tools)
+	}
+	parent.AgentToolsSet, parent.AgentTools = true, []string{"read_file", "route_plugins"}
+	if tools := fileApplyFollowupTools(parent); contains(tools, "pp_open") {
+		t.Fatalf("follow-up expanded the parent tool scope: %v", tools)
+	}
+	parent.AgentToolsSet = false
+	parent.Files[0].Applied = false
+	if tools := fileApplyFollowupTools(parent); contains(tools, "pp_open") {
+		t.Fatalf("unapplied proposal exposed project tools: %v", tools)
+	}
+	parent.Files[0].Applied = true
+	parent.ToolUses = nil
+	if tools := fileApplyFollowupTools(parent); contains(tools, "pp_open") {
+		t.Fatalf("unrelated file exposed project tools: %v", tools)
+	}
+}
+
 func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string) *Task {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {

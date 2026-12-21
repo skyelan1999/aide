@@ -12259,7 +12259,7 @@ function pluginGuideServices() { return { api, t, blocked: () => lockScreen.lock
         pluginPageKey = '';
         document.title = t('aide · AI 开发工作台');
     } closeSidePanels(); $('files-toggle').click(); }, openWorkbench: (plugin) => window.AidePluginWorkbench.open(plugin, pluginWorkbenchServices()) }; }
-function pluginWorkbenchServices() { return { api, t, toast, guide: (plugin) => window.AidePluginGuide.open(plugin, { ...pluginGuideServices(), inWorkbench: true }), reviewProposal: reviewPluginWorkbenchProposal, blocked: () => lockScreen.locked || !state.token, scope: () => recoveryScope() + ':' + chatRecoveryEpoch, enabled: (id) => state.plugins.some((item) => item.id === id && item.enabled), openPage: (plugin, selection) => window.AidePluginWorkbenchTabs.open(plugin, { t, toast, selection, blocked: () => lockScreen.locked || !state.token, workspace: recoveryScope }) }; }
+function pluginWorkbenchServices() { return { api, t, toast, markdownScope: recoveryScope, guide: (plugin) => window.AidePluginGuide.open(plugin, { ...pluginGuideServices(), inWorkbench: true }), reviewProposal: reviewPluginWorkbenchProposal, blocked: () => lockScreen.locked || !state.token, scope: () => recoveryScope() + ':' + chatRecoveryEpoch, enabled: (id) => state.plugins.some((item) => item.id === id && item.enabled), openPage: (plugin, selection) => window.AidePluginWorkbenchTabs.open(plugin, { t, toast, selection, blocked: () => lockScreen.locked || !state.token, workspace: recoveryScope }) }; }
 let pluginPageOpening = false, pluginPageKey = '';
 async function openRoutedPluginWorkbench() {
     const route = window.AidePluginWorkbenchTabs?.read();
@@ -13941,8 +13941,38 @@ function highlightCode(code, lang) {
     return esc;
 }
 const BLOCKED_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'form', 'meta', 'link', 'base', 'svg', 'math']);
-function sanitizeHtml(html) {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
+function sanitizeHtml(html, transient = false) {
+    const doc = transient ? document.implementation.createHTMLDocument('') : new DOMParser().parseFromString(html, 'text/html');
+    if (transient) {
+        // Keep plugin-supplied markup in an inert document until resource and
+        // navigation attributes have been restricted for the host-owned page.
+        const template = doc.createElement('template');
+        template.innerHTML = html;
+        const allowed = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'ul', 'ol', 'li', 'blockquote',
+            'pre', 'code', 'em', 'strong', 'del', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'br',
+            'input', 'img', 'span', 'div', 'details', 'summary', 'sup', 'sub', 'kbd', 'b', 'i']);
+        for (const el of [...template.content.querySelectorAll('*')]) {
+            const tag = el.localName;
+            if (!allowed.has(tag)) {
+                el.remove();
+                continue;
+            }
+            const imageSource = tag === 'img' ? el.getAttribute('src') : null;
+            for (const attr of [...el.attributes]) {
+                const name = attr.name.toLowerCase(), value = attr.value;
+                const keep = (tag === 'a' && ['href', 'title'].includes(name)) ||
+                    (tag === 'img' && ['alt', 'title'].includes(name)) ||
+                    (tag === 'input' && ['type', 'checked'].includes(name)) ||
+                    (tag === 'code' && name === 'class' && /^language-[\w+-]{1,40}$/.test(value));
+                if (!keep)
+                    el.removeAttribute(attr.name);
+            }
+            // Defer image requests until the editor explicitly allows the source.
+            if (imageSource)
+                el.setAttribute('data-aide-preview-src', imageSource);
+        }
+        doc.body.append(template.content);
+    }
     doc.body.querySelectorAll('*').forEach((el) => {
         const tag = el.localName;
         if (BLOCKED_TAGS.has(tag)) {
@@ -16671,7 +16701,7 @@ function renderMarkdown(src, live, basePath, viewerSpec) {
     if (window.marked && typeof window.marked.parse === 'function') {
         const fixed = fixCjkEmphasis(String(src || ''));
         const html = fixed.restore(window.marked.parse(fixed.text, { gfm: true, breaks: false }));
-        const body = sanitizeHtml(html);
+        const body = sanitizeHtml(html, !!viewerSpec?.transient);
         // mermaid 流程图：把 ```mermaid 代码块替换成 <div class="mermaid"> 供后续渲染
         body.querySelectorAll('pre > code.language-mermaid').forEach((codeEl) => {
             const pre = codeEl.parentElement;
@@ -16687,9 +16717,10 @@ function renderMarkdown(src, live, basePath, viewerSpec) {
                 return;
             a.dataset.internalLink = href;
         });
-        decorateGeneratedMedia(body, viewerSpec);
+        if (!viewerSpec?.transient)
+            decorateGeneratedMedia(body, viewerSpec);
         // 相对路径图片：改写为 /api/file/raw 原始字节端点（img 无法带 Authorization 头，用 access_token 查询参数）
-        if (basePath || body.querySelector('img[src^="generated/images/"]')) {
+        if (!viewerSpec?.transient && (basePath || body.querySelector('img[src^="generated/images/"]'))) {
             body.querySelectorAll('img[src]').forEach((img) => {
                 const orig = img.getAttribute('src') || '';
                 if (/^(https?:|data:|blob:|\/\/)/.test(orig))
@@ -17685,6 +17716,10 @@ $('context-compaction-retry').onclick = () => {
         $('compact-button').click();
 };
 async function initialize() {
+    if (location.pathname === '/workbench-markdown/' && !window.AideWorkbenchMarkdown?.route()) {
+        location.replace('/');
+        return;
+    }
     window.AideStartupProgress?.begin();
     syncPanelButtons();
     await refreshConfig();
@@ -17700,6 +17735,11 @@ async function initialize() {
     if (window.syncVirtualAvatarSettings)
         await window.syncVirtualAvatarSettings();
     window.AideStartupProgress?.advance(2);
+    if (window.AideWorkbenchMarkdown?.route()) {
+        window.AideWorkbenchMarkdown.start({ scope: recoveryScope, blocked: () => lockScreen.locked || !state.token, render: (text) => renderMarkdown(text, false, undefined, { transient: true }), t });
+        window.AideStartupProgress?.advance(3);
+        return;
+    }
     if (window.AideFileRoute?.read()) {
         await Promise.all([loadWorkspaceConfig(), loadSourcesList()]);
         window.AideStartupProgress?.advance(3);

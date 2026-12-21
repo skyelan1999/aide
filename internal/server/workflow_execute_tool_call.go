@@ -968,7 +968,9 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 				return denial
 			}
 		}
-		raw, err := a.callPluginToolContext(ctx, pluginID, call.Function.Name, args)
+		stageReads := &pluginStageReceipts{}
+		pluginCtx := context.WithValue(ctx, pluginStageReceiptKey{}, stageReads)
+		raw, err := a.callPluginToolContext(pluginCtx, pluginID, call.Function.Name, args)
 		if err != nil {
 			return "错误：插件工具失败: " + err.Error()
 		}
@@ -976,9 +978,12 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 			return "错误：" + err.Error()
 		}
 		text, proposals := normalizePluginResult(raw)
+		proposalVersions := stageReads.withVersions(versions)
 		for _, prop := range proposals {
-			if _, err := a.recordToolProposal(task, versions, prop); err != nil {
+			if receipt, err := a.recordToolProposal(task, proposalVersions, prop); err != nil {
 				text += "\n（一条提案被拒绝: " + err.Error() + "）"
+			} else {
+				text += "\n" + receipt
 			}
 		}
 		return text

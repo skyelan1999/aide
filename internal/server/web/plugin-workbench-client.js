@@ -21,7 +21,7 @@
                 return;
             port = e.ports[0];
             tools = m.tools.slice();
-            capabilities = Array.isArray(m.capabilities) ? m.capabilities.filter((x) => typeof x === 'string').slice(0, 16) : [];
+            capabilities = Array.isArray(m.capabilities) ? m.capabilities.filter((x) => typeof x === 'string').slice(0, 32) : [];
             port.onmessage = (event) => { const value = event.data; if (value?.event === 'scope.revoked') {
                 revoke('Host scope revoked; verify effects before retry');
                 for (const listener of listeners) {
@@ -63,6 +63,8 @@
             reject(e);
         } }); }
         return { connect,
+            openMarkdown: (args) => request('markdown.open', { arguments: args }),
+            replyMarkdown: (args) => request('markdown.reply', { arguments: args }),
             openWindow: (args) => request('window.open', { arguments: args }),
             speech: (args) => request('speech.local', { arguments: args }),
             workflow: (args) => request('workflow.control', { arguments: args }),

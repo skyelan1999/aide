@@ -315,6 +315,22 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		environmentPool.toolBudget = maxToolCalls
 	}
 	repeatCounts := toolRepeatCounts{bySignature: make(map[string]int)}
+	projectReads := make(projectReadProgress)
+	projectPrompt := task.Prompt
+	if task.MediaPrompt != "" {
+		projectPrompt = task.MediaPrompt
+	}
+	projectDelivery := requestsProjectFile(projectPrompt) && (stepName == "chat" || stepName == "agent")
+	projectDeliveryCorrections := 0
+	projectWorkSteps := 0
+	var projectProposal [sha256.Size]byte
+	if projectDelivery {
+		a.mu.Lock()
+		files := append([]Change(nil), task.Files...)
+		a.mu.Unlock()
+		projectProposal, _ = projectProposalFingerprint(files)
+		input = append(input, Message{Role: "system", Content: "PP 文件任务：先确认目标文件和来源，复用已读取的需求。已有项目优先使用项目插件的更新工具，传入 path、fileSource、changes 和 savePath；保存到同一路径会使用原来源，也可显式指定 saveSource。新项目先创建再提交保存。文件提案需经审批；核对实际来源和审批回执。"})
+	}
 	benchToolRepeats := terminalBenchToolRepeats{}
 	reflectionAvoidKey, reflectionDiverged := a.toolReflectionRecovery(task)
 	var lastOut string
@@ -1064,11 +1080,18 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					continue
 				}
 			}
-			if (stepName == "chat" || stepName == "agent") && deliveryPromisedOnly(task.Prompt, out) {
+			if !projectDelivery && (stepName == "chat" || stepName == "agent") && deliveryPromisedOnly(task.Prompt, out) {
 				return out, input, fmt.Errorf("%w：本轮尚未完成用户要求的产出，模型只返回执行承诺。已有阶段结果保留，可从检查点继续。", errDeliveryIncomplete)
 			}
 			if stepName == "chat" || stepName == "agent" {
 				if err := a.checkTaskDelivery(task, out); err != nil {
+					if projectDelivery && errors.Is(err, errDeliveryIncomplete) && projectDeliveryCorrections < 2 && round+1 < maxRounds {
+						projectDeliveryCorrections++
+						input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: "【AIDE 交付检查】尚无有效的 PP 文件提案或本轮写入证据。请根据已读需求编写项目内容，使用项目插件的更新工具并指定 savePath 提交文件审批。检查路径和来源。若确实无法继续，请说明具体阻碍。"})
+						saveCheckpoint()
+						a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在补充 PP 文件交付步骤…", Round: round})
+						continue
+					}
 					return out, input, err
 				}
 			}
@@ -1125,7 +1148,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：" + msg})
 			}
 			a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
-			return msg, input, nil
+			saveCheckpoint()
+			return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 		}
 		imageSink := &pluginImageSink{}
 		parallelReadBatch := len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
@@ -1299,7 +1323,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				consecutiveFail[call.Function.Name] = 0
 			}
 			// MM-05：插件工具调用结果沉淀为使用经验（此处不持锁；插件归属实时解析）
-			if pid := a.pluginOwnerOf(call.Function.Name); pid != "" {
+			pid := a.pluginOwnerOf(call.Function.Name)
+			if pid != "" {
 				a.recordPluginExperience(call.Function.Name, pid, !isErr, result)
 			}
 			display := result
@@ -1334,6 +1359,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if checkpointEffects != nil && !outputLimitAlwaysFreshRead(tu.Tool, tu.Args) {
 				checkpointEffects[outputLimitCallKey(tu.Tool, tu.Args)] = tu
 			}
+			toolMessageIndex := len(input)
 			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, result)})
 			input = append(input, execution.ContextMessages...)
 			if err := a.checkpointExecution(task, stepName, input, "tool_result", &call, result); err != nil {
@@ -1348,6 +1374,60 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			saveCheckpoint()
 			a.publishStream(task.ID, streamEvent{Event: "tool", Tool: call.Function.Name, Preview: display, CallID: call.ID, OK: !isErr})
+			if projectDelivery && pid != "" {
+				if !isErr && !strings.HasPrefix(strings.TrimSpace(execution.Content), "错误：") &&
+					(strings.HasSuffix(call.Function.Name, "_update") || strings.HasSuffix(call.Function.Name, "_save")) {
+					clear(projectReads)
+				}
+				if reads, observed := projectReads.observe(call, execution.Content, execution.OK); observed {
+					updateTool := strings.TrimSuffix(call.Function.Name, "_open") + "_update"
+					instruction := "请使用项目插件的更新工具完成内容，并指定保存路径提交 PP 文件审批。"
+					if a.pluginOwnerOf(updateTool) == pid {
+						instruction = "请调用 " + updateTool + "，按需求传入 changes 并指定 savePath 提交 PP 文件审批。"
+					}
+					if reads == projectReadNudgeAfter {
+						input[toolMessageIndex].Content += "\n\n【AIDE 执行提示】同一 PP 项目已重复打开或读取同一范围。复用已有结果。" + instruction + " 若路径不可用，请选用已确认的来源。"
+						saveCheckpoint()
+					}
+					if reads >= projectReadPauseAfter {
+						msg := "同一 PP 项目已重复读取 8 次，任务已暂停并保留检查点。" + instruction + " 若来源不可用，请核查文件路径或来源权限。"
+						input[toolMessageIndex].Content += "\n\n【AIDE 执行控制】" + msg
+						for _, skipped := range calls[callIndex+1:] {
+							input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
+						}
+						saveCheckpoint()
+						a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+						return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+					}
+				}
+			}
+			if projectDelivery {
+				projectWorkSteps++
+				name := call.Function.Name
+				if !isErr && (name == "write_file" || name == "submit_file_proposals" || strings.HasSuffix(name, "_update") || strings.HasSuffix(name, "_save")) {
+					a.mu.Lock()
+					files := append([]Change(nil), task.Files...)
+					a.mu.Unlock()
+					digest, found := projectProposalFingerprint(files)
+					if found && digest != projectProposal {
+						projectProposal, projectWorkSteps = digest, 0
+					}
+				}
+				if projectWorkSteps == projectWorkNudgeAfter {
+					input[toolMessageIndex].Content += "\n\n【AIDE 执行提示】已进行多次工具调用，尚未形成新的 PP 文件提案。请使用已读取的需求，调用项目更新工具并指定 savePath；如果来源不可写，请说明具体阻碍和可用路径。"
+					saveCheckpoint()
+				}
+				if projectWorkSteps >= projectWorkPauseAfter {
+					msg := "连续 32 次工具调用未形成新的 PP 文件提案，任务已暂停并保留检查点。请核查来源权限和保存路径，继续时直接处理已有需求。"
+					input[toolMessageIndex].Content += "\n\n【AIDE 执行控制】" + msg
+					for _, skipped := range calls[callIndex+1:] {
+						input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
+					}
+					saveCheckpoint()
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+					return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+				}
+			}
 			if task.TerminalBenchBridgeRequired && call.Function.Name == "update_plan" {
 				if planStreak >= terminalBenchPlanUpdateNudgeAfter && !planStagnationNudged {
 					msg := "【AIDE 执行控制】连续多次只更新计划，没有调用任务工具。计划已保存；请停止重复更新计划，立即执行一项与题目相关的读取、计算、验证或交付操作；若已完成或确有阻碍，直接给出带证据的结果。不要为重置此提醒而调用无关工具。"
@@ -1447,12 +1527,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		task.Steps[stepIndex].Content = toolNoticePrefix + strings.Join(toolCallNames(calls), ", ")
 		a.mu.Unlock()
 	}
+	saveCheckpoint()
 	if strings.TrimSpace(lastOut) == "" {
 		a.mu.Lock()
 		nTools := len(task.ToolUses)
 		a.mu.Unlock()
-		msg := fmt.Sprintf("⚠️ 工具调用轮次已达上限（%d 轮），模型在最后一轮没有生成正文。已完成 %d 次工具调用，结果见上方记录。%s", maxRounds, nTools, toolRoundLimitGuidance)
-		return msg, input, nil
+		msg := fmt.Sprintf("工具调用轮次已达上限（%d 轮），模型在最后一轮没有生成正文。已记录 %d 次工具调用。%s", maxRounds, nTools, toolRoundLimitGuidance)
+		return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 	}
-	return fmt.Sprintf("%s\n\n---\n> ⚠️ 工具调用轮次达到上限（%d 轮），回答被截断。已有内容如上。%s", lastOut, maxRounds, toolRoundLimitGuidance), input, nil
+	msg := fmt.Sprintf("工具调用轮次达到上限（%d 轮），回答未完成。%s", maxRounds, toolRoundLimitGuidance)
+	return lastOut, input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 }

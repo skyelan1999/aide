@@ -2081,3 +2081,17 @@ html[data-theme="dark"] .mermaid{background:#161f2a;color:#edf5ff}
 .reminder-calendar-event .reminder-description{width:100%;margin-bottom:0}
 
 .software-update-identity{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;margin:0;padding:12px;border:1px solid var(--line-soft);border-radius:10px;font-size:12px}.software-update-identity dt{color:var(--text-dim)}.software-update-identity dd{margin:0;overflow-wrap:anywhere;user-select:text}.software-update-plugin-versions{font-size:12px}.software-update-plugin-versions summary{cursor:pointer;font-weight:600}.software-update-plugin-versions ul{padding-inline-start:20px;overflow-wrap:anywhere}.software-update-plugin-versions li{margin-block:6px}@media(max-width:440px){.software-update-identity{grid-template-columns:minmax(0,1fr);row-gap:4px}.software-update-identity dd:not(:last-child){margin-bottom:5px}}
+
+/* Workspace Markdown pages use the same split view and reader as files. */
+.workbench-markdown-page{height:100dvh;min-height:0;background:var(--bg);overflow:hidden}
+.workbench-markdown-page .file-view-head{border-bottom:1px solid var(--line);display:flex;align-items:center}
+.workbench-markdown-page .file-view-head-actions{flex-wrap:wrap}
+.workbench-markdown-page .file-view-editor{width:100%;min-width:0;outline-offset:-2px}
+.workbench-markdown-page .file-view-preview{width:100%;max-width:none;min-width:0;margin:0;overflow:auto}
+.workbench-markdown-page.file-view.md-split{grid-template-rows:auto minmax(0,1fr);gap:0;overflow:hidden}
+.workbench-markdown-page .workbench-markdown-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.workbench-markdown-page .workbench-markdown-pane:last-child{border-left:1px solid var(--line)}
+.workbench-markdown-label{flex:none;padding:9px 20px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--text-dim);background:var(--bg)}
+.workbench-markdown-page .file-view-editor,.workbench-markdown-page .file-view-preview{flex:1;height:auto;min-height:0;border:0}
+.workbench-markdown-page .file-view-editor{font-size:14px;line-height:1.75}
+@media(max-width:720px){.workbench-markdown-page.file-view.md-split{height:auto;min-height:100dvh;grid-template-rows:auto auto auto;overflow:visible}.workbench-markdown-page .workbench-markdown-pane{height:40dvh}.workbench-markdown-page .workbench-markdown-pane:last-child{border-left:0;border-top:1px solid var(--line)}}

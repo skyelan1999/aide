@@ -1,0 +1,92 @@
+{
+  "id": "workbench-markdown-live-editor",
+  "request": "为插件工作台提供原生 Markdown 新页面，文字编写与渲染同步显示，并将结果安全回传工作台",
+  "baseline": "64a9eedb96cc8e6a6ee63d5beca2e74ef28398c7",
+  "initial_status": "?? \"AGENTS 2.md\"\n?? \"docs/tasks/pp365-delta-sync 2.json\"\n?? \"internal/server/pp365_delta 2.go\"\n?? \"internal/server/pp365_delta_test 2.go\"\n?? \"internal/server/source_pp365 2.go\"\n?? \"internal/server/source_pp365_test 2.go\"\n?? \"internal/server/source_pp365_tls_test 2.go\"",
+  "acceptance": [
+    "插件可打开独立 Markdown 编辑页，输入时同步预览标题、表格和代码。",
+    "应用内容前校验工作区与版本，发生冲突时保留编辑草稿。",
+    "通用工作台接口有测试和使用说明。"
+  ],
+  "scope": [
+    "Aide 通用插件工作台页面与桥接协议",
+    "通用 Markdown 渲染适配与定向测试",
+    "日用 Aide 和 PP 插件本地更新与验收"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确实时分栏编辑、显式应用及版本冲突处理。",
+      "evidence": [
+        "用户关于同步编辑与渲染的要求",
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已有 Markdown 渲染，使用限定作用域的临时页面通信并校验回传。",
+      "evidence": [
+        "internal/server/web/workbench-markdown.ts",
+        "internal/server/web/plugin-workbench.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现通用编辑页、桥接能力、图片加载保护和协议说明。",
+      "evidence": [
+        "internal/server/web/workbench-markdown.ts",
+        "internal/server/web/plugin-workbench-client.ts",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "前端类型检查、定向测试、Go 构建与 vet、相关测试通过。日用服务 WebKit 验证 PP 方案分支、实时预览、版本冲突、回传和重开。临时覆盖配置排除工作区已有重复 Go 文件。",
+      "evidence": [
+        "scripts/workbench-markdown.test.cjs",
+        "npm run typecheck / check:ts-sources",
+        "go build / go vet / go test with temporary overlay",
+        "PP Node 与 Python 测试",
+        "日用服务 WebKit：图片授权前 0 次请求，授权后 1 次",
+        "日用服务 WebKit：PP 文档回传、重开及 .pp 往返"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新插件协议中编辑页的能力、回传和限制说明。",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "关闭隔离 WebKit，删除本次创建且哈希匹配的测试 .pp 文件，保留截图和回退备份。已有未跟踪文件保持原状。",
+      "evidence": [
+        "git diff --check",
+        "日用镜像和插件回退备份"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未提交、推送或发布公开版本。",
+      "evidence": [
+        "仅本地安装"
+      ]
+    },
+    "daily_install": {
+      "status": "pass",
+      "summary": "已本地更新日用 Aide 镜像和已安装 PP 插件。服务健康，镜像程序校验通过。历史会话正文按需校验，完整性状态为 pending。",
+      "evidence": [
+        "aide:daily-markdown-verified-20261221090021",
+        "sha256:50db019aafee330b9faa6b82b0b93f7a48622aff5032373cfaa9d035d8c86f44",
+        "source sha256 0c7f93a39d77fcddc998b0793caf953c1a4b950ba4fcb957a65b0488d2a20ca4",
+        "PP 0.4.21 本地升级接口",
+        "/healthz status=ok, integrity=pending",
+        "../PP-方案设计预览/Aide日用-最终实时编辑-20261221.png"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "原日用镜像保留为 aide:rollback-markdown-20261221082223，原插件备份位于本机 Aide 更新备份目录。回退前先确认无运行中任务并保留当前项目数据。",
+  "handoff": "日用服务已更新并通过 WebKit 流程验收。原生桌面窗口的完整交互尚未单独验收。已有重复 Go 文件仍需在普通源码构建前处理。"
+}
