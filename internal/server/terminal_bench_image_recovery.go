@@ -48,6 +48,8 @@ func terminalBenchContradictedImageFailure(out string, tools []any, uses []ToolU
 // and permissions for every recovery read.
 var benchExplicitImageRequest = regexp.MustCompile("(?i)^(?:(?:please[ \\t]+)?(?:use|call|invoke)[ \\t]+|(?:请)?(?:使用|调用|用)[ \\t]*)[\\x60'\"]?view_image\\b")
 var benchImagePathMention = regexp.MustCompile(`(?i)/(?:app|output|workspace|results)/[a-z0-9_./-]+\.(?:png|jpe?g)`)
+var benchImageAccessDenied = regexp.MustCompile(`(?i)\b(?:permission|access|authorization)(?:\s+\w+){0,4}\s+denied\b|(?:拒绝访问|没有权限|无权访问)`)
+var benchConditionalImageStatement = regexp.MustCompile(`(?i)^(?:if\b|when\b|suppose\b|for example\b|如果|假如|若|例如|比如)`)
 
 func benchImagePathChar(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
@@ -96,14 +98,25 @@ func benchImageFileReceipt(line, candidate string) bool {
 // response. An explicit user request naming the tool and path is also sufficient
 // to attempt the ordinary, permission-checked image read.
 func terminalBenchImageRecoveryPath(out, prompt string, tools []any, uses []ToolUse) string {
-	if unobservedBenchToolFailure(out, tools, uses) != "view_image" {
-		return ""
+	explicitFailure := unobservedBenchToolFailure(out, tools, uses) == "view_image"
+	if !explicitFailure {
+		// A direct request for one image also covers providers that return a
+		// generic answer without issuing the requested tool call.
+		text := strings.TrimSpace(out)
+		if !requestToolNames(tools)["view_image"] || text == "" || benchImageAccessDenied.MatchString(text) || benchConditionalImageStatement.MatchString(text) {
+			return ""
+		}
+		for _, use := range uses {
+			if use.Tool == "view_image" {
+				return ""
+			}
+		}
 	}
 	candidate, valid := benchSingleImageMention(out)
 	if !valid {
 		return ""
 	}
-	for i := len(uses) - 1; candidate != "" && i >= 0; i-- {
+	for i := len(uses) - 1; explicitFailure && candidate != "" && i >= 0; i-- {
 		use := uses[i]
 		if use.Tool != "run_shell" || use.Who == "sub" || !strings.HasPrefix(use.Result, "exit code: 0\n") {
 			continue
