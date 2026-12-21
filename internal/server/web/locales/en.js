@@ -1,6 +1,23 @@
 'use strict';
 // Product-owned interface strings only; never use this catalog on user content.
 window.aideEnglish = {
+    "关闭编辑页": "Close editor",
+    "Markdown 源码": "Markdown source",
+    "实时预览": "Live preview",
+    "加载远程图片": "Load remote image",
+    "应用到工作台": "Apply to workbench",
+    "已连接工作台": "Connected to workbench",
+    "已应用到工作台草稿": "Applied to workbench draft",
+    "有未应用修改": "Unapplied changes",
+    "正在连接工作台…": "Connecting to workbench…",
+    "正在回传…": "Sending changes…",
+    "回传失败": "Could not send changes",
+    "回传失败，请核对项目草稿。": "Could not send changes. Check the project draft.",
+    "工作台已断开，草稿可复制": "Workbench disconnected. You can copy the draft.",
+    "连接中断，请核对回传结果": "Connection interrupted. Check the workbench draft.",
+    "草稿来自旧版本，请核对后应用": "Draft is from an older version. Review before applying.",
+    "还有未应用的修改，确定关闭？": "Close with unapplied changes?",
+    "打开 Markdown 编辑页": "Open Markdown editor",
     "pp365 项目文件": "pp365 project file",
     "pp365 访问链接": "pp365 access link",
     "如需更换链接，请重新添加来源。": "To replace the link, add a new source.",

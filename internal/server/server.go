@@ -1143,6 +1143,21 @@ func (a *App) buildHandler() {
 	web, _ := fs.Sub(assets, "web")
 	fileServer := staticAssetServer(web)
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/workbench-markdown/" {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				http.NotFound(w, r)
+				return
+			}
+			// Serve the app shell at the editor URL with its own content policy.
+			index := r.Clone(r.Context())
+			index.URL.Path = "/"
+			index.URL.RawPath = ""
+			if serveFeatureBootstrap(w, index) {
+				return
+			}
+			fileServer.ServeHTTP(w, index)
+			return
+		}
 		// lean 构建把缺失能力同步写进 index.html 的 meta，避免前端在 /api/config 返回前误判为完整构建。
 		if serveFeatureBootstrap(w, r) {
 			return
@@ -1163,6 +1178,9 @@ func (a *App) buildHandler() {
 		}
 		if strings.HasPrefix(r.URL.Path, "/vendor/drawio/") {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'")
+		} else if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/workbench-markdown/" {
+			// HTTPS images are permitted only on the isolated editor page.
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
 		} else {
 			// wasm-unsafe-eval permits same-origin WebAssembly modules (PDF viewers) without enabling JavaScript eval.
 			ancestors := "'none'"

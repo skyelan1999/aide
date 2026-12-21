@@ -214,7 +214,7 @@ ZIP 与上传共用结构、路径、CRC、入口和大小检查，插件 ID 必
 | --- | --- |
 | `api.readFile(rel)` / `api.listFiles(rel)` | **直接执行**（helper 基于本次调用绑定的当前本地工作区，拒绝绝对路径、..和符号链接越界；SSH不回退本地，且不是独立权限沙箱） |
 | `api.readFileChunk(rel, {offset?, length?})` | **直接只读执行**；按字节偏移读取普通文件，以 Base64 返回二进制数据、文件大小和下一偏移；单次最多 512 KiB。通过 `api.capabilities.includes('plugin-file-chunks-v1')` 探测支持。 |
-| `api.proposeWrite(rel, content)` / `api.proposeCommand(cmd)` | **只生成提案**（返回 `{proposal:{type:"file"|"command",…}}`），由 Go 侧转为待批准提案（P2 原则），模型不得宣称已写入/已执行 |
+| `api.proposeWrite(rel, content, source?)` / `api.proposeCommand(cmd)` | **只生成提案**（返回 `{proposal:{type:"file"|"command",…}}`），由 Go 侧转为待批准提案（P2 原则），模型不得宣称已写入/已执行。省略 `source` 时使用工作区；指定时使用配置的引用 ID。 |
 | `api.runPython(script, input?, options?)` | 从插件目录启动 Python 3.12，JSON stdin/stdout；默认 60s、最高 280s，stdout ≤8 MiB、stderr ≤64 KiB；无 shell 参数；详见 [Python 工具包](plugins/python-tool-package.md) |
 | `api.log(...)` | 输出宿主日志 |
 
@@ -436,7 +436,9 @@ Terminal 将原 comm-ssh、comm-tcp、comm-udp、comm-serial 的35个工具注�
 
 ### 文件来源、临时快照与受控写回
 
-短命 `call` handler 可使用 `await api.sources(request)`。宿主为每次已准入调用建立私有 Unix socket；不向插件传递 SSH/SFTP 密码或私钥，不开放公共 HTTP 路由。当前支持本地/SSH 工作区及已启用且允许 AI 访问的 local/skill/SFTP/workspace-sftp 引用。daemon 暂不提供此接口，其他协议来源需单独适配。
+短命 `call` handler 可使用 `await api.sources(request)`。宿主为每次已准入调用建立私有 Unix socket；不向插件传递 SSH/SFTP 密码或私钥，不开放公共 HTTP 路由。当前支持本地/SSH 工作区及已启用且允许 AI 访问的 local/skill/SFTP/workspace-sftp/pp365 引用。daemon 暂不提供此接口，其他协议来源需单独适配。
+
+对已有文件，先通过 `stage` 读取同一来源和路径，再用 `api.proposeWrite(rel, content, source)` 提出修改。宿主记录实际读取的文件哈希，审批时重新检查来源权限与版本；pp365 保存复用增量接口并读回核对。引用必须允许写入，发生冲突时需重新读取并生成提案。
 
 新增只读能力 `plugin-device-info-v1`：短命 handler 可调用 `await api.deviceInfo()`，返回 `{available:true,code:"ABC123"}`。`code` 与消息面板“我的设备码”相同，只用于设备申请等显示名称；不唯一，也不是身份认证或授权凭据。接口只返回这两个字段，不返回完整指纹、公钥、联系人、消息或密钥。它读取已存在的设备标识，不创建身份，不启用设备通信；尚无标识时返回 `{available:false,code:""}`。旧宿主可能没有此方法，调用方应明确提示并保留其既有名称策略。锁屏或调用失效时拒绝读取。此接口复用同次调用的私有 Unix 通道，daemon 暂不支持。
 
@@ -552,6 +554,25 @@ IPC is scoped to assistant unlock, vault unlock, plugin configuration/package an
 默认直连官方市场。若服务所在网络要求经受信任的 HTTPS 代理，可在 Aide 服务进程设置 `AIDE_OFFICIAL_MARKET_USE_ENV_PROXY=1` 以及 `HTTPS_PROXY`、`NO_PROXY`。只有官方市场目录、主分支引用和固定版本安装包的 HTTPS GET 可使用该代理；第三方更新地址不读取此开关，安装包摘要和来源校验不变。
 
 若 GitHub 目录接口拒绝请求（HTTP 403/429），刷新仅从同一个官方仓库的只读 Git 引用读取 `refs/heads/main` 作为备用入口。目录和 ZIP 仍从该提交的固定地址取得并校验；备用入口失效时保留上次有效目录。
+
+### 原生 Markdown 实时编辑页
+
+工作台握手的 `capabilities` 包含 `markdown.live` 时，可通过 SDK 的
+`openMarkdown({title, markdown})` 打开 Aide 独立页面。标题最多 160 个字符，
+Markdown 最多 131072 个 UTF-16 代码单元。每个工作台最多 4 个活动页面。
+打开结果包含 `sessionId` 和 `opened`。若浏览器拦截弹窗，父工作台会显示一个
+由用户点击的打开按钮。
+
+页面提供源码和实时预览。用户点击应用后，工作台收到
+`{event:'markdown.apply',sessionId,applyId,markdown}`。插件应先校验项目、
+文档和基线版本，更新自己的草稿，再调用
+`replyMarkdown({sessionId,applyId,ok,error?})`。冲突时返回 `ok:false`，
+保留原草稿并提示核对。超时或断连后先检查工作台内容，避免自动重复应用。
+页面关闭时发送 `markdown.closed`。锁屏、切换工作区和关闭工作台会撤销页面。
+
+该接口仅传递临时文本，不提供文件读写权限。相对路径图片不会读取宿主文件。
+HTTPS 图片需在预览中点击后加载。应用到工作台不会自动保存项目文件。
+插件负责持久化、授权和版本校验。
 
 ### 已有项目文件的受控更新
 
