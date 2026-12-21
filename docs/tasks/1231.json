@@ -1,0 +1,68 @@
+{
+  "id": "1231",
+  "request": "修复 Harbor PATH 中不存在目录导致可执行文件证据不确定的问题",
+  "baseline": "d85191eaf2cd984168b379d7cc903e9fca1180b8",
+  "initial_status": "独立工作树基线与 origin/main 一致，原工作区改动保留。",
+  "acceptance": [
+    "允许检查的 PATH 目录不存在时，继续解析后续候选。",
+    "被阻止路径、符号链接和其他错误仍保持不确定。"
+  ],
+  "scope": [
+    "Harbor 文件桥可执行路径元数据、回归测试与文档。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认缺失目录使后续系统候选被标为不确定。",
+      "evidence": [
+        "Issue #1231 公开源码截图",
+        "本地隔离复现"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅跳过安全目录打开返回 ENOENT 的情况。",
+      "evidence": [
+        "保留阻止路径与符号链接的原有处理。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充缺失目录处理与边界回归测试。",
+      "evidence": [
+        "Linux ARM64 测试先失败，修复后全包通过。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Linux ARM64 文件桥回归先失败后通过，仓库快速检查通过。",
+      "evidence": [
+        "Linux ARM64 filebridge 全包测试通过",
+        "go build ./internal/... 与 go vet ./internal/server 通过",
+        "python3 scripts/check_docs.py 与 agent-route.py verify quick 通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 工具链证据说明。",
+      "evidence": [
+        "docs/architecture/session-approval.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清理本次临时依赖链接，核对变更范围。",
+      "evidence": [
+        "git diff --check 通过，原工作区改动保留。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR、CI 和合并后的原生验证。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 恢复原有路径检查。",
+  "handoff": "合并后使用最新 main 构建原生 AIDE 并验证。"
+}

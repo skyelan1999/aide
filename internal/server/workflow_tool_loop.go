@@ -20,17 +20,21 @@ const (
 	terminalBenchReadFileNudgeAfter   = 8
 )
 
-const terminalBenchShellRepeatWindow = 32
+const terminalBenchToolRepeatWindow = 32
 
-// Track read-only stagnation separately from recent successful shell calls.
-// Failed calls and other tools retain their ordinary lifetime counts.
+// Track recent successful shell calls and suppressed reads separately from
+// lifetime counts for other tool results.
 type terminalBenchToolRepeats struct {
-	counts       toolRepeatCounts
-	recentShells []string
+	counts      toolRepeatCounts
+	recentCalls []string
 }
 
 func successfulBenchShell(call ToolCall, result string, ok bool) bool {
 	return ok && call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")
+}
+
+func suppressedBenchRead(call ToolCall, result string) bool {
+	return call.Function.Name == "read_file" && strings.HasPrefix(result, terminalBenchSuppressedReadPrefix)
 }
 
 func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
@@ -39,19 +43,23 @@ func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool
 		c.counts = toolRepeatCounts{bySignature: make(map[string]int)}
 	}
 	// Every tool call advances the window, including writes and reads. Hash
-	// receipts so the bounded window does not retain full shell output.
+	// receipts so the bounded window does not retain full tool output.
 	signature := ""
-	if successfulBenchShell(call, result, ok) {
-		digest := sha256.Sum256([]byte(call.Function.Arguments + "\x00" + result))
+	if successfulBenchShell(call, result, ok) || suppressedBenchRead(call, result) {
+		digest := sha256.Sum256([]byte(call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result))
 		signature = string(digest[:])
 	}
-	c.recentShells = append(c.recentShells, signature)
-	if len(c.recentShells) > terminalBenchShellRepeatWindow {
-		c.recentShells = c.recentShells[1:]
+	c.recentCalls = append(c.recentCalls, signature)
+	if len(c.recentCalls) > terminalBenchToolRepeatWindow {
+		c.recentCalls = c.recentCalls[1:]
 	}
 	if signature != "" {
+		// A hard lifetime limit still catches persistent reads across progress.
+		if suppressedBenchRead(call, result) && lifetime >= 24 {
+			return lifetime
+		}
 		count := 0
-		for _, recent := range c.recentShells {
+		for _, recent := range c.recentCalls {
 			if recent == signature {
 				count++
 			}
@@ -352,6 +360,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	}
 	a.mu.Unlock()
 	toolNoticeCorrected := false
+	unobservedToolCorrections := 0
+	consecutiveUnobservedCorrections := 0
+	lastUnobservedCorrectionToolUses := -1
 	malformedToolCallCorrections := 0 // Never execute or repeatedly accept unnamed tool calls.
 	webReadCorrections := 0           // At most one correction for a research answer without a real page attempt.
 	clarificationCorrections := 0     // Bound prose-question repair to one extra model round.
@@ -1007,6 +1018,58 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				saveCheckpoint()
 				continue
 			}
+			if task.TerminalBenchBridgeRequired {
+				a.mu.Lock()
+				imagePath := terminalBenchImageRecoveryPath(out, task.Prompt, tools, task.ToolUses)
+				a.mu.Unlock()
+				if imagePath != "" && round+1 < maxRounds {
+					// The host initiated this read. Preserve the provider response
+					// separately so the synthetic call is never attributed to it.
+					args, _ := json.Marshal(map[string]string{"path": imagePath})
+					call := ToolCall{ID: "aide-image-recovery-" + newID(), Type: "function"}
+					call.Function.Name, call.Function.Arguments = "view_image", string(args)
+					calls = []ToolCall{call}
+					input = append(input, providerAssistantMessage(cfg, out, nil, usage),
+						Message{Role: "user", Content: "【工具证据纠正】此前没有实际调用图像工具。运行时将通过正常工具权限和试次桥只读核验已发现的图像，请依据实际结果继续。"},
+						Message{Role: "assistant", ToolCalls: calls})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在通过只读工具核验已发现的图像…", Round: round})
+					goto dispatchTools
+				}
+				a.mu.Lock()
+				unobserved := unobservedBenchToolFailure(out, tools, task.ToolUses)
+				imageContradiction := terminalBenchContradictedImageFailure(out, tools, task.ToolUses)
+				if imageContradiction {
+					unobserved = "view_image"
+				}
+				toolUses := len(task.ToolUses)
+				a.mu.Unlock()
+				if unobserved != "" {
+					if toolUses > lastUnobservedCorrectionToolUses {
+						consecutiveUnobservedCorrections = 0
+					}
+					if unobservedToolCorrections >= maxUnobservedBenchToolCorrections ||
+						consecutiveUnobservedCorrections >= maxConsecutiveUnobservedBenchToolCorrections || round+1 >= maxRounds {
+						return out, input, fmt.Errorf("%w：工具 %s 的失败声明与调用记录不符。已有进度已保留。", errDeliveryIncomplete, unobserved)
+					}
+					unobservedToolCorrections++
+					consecutiveUnobservedCorrections++
+					lastUnobservedCorrectionToolUses = toolUses
+					correction := fmt.Sprintf("【工具证据纠正】本轮记录中没有 %s 的调用，不能声称它返回错误。若完成任务需要该工具，请使用提供的工具协议实际调用并依据结果继续。若无法调用，请如实说明未调用及已知原因。", unobserved)
+					if imageContradiction {
+						correction = "The latest view_image receipt succeeded. Use the returned metadata and any supplied pixel grid. Do not claim the tool failed or that an image attachment was seen. For more detail, request a source-pixel crop. Continue using the actual evidence."
+					} else if unobserved == "view_image" {
+						correction += " Harbor 试次的 view_image 通过试次桥读取图像，无需选择本地执行环境。请先确定真实图像路径。"
+						if consecutiveUnobservedCorrections > 1 {
+							correction += " 请在 tool_calls 中调用 view_image，并在 arguments 中提供 path 字段。文字中的调用示例不会执行。"
+						}
+					}
+					input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning},
+						Message{Role: "user", Content: correction})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在核对工具失败声明的调用记录…", Round: round})
+					saveCheckpoint()
+					continue
+				}
+			}
 			if needsRead {
 				if webReadCorrections == 0 && round+1 < maxRounds {
 					webReadCorrections++
@@ -1125,6 +1188,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return out, input, nil
 		}
 		input = append(input, providerAssistantMessage(cfg, out, calls, usage))
+	dispatchTools:
 		if ctx.Err() != nil {
 			for _, call := range calls {
 				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
@@ -1151,7 +1215,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			saveCheckpoint()
 			return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 		}
-		imageSink := &pluginImageSink{}
+		imageSink := &pluginImageSink{textOnly: modelExplicitlyTextOnly(cfg)}
 		parallelReadBatch := len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
 		var readBatchResults []ToolResult
 		beforeToolBlocks := make(map[string]*HarnessHookBlockError)
@@ -1300,7 +1364,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			pauseRepeats := repeats
 			if task.TerminalBenchBridgeRequired {
 				pauseRepeats = benchToolRepeats.observe(call, result, execution.OK, repeats)
-				if successfulBenchShell(call, result, execution.OK) {
+				if successfulBenchShell(call, result, execution.OK) || suppressedBenchRead(call, result) {
 					repeats = pauseRepeats
 				}
 			}
@@ -1336,7 +1400,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// #45：子任务记录的工具调用归属到对应子 Agent（带会话编号/标题），
 			// 主任务自身调用（含 spawn_subagent）归主 Agent。
 			recordedResult := result
-			if task.TerminalBenchBridgeRequired && call.Function.Name == "read_file" && execution.OK {
+			if task.TerminalBenchBridgeRequired && (call.Function.Name == "read_file" || call.Function.Name == "view_image") && execution.OK {
 				// Keep the verified file receipt separate from model-facing guidance.
 				// Appending guidance to the receipt makes later snapshot checks
 				// compare the guidance against the actual file content.
@@ -1459,10 +1523,17 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			} else if task.TerminalBenchBridgeRequired {
 				readFileStagnationNudged = false
 			}
-			if lengthRetryUsed && !isErr && repeats == 1 && repeatCounts.emptyCollections == 0 {
+			freshToolProgress := !isErr && !(task.TerminalBenchBridgeRequired && suppressedBenchRead(call, execution.Content))
+			if lengthRetryUsed && freshToolProgress && repeats == 1 && repeatCounts.emptyCollections == 0 {
 				// Allow a new recovery after fresh tool progress. Reused
 				// receipts and identical or failed calls cannot re-arm it.
 				lengthRecoveryAttempts = 0
+			}
+			if freshToolProgress && repeats == 1 && repeatCounts.emptyCollections == 0 && call.Function.Name != "update_plan" {
+				// Partial-stream retries are bounded until a new tool result
+				// is recorded. Later interruptions are independent of that
+				// recovered request chain.
+				partialStreamContinuations = 0
 			}
 			if ctx.Err() != nil && !parallelReadBatch {
 				for _, skipped := range calls[callIndex+1:] {
@@ -1522,7 +1593,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if parallelReadBatch && ctx.Err() != nil {
 			return "", input, ctx.Err()
 		}
-		input = appendPluginImages(input, imageSink)
+		input = appendPluginImagesForModel(input, imageSink, cfg)
 		a.mu.Lock()
 		task.Steps[stepIndex].Content = toolNoticePrefix + strings.Join(toolCallNames(calls), ", ")
 		a.mu.Unlock()

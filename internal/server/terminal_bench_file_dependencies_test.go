@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -145,5 +146,78 @@ func TestTerminalBenchFileReviewIncludesRelatedEvidence(t *testing.T) {
 		if mode == "terminal-bench-container" && !strings.Contains(string(payload["documentDestination"]), "验证器") {
 			t.Fatal("review must protect the verifier")
 		}
+	}
+}
+
+func TestTerminalBenchRelatedFilesRetainsBoundedTransitiveEvidence(t *testing.T) {
+	var uses []ToolUse
+	for i := 0; i < 8; i++ {
+		p := fmt.Sprintf("/app/src/module%d.ts", i)
+		content := "export const value = 1;\n/*" + strings.Repeat("x", 2300) + "*/"
+		if i < 7 {
+			content += fmt.Sprintf("\nimport './module%d.ts';", i+1)
+		}
+		uses = append(uses, benchDependencyRead(p, content))
+	}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: uses}
+	file := Change{Path: "/app/config.ts", Content: "import './src/module0.ts';"}
+	got := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true })
+	if len(got) != 8 || got[7].Path != "/app/src/module7.ts" {
+		t.Fatalf("retained %d files, want all 8 verified dependencies", len(got))
+	}
+}
+
+func TestTerminalBenchRelatedFilesPrioritizesDirectEvidence(t *testing.T) {
+	var imports strings.Builder
+	var uses []ToolUse
+	for i := 0; i < 12; i++ {
+		fmt.Fprintf(&imports, "import './src/direct%d.ts';\n", i)
+		content := "export const value = 1;"
+		if i == 11 {
+			content += " import './nested.ts';"
+		}
+		uses = append(uses, benchDependencyRead(fmt.Sprintf("/app/src/direct%d.ts", i), content))
+	}
+	uses = append(uses, benchDependencyRead("/app/src/nested.ts", "export const nested = 1;"))
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: uses}
+	got := terminalBenchRelatedFiles(task, Change{Path: "/app/config.ts", Content: imports.String()}, func(ToolUse) bool { return true })
+	if len(got) != 12 {
+		t.Fatalf("retained %d files, want 12 direct dependencies", len(got))
+	}
+	for _, item := range got {
+		if item.Path == "/app/src/nested.ts" {
+			t.Fatal("nested dependency displaced a direct dependency")
+		}
+	}
+}
+
+func TestTerminalBenchRelatedFilesEnforcesTotalByteBudget(t *testing.T) {
+	var imports strings.Builder
+	var uses []ToolUse
+	for i := 0; i < 6; i++ {
+		p := fmt.Sprintf("/app/src/file%d.ts", i)
+		fmt.Fprintf(&imports, "import './src/file%d.ts';\n", i)
+		uses = append(uses, benchDependencyRead(p, strings.Repeat("x", 6000)))
+	}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: uses}
+	got := terminalBenchRelatedFiles(task, Change{Path: "/app/config.ts", Content: imports.String()}, func(ToolUse) bool { return true })
+	if len(got) != 5 {
+		t.Fatalf("retained %d files, want 5 within 32 KiB", len(got))
+	}
+}
+
+func TestTerminalBenchRelatedFilesDoesNotFollowUnverifiedReferences(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead("/app/src/nested.ts", "export const nested = 1;"),
+		benchDependencyRead("/app/src/direct.ts", "import './nested.ts';"),
+	}}
+	file := Change{Path: "/app/config.ts", Content: "import './src/direct.ts';"}
+	var checks int
+	got := terminalBenchRelatedFiles(task, file, func(ToolUse) bool {
+		checks++
+		return false
+	})
+	if len(got) != 0 || checks != 1 {
+		t.Fatalf("unverified dependency was followed: files=%d checks=%d", len(got), checks)
 	}
 }

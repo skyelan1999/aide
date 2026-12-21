@@ -1,0 +1,79 @@
+{
+  "id": "1245",
+  "request": "Classify intentionally suppressed Harbor reads as no-op results and preserve failure and repetition protection",
+  "baseline": "a5a5255473d099adf22a567c22968aca4eaeedcf",
+  "initial_status": "M docs/architecture/harness-integration.md\n M internal/server/terminal_bench_files.go\n M internal/server/tool_result.go\n M internal/server/workflow_execute_tool_call.go\n M internal/server/workflow_tool_loop.go\n?? internal/server/terminal_bench_suppressed_result_test.go",
+  "acceptance": [
+    "主动抑制读取返回成功空操作且不附加本地上下文",
+    "真实越界读取仍报错，重复保护仍生效",
+    "空操作不重置流式恢复次数"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go",
+    "internal/server/workflow_execute_tool_call.go",
+    "internal/server/tool_result.go",
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/terminal_bench_suppressed_result_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/1245.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "合成回归复现主动抑制被计为失败",
+      "evidence": [
+        "修复前合成回归失败"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用可识别的抑制结果区分真实错误",
+      "evidence": [
+        "internal/server/terminal_bench_files.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "空操作不计失败且不重置流式恢复计数",
+      "evidence": [
+        "internal/server/terminal_bench_suppressed_result_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、静态检查和文档检查通过。快速检查 364/365，离线启动测试受本机磁盘空间限制，使用隔离容量夹具复测 15/15 通过。",
+      "evidence": [
+        "TestBenchSuppressedReadIsNoOpNotFailure 修复前失败、修复后通过",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py",
+        "快速检查 364/365，隔离磁盘容量夹具 15/15"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明抑制结果及恢复计数行为",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅包含修复、回归测试和文档",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未执行产品发布，合并和 CI 由关联 PR 跟踪。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1245"
+      ]
+    }
+  },
+  "release_authorization": "用户授权提交、推送、合并并跟踪 CI，未执行产品发布。",
+  "rollback": "回滚关联修复提交可恢复原有行为。",
+  "handoff": "真实模型效果需通过后续原生试次核验。"
+}

@@ -1,0 +1,70 @@
+{
+  "id": "native-bench-loopback",
+  "request": "修复 macOS 原生 AIDE Terminal-Bench 无法连接本机桥接，保持隔离和审批限制",
+  "baseline": "e5985f903c3897230af7db9e972a8d0f2629ea5a",
+  "initial_status": "",
+  "acceptance": [
+    "macOS 服务显式启用后接受规范的本机回环桥接地址",
+    "默认容器地址及逐会话授权保持可用，拒绝其他地址",
+    "Harbor 适配器可选择本机地址，相关测试和构建通过"
+  ],
+  "scope": [
+    "Terminal-Bench 桥接地址校验、Harbor 适配器、回归测试和使用说明"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生 macOS 服务无法通过容器专用主机名连接宿主机代理。",
+      "evidence": [
+        "Issue #1208"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅在 macOS 显式启用时允许规范 IPv4 回环地址，保留原有会话授权和禁止重定向策略。",
+      "evidence": [
+        "internal/server/terminal_bench_bridge.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加服务端开关和适配器地址选择，默认容器连接方式不变。",
+      "evidence": [
+        "scripts/benchmarks/harbor/aide_terminal_bench.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "macOS Go 定向测试、内部包构建、server vet、Harbor 离线单测和文档检查通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run ^TestBench(BridgeURLHosts|BridgeLoopbackRequiresDarwinOptIn|LocalOnly)$",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "python scripts/benchmarks/harbor/test_bridge.py -v，容器夹具未运行",
+        "python scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充原生 macOS 服务和适配器的启用方式。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查工作区变更与差异格式，仅包含桥接实现、测试和说明。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次交付通过 PR 和日常 CI 合并，不执行产品全量发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并跟踪 CI 合并。",
+  "rollback": "通过回退本次 PR 恢复原地址限制。",
+  "handoff": "原生 Harbor 实测与 CI 状态在本地跟踪。"
+}

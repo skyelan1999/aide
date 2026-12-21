@@ -4,6 +4,9 @@ import (
 	"aide/internal/modelcaps"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -12,10 +15,10 @@ import (
 const providerStreamTimeout = 2 * time.Hour
 const providerStreamIdleTimeout = 3 * time.Minute
 
-// Bridge-backed max-reasoning requests may wait for the upstream's full
-// 15-minute request window before the first stream event arrives. Keep a small
-// margin so AIDE does not cancel a healthy long-running request first.
+// Max-reasoning bridges can take longer to produce their first data event.
+// The optional local override remains bounded by the overall provider timeout.
 const providerMaxReasoningStreamIdleTimeout = 16 * time.Minute
+const providerMaxReasoningIdleSecondsEnv = "AIDE_MAX_REASONING_STREAM_IDLE_SECONDS"
 const maxChatDeltaBytes = 8 << 20
 
 var errProviderStreamByteLimit = errors.New("provider stream byte limit exceeded")
@@ -23,11 +26,25 @@ var errProviderStreamByteLimit = errors.New("provider stream byte limit exceeded
 func providerStreamIdleTimeoutFor(cfg Settings) time.Duration {
 	switch strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort)) {
 	case "max", "xhigh":
+		if seconds, err := strconv.Atoi(strings.TrimSpace(os.Getenv(providerMaxReasoningIdleSecondsEnv))); err == nil &&
+			seconds >= 60 && seconds <= int(providerStreamTimeout/time.Second) {
+			return time.Duration(seconds) * time.Second
+		}
 		return providerMaxReasoningStreamIdleTimeout
 	default:
 		return providerStreamIdleTimeout
 	}
 }
+
+// A watchdog expiry is a retryable timeout even though its request was
+// canceled internally. It remains distinct from cancellation by the caller.
+type providerStreamIdleError struct{ duration time.Duration }
+
+func (e providerStreamIdleError) Error() string {
+	return fmt.Sprintf("模型流式响应连续 %s 没有数据，已停止等待；可重试当前任务", e.duration)
+}
+func (providerStreamIdleError) Timeout() bool   { return true }
+func (providerStreamIdleError) Temporary() bool { return true }
 
 // Per-token SSE envelopes can occupy much more space than their decoded delta.
 func chatStreamWireLimit(maxTokens int) int {

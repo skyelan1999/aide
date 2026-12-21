@@ -32,6 +32,10 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 	if pluginID == "computer-control" {
 		return nil, errors.New("电脑控制已迁移为 Aide 内置能力")
 	}
+	// A missing argument map represents an empty JSON object for zero-argument tools.
+	if args == nil {
+		args = map[string]any{}
+	}
 	a.mu.Lock()
 	inputErr := a.pluginInputErrorLocked(pluginID, toolName, args)
 	a.mu.Unlock()

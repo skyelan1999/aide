@@ -1,0 +1,70 @@
+{
+  "id": "1221",
+  "request": "Check tool failure claims containing arguments and multiline results",
+  "baseline": "308ba52c1b0a06d04a0ef92e3f9d9705a2140e19",
+  "initial_status": "Linked worktree on current main; original checkout changes preserved.",
+  "acceptance": [
+    "识别带字面参数和下一行错误的未调用工具声明。",
+    "引用、条件、成功结果和已有调用保持原行为。",
+    "重复无证据声明时保留现有停止上限。"
+  ],
+  "scope": [
+    "工具声明匹配、回归测试及架构说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现带参数和换行错误的声明未触发核验。",
+      "evidence": [
+        "Issue #1221"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "限制调用参数长度并只检查紧邻冒号后的短范围文本。",
+      "evidence": [
+        "保留引用和条件排除。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "扩展声明匹配，增加下一行错误识别。",
+      "evidence": [
+        "internal/server/tool_notice.go",
+        "internal/server/tool_notice_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归先失败后通过，server vet 与内部构建通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run \"^(TestUnobservedBenchToolFailure|TestToolLoopRepairsUnobservedBenchToolFailure|TestToolLoopRepairsUnobservedBenchToolFailureAfterRecordedCalls)$\" -count=1",
+        "go vet -mod=vendor ./internal/server",
+        "go build -mod=vendor ./internal/..."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录工具声明核验范围。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查格式与差异。",
+      "evidence": [
+        "gofmt",
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和日常 CI 合并。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 可恢复原声明匹配。",
+  "handoff": "合并并通过 CI 后，以最新 main 的原生 AIDE 继续验证。"
+}

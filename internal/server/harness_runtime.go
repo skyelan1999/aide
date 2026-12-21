@@ -285,7 +285,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 			intent.WorkingDirectory = "Harbor task container default working directory"
 			intent.TargetScopeWarning = "Review the full command and its arguments. Its target is confined to the current Harbor task container."
 		}
-		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "command": command, "approvalTier": tier.String(), "approvalTierReason": tierReason, "executionIntent": intent}
+		question := map[string]any{"question": "即将执行可能修改文件、改变外部状态或访问网络的命令。请检查完整命令后决定是否继续：\n\n" + command, "type": "confirm", "approvalKind": "shell", "tool": "run_shell", "command": command, "approvalTier": tier.String(), "approvalTierReason": tierReason, "executionIntent": intent}
 		if purpose := approvalPurposeFromContext(ctx); purpose != nil {
 			question["approvalPurpose"] = purpose
 		}

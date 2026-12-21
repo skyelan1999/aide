@@ -1,0 +1,71 @@
+{
+  "id": "1217",
+  "request": "Correct read-only Debian package ownership query failure diagnostics",
+  "baseline": "57c7f1c59a126a819dd30d8f595cc2950146ae2b",
+  "initial_status": "Linked worktree rebased onto current main 57c7f1c5. Original checkout changes preserved.",
+  "acceptance": [
+    "只读 dpkg-query 无匹配时报告数据库查无记录。",
+    "权限错误与命令缺失保留对应诊断。",
+    "保留实际安装失败的现有处理。"
+  ],
+  "scope": [
+    "Shell 失败诊断、回归测试和架构说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现只读包归属查询被误报为安装权限失败。",
+      "evidence": [
+        "Issue #1217"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "根据 dpkg-query 的实际输出区分无匹配、权限错误与命令缺失。",
+      "evidence": [
+        "保持现有安装命令诊断。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加查询无匹配诊断，排除查询的安装失败误判。",
+      "evidence": [
+        "internal/server/workflow.go",
+        "internal/server/shell_failure_diagnostics_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归先失败后通过，内部包构建、server vet 和文档检查通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run ^Test(ShellFailure|AnalyzeShellFailureDwgHint) -count=1",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "python3 scripts/check_docs.py",
+        "基于最新 main 重新运行定向回归。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明只读包查询失败反馈。",
+      "evidence": [
+        "docs/architecture.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已执行 gofmt。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和日常 CI 合并，不执行全量发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、合并并跟踪 CI。",
+  "rollback": "回退本次 PR 可恢复原诊断行为。",
+  "handoff": "合并并通过 CI 后，以最新 main 的原生 AIDE 继续验证。"
+}

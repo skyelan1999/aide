@@ -34,6 +34,14 @@ const maxBenchInspectableFile = 256 << 20
 const terminalBenchSuppressedReadPrefix = "Harbor 文件重复读取已抑制：该精确路径和范围已有成功回执，本次无需重复读取（"
 const terminalBenchSuppressedReadSeparator = "）。rangeSHA256 仅摘要当前片段，"
 
+// A suppressed read reuses an existing receipt and performs no new read.
+// Keep it distinct from failures so the dispatcher can report a no-op.
+type terminalBenchReadSuppressedError struct {
+	guidance string
+}
+
+func (e *terminalBenchReadSuppressedError) Error() string { return e.guidance }
+
 func benchPath(name string) (string, error) {
 	if !strings.HasPrefix(name, "/") {
 		name = "/app/" + name
@@ -348,6 +356,52 @@ func terminalBenchNextRepeatedByteRange(use ToolUse, p string, requested map[str
 	return map[string]any{"byteOffset": next, "byteLimit": limit}, meta["snapshotID"], true
 }
 
+// A completed automatic continuation may have hidden the originally requested
+// chunk behind later chunks. Permit one fresh delivery of that original range
+// for the same verified file version, then retain the normal repeat guard.
+func terminalBenchReplayCompletedRange(task *Task, verified ToolUse, p string, requested map[string]any) (string, bool) {
+	if task == nil || verified.Tool != "read_file" {
+		return "", false
+	}
+	meta := terminalBenchRangeMetadata(verified.Result, p)
+	if meta["range"] != "bytes" || meta["continued"] != "true" || meta["more"] != "false" || !validOutputLimitHash(meta["snapshotID"]) {
+		return "", false
+	}
+	if _, err := terminalBenchServedReadRanges(verified.Result, p, requested); err != nil {
+		return "", false
+	}
+	next, nextErr := strconv.ParseInt(meta["nextByteOffset"], 10, 64)
+	size, sizeErr := strconv.ParseInt(meta["size"], 10, 64)
+	if nextErr != nil || sizeErr != nil || next != size {
+		return "", false
+	}
+	wanted := terminalBenchReadSignature(p, requested)
+	initialReads := 0
+	for _, use := range task.ToolUses {
+		if use.Tool != "read_file" {
+			continue
+		}
+		var args map[string]any
+		if json.Unmarshal([]byte(use.Args), &args) != nil {
+			continue
+		}
+		name, _ := args["path"].(string)
+		path, err := benchPath(name)
+		if err != nil || path != p {
+			continue
+		}
+		ranges, err := terminalBenchReadRanges("read_file", args)
+		if err != nil || terminalBenchReadSignature(path, ranges) != wanted {
+			continue
+		}
+		prior := terminalBenchRangeMetadata(use.Result, p)
+		if prior["range"] == "bytes" && prior["snapshotID"] == meta["snapshotID"] && prior["continued"] == "" && prior["more"] == "true" {
+			initialReads++
+		}
+	}
+	return meta["snapshotID"], initialReads == 1
+}
+
 func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]any, verify func(ToolUse) bool) string {
 	if task == nil || !task.TerminalBenchBridgeRequired {
 		return ""
@@ -454,7 +508,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		}
 	}
 	var continuedFrom, continuedAt int64
-	var continuationSnapshot string
+	var continuationSnapshot, replaySnapshot string
 	if op == "read_file" {
 		a.mu.Lock()
 		// Bridge verification takes the application lock, so scan a copy.
@@ -471,11 +525,16 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		if duplicateGuidance != "" {
 			next, snapshot, ok := terminalBenchNextRepeatedByteRange(verified, p, ranges)
 			if !ok {
-				return "", errors.New(duplicateGuidance)
+				var replay bool
+				replaySnapshot, replay = terminalBenchReplayCompletedRange(history, verified, p, ranges)
+				if !replay {
+					return "", &terminalBenchReadSuppressedError{guidance: duplicateGuidance}
+				}
+			} else {
+				continuedFrom, _ = benchInteger(ranges["byteOffset"])
+				continuedAt, _ = benchInteger(next["byteOffset"])
+				ranges, continuationSnapshot = next, snapshot
 			}
-			continuedFrom, _ = benchInteger(ranges["byteOffset"])
-			continuedAt, _ = benchInteger(next["byteOffset"])
-			ranges, continuationSnapshot = next, snapshot
 		}
 	}
 	content, ok := args["content"].(string)
@@ -493,7 +552,11 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if err != nil {
 		return "", err
 	}
-	if continuationSnapshot != "" && approvalFingerprint(before.Version) != continuationSnapshot {
+	expectedSnapshot := continuationSnapshot
+	if replaySnapshot != "" {
+		expectedSnapshot = replaySnapshot
+	}
+	if expectedSnapshot != "" && approvalFingerprint(before.Version) != expectedSnapshot {
 		return "", errors.New("文件在分段读取期间发生变化；请从 byteOffset=0 重新读取")
 	}
 	a.mu.Lock()
@@ -697,6 +760,16 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 		return "", err
 	}
 	metadata["path"], metadata["sourceSHA256"], metadata["sourceBytes"] = p, s.Hash, len(s.Image)
+	if sink.textOnly {
+		grid, err := imageTextGrid(encoded, metadata)
+		if err != nil {
+			return "", err
+		}
+		sink.mu.Lock()
+		sink.benchPixelGrids = append(sink.benchPixelGrids, grid)
+		sink.mu.Unlock()
+		metadata["textEvidence"] = "An approximate pixel grid is provided to the text-only model."
+	}
 	text, err := json.Marshal(metadata)
 	return string(text), err
 }

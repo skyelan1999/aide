@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -183,6 +184,57 @@ func TestCompleteStreamStopsAfterIdleTimeout(t *testing.T) {
 	case <-closed:
 	case <-time.After(time.Second):
 		t.Fatal("provider request was not cancelled after idle timeout")
+	}
+}
+
+func TestCompleteStreamStopsWhileWaitingForHeaders(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		t.Run(map[bool]string{false: "initial", true: "compatibility retry"}[retry], func(t *testing.T) {
+			closed := make(chan struct{})
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				count := requests.Add(1)
+				if retry && count == 1 {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, `{"error":"unsupported stream options"}`)
+					return
+				}
+				<-r.Context().Done()
+				close(closed)
+			}))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_, _, _, _, err := completeStreamWithIdleTimeout(ctx, Settings{BaseURL: srv.URL, Model: "test-model"}, []Message{{Role: "user", Content: "hi"}}, ProfileParams{}, nil, nil, nil, nil, 80*time.Millisecond)
+			if err == nil || !strings.Contains(err.Error(), "没有数据") {
+				t.Fatalf("expected idle timeout while awaiting headers, got %v", err)
+			}
+			select {
+			case <-closed:
+			case <-time.After(time.Second):
+				t.Fatal("header wait was not cancelled")
+			}
+		})
+	}
+}
+
+func TestCompleteStreamHeadersRefreshIdleTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Each wait is shorter than the idle limit, but their sum exceeds it.
+		time.Sleep(200 * time.Millisecond)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		time.Sleep(200 * time.Millisecond)
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ready\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	text, _, _, _, err := completeStreamWithIdleTimeout(ctx, Settings{BaseURL: srv.URL, Model: "test-model"}, []Message{{Role: "user", Content: "hi"}}, ProfileParams{}, nil, nil, nil, nil, 350*time.Millisecond)
+	if err != nil || text != "ready" {
+		t.Fatalf("expected stream after refreshed idle timer, text=%q err=%v", text, err)
 	}
 }
 

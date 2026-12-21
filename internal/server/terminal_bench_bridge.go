@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -66,8 +67,19 @@ func (a *App) terminalBenchBridgeForTask(task *Task) (terminalBenchBridge, bool)
 }
 
 func validTerminalBenchBridgeURL(raw string) bool {
+	allowLocalhost := runtime.GOOS == "darwin" && os.Getenv("AIDE_TERMINAL_BENCH_LOCALHOST") == "1"
+	return validTerminalBenchBridgeURLForHost(raw, allowLocalhost)
+}
+
+// The host-only broker can also be reached directly by an explicitly opted-in
+// native macOS server. Keep the address canonical and disallow redirects.
+func validTerminalBenchBridgeURLForHost(raw string, allowLocalhost bool) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "http" || u.Hostname() != "host.docker.internal" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/execute" {
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/execute" {
+		return false
+	}
+	host := u.Hostname()
+	if host != "host.docker.internal" && !(allowLocalhost && host == "127.0.0.1") {
 		return false
 	}
 	port := u.Port()
@@ -75,7 +87,7 @@ func validTerminalBenchBridgeURL(raw string) bool {
 		return false
 	}
 	p, err := strconv.Atoi(port)
-	return err == nil && p >= 1024 && p <= 65535 && raw == "http://host.docker.internal:"+strconv.Itoa(p)+"/execute"
+	return err == nil && p >= 1024 && p <= 65535 && raw == "http://"+host+":"+strconv.Itoa(p)+"/execute"
 }
 
 func (a *App) putTerminalBenchBridge(w http.ResponseWriter, r *http.Request) {

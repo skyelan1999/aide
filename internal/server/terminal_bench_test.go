@@ -57,6 +57,7 @@ func TestBenchTrialTools(t *testing.T) {
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
 					Op, SessionID, RunID, Path, Command, Content, Version string
+					Paths                                                 []string
 					TimeoutSec, Protocol                                  int
 					Offset, Limit, ByteOffset, ByteLimit                  *int64
 				}
@@ -67,6 +68,13 @@ func TestBenchTrialTools(t *testing.T) {
 				}
 				if req.Op == "executable_metadata" {
 					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
+					return
+				}
+				if req.Op == "path_metadata" {
+					if scenario != "timeout" || len(req.Paths) != 1 || req.Paths[0] != "/app/proof" {
+						t.Errorf("unexpected metadata request: %v", req.Paths)
+					}
+					jsonOut(w, 200, map[string]any{"Paths": []any{map[string]any{"Path": "/app/proof", "Type": "missing"}}})
 					return
 				}
 				if req.Op == "shell" {
@@ -826,7 +834,7 @@ func TestBenchAutoReviewContextMatchesInlineWriteFlow(t *testing.T) {
 		t.Fatal("missing Terminal-Bench model context")
 	}
 	prompt := preview.Messages[0].Content
-	for _, want := range []string{"覆盖通用 write_file 提案说明", "独立审核就是本次写入审批", "不需要第二次人工审批", "禁止用 shell 重定向", "输出目录以原题为准", "脚本或源码前，应先用 read_file 完整读取确切入口正文", "再完成所需路径、类型、链接状态和依赖元数据检查", "Python -c 等动态检查", "即使成功且实际只读，也会使此前源码快照失效", "预编译程序", "不重复读取或用 shell/cat 输出二进制", "只读工具检查有限元数据", "原题明确要求对该指定二进制进行黑盒行为测试", "逐条提交命令供独立审核", "有界只读片段补齐全文", "补读拒绝理由中点名的文件或代码段", "网络或服务 API 命令还须在本次请求前用 read_file 提供 API 清单和最小输入映射", "若拒绝理由指出端点、方法或 ID 映射缺证", "约 12 KiB 内", "设置 timeoutSec", "本地 Harbor 执行服务返回 HTTP 5xx", "同一桥做一次短小"} {
+	for _, want := range []string{"交付前逐条核对原题明确列出的验收条件", "独立于生成逻辑的检查", "覆盖边界、单位和约束", "单独编写的校验器若复用生成逻辑或近似，也不构成独立验证", "从原题规范重新推导关键边界，使用不同方法复核实际产物", "无法核验的条件须如实说明", "覆盖通用 write_file 提案说明", "独立审核就是本次写入审批", "不需要第二次人工审批", "禁止用 shell 重定向", "输出目录以原题为准", "脚本或源码前，应先用 read_file 完整读取确切入口正文", "再完成所需路径、类型、链接状态和依赖元数据检查", "Python -c 等动态检查", "即使成功且实际只读，也会使此前源码快照失效", "预编译程序", "不重复读取或用 shell/cat 输出二进制", "只读工具检查有限元数据", "原题明确要求对该指定二进制进行黑盒行为测试", "逐条提交命令供独立审核", "有界只读片段补齐全文", "补读拒绝理由中点名的文件或代码段", "网络或服务 API 命令还须在本次请求前用 read_file 提供 API 清单和最小输入映射", "若拒绝理由指出端点、方法或 ID 映射缺证", "约 12 KiB 内", "设置 timeoutSec", "本地 Harbor 执行服务返回 HTTP 5xx", "同一桥做一次短小"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("Terminal-Bench prompt missing %q", want)
 		}
@@ -1159,7 +1167,7 @@ func TestTerminalBenchSuccessfulShellRepeatsAfterProgress(t *testing.T) {
 		return scoped.observe(call, result, ok, global.observe(call, result))
 	}
 	for i := 0; i < 40; i++ {
-		for j := 0; j < terminalBenchShellRepeatWindow; j++ {
+		for j := 0; j < terminalBenchToolRepeatWindow; j++ {
 			observe(progress, fmt.Sprintf("Harbor file verified %d-%d", i, j), true)
 		}
 		if got := observe(command, "exit code: 0\n/app", true); got != 1 {
@@ -1195,5 +1203,47 @@ func TestTerminalBenchSuccessfulShellRepeatWindow(t *testing.T) {
 	}
 	if got := observe(first, "exit code: 0\n/other"); got != 1 {
 		t.Fatalf("changed shell result counted %d, want 1", got)
+	}
+}
+
+func TestTerminalBenchSuppressedReadRepeatWindow(t *testing.T) {
+	read := readCall("read_file", `{"path":"/app/input.txt"}`)
+	progress := readCall("run_shell", `{"command":"check"}`)
+	result := terminalBenchSuppressedReadPrefix + "Harbor file /app/input.txt more=false" + terminalBenchSuppressedReadSeparator + "reuse"
+	newObserver := func() func(ToolCall, string, bool) int {
+		global := toolRepeatCounts{bySignature: make(map[string]int)}
+		var scoped terminalBenchToolRepeats
+		return func(call ToolCall, result string, ok bool) int {
+			return scoped.observe(call, result, ok, global.observe(call, result))
+		}
+	}
+	observe := newObserver()
+	for i := 1; i < 24; i++ {
+		for j := 0; j < terminalBenchToolRepeatWindow; j++ {
+			observe(progress, fmt.Sprintf("exit code: 0\nprogress %d-%d", i, j), true)
+		}
+		if got := observe(read, result, false); got != 1 {
+			t.Fatalf("spaced suppressed read %d counted %d, want 1", i, got)
+		}
+	}
+	if got := observe(read, result, false); got != 24 {
+		t.Fatalf("persistent reads must retain the lifetime limit, got %d", got)
+	}
+	observe = newObserver()
+	for i := 1; i <= 8; i++ {
+		if got := observe(read, result, false); got != i {
+			t.Fatalf("recent suppressed read %d counted %d", i, got)
+		}
+		observe(progress, fmt.Sprintf("exit code: 0\nprogress %d", i), true)
+	}
+	if got := observe(read, result+" changed", true); got != 1 {
+		t.Fatalf("changed receipt counted %d, want 1", got)
+	}
+	observe = newObserver()
+	for i := 1; i <= 8; i++ {
+		observe(progress, fmt.Sprintf("exit code: 0\nprogress %d", i), true)
+		if got := observe(read, "Harbor file read failed", false); got != i {
+			t.Fatalf("ordinary failed read counted %d, want %d", got, i)
+		}
 	}
 }

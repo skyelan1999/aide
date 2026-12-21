@@ -29,6 +29,8 @@ scripts/fixtures/cad/fidelity.step whitespace=-blank-at-eol
 *.sh text eol=lf
 *.command text eol=lf
 docker/cad/requirements.txt text eol=lf
+scripts/tts-setup text eol=lf
+scripts/git-hooks/prepare-commit-msg text eol=lf
 
 # The prebuilt runtime index is shared by POSIX and Windows launchers.
 docker/prebuilt-images.tsv text eol=lf
@@ -50,9 +52,15 @@ native/windows-launcher/third_party/miniz/LICENSE -text whitespace=cr-at-eol
 *.cjs text eol=lf
 Dockerfile* text eol=lf
 
+# First-party web sources use LF for generated-source and literal-text checks.
+internal/server/web/*.ts text eol=lf
+internal/server/web/**/*.ts text eol=lf
+internal/server/web/*.js text eol=lf
+internal/server/web/**/*.js text eol=lf
+
 # Hash-pinned third-party sources must retain their original bytes (#811, #837).
 legal/third_party/** -text
-internal/server/web/vendor/** -text
+internal/server/web/vendor/** -text !eol
 # Generated PlantUML prefix includes this first-party source verbatim.
 internal/server/web/plantuml-resource-helpers.js text eol=lf
 

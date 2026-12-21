@@ -71,13 +71,76 @@ static bool installedChineseEngineCheck() {
     return ok;
 }
 
-int wmain() {
+// Exercise the production shutdown path with a silent WAV, without opening a microphone.
+static bool speechShutdownCheck(const wchar_t* wave) {
+    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(init)) return false;
+    CLSID clsid{};
+    ISpObjectTokenCategory* category = nullptr;
+    IEnumSpObjectTokens* tokens = nullptr;
+    ISpObjectToken* token = nullptr;
+    ISpRecognizer* recognizer = nullptr;
+    ISpRecoContext* context = nullptr;
+    ISpRecoGrammar* grammar = nullptr;
+    ISpStream* stream = nullptr;
+    HRESULT hr = CLSIDFromProgID(L"SAPI.SpObjectTokenCategory", &clsid);
+    if (SUCCEEDED(hr)) hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER,
+        __uuidof(ISpObjectTokenCategory), reinterpret_cast<void**>(&category));
+    if (SUCCEEDED(hr)) hr = category->SetId(SPCAT_RECOGNIZERS, FALSE);
+    if (SUCCEEDED(hr)) hr = category->EnumTokens(L"Vendor=Microsoft", nullptr, &tokens);
+    ULONG count = 0;
+    if (SUCCEEDED(hr)) {
+        hr = tokens->Next(1, &token, &count);
+        if (hr == S_FALSE || !count) {
+            if (token) token->Release();
+            tokens->Release();
+            category->Release();
+            CoUninitialize();
+            std::cout << "NOT_RUN: Microsoft desktop recognizer not installed" << std::endl;
+            return true;
+        }
+    }
+    if (SUCCEEDED(hr)) hr = CLSIDFromProgID(L"SAPI.SpInprocRecognizer", &clsid);
+    if (SUCCEEDED(hr)) hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER,
+        __uuidof(ISpRecognizer), reinterpret_cast<void**>(&recognizer));
+    if (SUCCEEDED(hr)) hr = recognizer->SetRecognizer(token);
+    if (SUCCEEDED(hr)) hr = recognizer->CreateRecoContext(&context);
+    if (SUCCEEDED(hr)) hr = context->CreateGrammar(1, &grammar);
+    if (SUCCEEDED(hr)) hr = grammar->LoadDictation(nullptr, SPLO_STATIC);
+    if (SUCCEEDED(hr)) hr = CLSIDFromProgID(L"SAPI.SpStream", &clsid);
+    if (SUCCEEDED(hr)) hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER,
+        __uuidof(ISpStream), reinterpret_cast<void**>(&stream));
+    if (SUCCEEDED(hr)) hr = stream->BindToFile(wave, SPFM_OPEN_READONLY, nullptr, nullptr, 0);
+    if (SUCCEEDED(hr)) hr = recognizer->SetInput(stream, TRUE);
+    if (SUCCEEDED(hr)) hr = grammar->SetDictationState(SPRS_ACTIVE);
+    const bool active = SUCCEEDED(hr);
+    aide_desktop::stopLocalSpeechRecognition(recognizer, grammar, active);
+    SPRECOSTATE state = SPRST_NUM_STATES;
+    if (SUCCEEDED(hr)) hr = recognizer->GetRecoState(&state);
+    const bool ok = SUCCEEDED(hr) && (state == SPRST_INACTIVE || state == SPRST_INACTIVE_WITH_PURGE);
+    if (grammar) grammar->Release();
+    if (context) context->Release();
+    if (recognizer) recognizer->Release();
+    if (stream) stream->Release();
+    if (token) token->Release();
+    if (tokens) tokens->Release();
+    if (category) category->Release();
+    CoUninitialize();
+    if (ok) std::cout << "PASS in-process SAPI shutdown with synthetic WAV" << std::endl;
+    return ok;
+}
+
+int wmain(int argc, wchar_t** argv) {
     if (!tokenLanguageCheck()) {
         std::cerr << "SAPI Language lookup did not read Attributes or clean up its owned test token" << std::endl;
         return 1;
     }
     if (!installedChineseEngineCheck()) {
         std::cerr << "SAPI Chinese desktop engine selection failed" << std::endl;
+        return 1;
+    }
+    if (argc != 2 || !speechShutdownCheck(argv[1])) {
+        std::cerr << "SAPI synthetic shutdown check failed" << std::endl;
         return 1;
     }
     aide_desktop::LocalSpeech speech;

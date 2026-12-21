@@ -3764,7 +3764,13 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 		causeTitle = "Harbor 本地桥接失效，当前命令结果未确认"
 		causeFix = "立即停止本轮并报告桥接失效；不要重试原命令、调用其他环境或切换到 AIDE 工作区。"
 		retryAdvice = "不得重试或旁路；按本轮约束停止并报告桥接失效。"
-	case strings.Contains(lowCmd, "apt-get") || strings.Contains(lowCmd, "apt ") || strings.Contains(lowCmd, "dpkg") || strings.Contains(lowCmd, "sudo"):
+	case strings.Contains(lowCmd, "dpkg-query") && strings.Contains(hay, "no path found matching pattern"):
+		causeTitle = "dpkg 数据库未找到匹配的文件归属"
+		causeFix = "此查询只检查 Debian 软件包记录。核对原始路径和实际可执行文件位置，工具也可能来自源码或其他安装方式。检查现有工具和来源后继续"
+	case strings.Contains(lowCmd, "dpkg-query") && strings.Contains(hay, "no packages found matching"):
+		causeTitle = "dpkg 数据库未找到匹配的软件包"
+		causeFix = "核对软件包名称和当前环境的包记录。查询结果不能证明工具未安装，先检查实际可执行文件位置和安装来源"
+	case !strings.Contains(lowCmd, "dpkg-query") && (strings.Contains(lowCmd, "apt-get") || strings.Contains(lowCmd, "apt ") || strings.Contains(lowCmd, "dpkg") || strings.Contains(lowCmd, "sudo")):
 		causeTitle = "容器内无 root 权限，无法用 apt/sudo 安装系统包"
 		causeFix = "不要重复 apt-get install / sudo。需要系统库时告知用户在镜像里预装；Python 能力优先用容器已装的包（如 ezdxf），pip 全局安装通常也无写权限"
 	case strings.Contains(lowCmd, "pip install") && pythonDependencyNetworkFailure(hay):

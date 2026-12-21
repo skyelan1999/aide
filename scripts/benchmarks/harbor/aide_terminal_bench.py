@@ -21,6 +21,7 @@ from harbor.agents.base import BaseAgent
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext, ModelUsage
+from image_provenance import compare_image_tools
 
 _PASSWORD: str | None = None
 
@@ -105,6 +106,21 @@ FILE_HELPER_EXEC_SECONDS = 100
 TASK_TIMEOUT_SECONDS = 28_700
 TASK_TOKEN_BUDGET = 8_000_000
 TASK_MAX_TURNS = 240
+
+
+def _bench_bridge_host(value: str | None) -> str:
+    """Only the Docker host alias or an explicit native loopback is supported."""
+    host = "host.docker.internal" if value is None else value
+    if host not in ("host.docker.internal", "127.0.0.1"):
+        raise RuntimeError("Invalid AIDE Terminal-Bench bridge host")
+    return host
+
+
+def _bench_bridge_url(host: str, port: int) -> str:
+    host = _bench_bridge_host(host)
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise RuntimeError("Invalid AIDE Terminal-Bench bridge port")
+    return f"http://{host}:{port}/execute"
 
 
 def _bench_limit(value: str | None, default: int, minimum: int, maximum: int, name: str) -> int:
@@ -282,6 +298,7 @@ class HarborCommandBroker:
         self._closed = False
         self._clients: set[asyncio.Task] = set()
         self._helper: tuple[str, str] | None = None
+        self._image_digests: dict[tuple[str, str], str | None] = {}
         self.stats = {"commands": 0, "images": 0, "reads": 0, "writes_verified": 0, "output_reductions": 0,
                       "file_read_retries": 0}
 
@@ -429,6 +446,31 @@ class HarborCommandBroker:
                 self.stats["writes_verified"] += 1
         return snapshot
 
+    async def _add_image_provenance(self, result: dict) -> None:
+        """Enrich scoped metadata with evidence from the current Docker image."""
+        entries = result.get("Executables")
+        if not isinstance(entries, list) or not any(
+                isinstance(e, dict) and e.get("SHA256") and _toolchain_executable(e.get("Resolved", ""))
+                for e in entries if isinstance(e, dict) and isinstance(e.get("Resolved", ""), str)):
+            return
+        try:
+            # Other Harbor runtimes keep the ordinary independent review.
+            from harbor.environments.docker.docker import DockerEnvironment
+            if type(self.environment) is not DockerEnvironment:
+                return
+            listing = await self.environment._run_docker_compose_command(
+                ["ps", "-q", "main"], check=False, timeout_sec=8)
+            container = listing.stdout.strip()
+            if listing.return_code != 0:
+                return
+            engine = type(self.environment)._engine_cmd()
+            env = self.environment._compose_env_vars(include_os_env=True)
+            # Only a stopped, networkless copy of the immutable image is read.
+            # The worker never executes the image or grants command approval.
+            await asyncio.to_thread(compare_image_tools, engine, container, entries, env, self._image_digests, _toolchain_executable)
+        except (ImportError, AttributeError, OSError, RuntimeError, asyncio.TimeoutError):
+            return
+
     async def _dispatch(self, payload: dict) -> dict:
         if self._closed or not self.run_id or payload.get("runId") != self.run_id or payload.get("sessionId") != self.session_id:
             raise ValueError("inactive bridge")
@@ -450,8 +492,10 @@ class HarborCommandBroker:
                     raise ValueError("invalid executable name")
             blocked = self._blocked_mounts()
             try:
-                return await self._run_file_helper(
+                result = await self._run_file_helper(
                     {"Op": "executable_metadata", "Names": names, "BlockedRoots": blocked})
+                await self._add_image_provenance(result)
+                return result
             except (RuntimeError, OSError):
                 return {"Error": "executable metadata unavailable"}
         if payload.get("op") == "path_metadata":
@@ -750,6 +794,7 @@ class TerminalBenchAideAgent(BaseAgent):
         return await asyncio.to_thread(self._api_sync, method, path, payload)
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        bridge_host = _bench_bridge_host(self._get_env("AIDE_TERMINAL_BENCH_BRIDGE_HOST"))
         model_name = (self._get_env("AIDE_TERMINAL_BENCH_MODEL") or "gpt-6.1-terra").strip()
         reasoning_effort = (self._get_env("AIDE_TERMINAL_BENCH_REASONING_EFFORT") or "auto").strip()
         token_budget = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_TOKEN_BUDGET"), TASK_TOKEN_BUDGET, 0, 10_000_000, "AIDE_TERMINAL_BENCH_TOKEN_BUDGET")
@@ -830,7 +875,7 @@ class TerminalBenchAideAgent(BaseAgent):
             binding = await self._api(
                 "PUT",
                 f"/api/sessions/{session_id}/terminal-bench-bridge",
-                {"url": f"http://host.docker.internal:{port}/execute", "token": bridge_token,
+                {"url": _bench_bridge_url(bridge_host, port), "token": bridge_token,
                  "protocol": PROTOCOL, **({"skillsRoot": skills_root} if skills_root else {})},
             )
             bridge_bound = True
