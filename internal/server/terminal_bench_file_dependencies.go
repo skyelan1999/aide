@@ -13,6 +13,11 @@ import (
 var terminalBenchRelativeReference = regexp.MustCompile(`["'](\.{1,2}/[^"'\r\n]+)["']`)
 var terminalBenchPackageReference = regexp.MustCompile(`\b(from[ \t]*|import[ \t]*(\([ \t]*)?|require[ \t]*\([ \t]*)["'](#[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*)["']`)
 
+const (
+	terminalBenchRelatedMaxFiles = 12
+	terminalBenchRelatedMaxBytes = 32 << 10
+)
+
 type terminalBenchRelatedFile struct {
 	Path    string `json:"path"`
 	Hash    string `json:"sha256"`
@@ -136,9 +141,16 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 	seen := map[string]bool{file.Path: true}
 	var related []terminalBenchRelatedFile
 	size := 0
-	// Traverse only references in verified content, with a small bounded
-	// number of files and bytes. Missing or changed evidence is omitted.
-	for len(related) < 6 {
+	// Traverse verified references one level at a time so nested imports do
+	// not displace direct evidence. Missing or changed evidence is omitted.
+	for len(related) < terminalBenchRelatedMaxFiles {
+		eligible := make(map[string]bool, len(wanted)+len(manifests))
+		for p := range wanted {
+			eligible[p] = true
+		}
+		for p := range manifests {
+			eligible[p] = true
+		}
 		added := false
 		for i := len(task.ToolUses) - 1; i >= 0; i-- {
 			use := task.ToolUses[i]
@@ -150,7 +162,7 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 				continue
 			}
 			p, err := benchPath(args.Path)
-			if err != nil || (!wanted[p] && len(manifests[p]) == 0) || seen[p] {
+			if err != nil || !eligible[p] || seen[p] {
 				continue
 			}
 			var content string
@@ -167,7 +179,7 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 				}
 			}
 			seen[p] = true
-			if len(content) > 32<<10 || size+len(content) > 16<<10 || !verify(use) {
+			if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || !verify(use) {
 				continue
 			}
 			related = append(related, terminalBenchRelatedFile{p, approvalFingerprint(content), content})
@@ -181,7 +193,7 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 				terminalBenchAddPackageTargets(wanted, evidence.Path, evidence.Content, manifests[evidence.Path])
 			}
 			added = true
-			if len(related) == 6 {
+			if len(related) == terminalBenchRelatedMaxFiles {
 				break
 			}
 		}
