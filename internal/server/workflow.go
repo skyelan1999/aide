@@ -50,6 +50,7 @@ type Change struct {
 	BaseHash        string              `json:"baseHash"`
 	Before          string              `json:"before"`
 	Applied         bool                `json:"applied,omitempty"`
+	VerifiedHash    string              `json:"verifiedHash,omitempty"`
 
 	NoSymlinks bool `json:"noSymlinks,omitempty"` // captured host file-binding constraint
 }

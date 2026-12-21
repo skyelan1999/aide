@@ -1,0 +1,72 @@
+{
+  "id": "pp-delivery-stall-20261221",
+  "request": "修复项目文件更新与撰写过程中重复读取、交付校验和工具轮次超限处理。",
+  "baseline": "c2d7538a7b09623201b4d36123324b92e0e25ee8",
+  "initial_status": "独立工作树基于 origin/main，原工作区其他改动保持原状。",
+  "acceptance": [
+    "项目文件更新绑定已读取版本，审批时校验权限和版本。",
+    "重复读取时提示转入更新，持续停滞则保存检查点并暂停。",
+    "未形成有效文件提案时不标记交付完成。"
+  ],
+  "scope": [
+    "通用插件来源与受控写回",
+    "项目文件交付检查和工具循环"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确重复读取、审批写回和交付证据要求。",
+      "evidence": [
+        "用户反馈项目更新与撰写长时间未完成。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "宿主绑定读取版本，审批重新校验；工具循环记录项目进度。",
+      "evidence": [
+        "internal/server/plugin_stage_receipts.go",
+        "internal/server/workflow_project_progress.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现来源绑定、项目文件校验和停滞暂停。",
+      "evidence": [
+        "internal/server/document_proposals.go",
+        "internal/server/task_delivery_project.go",
+        "internal/server/workflow_tool_loop.go"
+      ]
+    },
+    "verification": {
+      "status": "blocked",
+      "summary": "构建、静态检查和新增定向测试通过。扩展测试的两项 macOS 路径失败在未改动主分支可复现。",
+      "evidence": [
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "新增项目交付、读取进度、来源及提案测试通过",
+        "TestSourceProposalIndependentSFTP 和 TestProjectCacheIsolation 在基线同样失败"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充受控来源写回的接口说明。",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树仅包含本次改动，保留原工作区内容。",
+      "evidence": [
+        "git diff --cached --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次为源码合并，未执行安装或正式发行。",
+      "evidence": []
+    }
+  },
+  "rollback": "可撤销本任务对应的合并提交。",
+  "handoff": "正式发布及日用安装需单独验证。"
+}

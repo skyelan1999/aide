@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -156,6 +157,56 @@ func TestPluginRoutingToolReductionAndDeny(t *testing.T) {
 	a.mu.Unlock()
 	if len(tools) != 0 {
 		t.Fatal("deny bypass", tools)
+	}
+}
+
+func TestPluginRoutingBudgetsOnlyAuthorizedTools(t *testing.T) {
+	a, _ := routingFixture(t)
+	a.pluginRegistry.Plugins = []PluginManifest{{ID: "large", Name: "Large", Enabled: true}}
+	definitions := []map[string]any{{"name": "scoped_read", "executable": true, "parameters": map[string]any{"type": "object"}}}
+	for i := 0; i < 60; i++ {
+		definitions = append(definitions, map[string]any{"name": fmt.Sprintf("other_%d", i), "executable": true, "description": strings.Repeat("x", 500)})
+	}
+	var err error
+	a.pluginSurface, err = json.Marshal(map[string]any{"plugins": []any{map[string]any{"id": "large", "tools": definitions}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := routingTask(a)
+	task.AgentToolsSet, task.AgentTools = true, []string{"route_plugins", "scoped_read"}
+	a.mu.Lock()
+	tools := a.routedPluginSchemasLocked(task, a.contextTools(), "large")
+	a.mu.Unlock()
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		seen[pluginSchemaName(tool)] = true
+	}
+	if !seen["scoped_read"] || seen["other_0"] {
+		t.Fatalf("scoped reader lost to unrelated schema budget: %v", seen)
+	}
+}
+
+func TestPluginRoutingCompactsDescriptionsWithoutDroppingConstraints(t *testing.T) {
+	params := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"description": map[string]any{"type": "string", "description": strings.Repeat("x", pluginSchemaContextBudget), "enum": []any{"a", "b"}},
+		},
+		"required": []any{"description"},
+	}
+	schema := map[string]any{"type": "function", "function": map[string]any{"name": "update", "description": "Keep tool guidance", "parameters": params}}
+	seen, used := map[string]bool{}, 0
+	out := appendPluginSchemaPack(nil, []any{schema}, seen, &used, nil)
+	if len(out) != 1 || !seen["update"] || used > pluginSchemaContextBudget {
+		t.Fatal("oversized pack did not compact", used)
+	}
+	fn := out[0].(map[string]any)["function"].(map[string]any)
+	field := fn["parameters"].(map[string]any)["properties"].(map[string]any)["description"].(map[string]any)
+	if fn["description"] != "Keep tool guidance" || field["type"] != "string" || len(field["enum"].([]any)) != 2 || field["description"] != nil {
+		t.Fatal("compaction changed schema constraints", fn)
+	}
+	if params["properties"].(map[string]any)["description"].(map[string]any)["description"] == nil {
+		t.Fatal("compaction mutated the published surface")
 	}
 }
 func TestPluginRoutingInstallRevocationAndScopes(t *testing.T) {

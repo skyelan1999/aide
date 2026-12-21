@@ -117,6 +117,25 @@ func pluginSourceID(ar knowledgeArea) string {
 	}
 	return ar.root
 }
+
+// The reference API also exposes pp365's unprefixed ID. Resolve it only to
+// an explicitly configured pp365 source, after checking canonical selectors.
+func pluginSourceArea(areas []knowledgeArea, selector string) (knowledgeArea, bool) {
+	if selector == "" {
+		selector = "workspace"
+	}
+	for _, ar := range areas {
+		if pluginSourceID(ar) == selector {
+			return ar, true
+		}
+	}
+	for _, ar := range areas {
+		if ar.kind == "pp365" && ar.source != "" && ar.source == selector {
+			return ar, true
+		}
+	}
+	return knowledgeArea{}, false
+}
 func pluginSourceLabel(ar knowledgeArea) map[string]any {
 	label := map[string]any{"id": pluginSourceID(ar), "name": ar.name, "type": ar.kind, "origin": ar.origin}
 	if ar.root == "workspace" && ar.source == "" {
@@ -229,18 +248,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 		}
 		return map[string]any{"sources": items}, nil
 	}
-	if in.Source == "" {
-		in.Source = "workspace"
-	}
-	var ar knowledgeArea
-	found := false
-	for _, candidate := range areas {
-		if pluginSourceID(candidate) == in.Source {
-			ar = candidate
-			found = true
-			break
-		}
-	}
+	ar, found := pluginSourceArea(areas, in.Source)
 	if !found || !current(ar) {
 		return nil, errors.New("来源不存在、不可供 AI 使用或配置已变化")
 	}
@@ -468,7 +476,13 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 			return e
 		}
 		// Stage times are fixed, so repeat comparisons have stable identities.
-		return os.Chtimes(filepath.Join(temp, dest), time.Unix(0, 0), time.Unix(0, 0))
+		if e = os.Chtimes(filepath.Join(temp, dest), time.Unix(0, 0), time.Unix(0, 0)); e != nil {
+			return e
+		}
+		if !in.Recursive && p == in.Path {
+			stagedPluginSource(ctx, ar, p, b)
+		}
+		return nil
 	}
 	var walk func(string, string, int) error
 	walk = func(p, dest string, depth int) error {

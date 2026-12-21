@@ -396,8 +396,10 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 		index int
 		raw   any
 		err   error
+		reads *pluginStageReceipts
 	}
 	results := make(chan response, len(nodes))
+	stagedReads := make([]*pluginStageReceipts, len(nodes))
 	active, terminal := 0, 0
 	var fatal error
 	set := func(i int, state, reason string) {
@@ -414,6 +416,7 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 	}
 	finish := func(r response) {
 		i := r.index
+		stagedReads[i] = r.reads
 		n := &plan.Nodes[i]
 		state, text := "succeeded", ""
 		var proposals []map[string]any
@@ -549,8 +552,10 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 					}
 					return a.recoveryOperationError(task, nodes[i].Tool, args, plan)
 				})
+				reads := &pluginStageReceipts{}
+				admitted = context.WithValue(admitted, pluginStageReceiptKey{}, reads)
 				raw, err := a.callPluginToolContext(admitted, owners[i], nodes[i].Tool, args)
-				results <- response{i, raw, err}
+				results <- response{i, raw, err, reads}
 			}(i, args)
 		}
 		if active > 0 {
@@ -587,7 +592,11 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 					}
 				}
 				if mergeErr == nil {
-					_, mergeErr = a.recordToolProposal(task, versions, proposal)
+					proposalVersions := versions
+					if stagedReads[i] != nil {
+						proposalVersions = stagedReads[i].withVersions(versions)
+					}
+					_, mergeErr = a.recordToolProposal(task, proposalVersions, proposal)
 				}
 				if mergeErr != nil {
 					rejected++

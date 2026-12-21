@@ -22,13 +22,13 @@ func (a *App) proposalSourceLocked(sourceID string) (Source, string, error) {
 	if !ok || !src.RW || !sourceAIVisible(src, a.wsID()) {
 		return Source{}, "", errors.New("引用来源对当前工作区不可见或不可写")
 	}
-	if src.Type != "local" && src.Type != "skill" && src.Type != "workspace-sftp" && src.Type != "sftp" && src.Type != "relay" {
+	if src.Type != "local" && src.Type != "skill" && src.Type != "workspace-sftp" && src.Type != "sftp" && src.Type != "relay" && src.Type != "pp365" {
 		return Source{}, "", errors.New("该类型引用不支持文件写入")
 	}
 	if sourceID == systemDocsSource {
 		src.Config.Path = a.wsConfig.Docs.Path
 	}
-	if strings.TrimSpace(src.Config.Path) == "" {
+	if src.Type != "pp365" && strings.TrimSpace(src.Config.Path) == "" {
 		return Source{}, "", errors.New("引用目录未配置，不能使用默认回退目录写入")
 	}
 	if src.Type == "workspace-sftp" {
@@ -47,6 +47,9 @@ func (a *App) proposalSourceLocked(sourceID string) (Source, string, error) {
 
 func sourceVersionKey(source, p string) string { return source + "\x00" + path.Clean(p) }
 func sourceProposalPath(src Source, p string) string {
+	if src.Type == "pp365" {
+		return "pp365:" + src.ID + "/" + p
+	}
 	target := path.Join(src.Config.Path, p)
 	if src.Type == "sftp" {
 		target = src.Config.Username + "@" + src.Config.Host + ":" + target
@@ -112,6 +115,12 @@ func (a *App) proposalTargetLocked(f Change) (proposalTarget, error) {
 	if binding != f.Binding || sourceProposalPath(src, f.Path) != f.TargetPath {
 		return proposalTarget{}, errors.New("自动系统文档绑定已变化，请重新生成提案")
 	}
+	if src.Type == "pp365" {
+		if f.Path != src.Config.PPFile {
+			return proposalTarget{}, errors.New("pp365 引用仅包含配置的项目文件")
+		}
+		return proposalTarget{source: src, identity: markdownSourceIdentity(src)}, nil
+	}
 	if src.Type == "relay" {
 		digest, err := a.relayCredentialDigestLocked(src.ID)
 		return proposalTarget{source: src, identity: markdownSourceIdentity(src), relayCredential: digest}, err
@@ -126,6 +135,10 @@ func (a *App) proposalTargetLocked(f Change) (proposalTarget, error) {
 	return proposalTarget{root: root, owned: true, identity: markdownSourceIdentity(src)}, err
 }
 func (a *App) readProposalTarget(t proposalTarget, p string) ([]byte, error) {
+	if t.source.Type == "pp365" {
+		b, _, err := a.readPP365(context.Background(), t.source, p, maxExternalTextFile)
+		return b, err
+	}
 	if t.source.Type == "relay" {
 		return a.relayReadSource(relayExpectedContext(context.Background(), t.relayCredential), t.source, p, 0)
 	}
@@ -173,6 +186,23 @@ func (a *App) readMarkdownProposalWindow(task *Task, source, p string, offset, l
 }
 
 func (a *App) writeProposalTarget(t proposalTarget, f Change) error {
+	if t.source.Type == "pp365" {
+		current, version, err := a.readPP365(context.Background(), t.source, f.Path, maxExternalTextFile)
+		if err != nil {
+			return err
+		}
+		if err = proposalVersion(current, nil, f); err != nil {
+			return err
+		}
+		if _, err = a.writePP365(context.Background(), t.source, f.Path, version, []byte(f.Content)); err != nil {
+			return err
+		}
+		actual, _, err := a.readPP365(context.Background(), t.source, f.Path, maxExternalTextFile)
+		if err != nil || hash(actual) != hash([]byte(f.Content)) {
+			return &documentReadbackError{errors.New("pp365 文件已写入，读回尚未确认，请重新打开核对")}
+		}
+		return nil
+	}
 	return a.withMarkdownHistory(t.identity, f.Path, []byte(f.Content), func(p string) ([]byte, error) { return a.readProposalTarget(t, p) }, func() error {
 		if t.root != nil {
 			if t.noSymlinks {
@@ -189,6 +219,9 @@ func (a *App) writeProposalTarget(t proposalTarget, f Change) error {
 		return a.sftpWriteAtGeneration(pathJoinRemote(t.remote, f.Path), []byte(f.Content), t.generation)
 	})
 }
+
+type documentReadbackError struct{ error }
+
 func proposalVersion(b []byte, err error, f Change) error {
 	if err == nil {
 		if hash(b) != f.BaseHash {
@@ -290,6 +323,11 @@ func (a *App) readAppliedProposalLocked(task *Task, f Change) ([]byte, error) {
 		return nil, err
 	}
 	defer t.close()
+	if t.source.Type == "pp365" && f.VerifiedHash != "" && f.VerifiedHash == hash([]byte(f.Content)) {
+		// The remote bytes were read back after the approved write. Do not do
+		// network I/O while the caller holds the application lock.
+		return []byte(f.Content), nil
+	}
 	if t.root == nil {
 		return nil, errors.New("远程文档未进行本地字节读回验证")
 	}
@@ -323,7 +361,7 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 			return errors.New("只读沙箱不能写入")
 		}
 		for i, t := range targets {
-			if !files[i].Applied && t.root == nil && t.identity != "" && a.sshSessionGeneration(t.socket) != t.generation {
+			if !files[i].Applied && t.root == nil && t.source.Type != "pp365" && t.identity != "" && a.sshSessionGeneration(t.socket) != t.generation {
 				return errors.New("远程连接已变化")
 			}
 		}
@@ -386,8 +424,9 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 			return
 		}
 		var afterWrite *markdownPostWriteError
+		var readback *documentReadbackError
 		if writeErr != nil {
-			if errors.As(writeErr, &afterWrite) {
+			if errors.As(writeErr, &afterWrite) || errors.As(writeErr, &readback) {
 				task.Files[i].Applied = true
 				files[i].Applied = true
 			}
@@ -397,6 +436,10 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 			return
 		}
 		task.Files[i].Applied = true
+		if targets[i].source.Type == "pp365" {
+			task.Files[i].VerifiedHash = hash([]byte(f.Content))
+			files[i].VerifiedHash = task.Files[i].VerifiedHash
+		}
 		files[i].Applied = true
 		validationErr := current()
 		saveErr := a.save(s)

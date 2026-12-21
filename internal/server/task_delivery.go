@@ -30,6 +30,32 @@ type TaskDelivery struct {
 var artifactLink = regexp.MustCompile(`!?\[[^\]\n]*\]\(<?([^\s<>\)]+)>?\)`)
 var artifactExtension = regexp.MustCompile(`(?i)\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip|mxl)\b`)
 var fileDeliveryAction = regexp.MustCompile(`(?i)(生成|制作|创建|导出|保存|输出|交付|generate|create|export|save|deliver).{0,60}\b(png|jpe?g|webp|mp4|mp3|wav|pdf|docx|xlsx|pptx|dxf|stl|step|stp|zip|mxl)\b`)
+var projectFileAction = regexp.MustCompile(`(?i)(梳理成|整理成|做成|写成|写到|填入|补充|生成|制作|创建|更新|修改|编写|撰写|写入|保存|导出|输出|交付|完善|写|create|update|edit|write|save|export|deliver)[^\n。！？]{0,60}?\bpp\b`)
+var projectFileBeforeAction = regexp.MustCompile(`(?i)\.pp\b[^\n。！？]{0,35}?(更新|修改|补充|完善|写入|保存|update|edit|write|save)`)
+var projectToolTarget = regexp.MustCompile(`(?i)^(插件|技能|工具|代码|接口|协议|plugin\b|tool\b|api\b)`)
+var projectIntentNegation = regexp.MustCompile(`(?i)(不要|不用|无需|别|停止|取消|do not\s*|don't\s*|stop\s*|cancel\s*)$`)
+var projectIntentQuestion = regexp.MustCompile(`(?i)(如何|怎么|怎样|是否|how to\s*)$`)
+
+// PP is a native project file. A mention of the plugin alone does not request
+// a file, so require an action that names the format as its output or target.
+func requestsProjectFile(prompt string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(prompt))
+	for _, prefix := range []string{"不要", "不用", "无需", "停止", "取消", "别", "do not", "don't", "stop", "cancel"} {
+		if strings.HasPrefix(trimmed, prefix) {
+			return false
+		}
+	}
+	for _, match := range projectFileAction.FindAllStringIndex(prompt, -1) {
+		prefix := strings.TrimSpace(prompt[:match[0]])
+		if projectIntentNegation.MatchString(prefix) || projectIntentQuestion.MatchString(prefix) {
+			continue
+		}
+		if !projectToolTarget.MatchString(strings.TrimSpace(prompt[match[1]:])) {
+			return true
+		}
+	}
+	return projectFileBeforeAction.MatchString(prompt) && !mediaCodeRequest.MatchString(prompt)
+}
 
 func proposalMatchesRequestedArtifact(prompt, filePath string) bool {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filePath)), ".")
@@ -64,6 +90,9 @@ func requiredDeliveryKind(prompt string) string {
 	}
 	if kind := generationIntent(prompt); kind != "" {
 		return kind
+	}
+	if requestsProjectFile(prompt) {
+		return "file"
 	}
 	if fileDeliveryAction.MatchString(prompt) && !mediaCodeRequest.MatchString(prompt) && artifactExtension.MatchString(prompt) {
 		return "file"
@@ -137,9 +166,13 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 		case "file":
 			ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
 			valid = false
-			for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
-				if requested == ext {
-					valid = true
+			if requestsProjectFile(prompt) {
+				valid = ext == "pp" && info.Size() <= maxProjectFileBytes && validProjectFileReader(f, info.Size())
+			} else {
+				for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
+					if requested == ext {
+						valid = true
+					}
 				}
 			}
 		case "speech":
@@ -171,6 +204,9 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 		// ordinary approval flow before checking for the final artifact. Its
 		// extension does not need to match the requested output format.
 		if !f.Applied {
+			if requestsProjectFile(prompt) && (!strings.EqualFold(filepath.Ext(f.Path), ".pp") || !validProjectFile([]byte(f.Content))) {
+				continue
+			}
 			d.State = "pending_approval"
 			d.Reason = "文件修改仍是待审批提案"
 			return d
@@ -179,7 +215,7 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 	// #969: preparation files need normal approval before they can produce a
 	// final-format artifact. This handoff is not proof of artifact delivery.
 	// Native media keeps its separate generation/provenance rules.
-	if kind == "file" {
+	if kind == "file" && !requestsProjectFile(prompt) {
 		for _, f := range task.Files {
 			if !f.Applied && !f.HistoryPending && strings.TrimSpace(f.Content) != "" {
 				d.State = "pending_approval"
@@ -198,6 +234,9 @@ func proposalMatchesDeliveryFormat(task *Task, kind, p string) bool {
 	prompt := task.Prompt
 	if task.MediaPrompt != "" {
 		prompt = task.MediaPrompt
+	}
+	if requestsProjectFile(prompt) {
+		return strings.EqualFold(filepath.Ext(p), ".pp")
 	}
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
 	for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
@@ -276,7 +315,7 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 	}
 	d := &TaskDelivery{State: "missing", Kind: task.Delivery.Kind, Reason: "提案已应用，尚未验证交付文件", CheckedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	remaining := int64(deliveryBaselineReadBytes)
-	invalidMXL := false
+	invalidMXL, invalidProject := false, false
 	for _, f := range task.Files {
 		if !proposalMatchesDeliveryFormat(task, d.Kind, f.Path) {
 			d.State = "pending_execution"
@@ -285,6 +324,10 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 		}
 		b, err := a.readAppliedProposalLocked(task, f)
 		if err != nil || len(b) == 0 || string(b) != f.Content {
+			continue
+		}
+		if strings.EqualFold(filepath.Ext(f.Path), ".pp") && !validProjectFile(b) {
+			invalidProject = true
 			continue
 		}
 		// An exact readback proves the write, not that a binary score is valid.
@@ -298,6 +341,9 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 	if len(d.Artifacts) > 0 {
 		d.State = "delivered"
 		d.Reason = ""
+	} else if invalidProject {
+		d.State = "pending_execution"
+		d.Reason = "文件已保存，但未通过 PP 格式和完整性检查"
 	} else if invalidMXL {
 		d.State = "pending_execution"
 		d.Reason = "文件已保存，但未通过压缩 MusicXML 格式验证，尚未交付有效乐谱"
