@@ -361,6 +361,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	a.mu.Unlock()
 	toolNoticeCorrected := false
 	unobservedToolCorrections := 0
+	optimizationCorrections := 0 // One evidence-focused retry for an explicitly unverified objective.
 	consecutiveUnobservedCorrections := 0
 	lastUnobservedCorrectionToolUses := -1
 	malformedToolCallCorrections := 0 // Never execute or repeatedly accept unnamed tool calls.
@@ -1079,6 +1080,18 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					continue
 				}
 				return webReadNotCompleted, input, nil
+			}
+			a.mu.Lock()
+			needsOptimizationReview := (stepName == "chat" || stepName == "agent") &&
+				optimizationCorrections == 0 && round+1 < maxRounds && optimizationObjectiveNeedsReview(task, out, tools)
+			a.mu.Unlock()
+			if needsOptimizationReview {
+				optimizationCorrections++
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning},
+					Message{Role: "user", Content: optimizationObjectiveCorrection})
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: "Checking the unverified optimization objective…", Round: round})
+				saveCheckpoint()
+				continue
 			}
 			a.mu.Lock()
 			needsReview := (stepName == "chat" || stepName == "agent") && agentReviewNeededForOutput(task, out) && round+1 < maxRounds

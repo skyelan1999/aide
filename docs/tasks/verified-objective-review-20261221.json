@@ -1,0 +1,73 @@
+{
+  "id": "verified-objective-review-20261221",
+  "request": "修复优化任务明确报告目标未验证后过早结束的问题，保留有界自检和安全审批",
+  "baseline": "81b1d7e3aa89eec0dc93b74fb21d30b7b9470e6c",
+  "initial_status": "独立工作树基于 origin/main 81b1d7e3。原工作区未提交文件保持原状。",
+  "acceptance": [
+    "明确报告优化目标未验证且可用执行工具时，启用自检的任务获得一次有界纠正。",
+    "保留工具审批、取消与工具轮次限制，重复声明不会无限循环。",
+    "普通任务、禁用自检和无执行工具的情况保持原行为。"
+  ],
+  "scope": [
+    "internal/server 优化目标证据检查和工具循环",
+    "CI 定向回归与执行说明"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认明确未验证的优化目标在一般自检耗尽后直接结束。",
+      "evidence": [
+        "#1251 合成回归复现"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在启用自检且有执行工具时提供一次目标证据纠正，保持审批和轮次边界。",
+      "evidence": [
+        "internal/server/optimization_review.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现目标识别、有界纠正和中英文回归。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/optimization_review_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "合成用例修复前失败、修复后通过。原生构建、静态检查、快速门禁与 Linux ARM64 定向测试通过。",
+      "evidence": [
+        "macOS ARM64 Go 定向测试 TestUnverifiedOptimization、TestOptimizationObjective、TestUnfinishedWritingPlan、TestDeliveryPromise 通过",
+        "go build ./internal/... 和 go vet ./internal/server 通过",
+        "python3 scripts/check_docs.py 通过",
+        "python3 scripts/agent-route.py verify quick 通过 365 项",
+        "Linux ARM64 容器内 TestUnverifiedOptimization 和 TestOptimizationObjective 通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新模型主导执行说明。",
+      "evidence": [
+        "docs/architecture/model-led-agent.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树，原工作区改动保留。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅合并源码，不启动正式发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权源码推送和 CI 合并。",
+  "rollback": "撤销本次源码合并提交可恢复原有收尾行为。",
+  "handoff": "本次变更仅合并源码。真实模型效果需通过独立测试核验。",
+  "issue": 1251
+}
