@@ -1,0 +1,83 @@
+{
+  "id": "1247",
+  "request": "Preserve bounded verified Harbor dependency evidence for review",
+  "baseline": "fe745702726c569c513021e2420f68f2710c88c7",
+  "initial_status": "",
+  "acceptance": [
+    "直接依赖优先，逐层保留已核验的关联文件",
+    "证据最多 12 个文件，正文总计不超过 32 KiB",
+    "未核验、越界或变更的文件不进入审核，独立审核仍默认拒绝不确定操作"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_file_dependencies.go",
+    "internal/server/terminal_bench_file_dependencies_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/1247.json",
+    "scripts/ci/basic_go.py"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "合成回归复现关联证据截断及直接依赖优先级问题",
+      "evidence": [
+        "修复前 3 项定向测试失败",
+        "https://github.com/skyelan1999/aide/issues/1247"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按引用深度逐层收集已核验文件并设置双重预算",
+      "evidence": [
+        "保留现有试次桥、路径和哈希核验"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "扩展有限证据预算并优先保留直接引用",
+      "evidence": [
+        "internal/server/terminal_bench_file_dependencies.go",
+        "internal/server/terminal_bench_file_dependencies_test.go",
+        "scripts/ci/basic_go.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、静态检查、文档检查及 365 项快速检查通过。Linux ARM64 定向回归经交叉编译后在隔离容器通过。macOS 全服务端测试出现 46 项失败并在 10 分钟超时。两项基线抽查同样失败，涉及平台沙箱及 Python 版本差异。其他失败未逐项排除。",
+      "evidence": [
+        "Go 定向回归修复前失败，修复后通过",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py",
+        "python3 scripts/agent-route.py verify quick，365 项通过",
+        "macOS go test ./internal/server -count=1，46 项失败且 10 分钟超时",
+        "未修改基线抽查 TestPreToolUseBlockReturnsTypedFailureToModel 和 TestKnowledgeCodeLexicalBindings 同样失败",
+        "scripts/ci/basic_go.py 纳入关联文件回归",
+        "Linux ARM64 隔离容器中运行 TestTerminalBenchRelated 及关联回归通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录关联证据预算、核验及权限边界",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审查变更并核对工作树",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "合并和 CI 由关联 PR 跟踪，未执行产品发布",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1247"
+      ]
+    }
+  },
+  "release_authorization": "用户授权修复、提交、推送、合并并跟踪 CI，未执行产品发布。",
+  "rollback": "回滚关联修复提交可恢复原有证据预算与遍历顺序。",
+  "handoff": "真实模型效果通过后续原生试次核验。"
+}
