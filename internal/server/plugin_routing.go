@@ -319,9 +319,78 @@ func starlinkDiscoveryIntent(query string) bool {
 
 const pluginSchemaContextBudget = 24 << 10
 
-// Plugin tools are disclosed as whole capability packs. Core tools and the
-// route_plugins discovery tool are never charged to this budget. A pack that
-// does not fit is omitted whole rather than leaving a misleading partial API.
+// Compact only schema annotations. Property names and validation constraints
+// are retained, including a property literally named "description".
+func compactPluginParameterSchema(schema map[string]any) map[string]any {
+	out := make(map[string]any, len(schema))
+	for key, value := range schema {
+		switch key {
+		case "description":
+			continue
+		case "properties", "$defs", "definitions", "patternProperties", "dependentSchemas":
+			if fields, ok := value.(map[string]any); ok {
+				copied := make(map[string]any, len(fields))
+				for name, field := range fields {
+					if child, ok := field.(map[string]any); ok {
+						copied[name] = compactPluginParameterSchema(child)
+					} else {
+						copied[name] = field
+					}
+				}
+				out[key] = copied
+				continue
+			}
+		case "items", "additionalProperties", "not", "if", "then", "else", "contains":
+			if child, ok := value.(map[string]any); ok {
+				out[key] = compactPluginParameterSchema(child)
+				continue
+			}
+		case "anyOf", "oneOf", "allOf", "prefixItems":
+			if children, ok := value.([]any); ok {
+				copied := make([]any, len(children))
+				for i, child := range children {
+					if object, ok := child.(map[string]any); ok {
+						copied[i] = compactPluginParameterSchema(object)
+					} else {
+						copied[i] = child
+					}
+				}
+				out[key] = copied
+				continue
+			}
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func compactPluginSchema(schema any) any {
+	wrapper, ok := schema.(map[string]any)
+	if !ok {
+		return schema
+	}
+	fn, ok := wrapper["function"].(map[string]any)
+	if !ok {
+		return schema
+	}
+	params, ok := fn["parameters"].(map[string]any)
+	if !ok {
+		return schema
+	}
+	f, w := make(map[string]any, len(fn)), make(map[string]any, len(wrapper))
+	for k, v := range fn {
+		f[k] = v
+	}
+	for k, v := range wrapper {
+		w[k] = v
+	}
+	f["parameters"] = compactPluginParameterSchema(params)
+	w["function"] = f
+	return w
+}
+
+// Disclose whole capability packs. If necessary, remove field descriptions
+// before applying the budget; the tool descriptions and schema rules remain.
 func appendPluginSchemaPack(out []any, pack []any, seen map[string]bool, used *int, allow func(string) bool) []any {
 	candidates := make([]any, 0, len(pack))
 	local := map[string]bool{}
@@ -332,15 +401,29 @@ func appendPluginSchemaPack(out []any, pack []any, seen map[string]bool, used *i
 			continue
 		}
 		raw, err := json.Marshal(schema)
-		if err != nil || len(raw) > pluginSchemaContextBudget {
+		if err != nil {
 			return out
 		}
 		local[name] = true
 		candidates = append(candidates, schema)
 		size += len(raw)
 	}
-	if size == 0 || *used+size > pluginSchemaContextBudget {
+	if size == 0 {
 		return out
+	}
+	if *used+size > pluginSchemaContextBudget {
+		size = 0
+		for i, schema := range candidates {
+			candidates[i] = compactPluginSchema(schema)
+			raw, err := json.Marshal(candidates[i])
+			if err != nil {
+				return out
+			}
+			size += len(raw)
+		}
+		if *used+size > pluginSchemaContextBudget {
+			return out
+		}
 	}
 	for _, schema := range candidates {
 		seen[pluginSchemaName(schema)] = true
@@ -367,7 +450,7 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 				continue
 			}
 			tools = appendPluginSchemaPack(tools, surface.tools[plugin.ID], seen, &used, func(name string) bool {
-				return !toolDeniedIn(a.settings.DisabledTools, name)
+				return !toolDeniedIn(a.settings.DisabledTools, name) && !taskToolDenied(task, name)
 			})
 		}
 		return filterTaskTools(task, tools)
@@ -455,7 +538,7 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		}
 		before := len(out)
 		out = appendPluginSchemaPack(out, pack, seen, &pluginSchemaBytes, func(name string) bool {
-			return !toolDeniedIn(a.settings.DisabledTools, name)
+			return !toolDeniedIn(a.settings.DisabledTools, name) && !taskToolDenied(task, name)
 		})
 		for _, schema := range out[before:] {
 			task.pluginRouteToolNames[pluginSchemaName(schema)] = true

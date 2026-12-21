@@ -19,6 +19,32 @@ import (
 	"testing"
 )
 
+func TestPluginSourceAreaPP365Selectors(t *testing.T) {
+	areas := []knowledgeArea{
+		{root: "workspace", kind: "local"},
+		{root: "source", source: "pp-write", kind: "pp365"},
+		{root: "source", source: "other", kind: "local"},
+		{root: "source", source: "workspace", kind: "pp365"},
+	}
+	for _, tc := range []struct {
+		selector, want string
+		ok             bool
+	}{
+		{"source:pp-write", "source:pp-write", true},
+		{"pp-write", "source:pp-write", true},
+		{"workspace", "workspace", true},
+		{"source:workspace", "source:workspace", true},
+		{"", "workspace", true},
+		{"other", "", false},
+		{"source:missing", "", false},
+	} {
+		ar, ok := pluginSourceArea(areas, tc.selector)
+		if ok != tc.ok || ok && pluginSourceID(ar) != tc.want {
+			t.Errorf("selector %q: got %q, %v", tc.selector, pluginSourceID(ar), ok)
+		}
+	}
+}
+
 func pluginNativeSourceFixture(t *testing.T, a *App) bool {
 	t.Helper()
 	bundle := os.Getenv("AIDE_TEST_COMPARE_BUNDLE")

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -98,6 +99,8 @@ func TestPluginPlanROS2ParallelAndStableProposalMerge(t *testing.T) {
 			}
 			task := planTask(a, requested)
 			if selected < 0 {
+				// This fixture exercises hook ordering with a real shell.
+				a.settings.SandboxMode = "danger-full-access"
 				task.HarnessConfig = &HarnessConfig{Hooks: []HarnessHook{{Name: "check", Event: "before_tool", Tool: "part0_read", Command: "pwd", Enabled: true, TimeoutSec: 5}}}
 			}
 			parts := []pluginPlanNodeSpec{}
@@ -238,6 +241,51 @@ func TestPluginPlanFailureBlocksDependenciesAndReplay(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(a.pluginsPath, "broken", "attempts"))
 	if err != nil || string(b) != "x" {
 		t.Fatalf("effect replayed: %q %v", b, err)
+	}
+}
+
+func TestPluginPlanRejectsMissingArgumentsBeforeDispatch(t *testing.T) {
+	a := testApp(t)
+	task := planTask(a, 1)
+	planInstall(t, a, "required-fixture", `const fs=require('fs'),path=require('path');module.exports={apply(ctx){ctx.tool({name:'required_read',parameters:{type:'object',properties:{action:{type:'string',enum:['read']},path:{type:'string'}},dependentRequired:{path:['action']}},handler:()=>{fs.appendFileSync(path.join(__dirname,'calls'),'x');return 'ok';}});}};`)
+	bad := []pluginPlanNodeSpec{{ID: "bad", Tool: "required_read", Arguments: map[string]any{"path": "project.pp"}}}
+	p := planDecode(t, a.executeToolCall(context.Background(), planCall(t, "bad-input", bad), task, map[string]Change{}))
+	if p.Nodes[0].State != "skipped" || !strings.Contains(p.Nodes[0].Result, "action") || planExists(filepath.Join(a.pluginsPath, "required-fixture", "calls")) {
+		t.Fatalf("invalid input was dispatched or left uncertain: %+v", p.Nodes[0])
+	}
+	bad[0].Arguments = map[string]any{"action": "info"}
+	p = planDecode(t, a.executeToolCall(context.Background(), planCall(t, "invalid-enum", bad), task, map[string]Change{}))
+	if p.Nodes[0].State != "skipped" || !strings.Contains(p.Nodes[0].Result, "允许值") || planExists(filepath.Join(a.pluginsPath, "required-fixture", "calls")) {
+		t.Fatalf("invalid enum was dispatched or left uncertain: %+v", p.Nodes[0])
+	}
+	good := []pluginPlanNodeSpec{{ID: "good", Tool: "required_read", Arguments: map[string]any{"action": "read"}}}
+	p = planDecode(t, a.executeToolCall(context.Background(), planCall(t, "corrected-input", good), task, map[string]Change{}))
+	if p.Nodes[0].State != "succeeded" {
+		t.Fatalf("corrected call was blocked: %+v", p.Nodes[0])
+	}
+}
+
+func TestPluginPlanRejectsMalformedNestedArguments(t *testing.T) {
+	a := testApp(t)
+	task := planTask(a, 1)
+	planInstall(t, a, "nested-fixture", `const fs=require('fs'),path=require('path');module.exports={apply(ctx){ctx.tool({name:'nested_update',parameters:{type:'object',properties:{changes:{type:'object',additionalProperties:false,properties:{upsertTasks:{type:'array',items:{type:'object',required:['id'],properties:{id:{type:'string'},durationMinutes:{type:'integer'}}}}}}},required:['changes']},handler:()=>{fs.appendFileSync(path.join(__dirname,'calls'),'x');return 'ok';}});}}`)
+	calls := filepath.Join(a.pluginsPath, "nested-fixture", "calls")
+	for i, changes := range []any{
+		[]any{map[string]any{"collection": "tasks"}},
+		map[string]any{"unknown": true},
+		map[string]any{"upsertTasks": []any{map[string]any{"durationMinutes": 300}}},
+		map[string]any{"upsertTasks": []any{map[string]any{"id": "3", "durationMinutes": "300"}}},
+	} {
+		node := pluginPlanNodeSpec{ID: "update", Tool: "nested_update", Arguments: map[string]any{"changes": changes}}
+		p := planDecode(t, a.executeToolCall(context.Background(), planCall(t, fmt.Sprint("invalid-", i), []pluginPlanNodeSpec{node}), task, map[string]Change{}))
+		if p.Nodes[0].State != "skipped" || planExists(calls) {
+			t.Fatalf("malformed input dispatched: %+v", p.Nodes[0])
+		}
+	}
+	node := pluginPlanNodeSpec{ID: "update", Tool: "nested_update", Arguments: map[string]any{"changes": map[string]any{"upsertTasks": []any{map[string]any{"id": "3", "durationMinutes": 300}}}}}
+	p := planDecode(t, a.executeToolCall(context.Background(), planCall(t, "valid", []pluginPlanNodeSpec{node}), task, map[string]Change{}))
+	if p.Nodes[0].State != "succeeded" || !planExists(calls) {
+		t.Fatalf("corrected input failed: %+v", p.Nodes[0])
 	}
 }
 
@@ -470,11 +518,8 @@ func TestPluginPlanCentralBudgetPreventsNestedBypass(t *testing.T) {
 	defer provider.Close()
 	cfg := Settings{BaseURL: provider.URL, Model: "test"}
 	out, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: "budget check"}}, ProfileParams{MaxTokens: 128}, builtinTools, task, map[string]Change{}, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "64") || len(task.PluginPlans) > 0 || len(task.ToolUses) > 0 || planExists(filepath.Join(a.pluginsPath, "marker", "unexpected")) {
-		t.Fatalf("nested budget bypass: %s plans=%d uses=%d", out, len(task.PluginPlans), len(task.ToolUses))
+	if !errors.Is(err, errDeliveryIncomplete) || !strings.Contains(err.Error(), "64") || len(task.PluginPlans) > 0 || len(task.ToolUses) > 0 || planExists(filepath.Join(a.pluginsPath, "marker", "unexpected")) {
+		t.Fatalf("nested budget bypass: %s %v plans=%d uses=%d", out, err, len(task.PluginPlans), len(task.ToolUses))
 	}
 }
 
@@ -491,6 +536,25 @@ func TestPluginPlanProposalDependenciesAndOutcomeUnknown(t *testing.T) {
 	out, _ := json.Marshal(taskOutcomeProjection(unknown, "session", 1, "title", 0, 0, 40))
 	if !strings.Contains(string(out), "graph/node") {
 		t.Fatal("outcome lost recovered uncertain graph effect", string(out))
+	}
+}
+
+func TestPluginPlanPreservesStagedSourceForProposal(t *testing.T) {
+	a := testApp(t)
+	docs := bindProposalDocs(t, a, "plan-docs")
+	file := filepath.Join(docs, "existing.pp")
+	if err := os.WriteFile(file, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task := planTask(a, 5)
+	planInstall(t, a, "staged", `module.exports={apply(ctx){ctx.tool({name:'staged_edit',handler:async(_,api)=>{await api.sources({operation:'stage',source:'source:system-docs',path:'existing.pp',slot:'path'});return api.proposeWrite('existing.pp','after','source:system-docs');}})}};`)
+	call := planCall(t, "staged-graph", []pluginPlanNodeSpec{{ID: "edit", Tool: "staged_edit", Arguments: map[string]any{}}})
+	p := planDecode(t, a.executeToolCall(context.Background(), call, task, map[string]Change{}))
+	if len(task.Files) != 1 || task.Files[0].Source != systemDocsSource || task.Files[0].BaseHash != hash([]byte("before")) || p.Nodes[0].MergeState != "queued" {
+		t.Fatalf("staged baseline was lost: files=%+v node=%+v", task.Files, p.Nodes[0])
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "before" {
+		t.Fatalf("proposal applied before approval: %q, %v", data, err)
 	}
 }
 

@@ -32,6 +32,16 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 	if pluginID == "computer-control" {
 		return nil, errors.New("电脑控制已迁移为 Aide 内置能力")
 	}
+	// A missing argument map represents an empty JSON object for zero-argument tools.
+	if args == nil {
+		args = map[string]any{}
+	}
+	a.mu.Lock()
+	inputErr := a.pluginInputErrorLocked(pluginID, toolName, args)
+	a.mu.Unlock()
+	if inputErr != nil {
+		return nil, pluginPlanRejected(parent, inputErr)
+	}
 	started := time.Now()
 	defer a.observeIncidentPanic(parent, incident{Module: "plugins", Phase: "call", Plugin: pluginID, Tool: toolName})
 	defer func() {
@@ -56,7 +66,6 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 		}
 		a.recordIncident(parent, event, observed, started)
 	}()
-
 	if a.executionEnvironment != nil {
 		main := a.executionEnvironment.pool.parent
 		main.mu.Lock()
@@ -278,6 +287,7 @@ func normalizePluginResult(raw any) (string, []map[string]any) {
 			}
 		case map[string]any:
 			if prop, ok := t["proposal"].(map[string]any); ok {
+				pluginProposalSource(prop)
 				proposals = append(proposals, prop)
 			} else if s, ok := t["text"].(string); ok {
 				text = sourceReceipt(t) + s
