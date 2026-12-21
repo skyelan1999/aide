@@ -13192,7 +13192,7 @@ $('context-compaction-retry').onclick = () => {
   if (!$('context-compaction-retry').disabled) $('compact-button').click();
 };
 async function initialize() {
-  if (location.pathname === '/workbench-markdown/' && !window.AideWorkbenchMarkdown?.route()) {
+  if (typeof location !== 'undefined' && location.pathname === '/workbench-markdown/' && !window.AideWorkbenchMarkdown?.route()) {
     location.replace('/');
     return;
   }

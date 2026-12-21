@@ -11,6 +11,8 @@ window.aideEnglish = {
     "有未应用修改": "Unapplied changes",
     "正在连接工作台…": "Connecting to workbench…",
     "正在回传…": "Sending changes…",
+    "回传失败": "Could not send changes",
+    "回传失败，请核对项目草稿。": "Could not send changes. Check the project draft.",
     "工作台已断开，草稿可复制": "Workbench disconnected. You can copy the draft.",
     "连接中断，请核对回传结果": "Connection interrupted. Check the workbench draft.",
     "草稿来自旧版本，请核对后应用": "Draft is from an older version. Review before applying.",
