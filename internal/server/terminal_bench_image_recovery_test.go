@@ -69,15 +69,45 @@ func TestTerminalBenchImageRecoveryExplicitRequest(t *testing.T) {
 	}
 }
 
-func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
-	for _, explicit := range []bool{false, true} {
-		t.Run(map[bool]string{false: "shell evidence", true: "explicit request"}[explicit], func(t *testing.T) {
-			testTerminalBenchImageRecoveryDispatch(t, explicit)
+func TestTerminalBenchImageRecoveryGenericFailure(t *testing.T) {
+	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+	const request = "Use view_image to inspect /app/fixture/diagram.png."
+	for _, tc := range []struct {
+		name, output, prompt, want string
+		tools                      []any
+		uses                       []ToolUse
+	}{
+		{"english", "unable to inspect the image.", request, "/app/fixture/diagram.png", tools, nil},
+		{"environment", "unable to determine: no execution environment is selected.", request, "/app/fixture/diagram.png", tools, nil},
+		{"chinese", "无法查看图像。", "请使用 view_image 查看 /app/fixture/diagram.png。", "/app/fixture/diagram.png", tools, nil},
+		{"not offered", "unable to inspect the image.", request, "", nil, nil},
+		{"already called", "unable to inspect the image.", request, "", tools, []ToolUse{{Tool: "view_image", Result: "error"}}},
+		{"quoted request", "unable to inspect the image.", "> " + request, "", tools, nil},
+		{"multiple paths", "unable to inspect the image.", request + " /app/other.png", "", tools, nil},
+		{"access denied", "access to the image was denied.", request, "", tools, nil},
+		{"unverified answer", "red", request, "/app/fixture/diagram.png", tools, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := terminalBenchImageRecoveryPath(tc.output, tc.prompt, tc.tools, tc.uses); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
 		})
 	}
 }
 
-func testTerminalBenchImageRecoveryDispatch(t *testing.T, explicit bool) {
+func TestTerminalBenchImageRecoveryDispatchesVerifiedRead(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(map[bool]string{false: "shell evidence", true: "explicit request"}[explicit], func(t *testing.T) {
+			testTerminalBenchImageRecoveryDispatch(t, explicit, false)
+		})
+	}
+}
+
+func TestTerminalBenchImageRecoveryDispatchesGenericFailure(t *testing.T) {
+	testTerminalBenchImageRecoveryDispatch(t, true, true)
+}
+
+func testTerminalBenchImageRecoveryDispatch(t *testing.T, explicit, generic bool) {
 	a := testApp(t)
 	raw := imageViewFixturePNG(t, 12, 8)
 	var imageCalls, requests atomic.Int32
@@ -125,6 +155,9 @@ func testTerminalBenchImageRecoveryDispatch(t *testing.T, explicit bool) {
 			msg.Content = "实际调用 `view_image` 查看 `/app/fixture/diagram.png` 时返回错误。"
 			if explicit {
 				msg.Content = "`view_image` returned: No execution environment is selected for this turn."
+			}
+			if generic {
+				msg.Content = "unable to inspect the image."
 			}
 		}
 		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{"message": msg, "finish_reason": "stop"}}})

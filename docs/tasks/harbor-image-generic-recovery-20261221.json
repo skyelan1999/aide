@@ -1,0 +1,80 @@
+{
+  "id": "harbor-image-generic-recovery-20261221",
+  "request": "复测并修复 Harbor 明确图像请求未调用工具的问题",
+  "baseline": "33c8a3bc10ea0c268604ea62ebf210efb0a7c3e2",
+  "initial_status": "独立工作树基于 origin/main。原工作区未提交文件保留。",
+  "acceptance": [
+    "明确指定唯一图像路径和 view_image 时，模型未发出调用应通过正常工具权限发起一次读取。",
+    "路径不唯一、工具未开放、已调用、访问被拒绝及条件示例不得触发恢复。",
+    "Go 定向回归和真实 Codex Bridge 合成图像工具验证通过。"
+  ],
+  "scope": [
+    "Issue #1233 关联的 Harbor 图像恢复、测试和架构说明。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "真实 Codex Bridge 测试发现模型返回无法查看图像或未选择执行环境，未产生工具调用。",
+      "evidence": [
+        "Issue #1233",
+        "本地 live-codex-before.log 与 live-codex-after-first.log"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对用户直接指定的单一路径恢复一次，继续经过现有工具权限和试次桥。",
+      "evidence": [
+        "terminalBenchImageRecoveryPath 保留路径与历史调用检查。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "处理模型未调用工具便结束的情况，排除拒绝和条件示例。",
+      "evidence": [
+        "internal/server/terminal_bench_image_recovery.go",
+        "internal/server/terminal_bench_image_recovery_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "隔离 Linux Go 回归、构建与 vet 通过。真实 Codex Bridge 读取和图像工具测试通过。",
+      "evidence": [
+        "Go 1.26，-mod=vendor，TestTerminalBenchImageRecovery、TestUnobservedBench、TestToolLoop 相关定向回归通过。",
+        "GOOS=linux go build ./internal/... 与 go vet ./internal/server 通过。",
+        "TestLiveCodexHarborRead 通过；TestLiveCodexHarborImageRetest 使用合成图像的文本像素网格通过。",
+        "本地证据 .agent-state/open-issues-retest-20261221-evidence/harbor-after.log 和 live-codex.log。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新图像恢复条件和权限边界说明。",
+      "evidence": [
+        "docs/architecture/artifact-execution.md",
+        "python scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "测试容器已回收，原工作区改动保留。",
+      "evidence": [
+        "Docker 测试容器按本次创建的 ID 回收。",
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "源码 PR 的合并状态见关联 PR。未启动全量 Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户此前已授权源码修复、推送和合并。",
+  "rollback": "回退本次源码提交即可恢复原有 Harbor 图像恢复逻辑。",
+  "handoff": "关联 #1233。合并后复核 CI，再关闭 Issue。",
+  "worktree_sha256": {
+    "internal/server/terminal_bench_image_recovery.go": "c2654c92e43b0e3d62dbe2f4e4e18972faa44ef50c06f484807fbff4192c7140",
+    "internal/server/terminal_bench_image_recovery_test.go": "dbf5b6cbc703115e37b595b5d176bee260a9871fe55c42a1dbbedff970b39d3c",
+    "internal/server/terminal_bench_codex_image_live_test.go": "b9dc119867bcb6db033010fc3bd4887933a1244c5404d36d2e7ff228401d3cc0",
+    "docs/architecture/artifact-execution.md": "dd64ecf3e411345bec972a67c76627f07b0467efde62713510e47269a6e57ed0"
+  },
+  "sha256_basis": "Windows worktree file bytes before Git normalization"
+}
