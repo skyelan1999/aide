@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		pathMetadata, executeOnly bool
 	}{
 		{"compiler", "coqc -q -vok -noglob -native-compiler no -Q . Top Main.v", true, false},
+		{"diagnostic-prefix", "pwd; stat /app/fixture/data.txt; sha256sum /app/fixture/data.txt; if [ -e /app/fixture/optional.txt ]; then true; fi", true, false},
 		{"execute-only", executable + " --help", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -30,7 +32,10 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			a.benchBridges = make(map[string]terminalBenchBridge)
 			var shells, pathReads, reviews atomic.Int32
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req struct{ Op, SessionID, RunID string }
+				var req struct {
+					Op, SessionID, RunID string
+					Names, Paths         []string
+				}
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.SessionID != session.ID || req.RunID != task.ID || r.Header.Get("Authorization") != "Bearer fixture" {
 					t.Error("invalid trial binding")
 					http.Error(w, "invalid", http.StatusForbidden)
@@ -38,6 +43,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				}
 				switch req.Op {
 				case "executable_metadata":
+					if tc.name == "diagnostic-prefix" && strings.Join(req.Names, ",") != "stat,sha256sum" {
+						t.Errorf("unexpected executable candidates: %q", req.Names)
+					}
 					if tc.executeOnly {
 						_, _ = w.Write([]byte(executableMetadata))
 					} else {
@@ -45,6 +53,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 				case "path_metadata":
 					pathReads.Add(1)
+					if tc.name == "diagnostic-prefix" && strings.Join(req.Paths, ",") != "/app/fixture/data.txt" {
+						t.Errorf("unexpected path candidates: %q", req.Paths)
+					}
 					jsonOut(w, http.StatusOK, map[string]any{"Paths": []any{map[string]any{"Path": "/app/Main.v", "Type": "regular"}}})
 				case "shell":
 					shells.Add(1)
