@@ -33,7 +33,7 @@ installation-scoped Buildx builder. A verified immutable host under
 `.aide-data/native/compiled` receives subsequent commands via a checksum-verified
 receipt. Build success applies the new image before opening the workbench;
 ordinary repeated start only reopens a healthy instance. New Release packages
-ship start/stop/docker_clean/verify and the generated EXE, with source-only build,
+ship start/verify and the generated EXE; stop and cleanup are available in Settings, with source-only build,
 clean and release omitted. No native failure silently invokes PS1.
 
 ## Terminal graphics
@@ -72,7 +72,7 @@ compares the embedded helper's machine-readable `-capabilities` protocol with th
 service `/healthz` capability manifest before forwarding the optional port. The
 protocol constants are generated from the Go bridge package at build time. Older
 helpers are probed through their help output; older services safely disable only
-remote access. Update and restart Aide to enable it. When replacing a source-built launcher, run `stop.bat`
+remote access. Update and restart Aide to enable it. When replacing a source-built launcher, use Settings → System → Runtime maintenance → Stop Aide
 and then `start.bat` so the old resident controller releases its installation
 lock before the new executable starts.
 
@@ -189,7 +189,7 @@ acceptance; no claim that every Windows computer is supported follows from a
 successful build.
 
 The root BAT shortcuts use `scripts/windows-entrypoint.bat` to display results and
-retain an Explorer-style CMD window until acknowledgement. `stop.bat` requests
+retain an Explorer-style CMD window until acknowledgement. the native stop action requests
 the current installation's desktop to close normally before stopping its
 backend, so unsaved plugin edits can still be resolved. It neither force-quits
 the desktop nor targets a different installation. Set

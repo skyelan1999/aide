@@ -40,13 +40,13 @@ class WindowsPortLifecycleTests(unittest.TestCase):
 
     def test_native_entrypoints_and_packaging_replace_legacy_agents(self):
         # Wiring check only; runtime transaction and Win32 tests are separate.
-        for name, action in [('start.bat', 'start'), ('stop.bat', 'stop'), ('clean-docker-cache.bat', 'clean-cache')]:
+        for name, action in [('start.bat', 'start')]:
             text = (ROOT / name).read_text()
             self.assertIn('windows-entrypoint.bat" ' + action + ' %*', text)
             self.assertNotIn('.ps1', text)
             self.assertNotIn('powershell', text.lower())
         packager = (ROOT / "scripts/package-release-assets.sh").read_text()
-        self.assertIn('LAUNCHERS=(start.bat stop.bat docker_clean.bat verify.bat)', packager)
+        self.assertIn('LAUNCHERS=(start.bat verify.bat)', packager)
         self.assertIn('"$WINDOWS_LAUNCHER" "$PACKAGE/aide-launcher.exe"', packager)
         self.assertIn('"$ROOT/scripts/watch-port.sh"', packager)
         self.assertNotIn('.ps1', packager)

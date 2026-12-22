@@ -6947,8 +6947,80 @@ const controlRenderers: any = { keybindings: () => {const onCleanup=(unsub?: any
   "skill-library": renderSkillLibrarySettings,
   "capabilities": () => window.aideCapabilities!.render({api,t,blocked:()=>lockScreen.locked||!state.token,active:()=>settingsPanel.active==='accessibility'&&settingsPanel.activeChild==='interface-tests'&&$('settings-sheet').classList.contains('open')}),
   "markdown-history": renderMarkdownHistoryControl,
-  'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'latency-stats': renderLatencyStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights!.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
+  'workbench-background': () => window.AideBackground!.renderSettings({t}), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, 'system-maintenance': renderSystemMaintenance, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'latency-stats': renderLatencyStats, 'active-usage': () => window.AideUsageAnalytics!.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics!.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics!.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights!.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
 
+
+function renderSystemMaintenance() {
+  const wrap = el('div', 'settings-control system-maintenance');
+  const status = el('p', 'section-desc', t('正在连接本机维护服务…'));
+  status.setAttribute('role', 'status');
+  const actions = [
+    ['stop', '停止 Aide', '停止本机服务和关联组件，运行中的任务与通话会中断。'],
+    ['docker-clean', '清理 Docker 环境', '停止 Aide 并移除本安装的容器、专用镜像和构建器。工作区及持久数据会保留。'],
+    ['clean-cache', '清理构建缓存', '清除默认 Docker 构建器中未使用的缓存，其他项目共享的缓存也会清除。'],
+  ];
+  let selected = '', submitted = 0, timer: ReturnType<typeof setTimeout> | undefined, disposed = false, busy = false, started = false, refreshing = false, submitting = false;
+  const buttons: HTMLButtonElement[] = [];
+  function enable(ready: boolean) { buttons.forEach(b => { b.disabled = !ready || busy; }); }
+  async function refresh() {
+    if (disposed || refreshing || submitting) return;
+    refreshing = true;
+    if (timer) clearTimeout(timer);
+    try {
+      const data = await api('/system-maintenance');
+      if (disposed) return;
+      const result = data.result;
+      if (selected && result?.id !== selected && Date.now() - submitted > 190000) {
+        selected = ''; busy = false;
+        status.textContent = t('维护请求未响应，请检查本机维护日志。');
+        enable(data.hostReady); return;
+      }
+      if (selected && result?.id === selected) {
+        busy = result.state === 'confirming' || result.state === 'running';
+        status.textContent = t(({ confirming: '请在本机窗口确认维护操作。', running: '本机正在执行维护操作…',
+          done: '维护操作已完成。', cancelled: '操作已取消。', error: '维护未完成，请查看本机维护日志。' } as any)[result.state] || '正在处理维护操作…');
+        if (!busy) selected = '';
+      } else if (!selected) {
+        busy = (result?.state === 'confirming' || result?.state === 'running') && Date.now() / 1000 - result.updated < 1800;
+        status.textContent = t(!data.hostReady ? '本机维护服务未连接，请使用新版启动器重新启动 Aide。' :
+          busy ? '本机有维护操作等待处理。' : result?.state === 'error' ? '维护未完成，请查看本机维护日志。' :
+          result?.state === 'cancelled' ? '操作已取消。' : result?.state === 'done' ? '维护操作已完成。' : '本机维护服务已连接。');
+      }
+      enable(data.hostReady);
+    } catch (_) {
+      if (disposed) return;
+      enable(false);
+      status.textContent = t('连接已断开。停止或清理服务时连接会中断，请查看本机维护日志。');
+    } finally {
+      refreshing = false;
+      if (!disposed) timer = setTimeout(refresh, busy ? 1500 : 5000);
+    }
+  }
+  for (const [id, title, description] of actions) {
+    const row = el('div', 'settings-row');
+    const text = el('div');
+    text.append(el('div', 'control-label', t(title)), el('p', 'section-desc', t(description)));
+    const button = el('button', 'quiet', t('执行'));
+    button.type = 'button'; button.disabled = true; buttons.push(button);
+    button.onclick = action(async () => {
+      busy = true; submitting = true; if (timer) clearTimeout(timer); enable(true);
+      try {
+        const reply = await api('/system-maintenance', {method: 'POST', body: JSON.stringify({action: id})});
+        selected = reply.id; submitted = Date.now();
+        status.textContent = t('请在本机窗口确认维护操作。');
+        submitting = false; timer = setTimeout(refresh, 500);
+      } catch (error) {
+        busy = false; submitting = false; await refresh(); throw error;
+      }
+    });
+    row.append(text, button); wrap.append(row);
+  }
+  wrap.append(status);
+  const start = () => { if (!started) { started = true; void refresh(); } };
+  settingsPanel.refreshers.push({ apply: start, unsub: () => { disposed = true; if (timer) clearTimeout(timer); } });
+  start();
+  return wrap;
+}
 
 function renderSystemLogsControl() {
   const wrap = el('div', 'settings-control system-logs-control');

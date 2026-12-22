@@ -97,7 +97,7 @@ class Launcher:
         self.image = 'aide:source-' + self.scope
         self.state = self.root / '.aide-data/build'
         self.receipt = self.state / 'owner.json'
-        self.docker = shutil.which('docker') or str(Path.home() / '.docker/bin/docker')
+        self.docker = os.environ.get('AIDE_DOCKER_BIN') or shutil.which('docker') or str(Path.home() / '.docker/bin/docker')
 
     def call(self, args, capture=False, check=True, timeout=180, env=None, progress=None):
         if args[1:3] == ['buildx', 'build'] and not capture:
@@ -665,6 +665,83 @@ class Launcher:
             result.append((cid, value))
         return result
 
+    def stop(self):
+        # Stop only components owned by this installation. Never start Docker.
+        try:
+            engine = self.d('info', capture=True, check=False)
+            ready = isinstance(engine, str)
+        except (OSError, subprocess.SubprocessError):
+            ready = False
+        if not ready:
+            print('Docker is unavailable; container stop cannot be confirmed.', file=sys.stderr)
+        errors = []
+        if not self.dry_run:
+            marker = self.root / '.cache/aide-manual-stop'
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        ids = set()
+        if ready:
+            roots = {str(self.root)}
+            logical = os.environ.get('PWD', '')
+            if logical and Path(logical).resolve() == self.root:
+                roots.add(logical)
+            for root in sorted(roots):
+                try:
+                    found = self.d('ps', '-q', '--no-trunc', '--filter',
+                                   'label=com.docker.compose.project.working_dir=' + root,
+                                   capture=True).split()
+                    if any(not CONTAINER_ID.fullmatch(cid) for cid in found):
+                        raise ValueError('Invalid owned container identity')
+                    ids.update(found)
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                    errors.append(str(error))
+        if self.dry_run:
+            print(json.dumps({'action': 'stop', 'root': str(self.root), 'containers': sorted(ids)}))
+            if not ready or errors:
+                raise RuntimeError('Docker stop could not be confirmed')
+            return
+        def stop_helper(args):
+            try:
+                self.call(args, timeout=180)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                errors.append(str(error))
+        if (self.root / 'scripts/memory-controller.py').is_file():
+            stop_helper([sys.executable, 'scripts/memory-controller.py', 'stop', '--root', str(self.root)])
+        for helper in ('local-mounts-control', 'message-lan-control'):
+            script = self.root / ('scripts/' + helper + '.sh')
+            if script.is_file():
+                stop_helper(['bash', str(script), 'stop'])
+        connection = self.root / '.aide-data/storage/data/host-components/codex-bridge.json'
+        if connection.is_file() and (self.root / 'scripts/codex-host-control.cjs').is_file():
+            node = shutil.which('node')
+            if node:
+                stop_helper([node, 'scripts/codex-host-control.cjs', 'stop', '--root', str(self.root)])
+            else:
+                errors.append('Node.js unavailable; Codex host stop unconfirmed')
+        if ready:
+            for cid in sorted(ids):
+                try:
+                    self.d('stop', '--time', '30', cid, timeout=90)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    errors.append(str(error))
+        if sys.platform == 'darwin':
+            for helper in ('safari-bridge-control', 'computer-bridge-control', 'headless-browser-control'):
+                script = self.root / ('scripts/' + helper + '.sh')
+                if script.is_file():
+                    stop_helper(['bash', str(script), 'stop'])
+        if errors or not ready:
+            raise RuntimeError('Some owned components did not confirm stop; data retained. ' + '; '.join(errors))
+        print('AIDE stopped; persistent data and images retained.')
+
+    def clean_cache(self):
+        self.d('info', capture=True)
+        print('Removing unused build cache from the shared default Docker builder.')
+        if self.dry_run:
+            print('Dry run: docker builder prune --all --force')
+            return
+        self.d('builder', 'prune', '--all', '--force', timeout=900)
+        print('Build cache cleared; containers, images, volumes and user files retained.')
+
     def docker_clean(self):
         self.d('info', capture=True)
         containers = self.owned_containers()
@@ -686,7 +763,7 @@ class Launcher:
                               'candidateImages': sorted(images), 'builder': self.builder,
                               'preserve': ['persistent data', 'workspace', 'settings', 'offline archives', 'shared images']}, indent=2))
             return
-        self.call(['bash', 'scripts/aide-maintenance.sh', 'stop'], timeout=180)
+        self.stop()
         for cid, _ in containers:
             self.d('container', 'rm', cid)
         for project in sorted(projects):
@@ -770,7 +847,7 @@ class Launcher:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('build', 'clean', 'docker_clean', 'verify', 'release'))
+    parser.add_argument('action', choices=('build', 'clean', 'stop', 'docker_clean', 'clean-cache', 'verify', 'release'))
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     launcher = Launcher(dry_run=args.dry_run)
@@ -780,7 +857,7 @@ def main():
             launcher.docker_clean()
             launcher.build()
         else:
-            return getattr(launcher, args.action)() or 0
+            return getattr(launcher, args.action.replace('-', '_'))() or 0
         return 0
     except KeyboardInterrupt:
         print('AIDE: 构建已取消。', file=sys.stderr, flush=True)

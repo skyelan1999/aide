@@ -2,19 +2,16 @@
 
 [标准启动器规范](architecture/launcher-contract.md)区分源码包与 Release 包。停止和清理均按安装目录归属处理，不按端口猜测，不清空 Docker Desktop。
 
-| 动作 | macOS | Linux | Windows |
-| --- | --- | --- | --- |
-| 停止 | `stop.command` | `bash stop.sh` | `stop.bat` |
-| 清理本安装 Docker 环境 | `docker_clean.command` | `bash docker_clean.sh` | `docker_clean.bat` |
-| 清理后重新构建（源码包） | `clean.command` | `bash clean.sh` | `clean.bat` |
-| 版本/依赖/故障诊断 | `verify.command` | `bash verify.sh` | `verify.bat` |
+在 Aide 设置 → 系统 → 运行维护中，可以停止 Aide、清理本安装的 Docker 环境或清理构建缓存。操作会在本机窗口确认。
 
-Windows 标准入口直接调用原生 C++ EXE，无 PowerShell 回退。源码包使用 `build.bat` 在 Docker 内编译当前原生启动器，已有旧 EXE 也会刷新；Release 包应恢复完整包。POSIX 清理与原生接口支持 `--dry-run`；诊断本身不启动或构建服务。
+源码包的构建和诊断入口仍然保留。源码清理后可执行 build。完整 Release 包可通过 start 重新导入保留的离线镜像。命令行也可调用内部启动器，POSIX 使用 `bash scripts/aide.sh stop`、`docker_clean` 或 `clean-cache`，Windows 使用 `aide-launcher.exe stop`、`docker_clean` 或 `clean-cache`。具体操作名需单独作为参数传入。
 
-stop 通知在线工作台清空敏感内容并关闭/转为空白页，取消任务并停止自托管插件、登记的宿主桥接和本安装全部 Compose 服务。重复停止可安全执行；组件未确认退出会报告失败，继续停止其余组件。手动停止标记阻止后台监视器自动重建。正常 start 清除此标记。不要在升级事务中并行清理。
+停止会中断正在执行的任务和通话，并停止本安装的 Compose 服务及登记的宿主组件。数据和镜像保留。停止标记阻止后台监视器自动重建，正常启动时会清除该标记。
 
-docker_clean 先核验归属再停止，移除本安装容器、网络、没有其他使用者的镜像和有匹配归属收据的专用 Buildx 构建器。项目混入其他目录容器会拒绝；共享/多引用镜像保留并提示。它不执行全局 prune、不删除数据卷、`.env`、用户存储、工作区或离线归档。clean 再调用显式 build，因此会启动新构建；普通 docker_clean 不构建。
+Docker 环境清理先核验归属，再移除本安装容器、网络、没有其他使用者的镜像和有匹配归属收据的专用 Buildx 构建器。共享镜像保留。工作区、数据卷、配置和离线归档保留。
 
-源码清理后运行 build；完整 Release 包清理后运行 start，可重新校验/导入保留的离线镜像。旧 clean-docker-cache.* 保留为历史兼容工具，会清理默认构建器的共享缓存，可能影响其他项目；它不是新标准清理入口，也不随新 Release 包分发。
+构建缓存清理作用于当前 Docker 引擎的默认构建器。其他项目共享的未使用缓存也会清除，后续构建可能更慢。容器、镜像和数据卷保留。Docker 不可用时操作会报告失败，不会主动启动 Docker。
+
+维护日志位于 `.aide-data/storage/data/local-mounts/maintenance.log`，Windows 使用 `.aide-data/native/maintenance-worker.log` 和 `launcher.log`。
 
 验收与限制见[任务记录](tasks/launcher-contract-640.json)。代码、交叉编译和模拟回归不能代替真实 Windows Docker Desktop 与浏览器验收。

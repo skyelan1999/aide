@@ -2,19 +2,14 @@
 
 [简体中文](../docker-maintenance.md) · [English documentation](README.md)
 
-Run maintenance launchers from the relevant source checkout or offline installation. Stopping does not delete workspaces, conversations, configuration, data volumes or images. Resume with that installation's original start entry.
+Open Aide Settings → System → Runtime maintenance to stop Aide, clean this installation's Docker environment, or clear build cache. Each action requires confirmation on the host.
 
-| System | Stop this installation | Clean build cache |
-| --- | --- | --- |
-| macOS | `stop.command` | `clean-docker-cache.command` |
-| Linux | `bash stop.sh` | `bash clean-docker-cache.sh` |
-| Windows | `stop.bat` | `clean-docker-cache.bat` |
-| PowerShell | `./stop.ps1` | `./clean-docker-cache.ps1` |
+Maintenance logs are in `.aide-data/storage/data/local-mounts/maintenance.log`. On Windows, see `.aide-data/native/maintenance-worker.log` and `launcher.log`.
 
-Shell entries accept `--dry-run`; PowerShell accepts `-DryRun`. Existing command entries are `bash scripts/aide.sh stop` and `bash scripts/aide.sh clean-cache`. If Docker is unavailable, maintenance reports it rather than starting Docker Desktop.
+Stopping interrupts running tasks and calls and stops this installation's services and registered host components. Data and images are retained. The manual-stop marker prevents the watcher from restarting the service until the next normal start.
 
-Stop identifies containers from the installation's Compose directory and Aide service labels, supporting custom project names and macOS physical/logical path aliases. It does not guess by port or stop another installation. Repeating stop with no matching running container succeeds. On macOS it also stops that installation's registered host bridges. `.cache/aide-manual-stop` prevents the port watcher recreating the container; ordinary start clears it. Avoid stopping during an A/B update switch.
+Docker environment cleanup verifies ownership before removing this installation's containers, networks, unshared images and dedicated builder. Workspaces, volumes, configuration and offline archives are preserved.
 
-Cache cleanup runs `docker builder prune --all --force` for the current engine's default builder. This can remove unused build cache shared with other projects, causing later recompilation/downloads. It does not run system/image/container/volume pruning and does not remove images, data volumes, `.env`, workspaces, browser records or offline bundles. Other buildx builders are outside this action. Docker Desktop's disk image may not shrink immediately.
+Build-cache cleanup runs against the current Docker engine's default builder. Unused cache shared with other projects can be removed, making future builds slower. Containers, images and volumes are preserved. Maintenance does not start Docker when it is unavailable.
 
-New packages include the appropriate platform maintenance entries; existing packages do not change when source is pushed. Historical tests and Windows-native acceptance remain separate from this documentation update.
+Command-line operations remain available through `bash scripts/aide.sh ACTION` on POSIX or `aide-launcher.exe ACTION` on Windows. Use `stop`, `docker_clean` or `clean-cache` for ACTION.

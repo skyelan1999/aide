@@ -376,6 +376,8 @@ func main() {
 	root := flag.String("root", "", "launcher root")
 	docker := flag.String("docker", "docker", "Docker executable")
 	mode := flag.String("mode", "serve", "prepare, bridge-copy, bridge-prepare, serve or stop")
+	maintenanceAction := flag.String("maintenance-action", "", "fixed maintenance operation")
+	maintenanceIDFlag := flag.String("maintenance-id", "", "maintenance request identity")
 	bridgeTicketFlag := flag.String("bridge-ticket", "", "native bridge generation")
 	bridgeRevisionFlag := flag.String("bridge-revision", "", "confirmed desired revision")
 	flag.Parse()
@@ -392,6 +394,10 @@ func main() {
 	dir := filepath.Join(abs, ".aide-data/storage/data/local-mounts")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		log.Fatal(err)
+	}
+	if *mode == "maintenance-run" {
+		runMaintenance(abs, *docker, *maintenanceIDFlag, *maintenanceAction)
+		return
 	}
 	if *mode == "stop" {
 		if err = stopHelper(dir, 115*time.Second); err != nil {
@@ -437,6 +443,7 @@ func main() {
 	if err := retireUnusedDirectoryBridges(ctx, abs, *docker); err != nil {
 		log.Print("old directory bridge cleanup will retry after Docker recovers")
 	}
+	protocol := maintenanceProtocol(ctx)
 	last := ""
 	for {
 		select {
@@ -447,7 +454,8 @@ func main() {
 		if _, e := os.Stat(filepath.Join(dir, "stop")); e == nil {
 			return
 		}
-		localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{"updated": time.Now().Unix(), "os": runtime.GOOS})
+		localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{"updated": time.Now().Unix(), "os": runtime.GOOS, "maintenanceProtocol": protocol})
+		dispatchMaintenance(abs, *docker, dir)
 		raw, e := os.ReadFile(filepath.Join(dir, "request.json"))
 		var req request
 		if e == nil && len(raw) < 4096 && json.Unmarshal(raw, &req) == nil && req.ID != "" && req.ID != last && !completedRequest(dir, req.ID) && time.Now().Unix()-req.Created >= 0 && time.Now().Unix()-req.Created < 180 {
@@ -467,7 +475,7 @@ func main() {
 					case <-task.Done():
 						return
 					case <-ticker.C:
-						localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{"updated": time.Now().Unix(), "os": runtime.GOOS})
+						localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{"updated": time.Now().Unix(), "os": runtime.GOOS, "maintenanceProtocol": protocol})
 					}
 				}
 			}()

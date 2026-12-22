@@ -55,16 +55,9 @@ df -h .
 
 ### 2.3 停止与缓存清理
 
-先在对应目录预览：
+在设置 → 系统 → 运行维护中选择操作，并在本机窗口确认。POSIX 也可通过 `bash scripts/aide.sh stop --dry-run` 或 `bash scripts/aide.sh clean-cache --dry-run` 预览。Windows 使用 `aide-launcher.exe` 对应操作。
 
-```bash
-bash scripts/aide-maintenance.sh stop --dry-run
-bash scripts/aide-maintenance.sh clean-cache --dry-run
-```
-
-确认实例后，macOS可用该目录 `stop.command`；其他平台用对应stop脚本。停止保留数据与镜像，运行中的任务会受到影响。源码中的stop按Compose工作目录及aide／cad服务标签寻找容器；迁移过的旧容器可能不匹配，不等于可以删除全部Docker容器。
-
-`clean-docker-cache.command`及其他平台对应脚本清的是当前Engine默认builder的未使用构建缓存，**这个范围由多个项目共享**，不是仅AIDE缓存。容器、镜像、卷、会话、设置、工作区和离线包保留；清缓存后下一次源码构建可能更慢。检查资源前不要先执行清理，以免丢失原因证据。Docker不可用时维护脚本报错且不主动启动它。
+停止会中断任务并保留数据和镜像。清理构建缓存会移除当前 Docker 引擎默认构建器的未使用缓存，其他项目可能共享该缓存。容器、镜像、卷、会话、设置和工作区会保留。Docker 不可用时维护操作不会主动启动它。
 
 ## 3. 常见故障的判断顺序
 

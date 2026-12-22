@@ -67,6 +67,14 @@ def session(root, start=False, command=run, health=host_health):
     if not (root / 'scripts/aide.sh').is_file() or not (root / 'compose.yaml').is_file():
         raise ValueError('Select an Aide installation directory')
     if start:
+        # An already healthy installation needs no launcher or resource changes.
+        try:
+            session(root, start=False, command=command, health=health)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            running = False
+        else:
+            running = True
+    if start and not running:
         for directory in (root / '.aide-data', root / '.aide-data/desktop'):
             if directory.is_symlink():
                 raise ValueError('Desktop state must not be a symbolic link')
@@ -128,14 +136,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True)
     parser.add_argument('--start', action='store_true')
-    parser.add_argument('--private-stdio', action='store_true', required=True,
-                        help='Return the local access token through a private app pipe')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--private-stdio', action='store_true',
+                      help='Return the local access token through a private app pipe')
+    mode.add_argument('--check-running', action='store_true', help='Check the existing local service')
+    mode.add_argument('--open-running', action='store_true', help='Open the existing local service in a browser')
     args = parser.parse_args()
-    if sys.stdout.isatty():
+    if args.private_stdio and sys.stdout.isatty():
         parser.error('Session credentials must be delivered through a private pipe')
+    if args.start and not args.private_stdio:
+        parser.error('Starting requires a private desktop session')
     try:
         value = session(args.root, args.start)
-        print(json.dumps(value))
+        if args.open_running:
+            opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+            subprocess.run([opener, value['origin'] + '/#token=' + value['token']],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        elif args.private_stdio:
+            print(json.dumps(value))
         return 0
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         # Neither upstream command output nor token-bearing URLs enter diagnostics.

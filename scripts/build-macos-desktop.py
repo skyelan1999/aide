@@ -61,6 +61,36 @@ def current_app(root):
         return None
 
 
+
+def running_apps(root):
+    processes = subprocess.run(['pgrep', '-x', 'AideDesktop'], text=True, capture_output=True)
+    found = set()
+    for pid in processes.stdout.splitlines():
+        if not pid.isdecimal():
+            continue
+        process = subprocess.run(['ps', '-p', pid, '-o', 'comm='], text=True, capture_output=True)
+        executable = Path(process.stdout.strip())
+        if not executable.is_absolute() or executable.name != 'AideDesktop':
+            continue
+        app = executable.parent.parent.parent
+        if owned_bundle(app, root):
+            found.add(app)
+    return sorted(found)
+
+
+def open_running(root):
+    for app in running_apps(root):
+        verified_app(app)
+        subprocess.run(['open', '-a', str(app)], check=True)
+        return True
+    return False
+
+
+def quit_running(root):
+    for app in running_apps(root):
+        prepare_update(verified_app(app))
+
+
 def atomic_json(path, value):
     if path.is_symlink():
         raise ValueError('Desktop receipt must not be a symbolic link')
@@ -246,11 +276,18 @@ def main():
     parser.add_argument('--install', action='store_true')
     parser.add_argument('--destination')
     parser.add_argument('--open', action='store_true')
+    parser.add_argument('--open-running', action='store_true', help='Reopen this installation only if its desktop is running')
+    parser.add_argument('--prepare-quit', action='store_true', help='Request a normal quit of this installation’s desktop')
     parser.add_argument('--open-existing', action='store_true',
                         help='Open a previously built app only; never compile during start')
     args = parser.parse_args()
     root = Path(args.root).resolve(strict=True)
     try:
+        if args.prepare_quit:
+            quit_running(root)
+            return 0
+        if args.open_running:
+            return 0 if open_running(root) else 1
         if args.open_existing:
             app = current_app(root)
             if app is None:

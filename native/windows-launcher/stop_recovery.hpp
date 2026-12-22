@@ -70,7 +70,7 @@ inline void nativePrepareBuiltActivation(Launcher& app){
   if(!nativeKnownJobBlocker(trim(read(blocker,8192))))throw std::runtime_error("Source build succeeded; activation blocked by a non-recoverable native stop marker; inspect host-status");
   nativeRequireNoStopRecoveryUpdate(app);
   // The stop signal above is ours; do not cancel the Docker and helper
-  // commands needed to obtain the same full stop proof as stop.bat.
+  // commands needed to obtain the same full stop proof as the native stop action.
   struct StopMode{bool previous=observeNativeStop;StopMode(){observeNativeStop=false;}~StopMode(){observeNativeStop=previous;}} stopMode;
   app.say("An earlier native stop was unconfirmed; verifying a full stop before activation...");
   if(!app.stop())throw std::runtime_error("Source build succeeded; owned components did not confirm stop; activation refused");

@@ -472,6 +472,10 @@
       ],
       [
         "node",
+        "scripts/system-maintenance.test.cjs"
+      ],
+      [
+        "node",
         "scripts/run-stop-ownership.test.cjs"
       ],
       [

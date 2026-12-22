@@ -566,6 +566,18 @@
       ]
     },
     {
+      "id": "system-maintenance",
+      "title": "运行维护",
+      "description": "管理本机 Aide 服务和 Docker 环境。操作会在本机确认后执行。",
+      "controls": [
+        {
+          "id": "system-maintenance",
+          "type": "system-maintenance",
+          "label": "运行维护"
+        }
+      ]
+    },
+    {
       "id": "software-updates",
       "title": "软件升级",
       "controls": [
@@ -683,6 +695,7 @@
       "description": "更新、诊断与日志",
       "pages": [
         "software-updates",
+        "system-maintenance",
         "interface-tests",
         "system-logs",
         "about"

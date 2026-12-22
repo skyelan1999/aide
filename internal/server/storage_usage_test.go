@@ -90,6 +90,35 @@ func waitStorageForTest(t *testing.T, a *App) storageTestResponse {
 	return storageTestResponse{}
 }
 
+func requireStorageDataScope(t *testing.T, snapshot *storageSnapshot) {
+	t.Helper()
+	if snapshot == nil || snapshot.Workspace.LogicalBytes != 0 {
+		t.Fatalf("unexpected storage scope: %+v", snapshot)
+	}
+	var bytes, files, sessionBytes int64
+	for _, child := range snapshot.Data.Children {
+		if child.ID == storageSnapshotsDir {
+			t.Fatal("snapshot bookkeeping must be excluded from data usage")
+		}
+		bytes += child.LogicalBytes
+		files += child.Files
+		if child.ID == "sessions" {
+			sessionBytes = child.LogicalBytes
+		}
+	}
+	// New creates configuration, keys and caches in the data directory.
+	// Their sizes may vary, so check the measured groups and the fixture.
+	var activeBytes int64
+	for _, child := range snapshot.ChatStorage.Children {
+		if child.ID == "active" {
+			activeBytes = child.LogicalBytes
+		}
+	}
+	if activeBytes != 33 || sessionBytes != snapshot.ChatStorage.LogicalBytes || bytes != snapshot.Data.LogicalBytes || files != snapshot.Data.Files {
+		t.Fatalf("inconsistent data groups: %+v", snapshot.Data)
+	}
+}
+
 func TestStorageUsageStartIsAuthenticatedAndSameOrigin(t *testing.T) {
 	a := testApp(t)
 	for _, tc := range []struct {
@@ -119,10 +148,12 @@ func TestStorageUsageHandlerSnapshotsPersistAndReadNeverScans(t *testing.T) {
 	}
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	actual := waitStorageForTest(t, a).Snapshot
-	if actual == nil || actual.Version != 3 || actual.Measurement != "logical-file-bytes" || actual.Workspace.LogicalBytes != 0 ||
-		len(actual.Disks) != 1 || actual.WorkspaceAudit["included"] != false || actual.Data.LogicalBytes != 33 || actual.ChatStorage.LogicalBytes != 33 {
+	if actual == nil || actual.Version != 3 || actual.Measurement != "logical-file-bytes" ||
+		len(actual.Disks) != 1 || actual.WorkspaceAudit["included"] != false {
 		t.Fatalf("storage snapshot = %+v", actual)
 	}
+	requireStorageDataScope(t, actual)
+	writeSizedFile(t, filepath.Join(a.dataPath, storageSnapshotsDir, "ignored-fixture.bin"), 4096)
 	writeSizedFile(t, fixture, 80)
 	// Drop runtime state to exercise the persisted result, as after a restart.
 	a.storageScan = storageScanManager{}
@@ -135,9 +166,7 @@ func TestStorageUsageHandlerSnapshotsPersistAndReadNeverScans(t *testing.T) {
 	if fresh == nil || fresh.Workspace.LogicalBytes != 0 || !fresh.GeneratedAt.After(actual.GeneratedAt) {
 		t.Fatalf("explicit rescan did not replace snapshot: %+v", fresh)
 	}
-	if fresh.Data.LogicalBytes != actual.Data.LogicalBytes {
-		t.Fatalf("snapshot bookkeeping affected audited data: %d vs %d", fresh.Data.LogicalBytes, actual.Data.LogicalBytes)
-	}
+	requireStorageDataScope(t, fresh)
 }
 
 func TestStorageUsageProgressAndFailureKeepSnapshot(t *testing.T) {
@@ -173,9 +202,7 @@ func TestStorageUsageHandlerExcludesWorkspaceAndScopesDeviceData(t *testing.T) {
 	writeSizedFile(t, filepath.Join(a.workPath, "local-file-that-is-not-the-ssh-workspace.bin"), 4096)
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	local := waitStorageForTest(t, a).Snapshot
-	if local == nil || local.Workspace.LogicalBytes != 0 || local.Data.LogicalBytes != 33 {
-		t.Fatalf("local snapshot mismatch: %+v", local)
-	}
+	requireStorageDataScope(t, local)
 	a.mu.Lock()
 	a.wsConfig.Workspace.Mode = "ssh"
 	a.wsConfig.Workspace.Host = "example.test"
@@ -186,9 +213,10 @@ func TestStorageUsageHandlerExcludesWorkspaceAndScopesDeviceData(t *testing.T) {
 	}
 	requireStatus(t, request(a, "POST", "/api/storage-usage", nil), 202)
 	body := waitStorageForTest(t, a).Snapshot
-	if body == nil || body.Workspace.LogicalBytes != 0 || body.Workspace.Files != 0 || body.Data.LogicalBytes != local.Data.LogicalBytes {
+	if body == nil || body.Workspace.Files != 0 {
 		t.Fatalf("workspace was counted or no device snapshot: %+v", body)
 	}
+	requireStorageDataScope(t, body)
 	if body.WorkspaceAudit["included"] != false || body.WorkspaceAudit["reason"] != "not-included" {
 		t.Fatalf("workspace audit = %+v", body.WorkspaceAudit)
 	}
@@ -198,7 +226,7 @@ func TestStorageUsageHandlerExcludesWorkspaceAndScopesDeviceData(t *testing.T) {
 	a.mu.Lock()
 	a.wsConfig.Workspace.Username = "two"
 	a.mu.Unlock()
-	if got := readStorageForTest(t, a); got.Snapshot == nil || !got.Snapshot.GeneratedAt.Equal(local.GeneratedAt) {
+	if got := readStorageForTest(t, a); got.Snapshot == nil || !got.Snapshot.GeneratedAt.Equal(body.GeneratedAt) {
 		t.Fatalf("device snapshot changed with SSH account metadata: %+v", got)
 	}
 }

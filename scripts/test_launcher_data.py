@@ -406,14 +406,17 @@ print(os.environ.get("FIX_RELEASE_RECEIPT", "v0.1.17.6-RC1|sha256:"+"4"*64+"||up
         r=self.run_build_recovery(7);self.assertEqual(r.returncode,7,r.stderr);self.assertEqual(self.calls(),'')
     def test_source_and_windows_standard_entries_use_explicit_build_policy(self):
         shell=(ROOT/'scripts/aide.sh').read_text();native=(ROOT/'native/windows-launcher/main.cpp').read_text()
-        self.assertIn('build|clean|docker_clean|verify|release) exec python3 scripts/launcher.py',shell)
+        self.assertIn('build|clean|stop|docker_clean|clean-cache|verify|release) exec python3 scripts/launcher.py',shell)
         self.assertIn('export AIDE_BUILD_FROM_SOURCE=0 AIDE_FORCE_REBUILD=0',shell)
         selector=native.split(' void selectImage(){',1)[1].split(' int mappedPort()',1)[0]
         self.assertNotIn('L"build"',selector);self.assertIn('start never compiles',selector)
         self.assertIn('bash scripts/aide.sh build',(ROOT/'scripts/install.sh').read_text())
-        for name in ['start','stop','build','clean','docker_clean','verify','release']:
+        for name in ['start','build','clean','verify','release']:
             entry=(ROOT/(name+'.bat')).read_text()
             self.assertIn('windows-entrypoint.bat',entry);self.assertNotIn('.ps1',entry.lower());self.assertNotIn('powershell',entry.lower())
+        for name in ['stop','docker_clean','clean-docker-cache']:
+            for extension in ['.bat','.command','.sh']:
+                self.assertFalse((ROOT/(name+extension)).exists())
 
     def test_source_checkout_is_not_hidden_by_stale_bundle_marker(self):
         (self.root/'.aide-image').write_text('old pinned runtime')

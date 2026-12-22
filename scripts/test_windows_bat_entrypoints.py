@@ -9,7 +9,7 @@ import subprocess
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
-ACTIONS=('start','stop','build','clean','docker_clean','verify','release','clean-docker-cache')
+ACTIONS=('start','build','clean','verify','release')
 
 def cmd(command):
     # list2cmdline targets the C runtime; CMD does not unescape its backslash quotes.
@@ -41,12 +41,11 @@ def check(binary, folder, installation):
     for source in (False,True):
         root=fixture('source' if source else 'release',source)
         for action in ACTIONS:
-            if action=='clean-docker-cache':continue # This legacy alias has no public dry-run contract.
-            allowed=source or action in ('start','stop','docker_clean','verify')
+            allowed=source or action in ('start','verify')
             run(root,action,expected=0 if allowed else 1)
         assert not (root/'.aide-data').exists(),'BAT dry run changed private runtime data'
     missing=fixture('missing',exe=None)
-    for action in ('start','stop','docker_clean','verify','release'):
+    for action in ('start','verify','release'):
         result=run(missing,action,expected=1);assert 'Missing aide-launcher.exe' in result.stdout
 
     # Compile tiny native boundaries; they only operate on this test's paths.
@@ -193,10 +192,9 @@ def check(binary, folder, installation):
         assert (root/'aide-launcher.exe').read_bytes()==(folder/'old.exe').read_bytes()
         assert not (root/'injected').exists()
     run(current,'verify',args='',env=dict(env,FIXTURE_ACTION_FAIL='1'),expected=23)
-    run(current,'clean-docker-cache',args='',env=env)
 
     # Explorer-style CMD /c must remain open at PAUSE until input arrives.
-    driver=folder/'interactive.cmd';driver.write_bytes(('@echo off\r\ncall "'+str(current/'stop.bat')+'"\r\nexit /b %ERRORLEVEL%\r\n').encode('utf-8'))
+    driver=folder/'interactive.cmd';driver.write_bytes(('@echo off\r\ncall "'+str(current/'start.bat')+'"\r\nexit /b %ERRORLEVEL%\r\n').encode('utf-8'))
     interactive=dict(env);interactive.pop('AIDE_LAUNCHER_NO_PAUSE')
     output=folder/'interactive-output.txt'
     # PAUSE reads a console, not a pipe. Create an owned console exactly as

@@ -388,3 +388,15 @@ body:has(#settings-sheet.open) > .sidebar-resizer { pointer-events: none; z-inde
   #settings-sheet .settings-nav-item.active .settings-nav-icon { border-color: Highlight; color: Highlight; }
   #settings-sheet .settings-tab-indicator { background: Highlight; }
 }
+
+.system-maintenance .settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border, rgba(128, 128, 128, .25));
+}
+.system-maintenance .settings-row .control-label { margin: 0 0 4px; }
+.system-maintenance .settings-row .section-desc { margin: 0; }
+.system-maintenance .settings-row button { flex: 0 0 auto; }

@@ -32,6 +32,14 @@ sys.exit(91)
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_persistent_storage_and_health_precede_memory_controller(self):
+        shell = (ROOT / 'scripts/aide.sh').read_text()
+        start = shell.index('launcher_data_prepare "$DOCKER_BIN" "$IMG"')
+        healthy = shell.index('if ! launcher_wait_container_ready "$DOCKER_BIN"', start)
+        controller = shell.index('python3 scripts/memory-controller.py start', start)
+        self.assertLess(start, healthy)
+        self.assertLess(healthy, controller)
+
     def run_probe(self, **options):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

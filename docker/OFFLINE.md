@@ -16,7 +16,7 @@ macOS 双击 `start.command`；Windows 双击 `start.bat`；Ubuntu 执行 `bash 
 
 本次快照为 `linux/arm64` 镜像，适用于 Apple Silicon、Ubuntu ARM64，以及使用 ARM64 Linux Docker 引擎的 Windows ARM64。x64 引擎需要另构建并验收 `linux/amd64` 镜像，不能混用架构。Aide 启动及 CAD 预览可离线使用；AI 对话仍需配置可访问的模型服务。可选语音模型在私有数据目录，未包含在镜像中。
 
-停止应用：macOS 双击 `stop.command`，Windows 双击 `stop.bat`，Linux 执行 `bash stop.sh`；也可运行 `bash scripts/aide.sh stop`。停止脚本按当前启动目录定位并停止工作台及 CAD 服务。`clean-docker-cache` 入口仅清理当前引擎默认构建器的未使用构建缓存，不删除镜像、数据目录或工作区。
+停止和清理请使用 Aide 设置 → 系统 → 运行维护。POSIX 也可运行 `bash scripts/aide.sh stop`，Windows 可运行 `aide-launcher.exe stop`。构建缓存清理会影响当前 Docker 引擎共享的默认构建缓存。
 
 `BUILD.txt` 记录版本、镜像 ID、平台、构建输入指纹及 CAD 运行时版本；`docker-images/SHA256SUMS` 校验包内镜像，外层归档摘要随交付提供。此包是已验收的构建快照；是否创建正式版本、标签或 GitHub Release，以仓库发布记录为准。
 
