@@ -1,0 +1,73 @@
+{
+  "id": "harbor-review-read-receipts-20261222",
+  "request": "修复 Terminal-Bench 命令审核证据上限导致已读取文件回执缺失的问题",
+  "baseline": "b1d863b8fbf372864dc844de51197b6d5cdbdc84",
+  "initial_status": "隔离工作树；主工作区已有用户改动保留。",
+  "acceptance": [
+    "超过完整源码展示上限的成功全文件读取可在审核中以有限哈希回执索引呈现。",
+    "历史回执实时核验；分段、失败、写入及哈希不匹配的记录不进入索引。索引不授予执行权限。",
+    "保留总字节预算和独立审核，定向回归、构建、vet、文档与 CI 验证。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_review_receipts_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-review-read-receipts-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "已复现完整读取回执因源码条数限制未进入审核上下文。",
+      "evidence": [
+        "Issue #1278；本地原生合成回归及独立 Go 测试。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留完整源码优先级，为其他已核验全文件读取增加有界路径和哈希索引。",
+      "evidence": [
+        "历史回执沿用实时核验；审核策略明确索引不能替代正文和副作用审查。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加有限索引、字节预算及策略说明，保留独立审核。",
+      "evidence": [
+        "修复前 TestBenchReviewRetainsReadReceiptsBeyondSourceLimit 失败；修复后相关定向 Go 测试通过。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、竞态、构建、vet、文档和快速门禁通过。",
+      "evidence": [
+        "go test ./internal/server -run TestBenchReview|TestBenchPython|TestTerminalBenchPython|TestTerminalBenchRelated -count=1",
+        "go test -race ./internal/server -run TestBenchReview(RetainsReadReceiptsBeyondSourceLimit|ReceiptIndexRejectsUnverifiedHistoryAndRanges) -count=1",
+        "go build ./internal/...；go vet ./internal/server",
+        "python3 scripts/agent-route.py verify quick：366 项通过；隔离工作树临时链接现有 node_modules，结束后移除。",
+        "python3 scripts/check_docs.py：617 个 Markdown 文件，3398 个本地链接。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核证据说明并检查文档。",
+      "evidence": [
+        "python3 scripts/check_docs.py：617 Markdown 文件，3398 个本地链接。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审阅变更范围，临时依赖链接已移除。",
+      "evidence": [
+        "git diff --check 通过；未修改主工作区用户文件。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "提交 PR，等待 CI 后合并；不发行版本。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过常规 PR 回退本次改动。",
+  "handoff": "合并后用最新 main 原生 AIDE 回归并跟进试次。"
+}
