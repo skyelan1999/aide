@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestBenchWriteAfterCompleteSegmentedRead(t *testing.T) {
 			a.sessions[session.ID] = session
 			a.benchBridges = make(map[string]terminalBenchBridge)
 			const content = "abcdefghij"
-			changed := false
+			var changed atomic.Bool
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
 					Op, Path              string
@@ -48,7 +49,7 @@ func TestBenchWriteAfterCompleteSegmentedRead(t *testing.T) {
 					end = int64(len(content))
 				}
 				version := "range:v1"
-				if changed {
+				if changed.Load() {
 					version = "range:v2"
 				}
 				part := content[start:end]
@@ -65,7 +66,7 @@ func TestBenchWriteAfterCompleteSegmentedRead(t *testing.T) {
 				}
 				task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: mustJSON(args), Result: result})
 			}
-			changed = tc.changeVersion
+			changed.Store(tc.changeVersion)
 			result, err := a.terminalBenchFile(context.Background(), task, "write_file", map[string]any{"path": "/app/source.txt", "content": content})
 			if tc.wantOK && (err != nil || !strings.HasPrefix(result, "Harbor file unchanged:")) {
 				t.Fatalf("complete segmented read was rejected: %q %v", result, err)
