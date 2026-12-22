@@ -37,6 +37,22 @@ func suppressedBenchRead(call ToolCall, result string) bool {
 	return call.Function.Name == "read_file" && strings.HasPrefix(result, terminalBenchSuppressedReadPrefix)
 }
 
+// The approval explanation describes the action without changing its execution.
+// Ignore it when comparing successful shell receipts, while retaining every
+// execution parameter and the exact command.
+func terminalBenchShellRepeatArguments(args string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(args), &fields) != nil || fields == nil {
+		return args
+	}
+	delete(fields, approvalPurposeField)
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return args
+	}
+	return string(encoded)
+}
+
 func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
 	if ok && lifetime == 1 && ((call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")) ||
 		(call.Function.Name == "write_file" && strings.HasPrefix(result, "Harbor file verified "))) {
@@ -46,7 +62,11 @@ func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool
 	// receipts so the bounded window does not retain full tool output.
 	signature := ""
 	if successfulBenchShell(call, result, ok) || suppressedBenchRead(call, result) {
-		digest := sha256.Sum256([]byte(call.Function.Name + "\x00" + call.Function.Arguments + "\x00" + result))
+		args := call.Function.Arguments
+		if successfulBenchShell(call, result, ok) {
+			args = terminalBenchShellRepeatArguments(args)
+		}
+		digest := sha256.Sum256([]byte(call.Function.Name + "\x00" + args + "\x00" + result))
 		signature = string(digest[:])
 	}
 	c.recentCalls = append(c.recentCalls, signature)

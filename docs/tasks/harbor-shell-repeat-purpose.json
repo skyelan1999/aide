@@ -1,0 +1,71 @@
+{
+  "id": "harbor-shell-repeat-purpose",
+  "request": "修复 Terminal-Bench 相同 shell 命令因审批说明变化绕过重复保护并验证",
+  "baseline": "1b1497b08150cbf224f0d5cf34cb1f4012a3863e",
+  "initial_status": "基于最新 main 1b1497b0 的隔离工作树；主工作区用户改动保留。",
+  "acceptance": [
+    "相同成功 shell 动作和回执即使审批说明变化，也计入最近调用的重复次数。",
+    "不同命令、执行参数或结果仍分别计数；保留现有审批及重复限制。",
+    "定向和竞态测试、构建、vet、文档及快速门禁通过。"
+  ],
+  "scope": [
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/terminal_bench_shell_repeat_purpose_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-shell-repeat-purpose.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次重复相同元数据探测，合成用例确认审批说明导致计数失效。",
+      "evidence": [
+        "Issue #1281；基线 1b1497b0 的测试得到 got 1, want 2。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对成功 shell 回执的重复签名忽略 approvalPurpose，保留所有执行参数及结果。",
+      "evidence": [
+        "文件读取和失败命令沿用原规则；审批独立执行。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加成功 shell 参数规范化及重复回执回归。",
+      "evidence": [
+        "覆盖不同命令、超时参数和结果。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、竞态、构建、vet、文档和快速门禁通过。",
+      "evidence": [
+        "Go 定向测试、go test -race、go build ./internal/...、go vet ./internal/server 通过。",
+        "python3 scripts/agent-route.py verify quick：367 项通过。",
+        "python3 scripts/check_docs.py：617 Markdown 文件、3398 本地链接通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 重复检测说明。",
+      "evidence": [
+        "check_docs.py：617 Markdown 文件、3398 本地链接通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅保留本次变更，临时依赖链接已移除。",
+      "evidence": [
+        "git diff --check 通过；主工作区已有用户改动未修改。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "提交 PR 后等待 CI，通过后合并；不发行版本。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过常规 PR 回退本次改动。",
+  "handoff": "合并后使用最新 main 的原生 AIDE 继续测试并核验。"
+}
