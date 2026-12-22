@@ -1,0 +1,74 @@
+{
+  "id": "harbor-compound-path-refresh-20261222",
+  "request": "把所有的题同时开起来一起做，然后停的就看就修；修复 Harbor 复合诊断路径证据复审缺失",
+  "baseline": "49314949dcec57c3a470a37cd9698c6d4abda336",
+  "initial_status": "",
+  "acceptance": [
+    "同一 Python 入口被拒绝后，复合诊断命令中的字面 stat/readlink 前缀路径可刷新元数据",
+    "条件和其余未解析语句不产生路径候选；限制在现有试次范围与数量上限内",
+    "原有拒绝、路径边界及复审测试通过；不改变独立审批"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_path_compound_refresh_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-compound-path-refresh-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "同一入口在复合诊断后重复缺失路径证据，保持独立审批。",
+      "evidence": [
+        "本地试次元数据与拒绝记录；不公开题目内容。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已有的字面诊断前缀解析，只从 stat/readlink 提取受限候选并重新查询。",
+      "evidence": [
+        "terminalBenchDiagnosticPrefix 与 terminalBenchReviewPathsWithDiagnostics 调用链检查"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "从最近成功诊断的字面 stat/readlink 前缀刷新候选，条件后续不解析。",
+      "evidence": [
+        "修复前 TestBenchReviewRefreshesCompoundDiagnosticPrefix 按预期失败",
+        "Issue #1273 的合成复现"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、竞态测试、Go 构建与 vet、快速门禁均通过。",
+      "evidence": [
+        "go test ./internal/server -run TestBenchReview\\|TestTerminalBenchDiagnostic\\|TestBench.*PathMetadata -count=1",
+        "go test -race ./internal/server -run TestBenchReview\\|TestTerminalBenchDiagnostic -count=1",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/agent-route.py verify quick (exit 0, 177.3s)"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审批元数据范围与限制。",
+      "evidence": [
+        "python3 scripts/check_docs.py: 617 Markdown files, 3398 local links"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树，删除临时依赖链接，审阅变更。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅提交 PR、跟踪 CI 并合并；不进行版本发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过常规 PR 回退本次变更。",
+  "handoff": "合并后使用最新 main 的原生 AIDE 核验。"
+}
