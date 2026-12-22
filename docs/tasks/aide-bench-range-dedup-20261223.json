@@ -1,0 +1,73 @@
+{
+  "id": "aide-bench-range-dedup-20261223",
+  "request": "修复 Harbor 审核重复展示同版本已覆盖片段的问题并验证",
+  "baseline": "eb361fd026b79dc2bf8a3a632a4afe9d65dbfa4d",
+  "initial_status": "隔离工作树；开始任务记录时已有本次修复文件，主工作区已有用户文档改动保持原样。",
+  "acceptance": [
+    "经核验的字节起始片段覆盖相同版本且位置和内容匹配的片段时避免重复计入预算。",
+    "版本不同、内容不符或桥接核验失败时保留原片段。",
+    "合成回归、竞态检查、构建、文档和快速门禁通过。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_review_range_dedup_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-bench-range-dedup-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "本地历史审批回放发现同版本行片段与字节片段重叠，消耗审核预算。",
+      "evidence": [
+        "基线合成回归按预期失败；真实记录仅在本地分析。",
+        "已登记截图 Issue #1290。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅在位置、正文哈希和版本匹配，且字节前缀通过实时核验后去除被覆盖片段。",
+      "evidence": [
+        "核验次数受现有审核条目上限约束。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "去除已覆盖的行与字节片段，保留不同版本和未核验片段。",
+      "evidence": [
+        "合成回归覆盖同版本重叠、不同版本和核验失败。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "基线回归按预期失败；修复后的定向竞态检查、构建、vet 和文档检查通过。",
+      "evidence": [
+        "基线覆盖回归使用 Go overlay，预期失败。",
+        "go test -race ./internal/server -run ^TestBenchReview(Deduplicates|KeepsDifferent|EvidenceRetainsAllChunksForSameFile) -count=1",
+        "go build ./internal/...；go vet ./internal/server；python3 scripts/check_docs.py",
+        "python3 scripts/agent-route.py verify quick：通过；临时依赖链接已移除。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 关联文件审核说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "历史试次数据仅在本地回放，临时回放测试已移除。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "提交 PR 并跟踪 CI，合并后使用最新 main 原生验证。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过常规 PR 回退本次改动。",
+  "handoff": "合并后使用最新 main 的原生 AIDE 验证并继续测试。"
+}
