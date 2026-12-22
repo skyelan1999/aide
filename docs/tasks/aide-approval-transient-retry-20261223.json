@@ -1,0 +1,74 @@
+{
+  "id": "aide-approval-transient-retry-20261223",
+  "request": "修复审批模型临时连接或服务错误导致任务提前停止的问题，在原截止时间内最多重试一次，保持原审批策略，并验证拒绝路径。",
+  "baseline": "d29a039b85acae34a25319835106fb91ab212c07",
+  "initial_status": "独立工作树基线干净，源提交 d29a039b85acae34a25319835106fb91ab212c07",
+  "acceptance": [
+    "临时服务或连接错误最多用同一请求重试一次，受原截止时间约束",
+    "明确判定、永久错误和取消不重试；失败保持拒绝",
+    "合成服务覆盖恢复、拒绝、重试上限和取消，记录测试结果"
+  ],
+  "scope": [
+    "internal/server/approval_receipts.go",
+    "internal/server/approval_receipts_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-approval-transient-retry-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "限定为审批请求的有界传输恢复，保留独立判定和原截止时间。",
+      "evidence": [
+        "基线审核函数对非空请求错误立即返回拒绝。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有临时错误分类；每次审核最多重试一次传输失败。",
+      "evidence": [
+        "显式审批决定直接返回，超时和取消沿用上下文。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现原请求重试和可取消的等待；补充合成服务回归。",
+      "evidence": [
+        "approval_receipts.go",
+        "approval_receipts_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "基线合成回归失败；修复后定向竞态、构建、vet、文档和 quick 均通过。",
+      "evidence": [
+        "go test -race ./internal/server -run TestApprovalReviewer(BoundedRecovery|ErrorsNeverApprove|TransientRetry|CancellationDuringRetry) -count=1：通过",
+        "go build ./internal/...；go vet ./internal/server：通过",
+        "python3 scripts/check_docs.py；python3 scripts/agent-route.py verify quick：通过",
+        "https://github.com/skyelan1999/aide/issues/1292"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新会话审批架构说明，记录重试边界。",
+      "evidence": [
+        "docs/architecture/session-approval.md",
+        "文档链接检查通过"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审阅四个任务文件，临时依赖链接已移除。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅合并代码并跟踪 CI，正式产品发布未请求。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并；不包含正式产品发布。",
+  "rollback": "回退本任务提交即可恢复原来的单次传输请求。",
+  "handoff": "合并后核对主分支 CI，构建原生 AIDE 并运行合成冒烟。"
+}
