@@ -351,6 +351,26 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await broker._dispatch({**base, "names": ["npm"]})
 
+    async def test_python_runtime_metadata_is_scoped_to_trial(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/app/bound"}]), "s", "test-only")
+        broker._run_file_helper = AsyncMock(return_value={"PythonRuntime": {"Entry": "/app/run.py"}})
+        broker.bind_run("r")
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10,
+                "op": "python_runtime_metadata"}
+        result = await broker._dispatch({**base, "executable": "python3", "path": "/app/run.py"})
+        self.assertEqual(result["PythonRuntime"]["Entry"], "/app/run.py")
+        broker._run_file_helper.assert_awaited_once_with({
+            "Op": "python_runtime_metadata", "Executable": "python3", "Path": "/app/run.py",
+            "BlockedRoots": ["/app/bound"]})
+        for exe, path in (("../python3", "/app/run.py"), ("/tmp/python3", "/app/run.py"),
+                          ("python3", "/etc/run.py"), ("python3", "/app/.hidden.py"),
+                          ("python3", "/app/../run.py")):
+            with self.assertRaises(ValueError):
+                await broker._dispatch({**base, "executable": exe, "path": path})
+        with self.assertRaises(ValueError):
+            await broker._dispatch({**base, "runId": "other", "executable": "python3", "path": "/app/run.py"})
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+
     async def test_path_metadata_is_scoped_to_trial_paths(self):
         broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/app/bound"}]), "s", "test-only")
         broker._run_file_helper = AsyncMock(return_value={"Paths": [{"Type": "regular"}]})
