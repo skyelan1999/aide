@@ -1,0 +1,53 @@
+{
+  "id": "harbor-isolated-python-review-20261222",
+  "request": "修复 Harbor 文档推荐的 Python 隔离参数未触发静态审批证据收集，跟进 #1269。",
+  "baseline": "5c8ee1d693ebb7752c537f570b0356b322135290",
+  "scope": [
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_python_runtime_test.go",
+    "docs/architecture/harness-integration.md"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "保持独立审核，仅识别文档建议的固定参数组合。",
+      "evidence": [
+        "Issue #1269"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "识别 -I -S -B 的脚本入口，保留原有 -B 和其他形式的限制。",
+      "evidence": [
+        "Synthetic Go regression failed on baseline"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "目标 Go 回归、构建、静态检查和文档检查通过。",
+      "evidence": [
+        "TestTerminalBenchPythonReviewTarget passed",
+        "go build ./internal/... and go vet ./internal/server passed",
+        "617 Markdown files and 3398 links passed"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明标准参数组合可收集静态证据，命令仍独立审核。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树仅包含本次改动。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR CI 后按用户授权合并。",
+      "evidence": []
+    }
+  },
+  "rollback": "通过常规 PR 回退此变更。"
+}
