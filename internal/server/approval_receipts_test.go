@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -143,6 +144,9 @@ func TestApprovalReviewerErrorsNeverApprove(t *testing.T) {
 			}
 			approved, reason, _ := reviewApproval(ctx, Settings{BaseURL: server.URL, Model: "test"}, []Message{{Role: "user", Content: "mkdir reports"}})
 			expected := int32(1)
+			if mode == "http" {
+				expected = 2
+			}
 			if mode == "cancelled" {
 				expected = 0
 			}
@@ -150,6 +154,66 @@ func TestApprovalReviewerErrorsNeverApprove(t *testing.T) {
 				t.Fatalf("unsafe reviewer result %v %q calls%d", approved, reason, n.Load())
 			}
 		})
+	}
+}
+
+func TestApprovalReviewerTransientRetry(t *testing.T) {
+	const approve = `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"任务内常规操作"}`
+	const manual = `{"decision":"manual","reason":"需要人工确认"}`
+	for _, tc := range []struct {
+		name        string
+		statuses    []int
+		verdict     string
+		wantCalls   int
+		wantApprove bool
+	}{
+		{"unavailable then approve", []int{503}, approve, 2, true},
+		{"rate limited then manual", []int{429}, manual, 2, false},
+		{"unavailable twice", []int{503, 503}, approve, 2, false},
+		{"unauthorized", []int{401}, approve, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			bodies := make(chan string, 3)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				bodies <- string(body)
+				i := int(count.Add(1)) - 1
+				if i < len(tc.statuses) {
+					http.Error(w, "synthetic provider failure", tc.statuses[i])
+					return
+				}
+				jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: tc.verdict}}}})
+			}))
+			defer server.Close()
+			approved, reason, _ := reviewApproval(context.Background(), Settings{BaseURL: server.URL, Model: "test"}, []Message{{Role: "user", Content: "create report"}})
+			if approved != tc.wantApprove || reason == "" || int(count.Load()) != tc.wantCalls {
+				t.Fatalf("approved=%v reason=%q calls=%d", approved, reason, count.Load())
+			}
+			first := <-bodies
+			if tc.wantCalls == 2 && <-bodies != first {
+				t.Fatal("transient retry changed the review request")
+			}
+		})
+	}
+}
+
+func TestApprovalReviewerCancellationDuringRetry(t *testing.T) {
+	var count atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		http.Error(w, "synthetic unavailable", http.StatusServiceUnavailable)
+		cancel()
+	}))
+	defer server.Close()
+	approved, reason, _ := reviewApproval(ctx, Settings{BaseURL: server.URL, Model: "test"}, []Message{{Role: "user", Content: "create report"}})
+	if approved || reason == "" || count.Load() != 1 {
+		t.Fatalf("approved=%v reason=%q calls=%d", approved, reason, count.Load())
 	}
 }
 

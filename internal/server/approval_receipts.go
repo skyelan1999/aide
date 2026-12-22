@@ -97,8 +97,9 @@ type approvalVerdict struct {
 	Recovery        string `json:"recovery,omitempty"`
 }
 
-// Retry empty/format recovery once, never retry an explicit manual verdict
-// into approval. Both calls share the original review deadline and no tools.
+// Retry empty or malformed responses once. A transient transport failure may
+// also be retried once with the same request, within the original deadline.
+// An explicit decision is final and is never retried.
 func reviewApproval(ctx context.Context, cfg Settings, messages []Message) (bool, string, TokenUsage) {
 	return reviewApprovalWithScope(ctx, cfg, messages, true)
 }
@@ -115,6 +116,7 @@ func (v approvalVerdict) approves(requireWorkspace bool) bool {
 func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Message) (approvalVerdict, TokenUsage) {
 	var usage TokenUsage
 	reason := "审核响应无效，请手动确认"
+	transientRetried := false
 	initialBudget := 512
 	for _, message := range messages {
 		if len(message.Images) > 0 {
@@ -126,8 +128,25 @@ func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Messag
 		if ctx.Err() != nil {
 			return approvalVerdict{Reason: "审核已取消或超时，请手动确认"}, usage
 		}
-		out, calls, u, err := complete(ctx, cfg, messages, ProfileParams{MaxTokens: budget, Temperature: fp(0)}, nil, nil)
-		usage = addUsage(usage, u)
+		var out string
+		var calls []ToolCall
+		var err error
+		for {
+			var u TokenUsage
+			out, calls, u, err = complete(ctx, cfg, messages, ProfileParams{MaxTokens: budget, Temperature: fp(0)}, nil, nil)
+			usage = addUsage(usage, u)
+			if err == nil || transientRetried || ctx.Err() != nil || !retryableProviderFailure(err) {
+				break
+			}
+			transientRetried = true
+			timer := time.NewTimer(time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return approvalVerdict{Reason: "审核已取消或超时，请手动确认"}, usage
+			case <-timer.C:
+			}
+		}
 		if ctx.Err() != nil {
 			return approvalVerdict{Reason: "审核已取消或超时，请手动确认"}, usage
 		}
