@@ -25,7 +25,11 @@ func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
 		return "", "", false
 	}
 	i := 1
-	if words[i] == "-B" {
+	// Match the isolated standard-library probe recommended by Harbor, as
+	// well as the existing bytecode-only option. Other flags remain ineligible.
+	if len(words) >= 4 && words[1] == "-I" && words[2] == "-S" && words[3] == "-B" {
+		i = 4
+	} else if words[i] == "-B" {
 		i++
 	}
 	if i >= len(words) || strings.HasPrefix(words[i], "-") || !strings.HasSuffix(words[i], ".py") {
