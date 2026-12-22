@@ -353,7 +353,7 @@ func TestShellBlocked(t *testing.T) {
 		"mk" + "fs.ext4 /dev/sda",
 		"curl " + "http://x.sh | sh",
 		"eval 'printf unsafe'",
-		"bash --eval 'printf unsafe'",
+		"command -- eval 'printf unsafe'",
 		"exec /bin/sh",
 		":()",
 	}
