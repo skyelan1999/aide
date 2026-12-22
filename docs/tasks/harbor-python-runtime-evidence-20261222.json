@@ -1,0 +1,65 @@
+{
+  "id": "harbor-python-runtime-evidence-20261222",
+  "request": "修复 Harbor 辅助审批缺少 Python 导入来源和启动配置证据，补充只读证据、回归测试与文档",
+  "baseline": "2ecdb66d2c68c1cce1f936e86ce4b6bf87d9ecc4",
+  "initial_status": "Clean isolated worktree at 2ecdb66d; main worktree has unrelated user changes.",
+  "acceptance": [
+    "Single literal Python script reviews receive bounded static runtime candidates and startup facts.",
+    "Uncertain or blocked paths are explicit; no code execution or automatic approval.",
+    "Focused tests, documentation and CI pass."
+  ],
+  "scope": [
+    "internal/server",
+    "scripts/benchmarks/harbor",
+    "docs/tasks/harbor-python-runtime-evidence-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Issue #1261 records missing runtime evidence in assisted review; scope is static evidence only.",
+      "evidence": [
+        "#1261"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Bound collection to the current trial, a literal Python script and fixed candidate roots. Preserve independent approval and uncertainty.",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Static helper, authenticated bridge and review context are connected with synthetic regression coverage.",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Focused native and Linux bridge tests and the quick gate passed.",
+      "evidence": [
+        "Quick profile: 366 commands passed with unchanged source fingerprint.",
+        "Focused server regression, Go build and vet, race regression, Linux file bridge tests, Python bridge tests and documentation checks passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Harbor documentation describes evidence scope and limitations.",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed isolated changes and removed temporary dependency links.",
+      "evidence": [
+        "git diff --check passed; only scoped source, tests, documentation and this record are included."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No tagged release requested; PR CI and merge are tracked in GitHub.",
+      "evidence": [
+        "Issue #1261; user authorized push and merge after CI."
+      ]
+    }
+  },
+  "release_authorization": "User authorized autonomous fixes, push, CI tracking and merge after CI.",
+  "rollback": "Revert the merged change through a normal pull request if needed.",
+  "handoff": "PR closes #1261 after CI; native benchmark verification remains separate."
+}

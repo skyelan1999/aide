@@ -1,0 +1,78 @@
+{
+  "id": "bench-read-after-other-write-20261222",
+  "request": "修复 Harbor 写入其他文件后重复读取未变化文件的问题，保留实时快照核验",
+  "baseline": "7d4f3f67f45600b28b40b8cae2b1d251771608f2",
+  "initial_status": "Clean isolated worktree at 7d4f3f67; main has unrelated user changes.",
+  "acceptance": [
+    "Reuse an unchanged read receipt after writing a different path only when the live bridge verifies it.",
+    "Permit a fresh read after a same-path write, invalid target, unavailable verification or changed snapshot.",
+    "Cover the guard and the live bridge path with synthetic regressions."
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_read_after_write_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-read-after-other-write-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Issue #1267 records the repeated read after an unrelated write.",
+      "evidence": [
+        "#1267",
+        "Synthetic guard and bridge tests failed at the baseline."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Revalidate the original receipt through the trial bridge after a different write; retain the same-path boundary.",
+      "evidence": [
+        "Existing live snapshot comparison checks content and version."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Add guarded cross-file write handling and synthetic tests.",
+      "evidence": [
+        "internal/server/terminal_bench_files.go",
+        "internal/server/terminal_bench_read_after_write_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Focused and race regressions, Go build and vet, docs and quick gate passed.",
+      "evidence": [
+        "Baseline synthetic regressions failed before the fix.",
+        "Focused Go tests and race tests passed.",
+        "go build ./internal/... and go vet ./internal/server passed.",
+        "Documentation: 617 Markdown files and 3398 local links.",
+        "Quick: 366 commands passed with stable source fingerprint 1cb34268b192."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Describe the live verification behavior.",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed scoped changes and removed temporary dependency links.",
+      "evidence": [
+        "Temporary dependency directory removed; no user files modified.",
+        "Git diff check passed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No tagged release requested; track PR CI and merge.",
+      "evidence": [
+        "User authorized autonomous push and merge after CI."
+      ]
+    }
+  },
+  "release_authorization": "User authorized fixes, push, CI tracking and merge.",
+  "rollback": "Revert the scoped pull request.",
+  "handoff": "Build and verify the merged native AIDE before continuing the benchmark."
+}

@@ -25,6 +25,12 @@ from image_provenance import compare_image_tools
 
 _PASSWORD: str | None = None
 
+PYTHON_PROBE_GUIDANCE = (
+    "标准库只读探测在兼容时优先使用 python3 -I -S -B：-I 忽略用户环境与本地导入路径，"
+    "-S 禁用 site 初始化，-B 仅禁止字节码写入。-S 通常也会使已安装的第三方包不可用；"
+    "需要这些包时先核对入口、包来源和启动配置，再按任务需要提交独立审核。-I 本身不禁用系统 site。"
+)
+
 
 def _toolchain_executable(name: str) -> bool:
     """Accept only explicit bin paths in known user toolchain directories."""
@@ -430,7 +436,7 @@ class HarborCommandBroker:
         cmd = (f"printf '%s  %s\\n' '{digest}' '{dest}' | sha256sum -c - >/dev/null"
                f" && '{dest}' '{encoded}'")
         result = await self.environment.exec(cmd, timeout_sec=(
-            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata", "path_metadata"} else 20))
+            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata", "path_metadata", "python_runtime_metadata"} else 20))
         limit = 6 * 1024 * 1024 if data["Op"] == "image" else 256 * 1024
         if result.return_code != 0 or not result.stdout or len(result.stdout) > limit:
             return {"Error": "trial file helper or integrity check failed"}
@@ -498,6 +504,23 @@ class HarborCommandBroker:
                 return result
             except (RuntimeError, OSError):
                 return {"Error": "executable metadata unavailable"}
+        if payload.get("op") == "python_runtime_metadata":
+            executable, entry = payload.get("executable"), payload.get("path")
+            if not isinstance(executable, str) or not isinstance(entry, str):
+                raise ValueError("invalid Python runtime request")
+            name = PurePosixPath(executable)
+            if (str(name) != executable or
+                    (name.is_absolute() and str(name.parent) not in {"/usr/local/bin", "/usr/bin"}) or
+                    (not name.is_absolute() and len(name.parts) != 1) or
+                    not re.fullmatch(r"python3(?:\.[0-9]{1,2})?", name.name) or
+                    not entry.startswith("/app/") or not entry.endswith(".py")):
+                raise ValueError("invalid Python runtime target")
+            self._guard_path(entry, "read")
+            try:
+                return await self._run_file_helper({"Op": "python_runtime_metadata", "Executable": executable,
+                                                    "Path": entry, "BlockedRoots": self._blocked_mounts()})
+            except (RuntimeError, OSError):
+                return {"Error": "Python runtime metadata unavailable"}
         if payload.get("op") == "path_metadata":
             paths = payload.get("paths")
             if (not isinstance(paths, list) or not 1 <= len(paths) <= 16
@@ -892,8 +915,9 @@ class TerminalBenchAideAgent(BaseAgent):
                 "命令使用 run_shell，执行依据要可复核。缺少工具解析路径时，先单独用字面名称查询，例如 type -P python3；它不执行被查询程序。不要在查询中合并命令替换、重定向或其他检查。随后根据实际路径核对所需元数据。题目提供的脚本或源码应先用 read_file 完整读取入口及直接副作用依赖；超过单次读取上限时，使用 read_file 的 offset+limit 或 byteOffset+byteLimit 顺序分段，每段最多 12 KiB，准确使用返回的 nextOffset/nextByteOffset 游标直到 more=false。若 read_file 因权限或二进制格式无法读取预编译程序，不要重复读取或用 shell/cat 输出二进制；先用 stat、readelf 等只读工具检查有限元数据。只有原题明确要求对该指定二进制做黑盒行为测试时，才可针对题目路径和必要的最小参数提出逐条命令交独立审核；优先只读 help/version 或单一差分探测，若审核要求人工确认或拒绝则停止，不换途径执行。脚本分段读取期间若文件版本变化，从零重读；分段读取不会授权写入。若入口加载会写文件、缓存或联网的直接依赖，再只读检查相关实现。根据实际需要设置 timeoutSec，不输出大段二进制或 Base64。"
                 "先在心中列出简短步骤，不调用单独的计划工具；下一步直接执行有依据的任务操作。工具失败后根据具体错误改变下一步，不要只重写计划。按任务需要收集证据后转入主要计算，尽早生成可验证结果。避免重复读取、重复目录清单和无目标探测。满足必要安全证据后执行一次最小验证，再按真实结果修正。"
                 "源码阅读聚焦题目输入、程序入口及本次调用实际涉及的依赖；按需补读相关代码，避免递归浏览无关库。复用已有证据，适时执行最小验证并根据结果继续。"
-                "长任务只读取大型源码的必要片段并复用已验证结果，避免重复打印完整文件或长序列；先核对输入映射和命令参数，再批量处理。运行计算前估算复杂度，避免对大输入做 O(n²) 全量比对，优先使用有界、线性、哈希、索引或分块算法。Harbor 单条 run_shell 命令上限为 300 秒，通常设 120 秒；超时后先检查部分输出、缩小或优化计算，不得延长上限或原样重跑。辅助审核指出缺少具体入口/依赖证据时，先用 read_file 补齐该证据，再重新评估一次；若风险仍无法消除，应停止并报告，不要原样重试被拒命令、换工具绕过或反复探索无关文件。Python 只读探测使用 python3 -B，避免写入字节码缓存；运行任务指定的程序前先审阅实际会触达的入口与依赖初始化代码。"
-                "遵守网络、依赖、授权与资源限制。审批未通过时先查清缺失证据，不得绕过审核或访问宿主与凭据。"
+                "长任务只读取大型源码的必要片段并复用已验证结果，避免重复打印完整文件或长序列；先核对输入映射和命令参数，再批量处理。运行计算前估算复杂度，避免对大输入做 O(n²) 全量比对，优先使用有界、线性、哈希、索引或分块算法。Harbor 单条 run_shell 命令上限为 300 秒，通常设 120 秒；超时后先检查部分输出、缩小或优化计算，不得延长上限或原样重跑。辅助审核指出缺少具体入口/依赖证据时，先用 read_file 补齐该证据，再重新评估一次；若风险仍无法消除，应停止并报告，不要原样重试被拒命令、换工具绕过或反复探索无关文件。运行任务指定的程序前先审阅实际会触达的入口与依赖初始化代码。"
+                + PYTHON_PROBE_GUIDANCE
+                + "遵守网络、依赖、授权与资源限制。审批未通过时先查清缺失证据，不得绕过审核或访问宿主与凭据。"
                 "缺少必要 GPU、无法满足依赖、审批或桥接失效时，明确说明阻碍后结束。"
                 "结束前核对实际产物和题目要求，运行允许的检查。"
                 "验证任务要求的每项算法、边界和输出契约；优先运行题目自带测试，再按真实结果修正。"

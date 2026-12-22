@@ -1,0 +1,78 @@
+{
+  "id": "aide-bench-compound-review-20261222",
+  "request": "修复 Terminal Bench 组合命令审核缺少静态元数据的证据缺口，保持独立审核及隔离边界",
+  "baseline": "e271e629f7dd4335a40fdd9b13009d115be313e0",
+  "initial_status": "Clean isolated worktree at e271e629; main worktree contains unrelated changes.",
+  "acceptance": [
+    "Collect bounded path and executable metadata from complete literal diagnostic prefixes before unsupported shell syntax.",
+    "Keep paths confined to the existing metadata bridge; do not infer conditional behavior or grant execution.",
+    "Cover literal, conditional, quoting, traversal and wrapper cases through unit and review entry tests."
+  ],
+  "scope": [
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_compound_metadata_test.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-bench-compound-review-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Issue #1265 documents missing metadata for synthetic compound diagnostics.",
+      "evidence": [
+        "#1265",
+        "Baseline synthetic Go regression failed with empty paths and executables."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Collect only bounded literal diagnostic prefixes and absolute paths; retain independent review.",
+      "evidence": [
+        "Existing metadata bridge enforces path and link boundaries."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Add prefix collection and explicit reviewer limitations.",
+      "evidence": [
+        "Go unit and review entry regressions."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Synthetic regressions, review entry, race, Go build and vet, docs and quick gate passed.",
+      "evidence": [
+        "Focused Go tests passed",
+        "Focused Go race tests passed",
+        "go build ./internal/... and go vet ./internal/server passed",
+        "Documentation: 617 Markdown files and 3398 local links",
+        "Quick: 366 commands passed with stable source fingerprint; the first run was invalidated by a source change"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document the limited metadata scope in the Harbor integration guide.",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed scoped diff and removed the temporary dependency link.",
+      "evidence": [
+        "git diff --check passed"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No tagged release requested; track PR CI and merge.",
+      "evidence": [
+        "User authorized autonomous push and merge after CI."
+      ]
+    }
+  },
+  "release_authorization": "User authorized autonomous fixes, push, CI tracking and merge.",
+  "rollback": "Revert the scoped pull request.",
+  "handoff": "Track PR CI and merge, then build and verify native AIDE against the latest main."
+}

@@ -1,0 +1,70 @@
+{
+  "id": "harbor-python-isolation-20261222",
+  "request": "修正 Harbor Python 只读探测的隔离提示，保留独立审核并验证 #1263",
+  "baseline": "c4cdb2b26091b5233aa7812103448f3ffdbf4c88",
+  "initial_status": "Clean isolated worktree at c4cdb2b2; main worktree has unrelated changes.",
+  "acceptance": [
+    "Standard-library read-only probes prefer python3 -I -S -B when compatible.",
+    "Guidance explains site initialization and third-party package limitations; independent approval remains required.",
+    "Synthetic startup-hook regression, documentation and repository checks pass."
+  ],
+  "scope": [
+    "scripts/benchmarks/harbor/aide_terminal_bench.py",
+    "scripts/benchmarks/harbor/test_bridge.py",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-python-isolation-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Issue #1263 records guidance that only disables bytecode writes.",
+      "evidence": [
+        "#1263"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Clarify probe flags and site limitations without changing approval policy.",
+      "evidence": [
+        "Synthetic sitecustomize probe"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Use shared Python probe guidance in the Harbor prompt; add synthetic regression.",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Synthetic startup regression, docs, Go build/vet and the quick gate passed.",
+      "evidence": [
+        "Python bridge suite: 27 tests, 1 skipped",
+        "Go build ./internal/... and go vet ./internal/server passed",
+        "Quick: 366 commands passed with stable source fingerprint",
+        "Documentation: 617 Markdown files and 3398 local links passed; initial quick failed without TypeScript dependencies, then passed with existing dependencies linked"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Harbor integration guide describes probe flags and third-party limitations.",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Scoped diff reviewed and temporary dependency link removed.",
+      "evidence": [
+        "git diff --check passed"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No tagged release requested; track PR CI and merge.",
+      "evidence": [
+        "User authorized autonomous push and merge after CI."
+      ]
+    }
+  },
+  "release_authorization": "User authorized fixes, push, CI tracking and merge.",
+  "rollback": "Revert the scoped change in a normal pull request.",
+  "handoff": "PR closes #1263 after CI; native benchmark verification remains separate."
+}

@@ -431,8 +431,19 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 			needsVerification = true
 			continue
 		case "write_file":
-			// A write may have changed the file. Permit a fresh read.
-			return ""
+			// A write to this file invalidates the receipt. A write to a
+			// different file can still affect it through aliases or other
+			// filesystem changes, so reuse only after a live bridge check.
+			var args struct{ Path string }
+			if json.Unmarshal([]byte(use.Args), &args) != nil || verify == nil {
+				return ""
+			}
+			written, err := benchPath(args.Path)
+			if err != nil || written == p {
+				return ""
+			}
+			needsVerification = true
+			continue
 		case "view_image", "update_plan":
 			continue
 		case "read_file":
