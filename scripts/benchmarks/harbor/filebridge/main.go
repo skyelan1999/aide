@@ -32,6 +32,7 @@ type request struct {
 	Path         string
 	Paths        []string
 	Names        []string
+	Executable   string
 	BlockedRoots []string
 	SkillsRoot   string
 	Version      string
@@ -42,8 +43,9 @@ type request struct {
 	ByteLimit    *int64
 }
 type snapshot struct {
-	Executables []executableMetadata `json:",omitempty"`
-	Paths       []pathMetadata       `json:",omitempty"`
+	Executables   []executableMetadata   `json:",omitempty"`
+	Paths         []pathMetadata         `json:",omitempty"`
+	PythonRuntime *pythonRuntimeMetadata `json:",omitempty"`
 	// These facts describe the checks performed by the file helper.
 	Regular        bool   `json:"Regular,omitempty"`
 	LinkCount      uint64 `json:"LinkCount,omitempty"`
@@ -516,6 +518,10 @@ func run() (snapshot, error) {
 	if r.Op == "executable_metadata" {
 		metadata, err := inspectExecutables(root, r.Names, r.BlockedRoots)
 		return snapshot{Executables: metadata}, err
+	}
+	if r.Op == "python_runtime_metadata" {
+		metadata, err := inspectPythonRuntime(root, r.Executable, r.Path, r.BlockedRoots)
+		return snapshot{PythonRuntime: metadata}, err
 	}
 	if r.Op == "path_metadata" {
 		metadata, err := inspectPaths(root, r.Paths, r.BlockedRoots)
