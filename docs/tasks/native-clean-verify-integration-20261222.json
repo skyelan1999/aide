@@ -10,7 +10,10 @@
   ],
   "scope": [
     "设置维护区 clean/verify、原生语音并发修复及对应测试和文档。",
-    "修正 Bash 无效参数造成的旧回归用例，并合入远端 main 更新。"
+    "修正 Bash 无效参数造成的旧回归用例，并合入远端 main 更新。",
+    "修复停止意图与迟到响应的竞争，关联 skyelan1999/aide#1277。",
+    "逐项复测原有 15 个失败用例，校对自动续接、任务计划、内置 Skill 和轮次上限断言，修复插件计划测试中的并发读写。",
+    "Windows 回归测试分别验证保留的 BAT 快捷入口、内部维护命令分派和原生维护协议。"
   ],
   "stages": {
     "requirements": {
@@ -30,16 +33,38 @@
     },
     "implementation": {
       "status": "pass",
-      "summary": "合入既有 clean/verify 实现，修正过时的 Bash eval 测试用例。",
+      "summary": "设置页接入本机清理重建与只读检查，修复 Swift 回调隔离和停止后的额外调用，校对恢复及插件计划等测试。",
       "evidence": [
+        "cmd/aide-local-mounts/maintenance.go",
         "native/macos-desktop/main.swift",
-        "internal/server/tools_test.go"
+        "internal/server/web/app.ts",
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/run_controls_test.go",
+        "internal/server/plugin_plan_test.go"
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "正在对合并后的代码执行原生构建和隔离测试。",
-      "evidence": []
+      "status": "pass",
+      "summary": "日用 macOS Aide v0.1.19.0 RC6 在 52b620dc 加本地修改上编译、启动并通过签名校验。原生设置页两次检查环境，六项通过。清理重建进入本机确认，结束本次确认进程后返回已取消，未实际清理。Swift 将警告视为错误编译、TS 类型检查与生成、文档、367 项 quick 及 Go 基础检查通过。原 15 项失败与主线新增 5 项定向 race 通过。Windows 原生检查首次因测试仍复制已移除的 BAT 失败，修正后通过（53ae1149）。修复插件计划测试的并发写入及异步等待后，b2c0fe95 的隔离服务端 race 清单 2530 项，用时 2089 秒，退出码 1。仅第 10 组的任务续接超时。单独的 Go 环境缺少 Node.js，插件校验未能执行。修正轮询复制后改用完整 SDK，在 e3bccd0a 快照复跑完整第 10 组 106 项和增量 36 项（含主线 #1280 新增 2 项及要求 Node.js 的插件校验），用时 296 秒，退出码 0。合并去重 2532 项，2423 项通过，109 项按运行条件跳过，0 项未解决失败。其余包 race、平台契约、内部包构建及全仓 vet 独立运行 197 秒，退出码 0。未启用付费模型和外部环境测试。",
+      "evidence": [
+        ".agent-state/clean-verify-rerun/native.log",
+        ".agent-state/clean-verify-rerun/runtime-after",
+        ".agent-state/clean-verify-rerun/swift.log",
+        ".agent-state/clean-verify-rerun/check-verify-1797952444.json",
+        ".agent-state/clean-verify-rerun/check-clean-1797952516.json",
+        ".agent-state/clean-verify-rerun/check-verify-1797952753.json",
+        ".agent-state/clean-verify-rerun/scoped.log",
+        ".agent-state/clean-verify-rerun/quick.json",
+        ".agent-state/clean-verify-rerun/target.log",
+        ".agent-state/clean-verify-rerun/basic.log",
+        ".agent-state/clean-verify-final/race.log",
+        ".agent-state/clean-verify-final/race/server/report.json",
+        ".agent-state/clean-verify-final/recheck-10/report.json",
+        ".agent-state/clean-verify-final/delta/report.json",
+        ".agent-state/clean-verify-final/recheck.log",
+        ".agent-state/clean-verify-final/remaining.log",
+        ".agent-state/clean-verify-final/consolidated.json"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -51,17 +76,19 @@
       ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "等待最终检查工作区与任务专用测试资源。",
-      "evidence": []
+      "status": "pass",
+      "summary": "删除已确认的同步冲突副本、本次测试专用容器和镜像、临时工作树。保留本地测试报告、用户工作区、持久数据及独立开发的七个 Markdown 编辑器文件。",
+      "evidence": [
+        ".agent-state/clean-verify-rerun/local-markdown-before.sha256"
+      ]
     },
     "release": {
       "status": "not_run",
-      "summary": "本任务授权合并并推送，未要求创建发行版。",
+      "summary": "仅执行用户授权的 main 合并与推送，不创建版本发行版。",
       "evidence": []
     }
   },
   "release_authorization": "用户明确授权原生编译、测试、合并 main 和推送。未授权发布版本。",
   "rollback": "通过正常 revert 提交撤销本次变更。保留用户工作区和持久数据。",
-  "handoff": "测试与合并结果待补充。"
+  "handoff": "关联 Issue #1277，合并请求 #1279。最终提交的检查、合并提交及日用程序状态另在合并请求和交接说明中核对。"
 }
