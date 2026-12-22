@@ -1,0 +1,64 @@
+{
+  "id": "aide-bench-review-input-evidence-20261223",
+  "request": "在 Harbor 文件审核中传递用户明确命名且已读取并重新核验的输入内容，保留路径和审批限制。",
+  "baseline": "28c83fe8ac9190640a7df135fcc24d7b4cd01b02",
+  "initial_status": "隔离工作树；主工作区已有用户文档改动保持原样。",
+  "acceptance": [
+    "审核可见用户明确命名且已完整读取、哈希匹配并重新核验的输入。",
+    "直接依赖优先使用证据预算；不读取未观察文件，不扩大授权。",
+    "定向回归、竞态检查、构建、文档和快速门禁通过。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_file_dependencies.go",
+    "internal/server/terminal_bench_file_dependencies_test.go",
+    "internal/server/terminal_bench_files.go",
+    "internal/server/assisted_approval_files.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-bench-review-input-evidence-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认文件审核缺少用户指定的已读输入，导致独立审核无法判断复制提案。",
+      "evidence": ["本地原生合成复现；已登记截图 Issue #1288。"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "先保留直接依赖，再从用户明确命名的已读路径中选择可重新核验的输入。",
+      "evidence": ["沿用现有文件桥校验、路径限制和证据预算。"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "传递经过核验的输入证据并补充审核说明及拒绝伪造证据的回归覆盖。",
+      "evidence": ["测试覆盖直接依赖优先、路径边界、伪造回执和审核输入。"]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、竞态检查、构建、vet、文档及快速门禁均通过。",
+      "evidence": [
+        "go test -race ./internal/server -run '^TestTerminalBench(Related|Prompt)' -count=1",
+        "go build ./internal/...；go vet ./internal/server；python3 scripts/check_docs.py",
+        "python3 scripts/agent-route.py verify quick：通过；临时依赖链接已移除。",
+        "隔离原生 AIDE 6 Luna max 合成复制试次完成，写入核验成功；后续调整仅确保直接依赖优先。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核证据说明。",
+      "evidence": ["docs/architecture/harness-integration.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已审阅改动并移除临时依赖链接。",
+      "evidence": ["git diff --check 通过。"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "提交 PR 并跟踪 CI，合并后使用最新 main 原生验证。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过常规 PR 回退本次改动。",
+  "handoff": "合并后使用最新 main 的原生 AIDE 验证并跟进试次。"
+}

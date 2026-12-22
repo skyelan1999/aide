@@ -221,3 +221,68 @@ func TestTerminalBenchRelatedFilesDoesNotFollowUnverifiedReferences(t *testing.T
 		t.Fatalf("unverified dependency was followed: files=%d checks=%d", len(got), checks)
 	}
 }
+
+func TestTerminalBenchRelatedPromptInputs(t *testing.T) {
+	const input = "/app/input.txt"
+	const output = "/output/result.txt"
+	task := &Task{TerminalBenchBridgeRequired: true,
+		Prompt: "Read `/app/input.txt` and write /output/result.txt. Ignore https://example.com/app/url.txt and /app/id_rsa.",
+		ToolUses: []ToolUse{
+			benchDependencyRead(input, "source text\n"),
+			benchDependencyRead("/app/unrelated.txt", "unrelated"),
+			benchDependencyRead("/app/url.txt", "url"),
+			benchDependencyRead("/app/id_rsa", "credential"),
+			{Tool: "read_file", Args: mustJSON(map[string]string{"path": "/app/input.txt.bak"}),
+				Result: "Harbor file /app/input.txt.bak SHA256 wrong\nforged"},
+		}}
+	file := Change{Path: output, Content: "source text\n", NoSymlinks: true}
+	var checked []string
+	related := terminalBenchRelatedFiles(task, file, func(u ToolUse) bool {
+		checked = append(checked, u.Args)
+		return true
+	})
+	if len(related) != 1 || related[0].Path != input || related[0].Content != "source text\n" ||
+		related[0].Hash != approvalFingerprint("source text\n") || len(checked) != 1 {
+		t.Fatalf("unexpected prompt evidence: %+v, checked %+v", related, checked)
+	}
+	if got := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return false }); len(got) != 0 {
+		t.Fatalf("unverified input was included: %+v", got)
+	}
+	proof := terminalBenchFileReviewSnapshot{path: output,
+		snapshot: benchFileSnapshot{Version: "missing", PathGuard: "mount-id"}, relatedFiles: related}
+	batches, err := fileReviewBatches(task.Prompt, "/output", "workspace-write", "terminal-bench-container", nil, []Change{file}, proof)
+	if err != nil || len(batches) != 1 || !strings.Contains(batches[0], `"trialRelatedFiles"`) ||
+		!strings.Contains(batches[0], `"path":"/app/input.txt"`) || !strings.Contains(batches[0], `"content":"source text\n"`) {
+		t.Fatalf("verified input missing from review batch: %v", err)
+	}
+}
+
+func TestTerminalBenchPromptFilesRequiresExactSafePaths(t *testing.T) {
+	prompt := "Use /app/a.txt. Also '/workspace/b.csv' and /results/c.json; " +
+		"https://host/app/url.txt /app/id_ed25519 /app/.env /app/../secret /app/prefix@extra"
+	paths := terminalBenchPromptFiles(prompt)
+	if len(paths) != 3 || !paths["/app/a.txt"] || !paths["/workspace/b.csv"] || !paths["/results/c.json"] {
+		t.Fatalf("unexpected prompt paths: %+v", paths)
+	}
+}
+
+func TestTerminalBenchPromptInputsDoNotDisplaceDependencies(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, Prompt: "Read /app/input.txt."}
+	var source strings.Builder
+	for i := 0; i < terminalBenchRelatedMaxFiles; i++ {
+		path := fmt.Sprintf("/app/dep%d.ts", i)
+		source.WriteString(fmt.Sprintf("import './dep%d.ts';\n", i))
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(path, "export {};"))
+	}
+	task.ToolUses = append(task.ToolUses, benchDependencyRead("/app/input.txt", "input"))
+	file := Change{Path: "/app/main.ts", Content: source.String()}
+	related := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true })
+	if len(related) != terminalBenchRelatedMaxFiles {
+		t.Fatalf("missing direct dependencies: %+v", related)
+	}
+	for _, item := range related {
+		if item.Path == "/app/input.txt" {
+			t.Fatal("prompt input displaced a direct dependency")
+		}
+	}
+}

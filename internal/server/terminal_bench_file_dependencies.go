@@ -13,6 +13,31 @@ import (
 var terminalBenchRelativeReference = regexp.MustCompile(`["'](\.{1,2}/[^"'\r\n]+)["']`)
 var terminalBenchPackageReference = regexp.MustCompile(`\b(from[ \t]*|import[ \t]*(\([ \t]*)?|require[ \t]*\([ \t]*)["'](#[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*)["']`)
 
+// Only explicit absolute paths in the user request are candidates. Matching
+// a path never reads it; the caller still requires a prior verified receipt.
+var terminalBenchPromptPath = regexp.MustCompile(`/(app|output|workspace|results)/[A-Za-z0-9_./-]+`)
+
+func terminalBenchPromptFiles(prompt string) map[string]bool {
+	paths := map[string]bool{}
+	for _, match := range terminalBenchPromptPath.FindAllStringIndex(prompt, 128) {
+		start, end := match[0], match[1]
+		if start > 0 && !strings.ContainsRune(" \t\r\n`\"'([{<:=", rune(prompt[start-1])) {
+			continue
+		}
+		if end < len(prompt) && !strings.ContainsRune(" \t\r\n`\"')]}>,;:!?", rune(prompt[end])) {
+			continue
+		}
+		name := prompt[start:end]
+		if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
+			name = strings.TrimSuffix(name, ".")
+		}
+		if p, err := benchPath(name); err == nil && p == name {
+			paths[p] = true
+		}
+	}
+	return paths
+}
+
 const (
 	terminalBenchRelatedMaxFiles = 12
 	terminalBenchRelatedMaxBytes = 32 << 10
@@ -136,6 +161,7 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 		return nil
 	}
 	wanted := map[string]bool{}
+	promptFiles := terminalBenchPromptFiles(task.Prompt)
 	manifests := map[string]map[string]bool{}
 	terminalBenchAddReferences(wanted, manifests, file.Path, file.Before+"\n"+file.Content)
 	seen := map[string]bool{file.Path: true}
@@ -200,6 +226,32 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 		if !added {
 			break
 		}
+	}
+	// Direct dependencies take the budget first. Then include explicitly
+	// requested inputs that were fully read and still match the trial.
+	for i := len(task.ToolUses) - 1; i >= 0 && len(related) < terminalBenchRelatedMaxFiles; i-- {
+		use := task.ToolUses[i]
+		if use.Tool != "read_file" {
+			continue
+		}
+		var args struct{ Path string }
+		if json.Unmarshal([]byte(use.Args), &args) != nil {
+			continue
+		}
+		p, err := benchPath(args.Path)
+		if err != nil || !promptFiles[p] || seen[p] {
+			continue
+		}
+		header, content, ok := strings.Cut(use.Result, "\n")
+		if !ok || header != "Harbor file "+p+" SHA256 "+approvalFingerprint(content) {
+			continue
+		}
+		seen[p] = true
+		if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || !verify(use) {
+			continue
+		}
+		related = append(related, terminalBenchRelatedFile{p, approvalFingerprint(content), content})
+		size += len(content)
 	}
 	return related
 }
