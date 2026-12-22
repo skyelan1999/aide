@@ -53,17 +53,18 @@ STAGING="$(mktemp -d "$ROOT/.agent-state/release-package.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 for TARGET in macos-${PLATFORM#linux/} windows-${PLATFORM#linux/} ubuntu-${PLATFORM#linux/}; do
   case "$TARGET" in
-    macos-*) LAUNCHERS=(start.command stop.command docker_clean.command verify.command);;
-    windows-*) LAUNCHERS=(start.bat stop.bat docker_clean.bat verify.bat);;
-    ubuntu-*) LAUNCHERS=(start.sh desktop.sh stop.sh docker_clean.sh verify.sh);;
+    macos-*) LAUNCHERS=(start.command verify.command);;
+    windows-*) LAUNCHERS=(start.bat verify.bat);;
+    ubuntu-*) LAUNCHERS=(start.sh desktop.sh verify.sh);;
   esac
   PACKAGE="$STAGING/aide-$TAG-$TARGET"
   mkdir -p "$PACKAGE/scripts" "$PACKAGE/docker-images" "$PACKAGE/workspace" "$PACKAGE/context"
   for launcher in "${LAUNCHERS[@]}"; do cp "$ROOT/$launcher" "$PACKAGE/"; done
+  if [[ "$TARGET" == macos-* ]]; then cp "$ROOT/scripts/build-macos-desktop.py" "$ROOT/scripts/desktop-session.py" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" == ubuntu-* ]]; then cp "$ROOT/scripts/linux-desktop.py" "$ROOT/scripts/desktop-session.py" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" == windows-* ]]; then cp "$WINDOWS_LAUNCHER" "$PACKAGE/aide-launcher.exe"; cp "$ROOT/scripts/windows-entrypoint.bat" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" != windows-* ]]; then
-    cp "$ROOT/scripts/launcher.py" "$ROOT/scripts/aide-maintenance.sh" "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/aide.sh" "$ROOT/scripts/message-lan-control.sh" "$PACKAGE/scripts/"
+    cp "$ROOT/scripts/launcher.py" "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/aide.sh" "$ROOT/scripts/message-lan-control.sh" "$PACKAGE/scripts/"
     cp "$ROOT/scripts/launcher-data.sh" "$ROOT/scripts/launcher-data.py" "$ROOT/scripts/prebuilt-image.sh" "$ROOT/scripts/latest-release-runtime.py" "$ROOT/scripts/resource-guard.sh" "$ROOT/scripts/memory-controller.py" "$ROOT/scripts/watch-port.sh" "$ROOT/scripts/update-agent.sh" "$PACKAGE/scripts/"
   fi
   cp "$ROOT/docker/compose.offline.yaml" "$PACKAGE/compose.yaml"
@@ -101,11 +102,11 @@ done
 FULL_TARGET="aide-$TAG-full-linux-${PLATFORM#linux/}"
 FULL_PACKAGE="$STAGING/$FULL_TARGET"
 mkdir -p "$FULL_PACKAGE/scripts" "$FULL_PACKAGE/docker-images" "$FULL_PACKAGE/workspace" "$FULL_PACKAGE/context"
-cp "$ROOT"/stop.{command,sh,bat} "$ROOT"/docker_clean.{command,sh,bat} "$ROOT"/verify.{command,sh,bat} "$FULL_PACKAGE/"
-cp "$ROOT/scripts/launcher.py" "$ROOT/scripts/aide-maintenance.sh" "$FULL_PACKAGE/scripts/"
+cp "$ROOT"/verify.{command,sh,bat} "$FULL_PACKAGE/"
+cp "$ROOT/scripts/launcher.py" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/message-lan-control.sh" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/start.command" "$ROOT/start.sh" "$ROOT/desktop.sh" "$ROOT/start.bat" "$FULL_PACKAGE/"
-cp "$ROOT/scripts/linux-desktop.py" "$ROOT/scripts/desktop-session.py" "$FULL_PACKAGE/scripts/"
+cp "$ROOT/scripts/linux-desktop.py" "$ROOT/scripts/desktop-session.py" "$ROOT/scripts/build-macos-desktop.py" "$FULL_PACKAGE/scripts/"
 cp "$WINDOWS_LAUNCHER" "$FULL_PACKAGE/aide-launcher.exe"
 cp "$ROOT/scripts/windows-entrypoint.bat" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/scripts/windows-launcher-asset.sh" "$FULL_PACKAGE/scripts/"

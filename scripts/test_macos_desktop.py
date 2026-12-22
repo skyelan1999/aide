@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -130,7 +130,13 @@ class DesktopTests(unittest.TestCase):
         with patch.object(session.subprocess,'run',side_effect=execute):
             value=session.session(self.root,start=True,command=self.command,health=self.health)
         self.assertEqual(value['token'],'f'*64)
-        self.assertEqual(count,2)
+        self.assertEqual(count,1)  # Only the configured SIP gateway is started.
+
+    def test_start_reuses_a_verified_running_service(self):
+        with patch.object(session.subprocess, 'run', side_effect=AssertionError('must not relaunch')):
+            value = session.session(self.root, start=True, command=self.command, health=self.health)
+        self.assertEqual(value['origin'], 'https://localhost:9999')
+        self.assertTrue(self.calls)
 
     def test_foreign_owner_and_identity_mismatch_never_read_token(self):
         self.foreign = True
@@ -179,13 +185,15 @@ class DesktopTests(unittest.TestCase):
 
     def test_failed_start_is_redacted_and_does_not_query_credentials(self):
         output = 'URL #token=private-local-token\napi_key=sk-privatefixture\npassword=private-password\n'
+        preflight = Mock(side_effect=RuntimeError('service not running'))
         with patch.object(session.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, output, '')) as call:
             with self.assertRaisesRegex(RuntimeError, 'startup failed'):
-                session.session(self.root, start=True, command=self.command)
+                session.session(self.root, start=True, command=preflight)
         log = (self.root / '.aide-data/desktop/startup.log').read_text()
         for private in ('private-local-token', 'sk-privatefixture', 'private-password'):
             self.assertNotIn(private, log)
         self.assertEqual(self.calls, [])
+        preflight.assert_called_once()
         self.assertEqual(call.call_args.kwargs['env']['AIDE_OPEN_BROWSER'], '0')
 
     def test_app_identity_is_scoped_and_foreign_install_is_preserved(self):

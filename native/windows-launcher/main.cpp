@@ -20,6 +20,7 @@
 #include <regex>
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <thread>
 #include <atomic>
 #include <memory>
@@ -659,6 +660,17 @@ int delegateNative(const fs::path& executable,const Args& args){
 BOOL WINAPI nativeConsoleControl(DWORD event){
  if(event==CTRL_C_EVENT||event==CTRL_BREAK_EVENT||event==CTRL_CLOSE_EVENT){if(!nativeStopPath.empty()){HANDLE file=CreateFileW(nativeStopPath.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);}return TRUE;}return FALSE;
 }
+bool openOwnedDesktop(const fs::path& root) {
+ auto identity=fs::absolute(root)/L".aide-data/native/desktop/identity";
+ realPath(root/L".aide-data");realPath(identity);
+ if(!fs::is_regular_file(identity))return false;
+ auto expected=fs::weakly_canonical(root).wstring();if(!expected.empty())CharLowerBuffW(expected.data(),DWORD(expected.size()));
+ if(read(identity,32768)!=utf8(expected))return false;
+ auto name=L"AideDesktop_"+wide(sha256(identity));auto window=FindWindowW(name.c_str(),nullptr);
+ if(!window)return false;
+ if(IsIconic(window))ShowWindow(window,SW_RESTORE);else ShowWindow(window,SW_SHOW);
+ SetForegroundWindow(window);return true;
+}
 void stopOwnedDesktop(const fs::path& root){
  auto base=fs::absolute(root)/L".aide-data/native";auto directory=base/L"desktop";auto identityFile=directory/L"identity";auto ownerFile=base/L"desktop-status.json";realPath(root/L".aide-data");realPath(base);realPath(directory);realPath(identityFile);realPath(ownerFile);
  if(!fs::exists(directory))return;if(!fs::exists(identityFile)){auto identity=fs::weakly_canonical(root).wstring();if(!identity.empty())CharLowerBuffW(identity.data(),DWORD(identity.size()));write(identityFile,utf8(identity));}auto name=L"AideDesktop_"+wide(sha256(identityFile));Handle process;DWORD ownerPid=0;
@@ -682,18 +694,20 @@ int wmain(int argc,wchar_t** argv){
  bool pause=false,desktopAction=false;DWORD ids[2];if(GetConsoleProcessList(ids,2)==1)pause=true;
  try{
   DesktopRegistration desktopRegistration;
-  fs::path root=module().parent_path();std::wstring action=L"start";std::string generation;bool noBrowser=false,force=false,dryRun=false;
+  fs::path root=module().parent_path();std::wstring action=L"start";std::string generation,maintenanceAction;bool noBrowser=false,force=false,dryRun=false;
   for(int i=1;i<argc;i++){
    std::wstring a=argv[i];
    if(a==L"--root"&&i+1<argc)root=fs::absolute(argv[++i]);
    else if(a==L"--generation"&&i+1<argc)generation=utf8(argv[++i]);
+   else if(a==L"--maintenance-action"&&i+1<argc)maintenanceAction=utf8(argv[++i]);
    else if(a==L"--project"&&i+1<argc){auto value=utf8(argv[++i]);if(!std::regex_match(value,std::regex("[a-z0-9][a-z0-9_-]*")))throw std::runtime_error("Invalid explicit Compose project");setenvw(L"COMPOSE_PROJECT_NAME",wide(value));}
    else if(a==L"--no-browser")noBrowser=true;
    else if(a==L"--force-build")force=true;
    else if(a==L"--dry-run")dryRun=true;
    else if(a==L"--self-test")return selfTest();
    else if(a==L"--licenses"){std::cout<<embedded_json_license<<'\n'<<embedded_miniz_license<<'\n'<<embedded_helper_licenses;return 0;}
-   else if(a==L"desktop"||a==L"desktop-stop"||a==L"start-built"||a==L"build"||a==L"clean"||a==L"docker_clean"||a==L"verify"||a==L"release"||a==L"start"||a==L"stop"||a==L"status"||a==L"host-status"||a==L"host-stop"||a==L"recover-stop"||a==L"supervise"||a==L"worker-port"||a==L"worker-update"||a==L"open"||a==L"refresh-helpers"||a==L"clean-cache"||a==L"choose-directory"||a==L"confirm-directory-restart")action=a;
+   else if(a==L"maintenance-worker"||a==L"desktop"||a==L"desktop-stop"||a==L"start-built"||a==L"build"||a==L"clean"||a==L"docker_clean"||a==L"verify"||a==L"release"||a==L"start"||a==L"stop"||a==L"status"||a==L"host-status"||a==L"host-stop"||a==L"recover-stop"||a==L"supervise"||a==L"worker-port"||a==L"worker-update"||a==L"open"||a==L"refresh-helpers"||a==L"clean-cache"||a==L"choose-directory"||a==L"confirm-directory-restart")action=a;
+   else if(a==L"--maintenance-contract"){std::cout<<"aide-maintenance=1\n";return 0;}
    else if(a==L"--launcher-contract"){std::cout<<"aide-launcher-contract=2\n";return 0;}
    else if(a==L"--windows-desktop-stop-contract"){std::cout<<"aide-windows-desktop-stop=1\n";return 0;}
    else if(a==L"--windows-terminal-viewer-contract"){std::cout<<"aide-windows-terminal-viewer=1\n";return 0;}
@@ -701,6 +715,11 @@ int wmain(int argc,wchar_t** argv){
    else if(a==L"--help"){std::cout<<"aide-launcher.exe [start|stop|build|clean|docker_clean|verify|release|status|host-status|host-stop|recover-stop|supervise|open|clean-cache] [--root DIR] [--project NAME] [--no-browser] [--force-build] [--dry-run] [--licenses]\n";return 0;}
    else throw std::runtime_error("Unknown launcher argument");
   }
+  if(action==L"maintenance-worker"){
+   stateRoot=fs::absolute(root)/L".aide-data/native";privateDirectory(stateRoot);
+   return nativeMaintenanceWorker(fs::absolute(root),generation,maintenanceAction);
+  }
+  if(action==L"start"&&!noBrowser&&!dryRun&&openOwnedDesktop(root))return 0;
   desktopAction=action==L"desktop";
   if(action==L"desktop-stop"){stopOwnedDesktop(root);return 0;}
   auto compiledRoot=fs::absolute(root)/L".aide-data/native";auto compiledReceipt=compiledRoot/L"compiled-launcher.json";

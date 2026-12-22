@@ -40,6 +40,8 @@ func (a *App) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/profiles", a.listProfiles)
 	mux.HandleFunc("POST /api/provider-page-balance", a.providerPageBalance)
 	mux.HandleFunc("GET /api/workspace/diff", a.workspaceDiffAPI)
+	mux.HandleFunc("GET /api/system-maintenance", a.systemMaintenance)
+	mux.HandleFunc("POST /api/system-maintenance", a.systemMaintenance)
 	mux.HandleFunc("GET /api/local-mounts", a.localMountSettings)
 	mux.HandleFunc("PUT /api/local-mounts", a.localMountSettings)
 	mux.HandleFunc("POST /api/local-mounts/action", a.localMountAction)

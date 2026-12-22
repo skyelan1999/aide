@@ -1279,7 +1279,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard result == .alertSecondButtonReturn else { return }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
-            process.arguments = [self.root.appendingPathComponent("scripts/aide-maintenance.sh").path, "stop"]
+            process.arguments = [self.root.appendingPathComponent("scripts/aide.sh").path, "stop"]
             process.currentDirectoryURL = self.root
             process.environment = ProcessInfo.processInfo.environment.merging(
                 ["PATH": FileManager.default.homeDirectoryForCurrentUser.path + "/.docker/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]) { _, new in new }

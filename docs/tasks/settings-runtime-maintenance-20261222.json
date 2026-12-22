@@ -1,0 +1,95 @@
+{
+  "id": "settings-runtime-maintenance-20261222",
+  "request": "把aide的stop，dockerclean，clean cache的脚本删除，集成到aide 设置界面中，aide start逻辑改为如果有aide的进程就打开aide，如果没有就启动；使用原生aide进行编译测试，测试通过后推送合并到main",
+  "baseline": "4c9e9695391769dd24ba1a80863ff0751b1b32ca",
+  "initial_status": "D clean-docker-cache.bat\n D clean-docker-cache.command\n D clean-docker-cache.sh\n M cmd/aide-local-mounts/main.go\n M docker/OFFLINE.md\n D docker_clean.bat\n D docker_clean.command\n D docker_clean.sh\n M docs/continuity-operations.md\n M docs/docker-maintenance.md\n M docs/en/docker-maintenance.md\n M internal/server/routes_core.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/i18n.js\n M internal/server/web/i18n.ts\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M internal/server/web/settings-layout.css\n M internal/server/web/settings-schema.json\n M native/macos-desktop/main.swift\n M native/windows-launcher/README.md\n M native/windows-launcher/host_scheduler.hpp\n M native/windows-launcher/main.cpp\n M native/windows-launcher/stop_recovery.hpp\n D scripts/aide-maintenance.sh\n M scripts/aide.sh\n M scripts/build-macos-desktop.py\n M scripts/ci/build_candidate.py\n M scripts/desktop-session.py\n M scripts/launcher.py\n M scripts/package-release-assets.sh\n M scripts/test_launcher_contract.py\n M scripts/test_maintenance.py\n M scripts/test_windows_bat_entrypoints.py\n M scripts/test_windows_port_lifecycle.py\n D stop.bat\n D stop.command\n D stop.sh\n?? cmd/aide-local-mounts/maintenance.go\n?? internal/server/system_maintenance.go",
+  "acceptance": [
+    "停止、清理 Docker 和清理构建缓存从独立脚本迁移至设置界面，具备确认和实际状态反馈",
+    "start 在同一安装实例已运行时打开它，未运行时启动，保持用户数据",
+    "原生构建成功，相关自动化测试和设置界面交互验收通过",
+    "测试通过后提交并合并推送至 main"
+  ],
+  "scope": [
+    "cmd/aide-local-mounts",
+    "internal/server",
+    "internal/server/web",
+    "native/macos-desktop",
+    "native/windows-launcher",
+    "scripts",
+    "docs",
+    "docker/OFFLINE.md",
+    "根目录原维护脚本"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确维护入口迁移、启动复用、原生构建与合并要求，保留安装数据。",
+      "evidence": [
+        "用户请求",
+        "docs/agent/WORKFLOW.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用本地宿主维护调度与安装作用域，在设置页提交受确认的维护请求；启动优先复用已运行服务。",
+      "evidence": [
+        "cmd/aide-local-mounts/maintenance.go",
+        "internal/server/system_maintenance.go",
+        "scripts/aide.sh"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "移除旧入口，接入设置页、macOS 与 Windows 宿主维护及启动逻辑。",
+      "evidence": [
+        "internal/server/web/settings-schema.json",
+        "native/macos-desktop/main.swift",
+        "native/windows-launcher/host_scheduler.hpp"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "在最新 main 上完成 macOS 原生构建、隔离服务及启动复用验证，快速检查和 CI Go 门禁通过。设置页交互与 Windows 启动器交叉编译另行验证。完整 Go 竞态套件未完成。",
+      "evidence": [
+        "./build.command：macOS 桌面与 Docker 服务构建成功，隔离服务健康",
+        "./start.command：两次打开现有工作台，容器启动时间不变",
+        "设置页维护连接、按钮与停止后重启的隔离交互验证通过",
+        "python3 scripts/agent-route.py verify quick：pass",
+        "scripts/ci/basic_go.py：关键 Go 测试、vet 与宿主竞态测试通过",
+        "存储与系统维护专项 go test -race：通过",
+        "Windows 启动器交叉编译：SHA-256 62172f4180474badfe679ca26c5514f3e4ae1ea70b6a116c1ae7c21220401e50，未进行 Windows 桌面实机验收",
+        "隔离环境的 Codex Bridge 未就绪，Safari WebDriver 与无头浏览器未验收"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "同步维护说明、离线文档和 Windows 启动器说明。",
+      "evidence": [
+        "docs/docker-maintenance.md",
+        "docs/en/docker-maintenance.md",
+        "docs/continuity-operations.md",
+        "docker/OFFLINE.md",
+        "native/windows-launcher/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "删除旧维护入口，清理隔离构建的容器、网络、镜像及临时文件。日用服务保持健康。",
+      "evidence": [
+        "根目录旧维护脚本及 scripts/aide-maintenance.sh 已移除",
+        "隔离 Compose 项目已删除",
+        "日用 aide-aide-1 健康"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未执行版本发布或替换日用安装。源码合并由本次 PR 记录。",
+      "evidence": [
+        "用户授权源码提交、推送和合并到 main"
+      ]
+    }
+  },
+  "release_authorization": "用户明确要求“使用原生aide进行编译测试，测试通过后推送”“合并到mian”。",
+  "rollback": "回退本次合并提交并按现有原生构建流程重新构建。",
+  "handoff": "源码合并与推送；未申请发布版本或替换日用安装。"
+}

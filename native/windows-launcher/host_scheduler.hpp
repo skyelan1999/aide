@@ -73,6 +73,67 @@ inline int nativeWorkerLoop(Launcher& app,const std::string& role,const std::str
  }
  nativeTaskStatus(role,"stopped");return 0;
 }
+inline bool nativeMaintenanceAction(const std::string& action) {
+ return action=="stop"||action=="docker-clean"||action=="clean-cache";
+}
+inline void nativeMaintenanceResult(const fs::path& dir,const std::string& id,const std::string& action,const std::string& state,const std::string& message) {
+ auto stamp=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+ write(dir/L"maintenance-result.json",json{{"id",id},{"action",action},{"state",state},{"message",message},{"updated",stamp}}.dump());
+}
+inline void nativeDispatchMaintenance(const fs::path& root) {
+ // The supervisor is outside the bounded helper job. Its worker survives a
+ // requested stop and records the outcome after that job has closed.
+ auto dir=root/L".aide-data/storage/data/local-mounts";
+ auto request=dir/L"maintenance-request.json", response=dir/L"maintenance-response.json";
+ realPath(dir);realPath(request);realPath(response);
+ if(!fs::exists(request))return;
+ auto value=parseJson(read(request,4096));
+ if(!value.is_object())return;
+ auto id=value.value("id",""), action=value.value("action","");
+ auto created=value.value("created",int64_t(0));
+ auto now=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+ if(!std::regex_match(id,std::regex("[a-f0-9]{32}"))||!nativeMaintenanceAction(action)||created>now||now-created>=180)return;
+ if(fs::exists(response)&&parseJson(read(response,4096)).value("id","")==id)return;
+ auto result=dir/L"maintenance-result.json";realPath(result);
+ if(fs::exists(result)){
+  auto active=parseJson(read(result,4096));auto state=active.value("state","");auto updated=active.value("updated",int64_t(0));
+  if((state=="confirming"||state=="running")&&updated>0&&now>=updated&&now-updated<1800)return;
+ }
+ write(response,json{{"id",id},{"state","running"}}.dump());
+ nativeMaintenanceResult(dir,id,action,"confirming","");
+ try {
+  spawn(module(),{L"maintenance-worker",L"--root",root.wstring(),L"--generation",wide(id),L"--maintenance-action",wide(action),L"--no-browser"},
+        root/L".aide-data/native/maintenance-worker.log");
+ }catch(const std::exception&) {
+  nativeMaintenanceResult(dir,id,action,"error","Cannot start native maintenance worker");
+ }
+ write(response,json{{"id",id},{"state","done"}}.dump());
+}
+inline int nativeMaintenanceWorker(const fs::path& root,const std::string& id,const std::string& action) {
+ if(!std::regex_match(id,std::regex("[a-f0-9]{32}"))||!nativeMaintenanceAction(action))return 2;
+ auto dir=root/L".aide-data/storage/data/local-mounts";
+ const wchar_t* message=action=="stop"?L"Stop Aide? Running tasks and calls will stop. Data and images are retained.":
+  action=="docker-clean"?L"Remove this Aide installation's Docker environment? Aide will stop. Workspaces and persistent data are retained.":
+  L"Clear unused cache in the default Docker builder? Other projects share this cache. Containers, images and volumes are retained.";
+ if(MessageBoxW(nullptr,message,L"Aide maintenance",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
+  nativeMaintenanceResult(dir,id,action,"cancelled","Operation cancelled");return 0;
+ }
+ if(action!="clean-cache") {
+  try {
+   auto quit=run(module(),{L"desktop-stop",L"--root",root.wstring(),L"--no-browser"},120000);
+   if(quit.code){nativeMaintenanceResult(dir,id,action,"cancelled","Desktop did not confirm quit");return 1;}
+  }catch(const std::exception&){nativeMaintenanceResult(dir,id,action,"cancelled","Desktop did not confirm quit");return 1;}
+ }
+ nativeMaintenanceResult(dir,id,action,"running","");
+ auto operation=action=="docker-clean"?L"docker_clean":wide(action);
+ try {
+  auto result=run(module(),{operation,L"--root",root.wstring(),L"--no-browser"},1200000);
+  if(result.code){nativeMaintenanceResult(dir,id,action,"error","Maintenance failed; see the native launcher log");return 1;}
+  nativeMaintenanceResult(dir,id,action,"done","Maintenance completed");return 0;
+ }catch(const std::exception&) {
+  nativeMaintenanceResult(dir,id,action,"error","Maintenance failed; see the native launcher log");return 1;
+ }
+}
 inline int nativeSupervise(Launcher& app){
  NativeLock controller(stateRoot/L"controller.lock");if(!controller.owns())return 0;
  privateDirectory(app.root/L".aide-update-agent.lock");NativeLock previous(app.root/L".aide-update-agent.lock/owner.lock");if(!previous.owns())throw std::runtime_error("The previous host update agent is still active; stop it before native supervision");
@@ -82,6 +143,7 @@ inline int nativeSupervise(Launcher& app){
  auto status=nativeIdentity(GetCurrentProcess(),GetCurrentProcessId());status["version"]=1;status["generation"]=generation;status["root"]=utf8(fs::weakly_canonical(app.root).wstring());status["state"]="starting";write(stateRoot/L"host-status.json",status.dump());
  NativeWorker port("port"),update("update");std::array<NativeWorker*,2> workers{&port,&update};
  while(!nativeStopping()){
+  try { nativeDispatchMaintenance(app.root); } catch(const std::exception&) { /* Retry on the next supervisor turn. */ }
   for(auto worker:workers)if(!worker->alive()&&GetTickCount64()>=worker->retryAt){
    if(worker->process){worker->failures++;worker->retryAt=GetTickCount64()+std::min<unsigned>(60000,1000u<<std::min<unsigned>(worker->failures,6));worker->process.reset();continue;}
    try{worker->start(job.h,app.root,generation);}catch(const aide_host::Unsafe& e){nativeRecordStopBlocker(e.what());throw;}catch(const std::exception& e){nativeTaskStatus(worker->role,"retry",e.what());worker->retryAt=GetTickCount64()+3000;}
