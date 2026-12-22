@@ -1,0 +1,52 @@
+{
+  "id": "harbor-review-path-refresh-20261222",
+  "request": "刷新同一 Python 入口曾被拒绝后已成功检查的路径元数据。",
+  "baseline": "278ab3bca09867100fcdff313802044d6f747d7a",
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_path_refresh_test.go",
+    "docs/architecture/harness-integration.md"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "只刷新同一入口相关的有界路径元数据，命令仍独立审核。",
+      "evidence": [
+        "本地旧试次中重复的审核拒绝；不包含题目内容。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "限定最近 48 条工具记录、最多 16 个安全路径，查询不跟随链接。",
+      "evidence": [
+        "合成回归在修复前失败"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "合成回归与现有路径和 Python 审核测试通过。",
+      "evidence": [
+        "TestBenchReviewRefresh passed"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明元数据范围与独立审核限制。",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "PR CI 通过后合并。",
+      "evidence": []
+    }
+  },
+  "rollback": "通过常规 PR 回退此变更。"
+}

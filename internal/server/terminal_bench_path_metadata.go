@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"path"
 	"strings"
 
@@ -140,6 +141,89 @@ func terminalBenchReviewPaths(command string) []string {
 		if !seen[p] && len(paths) < 16 {
 			seen[p] = true
 			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+// terminalBenchReviewPathsWithDiagnostics refreshes paths from successful
+// literal diagnostics when the same Python entry was previously refused.
+// These are bounded metadata candidates only; the current command still
+// requires independent approval and the bridge never follows links.
+func terminalBenchReviewPathsWithDiagnostics(task *Task, command string) []string {
+	paths := terminalBenchReviewPaths(command)
+	if task == nil || !task.TerminalBenchBridgeRequired || len(paths) >= 16 {
+		return paths
+	}
+	_, entry, ok := terminalBenchPythonReviewTarget(command)
+	if !ok {
+		return paths
+	}
+	start := len(task.ToolUses) - 48
+	if start < 0 {
+		start = 0
+	}
+	refused := false
+	for i := len(task.ToolUses) - 1; i >= start; i-- {
+		u := task.ToolUses[i]
+		if u.Tool != "run_shell" || !strings.HasPrefix(u.Result, assistedShellDenied) {
+			continue
+		}
+		var args struct{ Command string }
+		if json.Unmarshal([]byte(u.Args), &args) != nil {
+			continue
+		}
+		_, previous, valid := terminalBenchPythonReviewTarget(args.Command)
+		if valid && previous == entry {
+			refused = true
+			break
+		}
+	}
+	if !refused {
+		return paths
+	}
+	seen := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		seen[p] = true
+	}
+	add := func(p string) {
+		if len(paths) >= 16 || !path.IsAbs(p) ||
+			strings.Trim(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./+-") != "" {
+			return
+		}
+		for p != "/" && len(paths) < 16 {
+			clean, err := benchPath(p)
+			if err != nil || clean != p {
+				return
+			}
+			if !seen[p] {
+				seen[p] = true
+				paths = append(paths, p)
+			}
+			p = path.Dir(p)
+		}
+	}
+	for i := len(task.ToolUses) - 1; i >= start && len(paths) < 16; i-- {
+		u := task.ToolUses[i]
+		if u.Tool != "run_shell" || !strings.HasPrefix(u.Result, "exit code: 0\n") {
+			continue
+		}
+		var args struct{ Command string }
+		if json.Unmarshal([]byte(u.Args), &args) != nil {
+			continue
+		}
+		commands, joins, valid := shellcmd.LiteralCommands(args.Command)
+		if !valid || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 2 ||
+			len(terminalBenchDiagnosticPrefix(args.Command)) != 1 {
+			continue
+		}
+		switch path.Base(commands[0][0]) {
+		case "stat", "readlink":
+		default:
+			continue
+		}
+		for _, word := range commands[0][1:] {
+			add(word)
 		}
 	}
 	return paths

@@ -1019,7 +1019,10 @@ func (a *App) reviewPendingCommand(task *Task) {
 				}
 				stopMetadata()
 			}
-			if paths := terminalBenchReviewPaths(q.Command); q.Tool == "run_shell" && !shellIsProvenReadOnly(q.Command) && len(paths) > 0 {
+			a.mu.Lock()
+			snapshot := &Task{TerminalBenchBridgeRequired: true, ToolUses: append([]ToolUse(nil), task.ToolUses...)}
+			a.mu.Unlock()
+			if paths := terminalBenchReviewPathsWithDiagnostics(snapshot, q.Command); q.Tool == "run_shell" && !shellIsProvenReadOnly(q.Command) && len(paths) > 0 {
 				metaCtx, stopMetadata := context.WithTimeout(ctx, 12*time.Second)
 				var result map[string]any
 				err := a.exchangeBenchRequest(metaCtx, task, benchBridge, map[string]any{
@@ -1031,9 +1034,6 @@ func (a *App) reviewPendingCommand(task *Task) {
 				}
 				stopMetadata()
 			}
-			a.mu.Lock()
-			snapshot := &Task{TerminalBenchBridgeRequired: true, ToolUses: append([]ToolUse(nil), task.ToolUses...)}
-			a.mu.Unlock()
 			// Revalidation uses only the bounded file bridge and cannot run
 			// commands or write files. A failed or timed-out read drops the evidence.
 			readCtx, stopReading := context.WithTimeout(ctx, 15*time.Second)
@@ -1059,7 +1059,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 			policy += "\nterminalBenchPythonRuntimeMetadata 仅是当前试次对精确 Python 脚本的静态候选快照：Imports 由简单语句提取，可能不完整；CandidateRoots 不是实际 sys.path 顺序，Candidates 和 StartupFiles 只描述可见路径及摘要。EnvironmentPresent 仅列辅助程序进程中存在的变量名，不能证明目标 shell 或 Python 的环境。未核验用户目录、动态导入、扩展、.pth 正文、启动钩子和后续变化；缺失或不可访问不能推断安全。结合入口、参数和副作用独立审核。"
 		}
 		if terminalBench {
-			policy += "\nterminalBenchPathMetadata 是字面参数及少量可识别编译器推定的候选路径只读快照。Coq 的产物和缓存路径仅为候选，不保证列全或实际写入，不能证明命令使用该路径。Type=missing 表示已核实父目录且当时未发现该项，unavailable 表示无法核实，symlink 不提供目标。Mode、UID、Links 只适用于已观察到的对象。快照不能证明内容、命令的隐式输出或后续状态，也不授予读写或执行权限。仍须独立审核参数、依赖、挂载、链接和副作用；证据不足时保留人工审核。"
+			policy += "\nterminalBenchPathMetadata 是字面参数及少量可识别编译器推定的候选路径只读快照。同一 Python 入口曾被拒绝时，也可刷新本轮先前成功的字面 stat/readlink 路径及其父目录。Coq 的产物和缓存路径仅为候选，不保证列全或实际写入，不能证明命令使用该路径。Type=missing 表示已核实父目录且当时未发现该项，unavailable 表示无法核实，symlink 不提供目标。Mode、UID、Links 只适用于已观察到的对象。快照不能证明内容、命令的隐式输出或后续状态，也不授予读写或执行权限。仍须独立审核参数、依赖、挂载、链接和副作用；证据不足时保留人工审核。"
 			policy += "\n复合语法无法完整解析时，路径和可执行文件元数据可能仅覆盖前面完整解析的字面诊断命令；后续语句及其副作用仍须独立审核。"
 		}
 		if terminalBench && q.Tool == "run_shell" && terminalBenchExecuteOnlyReviewCandidate(q.Command, executableMetadata) {
