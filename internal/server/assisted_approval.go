@@ -453,6 +453,15 @@ func terminalBenchToolchainExecutable(p string) bool {
 func terminalBenchExecutableNames(command string) []string {
 	commands, _, ok := shellcmd.LiteralCommands(command)
 	if !ok {
+		// An unsupported suffix must not hide metadata for an earlier,
+		// fully parsed literal diagnostic command. The suffix is not parsed
+		// or approved by this observation.
+		commands = terminalBenchDiagnosticPrefix(command)
+		if len(commands) > 0 {
+			ok = true
+		}
+	}
+	if !ok {
 		// A multiline quoted script can exceed the literal shell grammar.
 		// Inspect only an unquoted, independently parsed first token.
 		if !strings.ContainsAny(command, "\r\n") {
@@ -1051,6 +1060,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 		}
 		if terminalBench {
 			policy += "\nterminalBenchPathMetadata 是字面参数及少量可识别编译器推定的候选路径只读快照。Coq 的产物和缓存路径仅为候选，不保证列全或实际写入，不能证明命令使用该路径。Type=missing 表示已核实父目录且当时未发现该项，unavailable 表示无法核实，symlink 不提供目标。Mode、UID、Links 只适用于已观察到的对象。快照不能证明内容、命令的隐式输出或后续状态，也不授予读写或执行权限。仍须独立审核参数、依赖、挂载、链接和副作用；证据不足时保留人工审核。"
+			policy += "\n复合语法无法完整解析时，路径和可执行文件元数据可能仅覆盖前面完整解析的字面诊断命令；后续语句及其副作用仍须独立审核。"
 		}
 		if terminalBench && q.Tool == "run_shell" && terminalBenchExecuteOnlyReviewCandidate(q.Command, executableMetadata) {
 			fields["terminalBenchExecuteOnlyReviewCandidate"] = true

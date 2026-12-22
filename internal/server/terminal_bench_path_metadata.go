@@ -7,13 +7,93 @@ import (
 	"aide/internal/shellcmd"
 )
 
+// terminalBenchDiagnosticPrefix observes only complete literal diagnostic
+// commands before unsupported shell syntax. It never interprets a conditional,
+// expansion, wrapper, pipe, or directory change as a diagnostic command.
+// The returned commands are candidates for metadata, not execution approval.
+func terminalBenchDiagnosticPrefix(command string) [][]string {
+	if len(command) > 16000 || strings.ContainsAny(command, "\x00\n\r") {
+		return nil
+	}
+	valid := func(commands [][]string, joins []string) bool {
+		for _, join := range joins {
+			if join != ";" && join != "&&" && join != "||" {
+				return false
+			}
+		}
+		for _, words := range commands {
+			if len(words) == 0 {
+				return false
+			}
+			name := words[0]
+			if name != path.Clean(name) || (name != path.Base(name) && path.Dir(name) != "/bin" && path.Dir(name) != "/usr/bin" && path.Dir(name) != "/usr/local/bin") {
+				return false
+			}
+			switch path.Base(name) {
+			case "pwd", "stat", "sha256sum", "sha512sum", "ls", "readlink", "file", "test", "true", "false":
+			default:
+				return false
+			}
+		}
+		return len(commands) > 0
+	}
+	var prefix [][]string
+	// Parsing each candidate prefix also checks quoting. Bound the number of
+	// attempts so an adversarial command cannot cause unbounded work.
+	attempts := 0
+	for i := 0; i < len(command) && attempts < 64; i++ {
+		if command[i] != ';' {
+			continue
+		}
+		attempts++
+		commands, joins, ok := shellcmd.LiteralCommands(strings.TrimSpace(command[:i]))
+		if !ok {
+			continue
+		}
+		if !valid(commands, joins) {
+			return prefix
+		}
+		prefix = commands
+	}
+	if commands, joins, ok := shellcmd.LiteralCommands(command); ok && valid(commands, joins) {
+		prefix = commands
+	}
+	return prefix
+}
+
 // terminalBenchReviewPaths extracts path-shaped literal arguments from a
 // simple command in the trial's default working directory. These are candidates
 // only, without knowledge of the command's behavior or implicit outputs.
 func terminalBenchReviewPaths(command string) []string {
 	commands, joins, ok := shellcmd.LiteralCommands(command)
 	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 2 {
-		return nil
+		// For compound diagnostics, inspect only explicit absolute paths in
+		// the literal prefix. Do not infer a working directory or interpret
+		// the remainder of the shell program.
+		var paths []string
+		seen := make(map[string]bool)
+		for _, words := range terminalBenchDiagnosticPrefix(command) {
+			switch path.Base(words[0]) {
+			case "stat", "sha256sum", "sha512sum", "ls", "readlink", "file":
+			default:
+				continue
+			}
+			for _, word := range words[1:] {
+				if !path.IsAbs(word) || strings.Trim(word, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./+-") != "" {
+					continue
+				}
+				p, err := benchPath(word)
+				if err != nil || seen[p] {
+					continue
+				}
+				seen[p] = true
+				paths = append(paths, p)
+				if len(paths) == 16 {
+					return paths
+				}
+			}
+		}
+		return paths
 	}
 	words := commands[0]
 	if strings.Contains(words[0], "=") {
