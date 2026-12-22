@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import urllib.error
@@ -14,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 
 import aide_terminal_bench
 
-from aide_terminal_bench import (MAX_RANGE_TEXT, TASK_TIMEOUT_SECONDS, TASK_TOKEN_BUDGET, TASK_MAX_TURNS, AgentContext,
+from aide_terminal_bench import (MAX_RANGE_TEXT, PYTHON_PROBE_GUIDANCE, TASK_TIMEOUT_SECONDS, TASK_TOKEN_BUDGET, TASK_MAX_TURNS, AgentContext,
                                 HarborCommandBroker, PendingReview, SessionStatusReadRecovery,
                                 TerminalBenchAideAgent, compact_output,
                                 is_retryable_session_status_error)
@@ -38,6 +39,21 @@ class LocalFixture:
 
 
 class TestBridge(unittest.IsolatedAsyncioTestCase):
+    def test_python_probe_guidance_distinguishes_startup_from_bytecode(self):
+        self.assertIn("python3 -I -S -B", PYTHON_PROBE_GUIDANCE)
+        self.assertIn("-S 通常也会使已安装的第三方包不可用", PYTHON_PROBE_GUIDANCE)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "marker"
+            (root / "sitecustomize.py").write_text(
+                'import os\nopen(os.environ["PROBE_MARKER"], "w").write("loaded")\n')
+            env = dict(os.environ, PYTHONPATH=tmp, PROBE_MARKER=str(marker))
+            subprocess.run([sys.executable, "-B", "-c", "pass"], env=env, check=True, capture_output=True)
+            self.assertTrue(marker.exists())
+            marker.unlink()
+            subprocess.run([sys.executable, "-I", "-S", "-B", "-c", "pass"], env=env, check=True, capture_output=True)
+            self.assertFalse(marker.exists())
+
     def test_bench_bridge_host_and_url(self):
         host = aide_terminal_bench._bench_bridge_host
         url = aide_terminal_bench._bench_bridge_url
