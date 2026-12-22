@@ -411,10 +411,10 @@ print(os.environ.get("FIX_RELEASE_RECEIPT", "v0.1.17.6-RC1|sha256:"+"4"*64+"||up
         selector=native.split(' void selectImage(){',1)[1].split(' int mappedPort()',1)[0]
         self.assertNotIn('L"build"',selector);self.assertIn('start never compiles',selector)
         self.assertIn('bash scripts/aide.sh build',(ROOT/'scripts/install.sh').read_text())
-        for name in ['start','build','clean','verify','release']:
+        for name in ['start','build','release']:
             entry=(ROOT/(name+'.bat')).read_text()
             self.assertIn('windows-entrypoint.bat',entry);self.assertNotIn('.ps1',entry.lower());self.assertNotIn('powershell',entry.lower())
-        for name in ['stop','docker_clean','clean-docker-cache']:
+        for name in ['clean','verify','stop','docker_clean','clean-docker-cache']:
             for extension in ['.bat','.command','.sh']:
                 self.assertFalse((ROOT/(name+extension)).exists())
 

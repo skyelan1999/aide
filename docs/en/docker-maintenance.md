@@ -1,8 +1,8 @@
-# Stop Aide and clean Docker build cache
+# Aide runtime maintenance
 
 [简体中文](../docker-maintenance.md) · [English documentation](README.md)
 
-Open Aide Settings → System → Runtime maintenance to stop Aide, clean this installation's Docker environment, or clear build cache. Each action requires confirmation on the host.
+Open Aide Settings → System → Runtime maintenance to stop Aide, clean this installation's Docker environment, clear build cache, clean and rebuild a source installation, or verify the environment. Stop and cleanup actions require host confirmation. Verification is read-only and displays its results in Settings.
 
 Maintenance logs are in `.aide-data/storage/data/local-mounts/maintenance.log`. On Windows, see `.aide-data/native/maintenance-worker.log` and `launcher.log`.
 
@@ -12,4 +12,4 @@ Docker environment cleanup verifies ownership before removing this installation'
 
 Build-cache cleanup runs against the current Docker engine's default builder. Unused cache shared with other projects can be removed, making future builds slower. Containers, images and volumes are preserved. Maintenance does not start Docker when it is unavailable.
 
-Command-line operations remain available through `bash scripts/aide.sh ACTION` on POSIX or `aide-launcher.exe ACTION` on Windows. Use `stop`, `docker_clean` or `clean-cache` for ACTION.
+Command-line operations remain available through `bash scripts/aide.sh ACTION` on POSIX or `aide-launcher.exe ACTION` on Windows. Use `stop`, `docker_clean`, `clean-cache`, `clean` or `verify` for ACTION. Clean and rebuild is available for source installations and interrupts running tasks and calls.

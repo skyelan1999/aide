@@ -1,0 +1,88 @@
+{
+  "id": "settings-clean-verify-speech-20261222",
+  "request": "修复原生 Aide 的 Swift 语音并发警告，并将 clean 和 verify 集成到设置维护区",
+  "baseline": "233d5a0092ddcde5f72d0115019a146537a53aaa",
+  "initial_status": "main initially clean, HEAD 233d5a0092ddcde5f72d0115019a146537a53aaa. Installed Aide 0.1.19.0 and healthy daily container left running.",
+  "acceptance": [
+    "Mac native build has no Swift concurrency warning from DesktopLocalSpeech.",
+    "Settings exposes clean and verify with existing maintenance actions. Verify is read-only with per-check results.",
+    "Clean requires native confirmation and source installation, preserves workspaces and persistent data, and keeps status alive during rebuild.",
+    "Keep Windows host protocol, package contents and command-line entry points consistent."
+  ],
+  "scope": [
+    "Native macOS speech isolation and stale callback guard",
+    "Go host companion and API, native Windows launcher, settings UI and translations",
+    "Remove standalone clean/verify wrappers and update packaging, tests and maintenance documentation"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Integrate clean and verify into the existing Settings maintenance section and fix the reported native Swift warning. Preserve existing data and distinguish source and release installations.",
+      "evidence": [
+        "native/macos-desktop/main.swift",
+        "docs/docker-maintenance.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Reuse fixed host maintenance actions and launcher behavior. Verify is read-only, clean requires native confirmation and source capability, and a heartbeat preserves long-running status.",
+      "evidence": [
+        "cmd/aide-local-mounts/maintenance.go",
+        "internal/server/system_maintenance.go",
+        "native/windows-launcher/host_scheduler.hpp"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Isolated the Swift speech object to the main actor, guarded stale audio callbacks, added clean and verify on supported hosts, displayed sanitized checks, and removed obsolete root wrappers.",
+      "evidence": [
+        "native/macos-desktop/main.swift",
+        "internal/server/web/app.ts",
+        "scripts/package-release-assets.sh"
+      ]
+    },
+    "verification": {
+      "status": "blocked",
+      "summary": "The 367 quick checks passed at fingerprint 3c14379905c3c9e39074bf1435694d196399047a94b8f81420c14db12a1aa629. Native Mac build, Windows cross-build, targeted Go and launcher tests, TypeScript checks and isolated desktop/narrow browser checks passed. Live read-only verify passed. A separate full Go attempt in a bare Go image lacked Node and timed out after 600.014 s. The supported full race suite and native Windows lifecycle were not completed.",
+      "evidence": [
+        ".agent-state/quick.json",
+        ".agent-state/clean-verify-native-build.log",
+        ".agent-state/clean-verify-windows-final.log",
+        ".agent-state/clean-verify-focused-go-final.log",
+        ".agent-state/clean-verify-runtime-go.log",
+        ".agent-state/clean-verify-responsive.log",
+        ".agent-state/clean-verify-live-check.log",
+        ".agent-state/clean-verify-go-tests.log"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Updated maintenance and launcher documentation in Chinese and English and the Windows launcher contract.",
+      "evidence": [
+        "docs/docker-maintenance.md",
+        "docs/en/docker-maintenance.md",
+        "docs/architecture/launcher-contract.md",
+        "native/windows-launcher/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed Git changes, removed the task-owned isolated UI container and temporary toolchain caches, retained logs, screenshots and build evidence. Daily container remained healthy.",
+      "evidence": [
+        ".agent-state/clean-verify-maintenance-light.png",
+        ".agent-state/clean-verify-maintenance-narrow-dark.png",
+        "scripts/test_settings_maintenance.py"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No release, commit, push, installation or production restart performed.",
+      "evidence": [
+        "Installed Aide 0.1.19.0 executable SHA256 7d78812777018b7538a7c00ace8ef1b211fb2ade3befc9caecb156eee7bbeec4"
+      ]
+    }
+  },
+  "release_authorization": "No push, release, installation or restart was requested for this change.",
+  "rollback": "Changes are confined to source files. Revert the listed changes after review if needed. Existing installed app, running container and persistent data were left intact.",
+  "handoff": "Source changes and a cached native Mac build are available. The installed daily app still needs an authorized update to display the new controls. No destructive clean, real microphone or native Windows lifecycle was run."
+}

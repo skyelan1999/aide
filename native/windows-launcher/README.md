@@ -27,13 +27,13 @@ build instead of substituting a Release. `--force-build` is valid only for build
 or clean. The [standard contract](../../docs/architecture/launcher-contract.md)
 defines start/stop/build/clean/docker_clean/verify/release and package differences.
 
-Git `build.bat` and `clean.bat` bootstrap the current native EXE entirely inside Docker, including when an older EXE exists. The
+Git `build.bat` bootstraps the current native EXE entirely inside Docker, including when an older EXE exists. The
 native host then incrementally builds the runtime and the current host using an
 installation-scoped Buildx builder. A verified immutable host under
 `.aide-data/native/compiled` receives subsequent commands via a checksum-verified
 receipt. Build success applies the new image before opening the workbench;
 ordinary repeated start only reopens a healthy instance. New Release packages
-ship start/verify and the generated EXE; stop and cleanup are available in Settings, with source-only build,
+ship start and the generated EXE. Stop, cleanup and verification are available in Settings, with source-only build,
 clean and release omitted. No native failure silently invokes PS1.
 
 ## Terminal graphics

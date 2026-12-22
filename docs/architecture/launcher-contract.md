@@ -13,7 +13,7 @@ Windows 停止时，宿主控制器先停止工作进程，随后请求 LAN 助�
 | `start` | 重开健康实例；否则校验并启动已有镜像，缺镜像提示先 build | 重开健康实例；否则校验/导入随包镜像并启动 |
 | `stop` | 通知已连接页面清空、取消任务，停止自托管插件、已登记宿主组件及本安装容器 | 相同 |
 | `build` | 增量编排运行镜像及所需宿主组件，校验成功后自动应用并启动 | 不分发 |
-| `clean` | 清除本安装构建缓存和可移除的 Docker 镜像，再调用 build | 不分发 |
+| `clean` | 清理本安装的 Docker 环境，再调用 build | 不分发 |
 | `docker_clean` | 停止并移除本安装容器、网络、可移除镜像及专用构建器 | 相同；离线归档保留供再次导入 |
 | `verify` | 诊断版本、Docker、Compose、配置、运行健康和启动日志位置 | 相同 |
 | `release` | 核对当前版本/主分支/tag/发布说明与 gate，分派现有交付 workflow | 不分发 |
@@ -101,7 +101,7 @@ macOS `build.command` 与 Linux `build.sh` 在镜像身份校验、应用及健�
 
 ### Windows 源码构建代理（#649）
 
-`build.bat` / `clean.bat` 在编译第一个 EXE 前读取当前用户的 Windows 手动系统代理；同一次调用中的 Docker bootstrap 和后续原生源码构建继承相同的进程环境。直接执行原生 EXE 的 `build/clean` 时也会读取当前用户设置。宿主仍无需 PowerShell、Python 或额外编译器。
+`build.bat` 在编译第一个 EXE 前读取当前用户的 Windows 手动系统代理；同一次调用中的 Docker bootstrap 和后续原生源码构建继承相同的进程环境。直接执行原生 EXE 的 `build/clean` 时也会读取当前用户设置。宿主仍无需 PowerShell、Python 或额外编译器。
 
 已有非空 `HTTP_PROXY`、`HTTPS_PROXY` 或 `ALL_PROXY` 时，保持整组显式代理配置，不再混入系统代理；`NO_PROXY` 始终优先保留。没有显式代理时，支持单一 HTTP/HTTPS 代理地址、`http=...;https=...` 分协议地址以及方括号 IPv6 地址，不硬编码端口。系统代理的等价绕过规则转换为 `NO_PROXY`；`<local>` 只映射本机回环地址，短主机名及不兼容通配规则会提示显式设置 `NO_PROXY`。凭据、复杂地址或无法识别的手动格式应使用显式环境变量，诊断不输出代理值。
 

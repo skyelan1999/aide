@@ -15,10 +15,11 @@ class Element {
     this.disabled = false;
   }
   append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
   setAttribute() {}
 }
 const settingsPanel = {refreshers: []}, timers = new Map(), calls = [];
-let nextTimer = 0, response = {hostReady: true}, fail = false;
+let nextTimer = 0, response = {hostReady: true, sourceAvailable: true}, fail = false;
 const context = vm.createContext({
   settingsPanel, JSON, Date,
   el: (tag, cls, text) => new Element(tag, cls, text),
@@ -43,8 +44,8 @@ async function tick() {
 }
 (async () => {
   const wrap = vm.runInContext('renderSystemMaintenance()', context);
-  const buttons = wrap.children.slice(0, 3).map(row => row.children[1]);
-  const status = wrap.children[3];
+  const buttons = wrap.children.slice(0, 5).map(row => row.children[1]);
+  const status = wrap.children[5], checks = wrap.children[6];
   assert.ok(buttons.every(b => b.disabled));
   await flush();
   assert.equal(calls.length, 1, 'navigation must start the connection check immediately');
@@ -56,13 +57,30 @@ async function tick() {
   await buttons[0].onclick();
   assert.deepEqual(JSON.parse(calls.at(-1).options.body), {action: 'stop'});
   assert.ok(buttons.every(b => b.disabled));
-  response = {hostReady: true, result: {id: 'test-request', state: 'confirming'}};
+  response = {hostReady: true, sourceAvailable: true, result: {id: 'test-request', state: 'confirming'}};
   await tick();
   assert.match(status.textContent, /确认/);
-  response = {hostReady: true, result: {id: 'test-request', state: 'cancelled'}};
+  response = {hostReady: true, sourceAvailable: true, result: {id: 'test-request', state: 'cancelled'}};
   await tick();
   assert.match(status.textContent, /取消/);
   assert.ok(buttons.every(b => !b.disabled));
+
+  await buttons[4].onclick();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), {action: 'verify'});
+  response = {hostReady: true, sourceAvailable: false, result: {
+    id: 'test-request', action: 'verify', state: 'error', checks: {docker: 'pass', runtime: 'fail'}
+  }};
+  await tick();
+  assert.match(status.textContent, /检查未通过/);
+  assert.equal(checks.children.length, 2);
+  assert.equal(buttons[3].disabled, true, 'release packages cannot clean and rebuild');
+  assert.equal(buttons[4].disabled, false);
+  response = {hostReady: true, sourceAvailable: true};
+  await tick();
+  await buttons[3].onclick();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), {action: 'clean'});
+  response = {hostReady: true, sourceAvailable: true, result: {id: 'test-request', action: 'clean', state: 'cancelled'}};
+  await tick();
 
   fail = true;
   await tick();
@@ -71,7 +89,7 @@ async function tick() {
   response = {hostReady: false};
   await tick();
   assert.match(status.textContent, /未连接/);
-  response = {hostReady: true};
+  response = {hostReady: true, sourceAvailable: true};
   await tick();
   assert.ok(buttons.every(b => !b.disabled));
   settingsPanel.refreshers[0].unsub();

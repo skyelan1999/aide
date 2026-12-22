@@ -6958,10 +6958,32 @@ function renderSystemMaintenance() {
     ['stop', '停止 Aide', '停止本机服务和关联组件，运行中的任务与通话会中断。'],
     ['docker-clean', '清理 Docker 环境', '停止 Aide 并移除本安装的容器、专用镜像和构建器。工作区及持久数据会保留。'],
     ['clean-cache', '清理构建缓存', '清除默认 Docker 构建器中未使用的缓存，其他项目共享的缓存也会清除。'],
+    ['clean', '清理并重新构建 Aide', '清理本安装的 Docker 环境后重新构建并启动。运行中的任务与通话会中断。仅适用于源码安装。'],
+    ['verify', '检查 Aide 环境', '检查 Docker、配置和运行状态。源码安装还会检查 Git 和 Buildx。'],
   ];
   let selected = '', submitted = 0, timer: ReturnType<typeof setTimeout> | undefined, disposed = false, busy = false, started = false, refreshing = false, submitting = false;
-  const buttons: HTMLButtonElement[] = [];
-  function enable(ready: boolean) { buttons.forEach(b => { b.disabled = !ready || busy; }); }
+  let sourceAvailable = false;
+  const buttons: {button: HTMLButtonElement, sourceOnly: boolean}[] = [];
+  const checks = el('div', 'maintenance-checks');
+  const checkNames: [string, string][] = [['version', '版本'], ['docker', 'Docker'], ['compose', 'Compose'], ['configuration', '配置'], ['git', 'Git'], ['buildx', 'Buildx'], ['runtime', '运行状态']];
+  function showChecks(result: any) {
+    checks.replaceChildren();
+    if (result?.action !== 'verify' || !result.checks) return;
+    for (const [key, label] of checkNames) {
+      if (result.checks[key] === 'pass' || result.checks[key] === 'fail') {
+        checks.append(el('span', 'maintenance-check', t(label) + ' · ' + t(result.checks[key] === 'pass' ? '通过' : '未通过')));
+      }
+    }
+  }
+  function enable(ready: boolean) { buttons.forEach(({button, sourceOnly}) => { button.disabled = !ready || busy || (sourceOnly && !sourceAvailable); }); }
+  function finishedText(result: any) {
+    if (result?.action === 'verify') {
+      if (result.state === 'done') return '环境检查通过。';
+      if (result.state === 'error') return '环境检查未通过，请查看检查结果或本机维护日志。';
+    }
+    return result?.state === 'error' ? '维护未完成，请查看本机维护日志。' :
+      result?.state === 'cancelled' ? '操作已取消。' : '维护操作已完成。';
+  }
   async function refresh() {
     if (disposed || refreshing || submitting) return;
     refreshing = true;
@@ -6970,6 +6992,8 @@ function renderSystemMaintenance() {
       const data = await api('/system-maintenance');
       if (disposed) return;
       const result = data.result;
+      sourceAvailable = data.sourceAvailable === true;
+      showChecks(result);
       if (selected && result?.id !== selected && Date.now() - submitted > 190000) {
         selected = ''; busy = false;
         status.textContent = t('维护请求未响应，请检查本机维护日志。');
@@ -6977,14 +7001,13 @@ function renderSystemMaintenance() {
       }
       if (selected && result?.id === selected) {
         busy = result.state === 'confirming' || result.state === 'running';
-        status.textContent = t(({ confirming: '请在本机窗口确认维护操作。', running: '本机正在执行维护操作…',
-          done: '维护操作已完成。', cancelled: '操作已取消。', error: '维护未完成，请查看本机维护日志。' } as any)[result.state] || '正在处理维护操作…');
+        status.textContent = t(result.state === 'confirming' ? '请在本机窗口确认维护操作。' :
+          result.state === 'running' ? '本机正在执行维护操作…' : finishedText(result));
         if (!busy) selected = '';
       } else if (!selected) {
         busy = (result?.state === 'confirming' || result?.state === 'running') && Date.now() / 1000 - result.updated < 1800;
         status.textContent = t(!data.hostReady ? '本机维护服务未连接，请使用新版启动器重新启动 Aide。' :
-          busy ? '本机有维护操作等待处理。' : result?.state === 'error' ? '维护未完成，请查看本机维护日志。' :
-          result?.state === 'cancelled' ? '操作已取消。' : result?.state === 'done' ? '维护操作已完成。' : '本机维护服务已连接。');
+          busy ? '本机有维护操作等待处理。' : ['error', 'cancelled', 'done'].includes(result?.state) ? finishedText(result) : '本机维护服务已连接。');
       }
       enable(data.hostReady);
     } catch (_) {
@@ -7001,13 +7024,13 @@ function renderSystemMaintenance() {
     const text = el('div');
     text.append(el('div', 'control-label', t(title)), el('p', 'section-desc', t(description)));
     const button = el('button', 'quiet', t('执行'));
-    button.type = 'button'; button.disabled = true; buttons.push(button);
+    button.type = 'button'; button.disabled = true; buttons.push({button, sourceOnly: id === 'clean'});
     button.onclick = action(async () => {
       busy = true; submitting = true; if (timer) clearTimeout(timer); enable(true);
       try {
         const reply = await api('/system-maintenance', {method: 'POST', body: JSON.stringify({action: id})});
         selected = reply.id; submitted = Date.now();
-        status.textContent = t('请在本机窗口确认维护操作。');
+        status.textContent = t(id === 'verify' ? '本机正在执行维护操作…' : '请在本机窗口确认维护操作。');
         submitting = false; timer = setTimeout(refresh, 500);
       } catch (error) {
         busy = false; submitting = false; await refresh(); throw error;
@@ -7015,7 +7038,7 @@ function renderSystemMaintenance() {
     });
     row.append(text, button); wrap.append(row);
   }
-  wrap.append(status);
+  wrap.append(status, checks);
   const start = () => { if (!started) { started = true; void refresh(); } };
   settingsPanel.refreshers.push({ apply: start, unsub: () => { disposed = true; if (timer) clearTimeout(timer); } });
   start();

@@ -53,9 +53,9 @@ STAGING="$(mktemp -d "$ROOT/.agent-state/release-package.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 for TARGET in macos-${PLATFORM#linux/} windows-${PLATFORM#linux/} ubuntu-${PLATFORM#linux/}; do
   case "$TARGET" in
-    macos-*) LAUNCHERS=(start.command verify.command);;
-    windows-*) LAUNCHERS=(start.bat verify.bat);;
-    ubuntu-*) LAUNCHERS=(start.sh desktop.sh verify.sh);;
+    macos-*) LAUNCHERS=(start.command);;
+    windows-*) LAUNCHERS=(start.bat);;
+    ubuntu-*) LAUNCHERS=(start.sh desktop.sh);;
   esac
   PACKAGE="$STAGING/aide-$TAG-$TARGET"
   mkdir -p "$PACKAGE/scripts" "$PACKAGE/docker-images" "$PACKAGE/workspace" "$PACKAGE/context"
@@ -102,7 +102,6 @@ done
 FULL_TARGET="aide-$TAG-full-linux-${PLATFORM#linux/}"
 FULL_PACKAGE="$STAGING/$FULL_TARGET"
 mkdir -p "$FULL_PACKAGE/scripts" "$FULL_PACKAGE/docker-images" "$FULL_PACKAGE/workspace" "$FULL_PACKAGE/context"
-cp "$ROOT"/verify.{command,sh,bat} "$FULL_PACKAGE/"
 cp "$ROOT/scripts/launcher.py" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/message-lan-control.sh" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/start.command" "$ROOT/start.sh" "$ROOT/desktop.sh" "$ROOT/start.bat" "$FULL_PACKAGE/"

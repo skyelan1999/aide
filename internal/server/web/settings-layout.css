@@ -400,3 +400,5 @@ body:has(#settings-sheet.open) > .sidebar-resizer { pointer-events: none; z-inde
 .system-maintenance .settings-row .control-label { margin: 0 0 4px; }
 .system-maintenance .settings-row .section-desc { margin: 0; }
 .system-maintenance .settings-row button { flex: 0 0 auto; }
+.maintenance-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.maintenance-check { padding: 4px 9px; border: 1px solid var(--border, rgba(128, 128, 128, .25)); border-radius: 8px; font-size: 12px; }

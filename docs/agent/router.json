@@ -475,6 +475,10 @@
         "scripts/system-maintenance.test.cjs"
       ],
       [
+        "python3",
+        "scripts/test_settings_maintenance.py"
+      ],
+      [
         "node",
         "scripts/run-stop-ownership.test.cjs"
       ],

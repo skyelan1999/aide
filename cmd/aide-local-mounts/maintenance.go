@@ -2,10 +2,12 @@ package main
 
 import (
 	"aide/internal/localmounts"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +21,7 @@ var maintenanceID = regexp.MustCompile("^[a-f0-9]{32}$")
 
 func maintenanceProtocol(ctx context.Context) int {
 	if runtime.GOOS != "windows" {
-		return 1
+		return 2
 	}
 	launcher := nativeWindowsLauncher()
 	if launcher == "" {
@@ -28,10 +30,18 @@ func maintenanceProtocol(ctx context.Context) int {
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out, err := command(probe, launcher, "--maintenance-contract")
-	if err != nil || strings.TrimSpace(string(out)) != "aide-maintenance=1" {
+	if err != nil || strings.TrimSpace(string(out)) != "aide-maintenance=2" {
 		return 0
 	}
-	return 1
+	return 2
+}
+
+func maintenanceSourceAvailable(root string) bool {
+	exists := func(name string, regular bool) bool {
+		info, err := os.Stat(filepath.Join(root, name))
+		return err == nil && (!regular || info.Mode().IsRegular())
+	}
+	return exists(".git", false) || (exists("go.mod", true) && exists("Dockerfile", true))
 }
 
 func maintenanceMessage(action string) (string, bool) {
@@ -42,6 +52,10 @@ func maintenanceMessage(action string) (string, bool) {
 		return "清理 Aide 的 Docker 环境？这会停止 Aide 并移除本安装的容器、专用镜像和构建器。持久数据和工作区会保留。", true
 	case "clean-cache":
 		return "清理 Docker 构建缓存？默认构建器由其他项目共享，未使用的构建缓存也会被清除。容器、镜像和卷会保留。", true
+	case "clean":
+		return "清理并重新构建 Aide？本安装的 Docker 环境会先被清理，运行中的任务和通话将中断。工作区和持久数据会保留。构建可能需要较长时间。", true
+	case "verify":
+		return "", true
 	}
 	return "", false
 }
@@ -49,6 +63,32 @@ func maintenanceMessage(action string) (string, bool) {
 func maintenanceResult(dir, id, action, state, message string) error {
 	return localmounts.Write(filepath.Join(dir, "maintenance-result.json"), map[string]any{
 		"id": id, "action": action, "state": state, "message": message, "updated": time.Now().Unix(),
+	})
+}
+
+// Only publish known diagnostic names and pass/fail values to the web UI.
+func maintenanceVerifyChecks(output []byte) map[string]string {
+	var report struct {
+		Checks map[string]string `json:"checks"`
+	}
+	if json.Unmarshal(output, &report) != nil {
+		return nil
+	}
+	checks := map[string]string{}
+	for _, name := range []string{"version", "docker", "compose", "configuration", "git", "buildx", "runtime"} {
+		if value, ok := report.Checks[name]; ok {
+			checks[name] = "fail"
+			if value == "pass" {
+				checks[name] = "pass"
+			}
+		}
+	}
+	return checks
+}
+
+func maintenanceVerifyResult(dir, id, state string, checks map[string]string) {
+	_ = localmounts.Write(filepath.Join(dir, "maintenance-result.json"), map[string]any{
+		"id": id, "action": "verify", "state": state, "checks": checks, "updated": time.Now().Unix(),
 	})
 }
 
@@ -160,9 +200,17 @@ func runMaintenance(root, docker, id, action string) {
 		return
 	}
 	dir := filepath.Join(root, ".aide-data/storage/data/local-mounts")
+	if action == "clean" && !maintenanceSourceAvailable(root) {
+		_ = maintenanceResult(dir, id, action, "error", "清理并重新构建仅适用于源码安装")
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	approved, err := confirmMaintenance(ctx, action)
+	approved := true
+	var err error
+	if action != "verify" {
+		approved, err = confirmMaintenance(ctx, action)
+	}
 	if err != nil {
 		_ = maintenanceResult(dir, id, action, "error", err.Error())
 		return
@@ -172,7 +220,7 @@ func runMaintenance(root, docker, id, action string) {
 		return
 	}
 	// Ask the native desktop to preserve any unsaved work before stopping.
-	if action != "clean-cache" {
+	if action != "clean-cache" && action != "verify" {
 		var quit *exec.Cmd
 		if runtime.GOOS == "darwin" {
 			script := filepath.Join(root, "scripts/build-macos-desktop.py")
@@ -193,17 +241,58 @@ func runMaintenance(root, docker, id, action string) {
 			}
 		}
 	}
+	if action == "clean" {
+		// The launcher has per-command build timeouts. Do not interrupt a
+		// rebuild while its Docker or desktop subprocesses are still active.
+		cancel()
+		ctx = context.Background()
+	}
 	_ = maintenanceResult(dir, id, action, "running", "")
+	stopHeartbeat := func() {}
+	if action == "clean" {
+		// Keep the operation visible while a long source build is running.
+		done := make(chan struct{})
+		stopped := make(chan struct{})
+		stopHeartbeat = func() { close(done); <-stopped }
+		go func() {
+			defer close(stopped)
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					_ = maintenanceResult(dir, id, action, "running", "")
+				}
+			}
+		}()
+	}
 	operation := action
 	if action == "docker-clean" {
 		operation = "docker_clean"
 	}
+	var output bytes.Buffer
 	python, err := exec.LookPath("python3")
 	if err == nil {
 		cmd := exec.CommandContext(ctx, python, filepath.Join(root, "scripts/launcher.py"), operation)
 		cmd.Env = append(os.Environ(), "AIDE_DOCKER_BIN="+docker, "DOCKER_BIN="+docker)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if action == "verify" {
+			cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+		}
 		err = cmd.Run()
+	}
+	stopHeartbeat()
+	if action == "verify" {
+		state := "done"
+		if err != nil {
+			state = "error"
+		}
+		maintenanceVerifyResult(dir, id, state, maintenanceVerifyChecks(output.Bytes()))
+		return
 	}
 	if err != nil {
 		_ = maintenanceResult(dir, id, action, "error", "维护未完成，请查看本机维护日志")
