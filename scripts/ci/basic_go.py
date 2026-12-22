@@ -16,6 +16,7 @@ PATTERN = (r'^Test(BenchTrialTools|BenchToolScope|BenchChatLifecycle|BenchRetryE
            r'ReferenceRelayDeadlineOrdering|ReferenceRelayUntrustedPayloadAndCancellation|'
            r'VoiceModelBindings.*|SettingsAutoSavePermissionsPersistence|ExecutionScheduler.*|Incidents.*|ContextRecoverySummaryExtractsWrappedJSON|'
            r'UnverifiedOptimization.*|OptimizationObjective.*|TerminalBenchRelated.*|TerminalBenchFileReviewIncludesRelatedEvidence|TerminalBenchPackageEvidenceRequiresImport|TerminalBenchConditionalPackageImports|'
+           r'BenchWriteAfterCompleteSegmentedRead|BenchCompleteLineRangeCoverage|TerminalBenchImageRecovery.*|'
            r'ParallelReadOnlyToolBatchEligibility|OpenAI.*|AssistantOpenAI(Native.*|RealtimeRelayAndLock)|QwenTTSSettings|QwenCatalogReadOnly|OfficialMarketEnvironmentProxyScope|PluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl|ReleasePublicPluginEvidenceHandoff|NativeMediaSaveFirstVideoInFreshWorkspace|ShellPathGuard.*)$')
 COMMANDS = [
     ['go', 'test', '-mod=vendor', '-count=1', '-timeout=5m', '-run=' + PATTERN, './...'],

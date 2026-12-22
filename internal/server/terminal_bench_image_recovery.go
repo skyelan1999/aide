@@ -94,9 +94,71 @@ func benchImageFileReceipt(line, candidate string) bool {
 		(strings.HasPrefix(line, "regular file ") || strings.HasPrefix(fields[0], "-"))
 }
 
-// A successful shell receipt is required for paths inferred from a model
-// response. An explicit user request naming the tool and path is also sufficient
-// to attempt the ordinary, permission-checked image read.
+// A multi-path stat can exit 1 for a missing optional path while still
+// reporting another path as a regular file. Accept only the exact read-only
+// command and its matching raw output; other failures are not file evidence.
+func benchImagePartialStatReceipt(use ToolUse, candidate string) bool {
+	if use.Tool != "run_shell" || use.Who == "sub" ||
+		!strings.HasPrefix(use.Result, "⚠ 命令执行失败（exit code: 1）\n") {
+		return false
+	}
+	var args map[string]any
+	if json.Unmarshal([]byte(use.Args), &args) != nil {
+		return false
+	}
+	command, _ := args["command"].(string)
+	paths, ok := strings.CutPrefix(command, "stat -c '%F %n' -- ")
+	if !ok {
+		return false
+	}
+	fields := strings.Fields(paths)
+	if len(fields) < 2 || len(fields) > 16 || strings.Join(fields, " ") != paths {
+		return false
+	}
+	listed := make(map[string]bool, len(fields))
+	for _, p := range fields {
+		if !strings.HasPrefix(p, "/") || path.Clean(p) != p || listed[p] {
+			return false
+		}
+		for i := 0; i < len(p); i++ {
+			if !benchImagePathChar(p[i]) {
+				return false
+			}
+		}
+		listed[p] = true
+	}
+	if !listed[candidate] {
+		return false
+	}
+	_, raw, ok := strings.Cut(use.Result, "\n--- 原始输出 ---\n")
+	if !ok {
+		return false
+	}
+	regular, missing := false, false
+	seen := make(map[string]bool, len(fields))
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if p, ok := strings.CutPrefix(line, "regular file "); ok && listed[p] && !seen[p] {
+			seen[p] = true
+			regular = regular || p == candidate
+			continue
+		}
+		matched := false
+		for _, p := range fields {
+			if p != candidate && !seen[p] && line == "stat: cannot statx '"+p+"': No such file or directory" {
+				seen[p], missing, matched = true, true, true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return regular && missing && len(seen) == len(fields)
+}
+
+// Paths inferred from a model response require a shell file receipt. An
+// explicit user request naming the tool and path can also authorize an attempt
+// through the ordinary, permission-checked image reader.
 func terminalBenchImageRecoveryPath(out, prompt string, tools []any, uses []ToolUse) string {
 	explicitFailure := unobservedBenchToolFailure(out, tools, uses) == "view_image"
 	if !explicitFailure {
@@ -118,6 +180,9 @@ func terminalBenchImageRecoveryPath(out, prompt string, tools []any, uses []Tool
 	}
 	for i := len(uses) - 1; explicitFailure && candidate != "" && i >= 0; i-- {
 		use := uses[i]
+		if benchImagePartialStatReceipt(use, candidate) {
+			return candidate
+		}
 		if use.Tool != "run_shell" || use.Who == "sub" || !strings.HasPrefix(use.Result, "exit code: 0\n") {
 			continue
 		}

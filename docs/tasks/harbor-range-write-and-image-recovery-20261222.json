@@ -1,0 +1,50 @@
+{
+  "id": "harbor-range-write-and-image-recovery-20261222",
+  "request": "跟进原生 AIDE 的 Harbor 测试，修复分段读取写入门禁和图像证据恢复。",
+  "baseline": "4c9e9695391769dd24ba1a80863ff0751b1b32ca",
+  "initial_status": "在独立工作树修改。原工作区未提交内容保留。",
+  "acceptance": [
+    "完整分段读取后可进入原有写入审核，缺段、版本变化和子代理回执不能授权写入。",
+    "多路径 stat 的其他路径不存在时，仅接受命令及原始输出均匹配的普通文件证据，继续走正常图像权限检查。",
+    "定向回归、文档检查、构建和静态检查通过，随后核对 CI。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次的工具回执揭示两类恢复问题。工单附合成回归截图。",
+      "evidence": ["Issue #1255", "Issue #1256"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "完整性检查复用同一文件版本及实时桥接核验；图像恢复仅接受受限 stat 及精确原始回执。",
+      "evidence": ["docs/architecture/artifact-execution.md"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "保留原有权限、审核和版本检查。新增缺段、变化、子代理和异常命令回归。",
+      "evidence": [
+        "internal/server/terminal_bench_range_write.go",
+        "internal/server/terminal_bench_range_write_test.go",
+        "internal/server/terminal_bench_image_recovery.go",
+        "internal/server/terminal_bench_image_recovery_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Go 定向回归与文档检查通过，加入快速 CI 门禁。",
+      "evidence": [
+        "TestBenchWriteAfterCompleteSegmentedRead",
+        "TestBenchCompleteLineRangeCoverage",
+        "TestTerminalBenchImageRecoveryFromPartialStat",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "源码 PR 合并后核对 CI 和下一版原生试次。",
+      "evidence": []
+    }
+  },
+  "rollback": "回退本次源码提交可恢复原有门禁与图像恢复逻辑。",
+  "handoff": "关联 #1255 和 #1256。测试材料与报告保留本地。"
+}
