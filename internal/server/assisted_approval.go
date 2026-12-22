@@ -768,14 +768,11 @@ history:
 			metadataStale = true
 			continue
 		}
-		items = append(items, evidence{key: key, data: data, path: pathName, rangeMode: rangeMode, rangeStart: rangeStart, priority: priority, use: u, historical: itemHistorical})
 		if seen[key] || len(key) > 2048 || strings.Contains(data, "[Harbor omitted") {
-			if len(items) > 0 && items[len(items)-1].key == key {
-				items = items[:len(items)-1]
-			}
 			continue
 		}
 		seen[key] = true
+		items = append(items, evidence{key: key, data: data, path: pathName, rangeMode: rangeMode, rangeStart: rangeStart, priority: priority, use: u, historical: itemHistorical})
 	}
 	// A complete, freshly verified read already contains its matching ranges.
 	// Keeping both can exhaust the evidence budget before a dependency is shown.
@@ -837,6 +834,77 @@ history:
 		kept := items[:0]
 		for i, item := range items {
 			if !omit[i] {
+				kept = append(kept, item)
+			}
+		}
+		items = kept
+
+		// A byte range starting at zero can also cover line ranges from the
+		// same snapshot. Retain the verified prefix once instead of spending
+		// the review budget on source that it already contains.
+		type prefixRange struct {
+			index int
+			body  string
+		}
+		prefixes := map[string]prefixRange{}
+		rangeBodies := make([]string, len(items))
+		rangeGroups := make([]string, len(items))
+		for i, item := range items {
+			if item.rangeMode != "bytes" && item.rangeMode != "lines" {
+				continue
+			}
+			meta := terminalBenchRangeMetadata(item.data, item.path)
+			_, body, ok := strings.Cut(item.data, "\n")
+			if !ok || body == "" || meta["range"] != item.rangeMode ||
+				!validOutputLimitHash(meta["snapshotID"]) || meta["rangeSHA256"] != approvalFingerprint(body) {
+				continue
+			}
+			group := item.path + "\x00" + meta["snapshotID"]
+			rangeBodies[i], rangeGroups[i] = body, group
+			if item.rangeMode == "bytes" && item.rangeStart == 0 {
+				if prior, ok := prefixes[group]; !ok || len(body) > len(prior.body) {
+					prefixes[group] = prefixRange{index: i, body: body}
+				}
+			}
+		}
+		prefixChecked, prefixValid := map[int]bool{}, map[int]bool{}
+		covered := make([]bool, len(items))
+		for i, item := range items {
+			prefix, ok := prefixes[rangeGroups[i]]
+			if !ok || prefix.index == i || item.rangeStart < 0 {
+				continue
+			}
+			offset := int64(0)
+			if item.rangeMode == "bytes" {
+				offset = item.rangeStart
+			} else {
+				for line := int64(0); line < item.rangeStart && offset < int64(len(prefix.body)); line++ {
+					next := strings.IndexByte(prefix.body[offset:], '\n')
+					if next < 0 {
+						offset = int64(len(prefix.body))
+						break
+					}
+					offset += int64(next + 1)
+				}
+			}
+			if offset >= int64(len(prefix.body)) || !strings.HasPrefix(prefix.body[offset:], rangeBodies[i]) {
+				continue
+			}
+			if !prefixChecked[prefix.index] {
+				if len(prefixChecked) >= terminalBenchReviewEvidenceMaxItems {
+					continue
+				}
+				prefixChecked[prefix.index] = true
+				prefixValid[prefix.index] = verify(items[prefix.index].use)
+			}
+			if prefixValid[prefix.index] {
+				items[prefix.index].historical = false
+				covered[i] = true
+			}
+		}
+		kept = items[:0]
+		for i, item := range items {
+			if !covered[i] {
 				kept = append(kept, item)
 			}
 		}
