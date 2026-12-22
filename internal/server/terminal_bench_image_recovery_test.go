@@ -213,4 +213,8 @@ func TestTerminalBenchImageRecoveryFromPartialStat(t *testing.T) {
 			}
 		})
 	}
+	use := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]string{"command": "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt"}), Result: output}
+	if got := terminalBenchImageRecoveryPath("view_image returned an error for /app/input/diagram.png: permission denied", "", tools, []ToolUse{use}); got != "" {
+		t.Fatalf("access denied must not trigger recovery: %q", got)
+	}
 }

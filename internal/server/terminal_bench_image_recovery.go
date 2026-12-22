@@ -160,6 +160,9 @@ func benchImagePartialStatReceipt(use ToolUse, candidate string) bool {
 // explicit user request naming the tool and path can also authorize an attempt
 // through the ordinary, permission-checked image reader.
 func terminalBenchImageRecoveryPath(out, prompt string, tools []any, uses []ToolUse) string {
+	if benchImageAccessDenied.MatchString(out) || benchConditionalImageStatement.MatchString(strings.TrimSpace(out)) {
+		return ""
+	}
 	explicitFailure := unobservedBenchToolFailure(out, tools, uses) == "view_image"
 	if !explicitFailure {
 		// A direct request for one image also covers providers that return a
