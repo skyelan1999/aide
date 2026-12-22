@@ -1,0 +1,73 @@
+{
+  "id": "aide-concurrency-validation-guidance",
+  "request": "改进 AIDE 后端通用并发代码自检提示，验证受控交错与结果证据",
+  "baseline": "ed9223d8f3f2672d569c7c4e249b578719ad63c0",
+  "initial_status": "Clean isolated worktree at ed9223d8; original checkout changes preserved.",
+  "acceptance": [
+    "Work persona receives conditional guidance to test concurrent invariants with controlled schedules.",
+    "Life persona remains unchanged.",
+    "Focused Go test, build, vet and documentation checks pass; native AIDE smoke is recorded separately."
+  ],
+  "scope": [
+    "internal/server/persona.go",
+    "internal/server/workflow_concurrent_validation_prompt_test.go",
+    "docs/agent-core.md",
+    "docs/tasks/aide-concurrency-validation-guidance.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Add general guidance for deterministic concurrency checks; issue #1283.",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1283"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Append conditional guidance to the work persona only; retain existing approval and execution behavior.",
+      "evidence": [
+        "internal/server/persona.go:188"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Added guidance and a test of work and life persona prompts.",
+      "evidence": [
+        "internal/server/persona.go",
+        "internal/server/workflow_concurrent_validation_prompt_test.go"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "Focused Go test, race test, build, vet, docs and quick gate passed. Native model smoke is in progress.",
+      "evidence": [
+        "go test ./internal/server -run ^TestWorkPersonaGuidesControlledConcurrencyValidation$ -count=1: PASS",
+        "go test -race ./internal/server -run ^TestWorkPersonaGuidesControlledConcurrencyValidation$ -count=1: PASS",
+        "go build ./internal/...: PASS",
+        "go vet ./internal/server: PASS",
+        "python3 scripts/check_docs.py: PASS, 617 Markdown files, 3398 links",
+        "python3 scripts/agent-route.py verify quick: PASS after providing the locked TypeScript dependencies in the isolated worktree"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented conditional guidance and limits.",
+      "evidence": [
+        "docs/agent-core.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized pushing fixes and merging after CI; no packaged release requested.",
+  "rollback": "Revert the prompt addition and related test and documentation in a follow-up change.",
+  "handoff": "Native AIDE synthetic smoke and quick gate are running; merge only after CI."
+}
