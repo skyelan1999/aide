@@ -1,0 +1,69 @@
+{
+  "id": "codex-bridge-tool-isolation-20261223",
+  "request": "更新 Codex Bridge 源码锁以确保所有工具由 Aide 执行和审批，关联问题 1296",
+  "baseline": "0c7000d02452e714e63b8182936986e1eefd194e",
+  "initial_status": "隔离工作树从 origin/main 创建；原工作区现有修改保留。",
+  "acceptance": [
+    "固定包含原生工具隔离修复的 Codex Bridge 源码与校验和",
+    "构建宿主组件并核验源码锁与文档",
+    "在隔离原生 AIDE 使用合成读写验证动态工具交接"
+  ],
+  "scope": [
+    "docker/codex-host-source.json",
+    "docs/architecture/codex-plugin-host.md",
+    "docs/tasks/codex-bridge-tool-isolation-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认桥接允许原生工具执行导致 AIDE 未收到工具调用。",
+      "evidence": [
+        "#1296 合成回归截图及隔离诊断。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "由插件禁用原生工具并拒绝意外原生事件，AIDE 继续拥有动态工具审批。",
+      "evidence": [
+        "Codex Bridge PR 21 已合并，主分支提交 d8df25e6。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "将 AIDE 宿主源码锁升级到包含修复的 0.4.5。",
+      "evidence": [
+        "docker/codex-host-source.json 固定插件主分支 d8df25e6 及归档校验和。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "候选源码锁校验及六种宿主架构构建通过；原生 AIDE 合成读写通过。",
+      "evidence": [
+        "插件 Node 69 项、Go race/vet、Python 发布测试通过。",
+        "原生 gpt-6-luna max 读文件与写入回读通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新宿主版本和工具交接说明。",
+      "evidence": [
+        "docs/architecture/codex-plugin-host.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "在独立工作树保留原工作区改动。",
+      "evidence": [
+        "git diff --check。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待插件与 AIDE 的 CI 和合并。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送和 CI 通过后合并。",
+  "rollback": "回退源码锁及相应文档变更即可恢复旧桥接版本。",
+  "handoff": "插件合并后固定主分支 SHA，再合并 AIDE，使用最新原生构建恢复测试。"
+}
