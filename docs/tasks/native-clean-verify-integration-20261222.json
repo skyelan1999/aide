@@ -1,0 +1,67 @@
+{
+  "id": "native-clean-verify-integration-20261222",
+  "request": "使用原生 IDE 进行编译和测试，通过后合并 main 并推送",
+  "baseline": "bd5cf98616f5387e54feab4150f1c71da946f7a3",
+  "initial_status": "继承当前工作区的 clean/verify 和原生语音警告修复，保留全部修改。将 origin/main 更新合入集成分支。",
+  "acceptance": [
+    "使用 macOS 原生 Aide 构建并启动，检查环境验证结果。",
+    "运行仓库快速检查、类型检查、相关回归和隔离 Go 测试，记录失败及限制。",
+    "通过检查后按仓库保护规则合并 main 并推送。"
+  ],
+  "scope": [
+    "设置维护区 clean/verify、原生语音并发修复及对应测试和文档。",
+    "修正 Bash 无效参数造成的旧回归用例，并合入远端 main 更新。"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户要求编译、测试、合并并推送。",
+      "evidence": [
+        "docs/tasks/settings-clean-verify-speech-20261222.json"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "沿用原生维护命令及设置界面，保留原有安全确认。",
+      "evidence": [
+        "cmd/aide-local-mounts/maintenance.go",
+        "internal/server/system_maintenance.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "合入既有 clean/verify 实现，修正过时的 Bash eval 测试用例。",
+      "evidence": [
+        "native/macos-desktop/main.swift",
+        "internal/server/tools_test.go"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "正在对合并后的代码执行原生构建和隔离测试。",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "中英文维护说明与启动契约已随实现更新。",
+      "evidence": [
+        "docs/docker-maintenance.md",
+        "docs/en/docker-maintenance.md",
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "等待最终检查工作区与任务专用测试资源。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本任务授权合并并推送，未要求创建发行版。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户明确授权原生编译、测试、合并 main 和推送。未授权发布版本。",
+  "rollback": "通过正常 revert 提交撤销本次变更。保留用户工作区和持久数据。",
+  "handoff": "测试与合并结果待补充。"
+}
