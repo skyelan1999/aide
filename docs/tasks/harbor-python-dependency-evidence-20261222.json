@@ -1,0 +1,75 @@
+{
+  "id": "harbor-python-dependency-evidence-20261222",
+  "request": "把所有的题同时开起来一起做，然后停的就看就修；修复 Harbor Python 入口本地依赖审核证据排序",
+  "baseline": "116f05db2901203a6a814027b68655ae8a858cda",
+  "initial_status": "隔离工作树；仅含本次合成回归测试。主工作区已有用户改动保留。",
+  "acceptance": [
+    "Python 入口的已读本地依赖优先进入命令审核证据，支持有限层级与起始分段。",
+    "不读取未观察到的文件；历史回执仍需重新核验，保留证据预算和独立审批。",
+    "合成回归、相关 Go 测试、构建、vet、文档和 CI 通过。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_python_dependencies_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-python-dependency-evidence-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "已确认 Python 本地依赖在审核证据排序中被无关文件挤出。",
+      "evidence": [
+        "本地试次审批记录与合成复现；Issue #1275 不含题目内容。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "从已有源码提取有限静态导入候选，只调整证据排序。",
+      "evidence": [
+        "沿用现有历史回执重新核验与证据预算。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "优先入口的已观察本地依赖和有限层级导入，支持起始范围。",
+      "evidence": [
+        "修复前 TestBenchReviewPrioritizesPythonLocalDependencies 按预期失败。",
+        "修复后相关合成测试通过。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、竞态、Go 构建与 vet、文档及快速门禁均通过。",
+      "evidence": [
+        "go test ./internal/server -run TestBenchReview|TestBenchPython|TestTerminalBenchRelated|TestTerminalBenchPython -count=1",
+        "go test -race ./internal/server -run TestBenchReviewPrioritizesPython|TestBenchPythonImportPaths -count=1",
+        "go build ./internal/...；go vet ./internal/server",
+        "python3 scripts/check_docs.py：617 个 Markdown 文件，3398 个本地链接",
+        "python3 scripts/agent-route.py verify quick：366 项通过；检查日志约 152.6 秒；隔离工作树临时链接现有 node_modules，结束后移除"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核证据说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md；文档检查通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树临时依赖链接已移除，审阅范围内文件。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅提交 PR，跟踪 CI 并合并；不进行版本发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过常规 PR 回退本次改动。",
+  "handoff": "合并后使用最新 main 的原生 AIDE 验证并跟进试次。"
+}

@@ -840,6 +840,39 @@ history:
 		}
 		items = kept
 	}
+	// Prioritize already observed Python imports for this exact entry. This
+	// changes evidence ordering only; historical receipts still require the
+	// same live revalidation below.
+	if _, entry, ok := terminalBenchPythonReviewTarget(command); ok {
+		sources := map[string]string{}
+		for _, item := range items {
+			if benchPathRoot(item.path) != "/app" || path.Ext(item.path) != ".py" ||
+				(item.use.Tool != "read_file" && item.use.Tool != "write_file") ||
+				(item.rangeMode != "" && item.rangeStart != 0) {
+				continue
+			}
+			header, content, ok := strings.Cut(item.data, "\n")
+			if !ok || len(content) > 32<<10 {
+				continue
+			}
+			hash := approvalFingerprint(content)
+			valid := header == "Harbor file "+item.path+" SHA256 "+hash ||
+				header == "Harbor file verified "+item.path+" SHA256 "+hash ||
+				strings.HasPrefix(header, "Harbor file "+item.path+" rangeSHA256="+hash+" ")
+			if !valid {
+				continue
+			}
+			if _, exists := sources[item.path]; !exists || item.rangeMode == "" {
+				sources[item.path] = content
+			}
+		}
+		dependencies := terminalBenchPythonEvidencePaths(entry, sources)
+		for i := range items {
+			if dependencies[items[i].path] && items[i].priority > 1 {
+				items[i].priority = 1
+			}
+		}
+	}
 	// Put the exact entrypoint first, then dependencies requested by the most
 	// recent refusal. Order byte/line ranges for each file so reviewers can
 	// reconstruct the source without treating it as approval authority.
