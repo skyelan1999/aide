@@ -1,0 +1,75 @@
+{
+  "id": "aide-bench-read-recovery-20261223",
+  "request": "修复 Terminal-Bench 原生会话重复读取后暂停的问题，在保持审批和读取保护的前提下增加有限恢复。",
+  "baseline": "afa1a7be5a82f3997fb0b698dfdb570ac13f3918",
+  "initial_status": "独立工作树基于 afa1a7be，开始时干净；主工作树的用户文档改动保留。",
+  "acceptance": [
+    "仅 Harbor 完整文件的相同已验证读取连续重复时，下一次模型请求临时隐藏 read_file，随后恢复。",
+    "模型可请求新文件；未声明的工具不执行，工具调用消息保持完整。",
+    "普通会话、部分读取及审批规则保持原有行为。",
+    "通过定向测试、竞态测试、构建、静态检查、快速门禁和文档检查。"
+  ],
+  "scope": [
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/terminal_bench_read_recovery.go",
+    "internal/server/terminal_bench_read_recovery_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-bench-read-recovery-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现重复读取后暂停并限定恢复范围。",
+      "evidence": [
+        "公开问题 #1286；使用合成读取场景保留本地复现证据。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在重复完整读取的下一次请求临时过滤工具，按实际声明校验调用。",
+      "evidence": [
+        "保留原始工具集和审批流程；允许模型请求其他文件。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现一次性恢复并覆盖工具恢复及未声明调用。",
+      "evidence": [
+        "workflow_tool_loop.go 与 terminal_bench_read_recovery.go；定向集成测试覆盖正常恢复及拒绝执行。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完成定向、竞态、构建、静态与快速检查。",
+      "evidence": [
+        "go test -race ./internal/server -run ^TestTerminalBenchReadRecovery -count=1",
+        "go build ./internal/...；go vet ./internal/server；git diff --check",
+        "python3 scripts/agent-route.py verify quick：退出码 0",
+        "python3 scripts/check_docs.py：通过",
+        "真实 Codex Bridge 的 opt-in 读取测试通过；该测试未验证完整测评成绩。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 集成说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md 记录恢复条件和工具限制。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "复核提交范围，快速门禁临时依赖链接已清理。",
+      "evidence": [
+        "git status 与 git diff --check；仅暂存本任务文件。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "通过 PR、CI 和授权合并后记录。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、跟踪 CI 并合并；本次仅交付 PR，不执行正式发行。",
+  "rollback": "回退关联 PR 的合并提交；恢复原先读取保护行为。",
+  "handoff": "合并后在最新 main 编译原生 AIDE，继续本地测评并核验实际结果。"
+}
