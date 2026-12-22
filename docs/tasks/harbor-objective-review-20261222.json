@@ -1,0 +1,72 @@
+{
+  "id": "harbor-objective-review-20261222",
+  "request": "Correct bounded objective review when an execution task claims success without independently checking its constraints.",
+  "baseline": "233d5a0092ddcde5f72d0115019a146537a53aaa",
+  "initial_status": "Clean isolated worktree at 233d5a00; unrelated main worktree changes preserved.",
+  "acceptance": [
+    "Explicit optimization tasks receive at most one objective evidence review even after a positive claim.",
+    "Unrelated, negated, explanation-only, and disabled review requests do not trigger the review.",
+    "Terminal-Bench wrapper guidance does not count as the original optimization request.",
+    "Normal tool permissions and approval remain in force; focused tests, build, vet and documentation checks pass."
+  ],
+  "scope": [
+    "internal/server/optimization_review.go",
+    "internal/server/optimization_review_test.go",
+    "docs/architecture/model-led-agent.md",
+    "docs/tasks/harbor-objective-review-20261222.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Bound objective review using original task and factual execution evidence.",
+      "evidence": [
+        "Existing objective review only triggers on an explicit unverified claim."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Use the existing one correction path; distinguish the original task from the Harbor wrapper.",
+      "evidence": [
+        "optimizationObjectiveNeedsReview and toolLoop already bound correction to one."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Use original request and execution evidence to trigger one objective review.",
+      "evidence": [
+        "Updated bounded review and added synthetic positive-claim and wrapper regression cases."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Focused regression and native Go checks passed.",
+      "evidence": [
+        "go build ./internal/...; go vet ./internal/server; focused optimization tests with and without -race; all passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document the review trigger and independent checks.",
+      "evidence": [
+        "Updated docs/architecture/model-led-agent.md."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed the isolated diff and file ownership.",
+      "evidence": [
+        "Only the implementation, focused tests, architecture note and task record changed; git diff --check passed."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No tagged release requested; PR CI and merge are tracked in GitHub.",
+      "evidence": [
+        "Issue #1259; user authorized push and merge after CI."
+      ]
+    }
+  },
+  "release_authorization": "User: 你可以自主修复然后push；做完了之后直接走一遍 CI合进去就可以了。",
+  "rollback": "Revert the merged change through a normal pull request if needed; no production service replacement.",
+  "handoff": "PR must close #1259 after CI passes. Native benchmark verification remains separate."
+}
