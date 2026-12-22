@@ -61,9 +61,13 @@ func TestOptimizationObjectiveReviewConditions(t *testing.T) {
 		{"no optimization request", Task{Prompt: "Explain the result", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "Global optimality is unverified.", tools, false},
 		{"negated objective", Task{Prompt: "Do not optimize the cost", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "Global optimality is unverified.", tools, false},
 		{"explanation only", Task{Prompt: "Explain how to minimize cost", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "Global optimality is unverified.", tools, false},
-		{"verified result", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "The best feasible cost is 42.", tools, false},
+		{"claimed result", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "The best feasible cost is 42.", tools, true},
 		{"no execution evidence", Task{Prompt: "Minimize cost"}, "Global optimality is unverified.", tools, false},
-		{"no execution tools", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "read_file"}}}, "Global optimality is unverified.", nil, false},
+		{"read only evidence", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "read_file"}}}, "Global optimality is unverified.", tools, false},
+		{"no execution tools available", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "Global optimality is unverified.", nil, false},
+		{"empty response", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "", tools, false},
+		{"wrapper is not an objective", Task{TerminalBenchBridgeRequired: true, Prompt: "缩小或优化计算\n\n原始任务\nCreate the requested file.", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "Done.", tools, false},
+		{"original objective", Task{TerminalBenchBridgeRequired: true, Prompt: "缩小或优化计算\n\n原始任务\nMinimize total cost.", ToolUses: []ToolUse{{Tool: "run_shell"}}}, "Done.", tools, true},
 		{"reviews disabled", Task{Prompt: "Minimize cost", ToolUses: []ToolUse{{Tool: "run_shell"}}, ExecutionPolicy: &disabled}, "Global optimality is unverified.", tools, false},
 	}
 	for _, tc := range cases {
@@ -81,7 +85,7 @@ func TestOptimizationObjectiveCorrectionIsBounded(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{
-			Role: "assistant", Content: "Global optimality is unverified.",
+			Role: "assistant", Content: "All constraints pass and the best cost is 42.",
 		}}}})
 	}))
 	defer provider.Close()
@@ -96,5 +100,14 @@ func TestOptimizationObjectiveCorrectionIsBounded(t *testing.T) {
 		[]Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, tools, task, nil, 0)
 	if err != nil || calls != 2 {
 		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestOptimizationObjectiveReviewDoesNotTrustSuccessClaim(t *testing.T) {
+	task := Task{Prompt: "Minimize total cost subject to the stated constraints.",
+		ToolUses: []ToolUse{{Tool: "run_shell", Result: "exit code: 0\nchecks passed"}}}
+	tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "run_shell"}}}
+	if !optimizationObjectiveNeedsReview(&task, "All constraints pass; the best cost is 42.", tools) {
+		t.Fatal("a positive claim must still receive an objective evidence review")
 	}
 }
