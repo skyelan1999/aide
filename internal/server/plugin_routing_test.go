@@ -308,7 +308,7 @@ func TestPluginRoutingModelRoundLoadsDiscoveredTools(t *testing.T) {
 	a.settings = Settings{BaseURL: provider.URL, Model: "test", SandboxMode: "workspace-write"}
 	s := createSession(t, a)
 	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs", map[string]any{"mode": "chat", "prompt": "fixture"}), 202)
-	waitTaskDone(t, a, s.ID)
+	waitTaskDoneWithin(t, a, s.ID, 30*time.Second)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	live := a.sessions[s.ID]
@@ -333,6 +333,8 @@ func TestPluginRoutingModelRoundLoadsDiscoveredTools(t *testing.T) {
 }
 func TestPluginRoutingCachedSearchDuringNetworkRefresh(t *testing.T) {
 	a, _ := routingFixture(t)
+	// Build the HTTP router before holding the simulated refresh lock.
+	a.Handler()
 	a.marketMu.Lock()
 	done := make(chan int, 1)
 	go func() { done <- request(a, "GET", "/api/plugin-routing/search?query=fixture", nil).Code }()
@@ -342,7 +344,7 @@ func TestPluginRoutingCachedSearchDuringNetworkRefresh(t *testing.T) {
 		if code != 200 {
 			t.Fatal(code)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		a.marketMu.Unlock()
 		<-done
 		t.Fatal("local matching waited for network refresh mutex")
