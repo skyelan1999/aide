@@ -92,6 +92,14 @@ Windows 从已安装的 Microsoft SAPI 识别器中选择简体中文引擎，�
 
 停止听写时，宿主先清除专用进程内识别器缓冲的音频，再释放语法和输入设备。`python scripts/test_windows_speech_bridge.py` 使用合成静音验证此关闭路径，不开启麦克风。
 
+Windows 桌面提供单独的现场验收脚本。构建 Windows 桌面检查产物后，可在支持的 Windows 设备上运行：
+
+```powershell
+python scripts/ci/windows_desktop_speech_live.py --allow-microphone --artifacts .agent-state/windows-desktop --expect 项目 --expect 文件 --seconds 15
+```
+
+脚本会自动回答隔离测试窗口的拒绝和允许确认框，检查 Windows 记录的麦克风使用状态，并验证听写和停止后的会话撤销。录音期间需有包含预期词语的真实语音输入。可用 `--sample` 播放本地 WAV，设备的回声消除可能过滤回放，因此回放失败不能证明识别器故障。报告只记录匹配数量和状态，不保存音频或听写原文。该测试默认不在 CI 中启动。
+
 Windows 源码检出会保留第一方 Web TypeScript 和 JavaScript 的 LF，避免生成结果及文本检查受 Git 自动换行影响。第三方资源继续保留上游字节。可运行 `python scripts/test_windows_checkout_line_endings.py` 验证启用 `core.autocrlf` 的实际检出。
 
 无扩展名的 `scripts/tts-setup` 和提交钩子也固定使用 LF，确保 Windows 检出的脚本可在 Linux 容器中运行。

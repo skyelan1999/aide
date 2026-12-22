@@ -221,12 +221,13 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  }
  }catch(const std::exception& e){capture(L"compact-failure.bmp");finish(false,e.what());}
 }
+#include "windows_speech_live_test.hpp"
 int wmain(int argc,wchar_t** argv){
  if(argc>1&&std::wstring(argv[1])==L"--capture-draft-host"){
   try{return draftHost(argc,argv);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
  }
  try{if(argc!=5)throw std::runtime_error("Expected readiness JSON, private profile, loader DLL, result JSON");
   auto ready=parseJson(read(argv[1],65536));auto origin=wide(ready.at("origin").get<std::string>());if(!std::regex_match(origin,std::wregex(L"https://localhost:[0-9]{1,5}")))throw std::runtime_error("Fixture origin invalid");
-  fs::path profile=argv[2];privateDirectory(profile);reportPath=argv[4];viewerReceipt=fs::path(argv[1]).parent_path()/L"viewer-loaded";Desktop app(origin,origin+L"/",profile,L"fixture_"+wide(sha256(argv[1])),read(wide(ready.at("certificate").get<std::string>()),65536),std::string{});testApp=&app;began=GetTickCount();SetTimer(nullptr,0,200,tick);int code=app.run(argv[3]);if(!finished)finish(false,"Desktop closed before checks completed");std::cout<<results.dump(2)<<'\n';return results.value("ok",false)?code:1;
+  fs::path profile=argv[2];privateDirectory(profile);reportPath=argv[4];viewerReceipt=fs::path(argv[1]).parent_path()/L"viewer-loaded";Desktop app(origin,origin+L"/",profile,L"fixture_"+wide(sha256(argv[1])),read(wide(ready.at("certificate").get<std::string>()),65536),std::string{});testApp=&app;began=GetTickCount();auto liveConfig=env(L"AIDE_WINDOWS_SPEECH_LIVE_CONFIG");if(!liveConfig.empty())speechLiveInit(liveConfig);SetTimer(nullptr,0,200,liveConfig.empty()?tick:speechLiveTick);int code=app.run(argv[3]);if(!finished)finish(false,"Desktop closed before checks completed");std::cout<<results.dump(2)<<'\n';return results.value("ok",false)?code:1;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

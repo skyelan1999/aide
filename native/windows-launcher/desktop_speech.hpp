@@ -81,6 +81,12 @@ inline void stopLocalSpeechRecognition(ISpRecognizer* recognizer, ISpRecoGrammar
     if (active && grammar) grammar->SetDictationState(SPRS_INACTIVE);
 }
 
+inline const char* localSpeechFailureMessage(HRESULT hr, bool languageMissing) {
+    if (languageMissing) return "未安装 Windows 简体中文离线语音识别组件，请安装后重试。";
+    if (hr == E_ACCESSDENIED) return "Windows 拒绝了麦克风访问，请检查系统麦克风隐私权限后重试。";
+    return "无法启动 Windows 本机语音识别，请检查麦克风和语音组件后重试。";
+}
+
 // Owns the recognizer on a dedicated COM thread. The thread waits without
 // opening the microphone; only an explicit start request activates dictation.
 class LocalSpeech {
@@ -121,12 +127,14 @@ class LocalSpeech {
         ISpRecoContext* context = nullptr;
         ISpRecoGrammar* grammar = nullptr;
         CLSID engine{}, microphone{};
+        bool languageMissing = false;
         HRESULT hr = FAILED(init) ? init : CLSIDFromProgID(L"SAPI.SpInprocRecognizer", &engine);
         if (SUCCEEDED(hr)) hr = CoCreateInstance(engine, nullptr, CLSCTX_INPROC_SERVER,
             __uuidof(ISpRecognizer), reinterpret_cast<void**>(&recognizer));
         if (SUCCEEDED(hr)) {
             ISpObjectToken* token = nullptr;
             hr = localChineseSpeechToken(&token);
+            languageMissing = hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
             if (SUCCEEDED(hr)) hr = recognizer->SetRecognizer(token);
             if (token) token->Release();
         }
@@ -187,7 +195,7 @@ class LocalSpeech {
         if (requested_) {
             if (FAILED(hr) && hr != E_ABORT) {
                 state_ = "error";
-                error_ = "Windows 本机中文语音识别未能启动或已中断，请检查麦克风权限及简体中文语音组件。";
+                error_ = localSpeechFailureMessage(hr, languageMissing);
             } else {
                 state_ = "stopped";
             }
