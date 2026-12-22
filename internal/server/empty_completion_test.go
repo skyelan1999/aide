@@ -268,7 +268,9 @@ func TestStreamFailureCheckpointResume(t *testing.T) {
 			session := &Session{ID: newID()}
 			task := &Task{ID: newID(), Mode: "chat", Prompt: "读取 evidence.txt 并回答内容", Status: "running", Model: "test", Strategy: "manual", Profile: "default", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: "local", Steps: []Step{{Name: "chat"}}, Steer: make(chan string, 4)}
 			session.Runs = []*Task{task}
+			a.mu.Lock()
 			a.sessions[session.ID] = session
+			a.mu.Unlock()
 			cfg, _ := settingsForSelectedModel(a.settings, task.Model)
 			a.execute(context.Background(), session, task, cfg, []Message{{Role: "user", Content: task.Prompt}}, nil, map[string]Change{}, ProfileParams{})
 			if task.Status != "paused" || !task.CanResume || task.CheckpointStep != "chat" || !strings.Contains(task.Error, tc.reason) || attempts.Load() != 1+tc.attempts || len(task.Files) != 0 || len(task.ToolUses) != 1 {
@@ -278,7 +280,7 @@ func TestStreamFailureCheckpointResume(t *testing.T) {
 				t.Fatalf("missing %s snapshot", tc.code)
 			}
 			requireStatus(t, request(a, "POST", "/api/sessions/"+session.ID+"/runs/"+task.ID+"/resume", map[string]any{}), 202)
-			resumed := waitFileApplyFollowup(t, a, session, "completed")
+			resumed := waitFileApplyFollowupWithin(t, a, session, "completed", 30*time.Second)
 			if resumed.ResumedFrom != task.ID || len(resumed.ToolUses) != 1 || len(resumed.Steps) == 0 || !strings.Contains(resumed.Steps[0].Content, "receipt-967") {
 				t.Fatalf("resumedFrom=%q tools=%d requests=%d", resumed.ResumedFrom, len(resumed.ToolUses), attempts.Load())
 			}

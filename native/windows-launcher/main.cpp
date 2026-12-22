@@ -707,7 +707,7 @@ int wmain(int argc,wchar_t** argv){
    else if(a==L"--self-test")return selfTest();
    else if(a==L"--licenses"){std::cout<<embedded_json_license<<'\n'<<embedded_miniz_license<<'\n'<<embedded_helper_licenses;return 0;}
    else if(a==L"maintenance-worker"||a==L"desktop"||a==L"desktop-stop"||a==L"start-built"||a==L"build"||a==L"clean"||a==L"docker_clean"||a==L"verify"||a==L"release"||a==L"start"||a==L"stop"||a==L"status"||a==L"host-status"||a==L"host-stop"||a==L"recover-stop"||a==L"supervise"||a==L"worker-port"||a==L"worker-update"||a==L"open"||a==L"refresh-helpers"||a==L"clean-cache"||a==L"choose-directory"||a==L"confirm-directory-restart")action=a;
-   else if(a==L"--maintenance-contract"){std::cout<<"aide-maintenance=1\n";return 0;}
+   else if(a==L"--maintenance-contract"){std::cout<<"aide-maintenance=2\n";return 0;}
    else if(a==L"--launcher-contract"){std::cout<<"aide-launcher-contract=2\n";return 0;}
    else if(a==L"--windows-desktop-stop-contract"){std::cout<<"aide-windows-desktop-stop=1\n";return 0;}
    else if(a==L"--windows-terminal-viewer-contract"){std::cout<<"aide-windows-terminal-viewer=1\n";return 0;}

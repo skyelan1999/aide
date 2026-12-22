@@ -25,6 +25,8 @@ func planCall(t *testing.T, id string, nodes []pluginPlanNodeSpec) ToolCall {
 }
 
 func planTask(a *App, limit int) *Task {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	task := &Task{ID: "plan-task", Status: "running", WorkspaceID: a.wsID(), Parallelism: limit, CheckpointStep: "chat"}
 	a.sessions["plan-session"] = &Session{ID: "plan-session", Runs: []*Task{task}}
 	return task
@@ -379,7 +381,10 @@ func TestPluginPlanCancellationRecoveryAndNoReplay(t *testing.T) {
 	if planExists(filepath.Join(a.pluginsPath, "slow", "late")) {
 		t.Fatal("cancelled graph left handler writing")
 	}
-	b, err := os.ReadFile(SessionPath(a.dataPath, "plan-session", sessionBucketFor(a.sessions["plan-session"])))
+	a.mu.Lock()
+	bucket := sessionBucketFor(a.sessions["plan-session"])
+	a.mu.Unlock()
+	b, err := os.ReadFile(SessionPath(a.dataPath, "plan-session", bucket))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -399,12 +399,14 @@ func TestContextRecoveryOversizedLastMessageCanBeSummarized(t *testing.T) {
 	}
 }
 
-func TestContextRecoveryPrematureStreamKeepsResumableCheckpoint(t *testing.T) {
+func TestContextRecoveryPrematureStreamContinuesFromCheckpoint(t *testing.T) {
 	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
 	var streamCalls atomic.Int32
 	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Stream bool `json:"stream"`
+			Stream   bool      `json:"stream"`
+			Messages []Message `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if !body.Stream {
@@ -412,6 +414,10 @@ func TestContextRecoveryPrematureStreamKeepsResumableCheckpoint(t *testing.T) {
 			return
 		}
 		if streamCalls.Add(1) > 1 {
+			n := len(body.Messages)
+			if n < 2 || body.Messages[n-2].Role != "assistant" || body.Messages[n-2].Content != "partial answer" || body.Messages[n-1].Content != partialProviderStreamContinuationPrompt {
+				t.Error("continuation did not start from the preserved partial answer")
+			}
 			sseSeq(w, w.(http.Flusher), []string{`{"choices":[{"delta":{"content":"continued answer"},"finish_reason":"stop"}]}`})
 			return
 		}
@@ -423,42 +429,25 @@ func TestContextRecoveryPrematureStreamKeepsResumableCheckpoint(t *testing.T) {
 	s := createSession(t, a)
 	w := request(a, "POST", "/api/sessions/"+s.ID+"/runs", map[string]any{"prompt": "hello", "mode": "chat"})
 	requireStatus(t, w, 202)
-	waitTaskDone(t, a, s.ID)
+	waitTaskDoneWithin(t, a, s.ID, 30*time.Second)
 	a.mu.Lock()
 	run := a.sessions[s.ID].Runs[0]
-	bad := run.Status != "paused" || !run.CanResume || run.Usage.Total < 45
-	runID := run.ID
+	bad := run.Status != "completed" || run.CanResume || run.Usage.Total < 45 || streamCalls.Load() != 2
 	n := 0
-	for _, m := range run.CheckpointMessages {
-		if m.Role == "assistant" && m.Content == "partial answer" {
-			n++
+	for _, step := range run.Steps {
+		for _, segment := range step.OutputSegments {
+			if segment.Content == "partial answer" {
+				n++
+			}
 		}
 	}
 	a.mu.Unlock()
 	if bad {
-		t.Fatal("incomplete answer cannot safely resume or usage was lost")
+		t.Fatalf("partial stream did not continue safely: status=%s resume=%t usage=%+v calls=%d", run.Status, run.CanResume, run.Usage, streamCalls.Load())
 	}
 	if n != 1 {
 		t.Fatal("partial output not preserved exactly once")
 	}
-	w = request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+runID+"/resume", map[string]any{})
-	requireStatus(t, w, 202)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		a.mu.Lock()
-		next := a.sessions[s.ID].Runs[len(a.sessions[s.ID].Runs)-1]
-		done := next.Status == "completed"
-		a.mu.Unlock()
-		if done {
-			if streamCalls.Load() != 2 {
-				t.Fatal("visible stream was replayed")
-			}
-			time.Sleep(100 * time.Millisecond)
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("incomplete stream could not resume to completion")
 }
 
 func TestContextRecoveryCompactionInvalidatesOldUsageAnchor(t *testing.T) {
@@ -875,8 +864,9 @@ func TestCompactionSchemaRetryRecoversMissingGoal(t *testing.T) {
 	}
 }
 
-func TestContextRecoveryUnexpectedEOFResumesWithoutReplayingTools(t *testing.T) {
+func TestContextRecoveryUnexpectedEOFContinuesWithoutReplayingTools(t *testing.T) {
 	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
 	var rounds atomic.Int32
 	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var b struct {
@@ -900,7 +890,7 @@ func TestContextRecoveryUnexpectedEOFResumesWithoutReplayingTools(t *testing.T) 
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("Content-Length", "4096")
 			_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"incomplete","type":"function","function":{"name":"list_files","arguments":"{}"}}]},"finish_reason":null}]}`+"\n\n")
-		case 4, 5: // Resume and optional completion review both reuse the same tool receipt.
+		default: // The last automatic retry must reuse the committed receipt.
 			matches := 0
 			for _, m := range b.Messages {
 				if m.Role == "tool" && m.ToolCallID == "read-once" {
@@ -916,8 +906,6 @@ func TestContextRecoveryUnexpectedEOFResumesWithoutReplayingTools(t *testing.T) 
 				t.Errorf("prior tool result appeared %d times, want 1", matches)
 			}
 			sseSeq(w, w.(http.Flusher), []string{`{"choices":[{"delta":{"content":"continued answer"},"finish_reason":"stop"}]}`})
-		default:
-			t.Error("unexpected provider replay")
 		}
 	}))
 	defer p.Close()
@@ -925,31 +913,14 @@ func TestContextRecoveryUnexpectedEOFResumesWithoutReplayingTools(t *testing.T) 
 	s := createSession(t, a)
 	api := "/api/sessions/" + s.ID
 	requireStatus(t, request(a, "POST", api+"/runs", map[string]any{"prompt": "hello", "mode": "chat"}), 202)
-	waitTaskDone(t, a, s.ID)
+	waitTaskDoneWithin(t, a, s.ID, 30*time.Second)
 	a.mu.Lock()
 	run := a.sessions[s.ID].Runs[0]
-	id, status, canResume, errText, n := run.ID, run.Status, run.CanResume, run.Error, len(run.ToolUses)
+	status, canResume, errText, n := run.Status, run.CanResume, run.Error, len(run.ToolUses)
 	a.mu.Unlock()
-	if status != "paused" || !canResume || n != 1 || rounds.Load() != 3 {
+	if status != "completed" || canResume || n != 1 || rounds.Load() != 4 {
 		t.Fatalf("status=%s canResume=%t tools=%d rounds=%d err=%s", status, canResume, n, rounds.Load(), errText)
 	}
-	requireStatus(t, request(a, "POST", api+"/runs/"+id+"/resume", map[string]any{}), 202)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		a.mu.Lock()
-		runs := a.sessions[s.ID].Runs
-		next := runs[len(runs)-1]
-		completed, tools := next.Status == "completed", len(next.ToolUses)
-		a.mu.Unlock()
-		if completed {
-			if rounds.Load() < 4 || rounds.Load() > 5 || tools != 1 {
-				t.Fatalf("resume changed tool receipt count: rounds=%d tools=%d", rounds.Load(), tools)
-			}
-			return
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	t.Fatal("resumed run did not finish")
 }
 
 func TestContextRecoveryUnexpectedEOFAfterTerminalKeepsText(t *testing.T) {

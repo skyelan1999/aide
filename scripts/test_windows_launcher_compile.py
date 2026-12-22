@@ -52,6 +52,8 @@ def main():
         binary = folder / 'launcher-test.exe'
         viewer = subprocess.check_output([str(binary), '--windows-terminal-viewer-contract'], text=True, timeout=10)
         assert viewer.strip() == 'aide-windows-terminal-viewer=1', 'Native graphics launcher contract missing'
+        maintenance = subprocess.check_output([str(binary), '--maintenance-contract'], text=True, timeout=10)
+        assert maintenance.strip() == 'aide-maintenance=2', 'Native maintenance contract missing'
         for source in (False, True):
             root = folder / ('source fixture' if source else 'release fixture')
             root.mkdir()

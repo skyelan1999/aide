@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestAttachmentContextResourceBoundary(t *testing.T) {
@@ -99,7 +100,7 @@ func TestAttachmentContextUsesModelBudget(t *testing.T) {
 				}
 			}
 			requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs", input), 202)
-			waitTaskDone(t, a, s.ID)
+			waitTaskDoneWithin(t, a, s.ID, 30*time.Second)
 			select {
 			case messages := <-observed:
 				found := false

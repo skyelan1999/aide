@@ -17,11 +17,12 @@ func (a *App) systemMaintenance(w http.ResponseWriter, r *http.Request) {
 	host := readMountObject(filepath.Join(dir, "host.json"))
 	updated, _ := host["updated"].(float64)
 	age := time.Now().Unix() - int64(updated)
-	ready := updated != 0 && age >= 0 && age < 12 && host["maintenanceProtocol"] == float64(1)
+	ready := updated != 0 && age >= 0 && age < 12 && host["maintenanceProtocol"] == float64(2)
+	sourceAvailable, _ := host["sourceAvailable"].(bool)
 	result := readMountObject(filepath.Join(dir, "maintenance-result.json"))
 	reply := readMountObject(filepath.Join(dir, "maintenance-response.json"))
 	if r.Method == http.MethodGet {
-		jsonOut(w, 200, map[string]any{"hostReady": ready, "response": reply, "result": result})
+		jsonOut(w, 200, map[string]any{"hostReady": ready, "sourceAvailable": sourceAvailable, "response": reply, "result": result})
 		return
 	}
 	var input struct{ Action string }
@@ -30,13 +31,17 @@ func (a *App) systemMaintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Action {
-	case "stop", "docker-clean", "clean-cache":
+	case "stop", "docker-clean", "clean-cache", "clean", "verify":
 	default:
 		fail(w, 400, errors.New("未知维护操作"))
 		return
 	}
 	if !ready {
 		fail(w, 409, errors.New("本机维护服务未连接，请使用新版启动器重新启动 Aide"))
+		return
+	}
+	if input.Action == "clean" && !sourceAvailable {
+		fail(w, 409, errors.New("清理并重新构建仅适用于源码安装"))
 		return
 	}
 	request := readMountObject(filepath.Join(dir, "maintenance-request.json"))

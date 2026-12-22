@@ -316,6 +316,7 @@ func TestRestartMarksInterrupted(t *testing.T) {
 }
 func TestChatHistoryAndCancelEndpoint(t *testing.T) {
 	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
 	entered := make(chan struct{})
 	var enteredOnce sync.Once
 	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -363,16 +364,17 @@ func TestChatHistoryAndCancelEndpoint(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &s)
 	url := "/api/sessions/" + s.ID + "/runs"
 	requireStatus(t, request(a, "POST", url, map[string]string{"mode": "chat", "prompt": "Review model costs for the project"}), 202)
-	for i := 0; i < 200; i++ {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
 		w = request(a, "GET", "/api/sessions/"+s.ID, nil)
 		_ = json.Unmarshal(w.Body.Bytes(), &s)
-		if s.Runs[0].Status != "running" {
+		if s.Runs[0].Status != "running" && len(s.Messages) == 2 && s.Messages[1].Content == "first reply" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	if len(s.Messages) != 2 || s.Messages[1].Content != "first reply" {
-		t.Fatal("chat not saved")
+		t.Fatalf("chat not saved before the run became terminal: status=%s messages=%+v", s.Runs[0].Status, s.Messages)
 	}
 	// summarizeTopic 与任务并发执行：标题异步落库，轮询等待（响应体标题更新前有极小窗口）
 	for i := 0; i < 300; i++ {

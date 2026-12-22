@@ -9,7 +9,8 @@ import subprocess
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
-ACTIONS=('start','build','clean','verify','release')
+ROOT_ACTIONS=('start','build','release')
+MAINTENANCE_ACTIONS=('clean','verify')
 
 def cmd(command):
     # list2cmdline targets the C runtime; CMD does not unescape its backslash quotes.
@@ -19,7 +20,7 @@ def cmd(command):
 def check(binary, folder, installation):
     def fixture(name, source=True, exe=binary):
         root=folder/('BAT '+name+' \u4e2d\u6587 space');root.mkdir();(root/'scripts').mkdir()
-        for action in ACTIONS:shutil.copy2(ROOT/(action+'.bat'),root)
+        for action in ROOT_ACTIONS:shutil.copy2(ROOT/(action+'.bat'),root)
         for script in ('windows-entrypoint.bat','windows-bootstrap.bat','windows-build-proxy.bat','windows-build-source.ps1','windows-activate-bootstrap.ps1'):shutil.copy2(ROOT/'scripts'/script,root/'scripts')
         if source:
             (root/'go.mod').touch();(root/'Dockerfile').touch()
@@ -28,7 +29,14 @@ def check(binary, folder, installation):
 
     def run(root,action,args='--dry-run',env=None,expected=0):
         driver=folder/'driver.cmd'
-        driver.write_bytes(('@echo off\r\ncall "'+str(root/(action+'.bat'))+'" '+args+'\r\nexit /b %ERRORLEVEL%\r\n').encode('utf-8'))
+        # Maintenance no longer ships root shortcuts. Exercise the internal
+        # dispatcher directly for its bootstrap, stale-host and exit-code checks.
+        if action in MAINTENANCE_ACTIONS:
+            entry = f'"{root / "scripts" / "windows-entrypoint.bat"}" {action}'
+        else:
+            assert action in ROOT_ACTIONS, action
+            entry = f'"{root / (action + ".bat")}"'
+        driver.write_bytes(f'@echo off\r\ncall {entry} {args}\r\nexit /b %ERRORLEVEL%\r\n'.encode('utf-8'))
         # Set UTF-8 before CMD parses the path containing Chinese characters.
         command='chcp 65001 >nul & call "'+str(driver)+'"'
         result=subprocess.run(cmd(command),input='',capture_output=True,encoding='utf-8',errors='replace',
@@ -40,7 +48,7 @@ def check(binary, folder, installation):
     # Real production Win32 EXE through the actual BAT/dispatcher, no Docker.
     for source in (False,True):
         root=fixture('source' if source else 'release',source)
-        for action in ACTIONS:
+        for action in ROOT_ACTIONS + MAINTENANCE_ACTIONS:
             allowed=source or action in ('start','verify')
             run(root,action,expected=0 if allowed else 1)
         assert not (root/'.aide-data').exists(),'BAT dry run changed private runtime data'

@@ -688,10 +688,10 @@ sys.exit('Unexpected package Docker action: '+repr(a))
                     names = {Path(n).name for n in package.namelist()}
                     suffixes = ('command','sh','bat') if target.startswith('full-') else ({'macos':'command','windows':'bat','ubuntu':'sh'}[target.split('-')[0]],)
                     for suffix in suffixes:
-                        for action in ('start','verify'):
+                        for action in ('start',):
                             self.assertIn(action+'.'+suffix,names)
                     for suffix in ('command','sh','bat'):
-                        for action in ('build','clean','release','stop','docker_clean','clean-docker-cache'):
+                        for action in ('build','clean','verify','release','stop','docker_clean','clean-docker-cache'):
                             self.assertNotIn(action+'.'+suffix,names)
                     self.assertFalse(any(n.endswith('.ps1') for n in names))
                     if target.startswith(('windows-', 'full-')):

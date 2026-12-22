@@ -97,6 +97,15 @@ func streamMock(t *testing.T, chunks []string, usage bool) *httptest.Server {
 	}))
 }
 
+func disableCompletionReviewsForTest(t *testing.T, a *App) {
+	t.Helper()
+	policy := defaultExecutionPolicy(60)
+	policy.CompletionReviews = 0
+	if err := atomicJSON(a.executionPolicyPath(), policy); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRunEventsLiveStreamingChat 端到端：chat 任务流式运行期间，events 端点按
 // step → delta → status → done 顺序推送，文本与最终持久化一致。
 func TestRunEventsLiveStreamingChat(t *testing.T) {
@@ -107,6 +116,7 @@ func TestRunEventsLiveStreamingChat(t *testing.T) {
 	}, true)
 	defer provider.Close()
 	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
 	a.settings = Settings{BaseURL: provider.URL, Model: "test"}
 	ts := httptest.NewServer(a.Handler())
 	defer ts.Close()
@@ -159,6 +169,7 @@ func TestRunEventsFinishedTaskCloses(t *testing.T) {
 	provider := streamMock(t, []string{`{"choices":[{"delta":{"content":"完毕"}}]}`}, false)
 	defer provider.Close()
 	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
 	a.settings = Settings{BaseURL: provider.URL, Model: "test"}
 	ts := httptest.NewServer(a.Handler())
 	defer ts.Close()

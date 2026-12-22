@@ -20,7 +20,7 @@ func TestSystemMaintenanceRequiresHostAndSerializesRequests(t *testing.T) {
 	requireStatus(t, post("arbitrary-command"), http.StatusBadRequest)
 	requireStatus(t, post("stop"), http.StatusConflict)
 	if err := localmounts.Write(filepath.Join(a.localMountDir(), "host.json"), map[string]any{
-		"updated": time.Now().Unix(), "maintenanceProtocol": 1,
+		"updated": time.Now().Unix(), "maintenanceProtocol": 2, "sourceAvailable": true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,4 +61,30 @@ func TestSystemMaintenanceRequiresHostAndSerializesRequests(t *testing.T) {
 	if unauthenticated.Code == http.StatusOK {
 		t.Fatal("unauthenticated maintenance status")
 	}
+}
+
+func TestSystemMaintenanceCleanAndVerifyCapabilities(t *testing.T) {
+	a := testApp(t)
+	dir := a.localMountDir()
+	host := func(protocol int, source bool) {
+		t.Helper()
+		if err := localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{
+			"updated": time.Now().Unix(), "maintenanceProtocol": protocol, "sourceAvailable": source,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post := func(action string) *httptest.ResponseRecorder {
+		return request(a, http.MethodPost, "/api/system-maintenance", map[string]any{"action": action})
+	}
+	host(1, true)
+	requireStatus(t, post("verify"), http.StatusConflict)
+	host(2, false)
+	requireStatus(t, post("clean"), http.StatusConflict)
+	requireStatus(t, post("verify"), http.StatusAccepted)
+	if err := os.Remove(filepath.Join(dir, "maintenance-request.json")); err != nil {
+		t.Fatal(err)
+	}
+	host(2, true)
+	requireStatus(t, post("clean"), http.StatusAccepted)
 }

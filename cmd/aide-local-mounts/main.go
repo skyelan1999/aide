@@ -444,6 +444,13 @@ func main() {
 		log.Print("old directory bridge cleanup will retry after Docker recovers")
 	}
 	protocol := maintenanceProtocol(ctx)
+	sourceAvailable := maintenanceSourceAvailable(abs)
+	hostHeartbeat := func() {
+		_ = localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{
+			"updated": time.Now().Unix(), "os": runtime.GOOS,
+			"maintenanceProtocol": protocol, "sourceAvailable": sourceAvailable,
+		})
+	}
 	last := ""
 	for {
 		select {
@@ -454,7 +461,7 @@ func main() {
 		if _, e := os.Stat(filepath.Join(dir, "stop")); e == nil {
 			return
 		}
-		localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{"updated": time.Now().Unix(), "os": runtime.GOOS, "maintenanceProtocol": protocol})
+		hostHeartbeat()
 		dispatchMaintenance(abs, *docker, dir)
 		raw, e := os.ReadFile(filepath.Join(dir, "request.json"))
 		var req request
@@ -475,7 +482,7 @@ func main() {
 					case <-task.Done():
 						return
 					case <-ticker.C:
-						localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{"updated": time.Now().Unix(), "os": runtime.GOOS, "maintenanceProtocol": protocol})
+						hostHeartbeat()
 					}
 				}
 			}()

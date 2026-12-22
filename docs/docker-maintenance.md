@@ -1,10 +1,10 @@
-# Aide 停止与 Docker 清理
+# Aide 运行维护
 
 [标准启动器规范](architecture/launcher-contract.md)区分源码包与 Release 包。停止和清理均按安装目录归属处理，不按端口猜测，不清空 Docker Desktop。
 
-在 Aide 设置 → 系统 → 运行维护中，可以停止 Aide、清理本安装的 Docker 环境或清理构建缓存。操作会在本机窗口确认。
+在 Aide 设置 → 系统 → 运行维护中，可以停止 Aide、清理本安装的 Docker 环境、清理构建缓存、清理并重新构建源码安装，或检查环境。停止和清理操作会在本机窗口确认。环境检查只读取状态，结果会显示在设置页。
 
-源码包的构建和诊断入口仍然保留。源码清理后可执行 build。完整 Release 包可通过 start 重新导入保留的离线镜像。命令行也可调用内部启动器，POSIX 使用 `bash scripts/aide.sh stop`、`docker_clean` 或 `clean-cache`，Windows 使用 `aide-launcher.exe stop`、`docker_clean` 或 `clean-cache`。具体操作名需单独作为参数传入。
+清理并重新构建会先清理本安装的 Docker 环境，再构建并启动当前源码。此操作仅在源码安装中启用，可能耗时较长。完整 Release 包可通过 start 重新导入保留的离线镜像。命令行仍可调用内部启动器，POSIX 使用 `bash scripts/aide.sh ACTION`，Windows 使用 `aide-launcher.exe ACTION`。可用操作包括 `stop`、`docker_clean`、`clean-cache`、`clean` 和 `verify`。
 
 停止会中断正在执行的任务和通话，并停止本安装的 Compose 服务及登记的宿主组件。数据和镜像保留。停止标记阻止后台监视器自动重建，正常启动时会清除该标记。
 

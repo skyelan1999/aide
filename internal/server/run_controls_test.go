@@ -184,9 +184,9 @@ func TestStopEndpointSaveFailureKeepsPauseIntent(t *testing.T) {
 func TestStopIntentWinsLateProviderSuccess(t *testing.T) {
 	a := testApp(t)
 	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	unblock := func() { once.Do(func() { close(release) }) }
-	defer unblock()
+	var releaseOnce, enteredOnce sync.Once
+	var mainCalls atomic.Int32
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Messages []Message `json:"messages"`
@@ -196,11 +196,13 @@ func TestStopIntentWinsLateProviderSuccess(t *testing.T) {
 			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "测试"}}}})
 			return
 		}
-		close(entered)
+		mainCalls.Add(1)
+		enteredOnce.Do(func() { close(entered) })
 		<-release
 		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: "late result kept"}}}})
 	}))
 	defer provider.Close()
+	defer unblock()
 	a.settings = Settings{BaseURL: provider.URL, Model: "test"}
 	w := request(a, "POST", "/api/sessions", map[string]any{})
 	requireStatus(t, w, 201)
@@ -229,8 +231,8 @@ func TestStopIntentWinsLateProviderSuccess(t *testing.T) {
 	got := a.sessions[s.ID].Runs[0]
 	status, canResume, content := got.Status, got.CanResume, got.Steps[0].Content
 	a.mu.Unlock()
-	if status != "cancelled" || canResume || content != "late result kept" {
-		t.Fatalf("late success won stop: %s resume=%t content=%q", status, canResume, content)
+	if status != "cancelled" || canResume || content != "late result kept" || mainCalls.Load() != 1 {
+		t.Fatalf("late success won stop: %s resume=%t content=%q calls=%d", status, canResume, content, mainCalls.Load())
 	}
 }
 

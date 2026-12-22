@@ -18,6 +18,7 @@ struct DesktopSpeechTranscript {
 }
 
 // Microphone audio remains in memory and is never sent to a remote recognizer.
+@MainActor
 final class DesktopLocalSpeech {
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -65,7 +66,10 @@ final class DesktopLocalSpeech {
                     guard format.sampleRate > 0, format.channelCount > 0 else { self.stop(); completion(["error": "没有可用麦克风"]); return }
                     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, time in
                         do { for value in try converter.convert(buffer, at: time) { continuation.yield(value) } }
-                        catch { Task { @MainActor in self.failure = "音频转换失败"; self.stop() } }
+                        catch { Task { @MainActor in
+                            guard self.session == key, self.state != "stopped" else { return }
+                            self.failure = "音频转换失败"; self.stop()
+                        } }
                     }
                     self.tapped = true; self.engine.prepare(); try self.engine.start(); self.state = "recording"; completion(self.snapshot())
                 } catch { self.stop(); completion(["error": "本机识别无法启动：\(error.localizedDescription)"]) }

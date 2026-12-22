@@ -85,7 +85,12 @@ func TestFileApplyFollowupUsesScopedPPReader(t *testing.T) {
 
 func waitFileApplyFollowup(t *testing.T, a *App, session *Session, wanted string) *Task {
 	t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+	return waitFileApplyFollowupWithin(t, a, session, wanted, 5*time.Second)
+}
+
+func waitFileApplyFollowupWithin(t *testing.T, a *App, session *Session, wanted string, timeout time.Duration) *Task {
+	t.Helper()
+	for end := time.Now().Add(timeout); time.Now().Before(end); {
 		a.mu.Lock()
 		if len(session.Runs) >= 2 {
 			run := session.Runs[1]

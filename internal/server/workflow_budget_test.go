@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -205,16 +206,20 @@ func TestToolRoundLimitGuidanceMatchesSettings(t *testing.T) {
 			registerHarnessFixtureTask(t, a, task)
 			tools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "list_files", "parameters": map[string]any{"type": "object"}}}}
 			out, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "test"}, []Message{{Role: "user", Content: "检查目录"}}, ProfileParams{MaxTokens: 8192}, tools, task, nil, 0)
-			if err != nil {
-				t.Fatal(err)
+			if !errors.Is(err, errDeliveryIncomplete) {
+				t.Fatalf("expected incomplete delivery at the round limit, got %v", err)
+			}
+			combined := out + " " + err.Error()
+			if !strings.Contains(combined, "上限") {
+				t.Fatalf("missing round-limit guidance: %s", combined)
 			}
 			for _, want := range []string{"设置 → 执行策略 → 工具调用最大轮次", "输入框发送「继续」", "保存后对新任务生效"} {
-				if !strings.Contains(out, want) {
-					t.Fatalf("guidance missing %q: %s", want, out)
+				if !strings.Contains(combined, want) {
+					t.Fatalf("guidance missing %q: %s", want, combined)
 				}
 			}
-			if strings.Contains(out, "设置→权限管理") || strings.Contains(out, "点击「继续」") {
-				t.Fatalf("stale or inoperable guidance: %s", out)
+			if strings.Contains(combined, "设置→权限管理") || strings.Contains(combined, "点击「继续」") {
+				t.Fatalf("stale or inoperable guidance: %s", combined)
 			}
 		})
 	}

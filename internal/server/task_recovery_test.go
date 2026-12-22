@@ -38,27 +38,39 @@ func recoveryRequest(review taskRecoveryReview) map[string]any {
 }
 func recoveryWait(t *testing.T, a *App, id string) *Task {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	// A continuation can make several provider calls and start a plugin.
+	// Only snapshot the finished run so polling does not block its progress.
+	deadline := time.Now().Add(30 * time.Second)
+	status := "not found"
 	for time.Now().Before(deadline) {
 		a.mu.Lock()
 		s := a.sessions["effect-session"]
-		var task *Task
 		for _, r := range s.Runs {
-			if r.ID == id {
-				b, _ := json.Marshal(r)
-				_ = json.Unmarshal(b, &task)
+			if r.ID != id {
+				continue
 			}
-		}
-		a.mu.Unlock()
-		if task != nil && task.Status != "running" {
+			status = r.Status
+			if status == "running" {
+				break
+			}
+			b, err := json.Marshal(r)
+			a.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var task Task
+			if err := json.Unmarshal(b, &task); err != nil {
+				t.Fatal(err)
+			}
 			if task.Status != "completed" {
 				t.Fatalf("successor failed: %+v", task)
 			}
-			return task
+			return &task
 		}
+		a.mu.Unlock()
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("successor did not finish")
+	t.Fatalf("successor %s did not finish (last status %q)", id, status)
 	return nil
 }
 

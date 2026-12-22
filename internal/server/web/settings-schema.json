@@ -568,7 +568,7 @@
     {
       "id": "system-maintenance",
       "title": "运行维护",
-      "description": "管理本机 Aide 服务和 Docker 环境。操作会在本机确认后执行。",
+      "description": "管理本机 Aide 服务和 Docker 环境。清理和停止操作需要在本机确认。",
       "controls": [
         {
           "id": "system-maintenance",

@@ -85,6 +85,27 @@ func skillCall(a *App, args any, task *Task, actor string) string {
 	call.Function.Arguments = string(raw)
 	return a.executeSkillLibrary(context.Background(), call, task, actor)
 }
+func requireSystemSkillsOnly(t *testing.T, raw string) {
+	t.Helper()
+	var result struct {
+		Skills []struct {
+			ID      string `json:"id"`
+			Builtin bool   `json:"builtin"`
+			RW      bool   `json:"rw"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		t.Fatalf("invalid installed skill response: %v: %s", err, raw)
+	}
+	if len(result.Skills) == 0 {
+		t.Fatalf("expected bundled system skills: %s", raw)
+	}
+	for _, skill := range result.Skills {
+		if !skill.Builtin || skill.RW || !strings.HasPrefix(skill.ID, "system-") {
+			t.Fatalf("installed list contains a non-system or writable skill: %+v", skill)
+		}
+	}
+}
 func skillPrepare(t *testing.T, a *App) ManagementProposal {
 	t.Helper()
 	out := skillCall(a, map[string]any{"action": "prepare", "repository": "fixture/skills", "path": "skills/pdf", "reason": "Create requested PDF"}, nil, "")
@@ -201,9 +222,7 @@ func TestSkillLibraryRolesReadonlyDisabledAndCancellation(t *testing.T) {
 	a.settings.DisabledTools = nil
 	requireStatus(t, request(a, "PUT", "/api/plugins/skill", map[string]bool{"enabled": false}), 410)
 	out = skillCall(a, map[string]any{"action": "installed"}, nil, "")
-	if !strings.Contains(out, `"skills":[]`) {
-		t.Fatal(out)
-	}
+	requireSystemSkillsOnly(t, out)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var call ToolCall
@@ -296,7 +315,11 @@ func TestSkillLibraryRejectsUntrustedDownloadsAndVirtualTraversal(t *testing.T) 
 	if e := os.MkdirAll(filepath.Join(a.dataPath, "cache"), 0700); e != nil {
 		t.Fatal(e)
 	}
-	if e := os.Symlink(outside, filepath.Join(a.dataPath, "cache", "skills")); e != nil {
+	skillCache := filepath.Join(a.dataPath, "cache", "skills")
+	if e := os.RemoveAll(skillCache); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Symlink(outside, skillCache); e != nil {
 		t.Fatal(e)
 	}
 	if root, e := a.skillCacheRoot(); e == nil {
@@ -386,13 +409,12 @@ func TestSkillLibraryNativeRegistrationAndRetiredPlugin(t *testing.T) {
 		t.Fatal("assistant did not receive native skill tool")
 	}
 	out := skillCall(a, map[string]any{"action": "installed"}, nil, "")
-	if !strings.Contains(out, `"skills":[]`) {
-		t.Fatal(out)
-	}
+	requireSystemSkillsOnly(t, out)
 	// A third-party surface declaration cannot replace the native executor.
 	a.pluginSurface = []byte(`{"plugins":[{"id":"foreign-skill","tools":[{"name":"skill_library","executable":true}]}]}`)
 	out = skillCall(a, map[string]any{"action": "installed"}, nil, "")
-	if !strings.Contains(out, `"skills":[]`) || strings.Contains(out, "foreign") {
+	requireSystemSkillsOnly(t, out)
+	if strings.Contains(out, "foreign") {
 		t.Fatal("foreign plugin reached native executor", out)
 	}
 }

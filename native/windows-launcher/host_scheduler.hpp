@@ -74,11 +74,54 @@ inline int nativeWorkerLoop(Launcher& app,const std::string& role,const std::str
  nativeTaskStatus(role,"stopped");return 0;
 }
 inline bool nativeMaintenanceAction(const std::string& action) {
- return action=="stop"||action=="docker-clean"||action=="clean-cache";
+ return action=="stop"||action=="docker-clean"||action=="clean-cache"||action=="clean"||action=="verify";
 }
 inline void nativeMaintenanceResult(const fs::path& dir,const std::string& id,const std::string& action,const std::string& state,const std::string& message) {
  auto stamp=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
  write(dir/L"maintenance-result.json",json{{"id",id},{"action",action},{"state",state},{"message",message},{"updated",stamp}}.dump());
+}
+inline void nativeMaintenanceVerifyResult(const fs::path& dir,const std::string& id,bool ok,const std::string& output) {
+ auto stamp=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+ json checks=json::object();
+ try {
+  auto report=parseJson(output);
+  if(report.contains("checks")&&report["checks"].is_object()) {
+   for(const char* name:{"version","docker","compose","configuration","git","buildx","runtime"}) {
+    if(report["checks"].contains(name)) checks[name]=report["checks"][name]=="pass"?"pass":"fail";
+   }
+  }
+ }catch(const std::exception&) { /* No structured report was produced. */ }
+ write(dir/L"maintenance-result.json",json{{"id",id},{"action","verify"},{"state",ok?"done":"error"},{"checks",checks},{"updated",stamp}}.dump());
+}
+struct NativeMaintenanceHeartbeat {
+ Handle event;
+ std::thread worker;
+ NativeMaintenanceHeartbeat(const fs::path& dir,const std::string& id,const std::string& action)
+  :event(CreateEventW(nullptr,TRUE,FALSE,nullptr)) {
+  if(!event.valid())throw std::runtime_error("Cannot create maintenance heartbeat");
+  worker=std::thread([this,dir,id,action]{
+   while(WaitForSingleObject(event.h,30000)==WAIT_TIMEOUT)
+    try{nativeMaintenanceResult(dir,id,action,"running","");}catch(const std::exception&){}
+  });
+ }
+ ~NativeMaintenanceHeartbeat(){SetEvent(event.h);if(worker.joinable())worker.join();}
+};
+// A rebuild starts persistent desktop and supervisor processes. Let the
+// lifecycle launcher own its child commands without placing the new services
+// in the short-lived job used by run().
+inline DWORD nativeMaintenanceClean(const fs::path& root,const fs::path& log) {
+ SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
+ Handle output(CreateFileW(log.c_str(),FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,&sa,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr));
+ Handle input(CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr));
+ if(!output.valid()||!input.valid())throw std::runtime_error("Cannot open maintenance log");
+ auto exe=module();auto cmd=quote(exe.wstring())+L" clean --root "+quote(root.wstring());
+ Startup si(input.h,output.h,output.h);PROCESS_INFORMATION pi{};
+ if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,nullptr,&si.info.StartupInfo,&pi))
+  throw std::runtime_error("Cannot launch clean rebuild");
+ Handle process(pi.hProcess),thread(pi.hThread);DWORD code=1;
+ if(WaitForSingleObject(process.h,INFINITE)!=WAIT_OBJECT_0||!GetExitCodeProcess(process.h,&code))
+  throw std::runtime_error("Cannot determine clean rebuild result");
+ return code;
 }
 inline void nativeDispatchMaintenance(const fs::path& root) {
  // The supervisor is outside the bounded helper job. Its worker survives a
@@ -112,13 +155,17 @@ inline void nativeDispatchMaintenance(const fs::path& root) {
 inline int nativeMaintenanceWorker(const fs::path& root,const std::string& id,const std::string& action) {
  if(!std::regex_match(id,std::regex("[a-f0-9]{32}"))||!nativeMaintenanceAction(action))return 2;
  auto dir=root/L".aide-data/storage/data/local-mounts";
+ if(action=="clean"&&!(fs::exists(root/L".git")||(fs::is_regular_file(root/L"go.mod")&&fs::is_regular_file(root/L"Dockerfile")))) {
+  nativeMaintenanceResult(dir,id,action,"error","Clean requires a source installation");return 1;
+ }
  const wchar_t* message=action=="stop"?L"Stop Aide? Running tasks and calls will stop. Data and images are retained.":
   action=="docker-clean"?L"Remove this Aide installation's Docker environment? Aide will stop. Workspaces and persistent data are retained.":
+  action=="clean"?L"Clean and rebuild Aide? The Docker environment will be removed first. Running tasks and calls will stop. Workspaces and persistent data are retained. The build may take a long time.":
   L"Clear unused cache in the default Docker builder? Other projects share this cache. Containers, images and volumes are retained.";
- if(MessageBoxW(nullptr,message,L"Aide maintenance",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
+ if(action!="verify"&&MessageBoxW(nullptr,message,L"Aide maintenance",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
   nativeMaintenanceResult(dir,id,action,"cancelled","Operation cancelled");return 0;
  }
- if(action!="clean-cache") {
+ if(action!="clean-cache"&&action!="verify") {
   try {
    auto quit=run(module(),{L"desktop-stop",L"--root",root.wstring(),L"--no-browser"},120000);
    if(quit.code){nativeMaintenanceResult(dir,id,action,"cancelled","Desktop did not confirm quit");return 1;}
@@ -127,7 +174,15 @@ inline int nativeMaintenanceWorker(const fs::path& root,const std::string& id,co
  nativeMaintenanceResult(dir,id,action,"running","");
  auto operation=action=="docker-clean"?L"docker_clean":wide(action);
  try {
-  auto result=run(module(),{operation,L"--root",root.wstring(),L"--no-browser"},1200000);
+  auto result=[&] {
+   std::unique_ptr<NativeMaintenanceHeartbeat> heartbeat;
+   if(action=="clean"){
+    heartbeat=std::make_unique<NativeMaintenanceHeartbeat>(dir,id,action);
+    return Result{nativeMaintenanceClean(root,root/L".aide-data/native/maintenance-worker.log"),"",""};
+   }
+   return run(module(),{operation,L"--root",root.wstring(),L"--no-browser"},action=="clean"?7200000:1200000);
+  }();
+  if(action=="verify"){nativeMaintenanceVerifyResult(dir,id,result.code==0,result.out);return result.code?1:0;}
   if(result.code){nativeMaintenanceResult(dir,id,action,"error","Maintenance failed; see the native launcher log");return 1;}
   nativeMaintenanceResult(dir,id,action,"done","Maintenance completed");return 0;
  }catch(const std::exception&) {

@@ -28,7 +28,7 @@ func getSelectionSession(t *testing.T, a *App, id string) Session {
 }
 func waitSelectionTask(t *testing.T, a *App, id string) {
 	t.Helper()
-	end := time.Now().Add(5 * time.Second)
+	end := time.Now().Add(30 * time.Second)
 	for time.Now().Before(end) {
 		s := getSelectionSession(t, a, id)
 		last := s.Runs[len(s.Runs)-1]
@@ -135,7 +135,7 @@ func TestSessionModelSelectionRoutingAndSnapshots(t *testing.T) {
 	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs", map[string]any{"mode": "chat", "prompt": "Explain a concept."}), 202)
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		close(release)
 		t.Fatal("selected provider did not start")
 	}

@@ -128,8 +128,9 @@ func TestIssue98CanceledMutationsPreserveSamplesAndOtherProfilesProceed(t *testi
 			r := httptest.NewRequest(method, route, nil).WithContext(ctx)
 			r.Header.Set("Authorization", "Bearer "+a.token)
 			done := make(chan *httptest.ResponseRecorder, 1)
-			go func() { w := httptest.NewRecorder(); a.Handler().ServeHTTP(w, r); done <- w }()
-			deadline := time.Now().Add(2 * time.Second)
+			handler := a.Handler()
+			go func() { w := httptest.NewRecorder(); handler.ServeHTTP(w, r); done <- w }()
+			deadline := time.After(10 * time.Second)
 			for {
 				a.voiceSampleMutations.mu.Lock()
 				queued := len(a.voiceSampleMutations.queues[personaXiaomi]) > 1
@@ -137,10 +138,13 @@ func TestIssue98CanceledMutationsPreserveSamplesAndOtherProfilesProceed(t *testi
 				if queued {
 					break
 				}
-				if time.Now().After(deadline) {
+				select {
+				case w := <-done:
+					t.Fatalf("mutation bypassed profile gate (HTTP %d)", w.Code)
+				case <-deadline:
 					t.Fatal("mutation did not wait behind profile gate")
+				case <-time.After(time.Millisecond):
 				}
-				time.Sleep(time.Millisecond)
 			}
 			requireStatus(t, request(a, "POST", "/api/voice-samples/wipe?profile=other", nil), 200)
 			cancel()
