@@ -6,7 +6,7 @@
   "acceptance": [
     "Work persona receives conditional guidance to test concurrent invariants with controlled schedules.",
     "Life persona remains unchanged.",
-    "Focused Go test, build, vet and documentation checks pass; native AIDE smoke is recorded separately."
+    "Focused Go test, build, vet and documentation checks pass; the native provider request contains the guidance. Full model task outcomes are recorded separately."
   ],
   "scope": [
     "internal/server/persona.go",
@@ -38,15 +38,18 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "Focused Go test, race test, build, vet, docs and quick gate passed. Native model smoke is in progress.",
+      "status": "pass",
+      "summary": "Deterministic checks and native request integration passed. The first full synthetic model task paused during repeated reads; a diagnostic rerun is tracked locally.",
       "evidence": [
         "go test ./internal/server -run ^TestWorkPersonaGuidesControlledConcurrencyValidation$ -count=1: PASS",
         "go test -race ./internal/server -run ^TestWorkPersonaGuidesControlledConcurrencyValidation$ -count=1: PASS",
         "go build ./internal/...: PASS",
         "go vet ./internal/server: PASS",
         "python3 scripts/check_docs.py: PASS, 617 Markdown files, 3398 links",
-        "python3 scripts/agent-route.py verify quick: PASS after providing the locked TypeScript dependencies in the isolated worktree"
+        "python3 scripts/agent-route.py verify quick: PASS after providing the locked TypeScript dependencies in the isolated worktree",
+        "Native AIDE request snapshots contained the concurrency guidance in 12 of 12 retained requests.",
+        "Native macOS desktop compiled and codesign verification passed.",
+        "Full synthetic model task: paused after 26 tool calls; independent check did not pass. Local diagnostic rerun in progress."
       ]
     },
     "documentation": {
@@ -57,9 +60,11 @@
       ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "Removed the temporary locked dependency symlink from the isolated worktree; generated trial helper remains ignored for local smoke testing.",
+      "evidence": [
+        "git status: clean tracked worktree before this task record update"
+      ]
     },
     "release": {
       "status": "pending",
@@ -69,5 +74,5 @@
   },
   "release_authorization": "User authorized pushing fixes and merging after CI; no packaged release requested.",
   "rollback": "Revert the prompt addition and related test and documentation in a follow-up change.",
-  "handoff": "Native AIDE synthetic smoke and quick gate are running; merge only after CI."
+  "handoff": "PR CI must pass for the final head before merge. Full native model smoke results remain in the local benchmark evidence."
 }
