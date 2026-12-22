@@ -119,8 +119,22 @@ func TestNativeGoalTodoPlanAndFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(disk.Feedback) != 1 || disk.Feedback[0].Status != "resolved" || len(disk.Plan) != 1 || disk.Plan[0].Status != "closed" {
+	if len(disk.Feedback) != 1 || disk.Feedback[0].Status != "resolved" {
 		t.Fatalf("native state was not persisted: %+v %+v", disk.Feedback, disk.Plan)
+	}
+	closedGoal, implementing, validating := false, false, false
+	for _, item := range disk.Plan {
+		switch {
+		case item.Source == "user" && item.Title == "交付原生能力" && item.Status == "closed":
+			closedGoal = true
+		case item.Title == "实现" && item.Status == "in_progress":
+			implementing = true
+		case item.Title == "验证" && item.Status == "pending":
+			validating = true
+		}
+	}
+	if !closedGoal || !implementing || !validating {
+		t.Fatalf("goal projection or plan steps were not persisted: %+v", disk.Plan)
 	}
 	requireStatus(t, request(a, "POST", "/api/feedback", map[string]any{"runId": task.ID, "rating": "bad", "prompt": "p", "answer": "a"}), 200)
 	disk, err = readSessionHistory(SessionPath(a.dataPath, session.ID, "active"), session.ID)

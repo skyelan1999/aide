@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func writeBudgetAttachment(t *testing.T, a *App, name, body string) Attachment {
@@ -58,7 +59,7 @@ func TestAttachmentBudgetBeyondLegacy195KiB(t *testing.T) {
 			}
 			started := request(a, "POST", "/api/sessions/"+s.ID+"/runs", payload)
 			requireStatus(t, started, 202)
-			waitTaskDone(t, a, s.ID)
+			waitTaskDoneWithin(t, a, s.ID, 30*time.Second)
 			a.mu.Lock()
 			status := a.sessions[s.ID].Runs[0].Status
 			a.mu.Unlock()

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -293,7 +294,7 @@ func TestConversationParallelUsesMainRoundBudget(t *testing.T) {
 	}))
 	defer provider.Close()
 	_, _, err := a.toolLoop(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"}, []Message{{Role: "user", Content: "Read the fact"}}, ProfileParams{MaxTokens: 4096}, builtinTools, task, map[string]Change{}, 0)
-	if err != nil || mains.Load() != 2 || plans.Load() != 2 || len(task.ToolUses) != 2 {
+	if !errors.Is(err, errDeliveryIncomplete) || mains.Load() != 2 || plans.Load() != 2 || len(task.ToolUses) != 2 {
 		t.Fatalf("main round policy not respected: %v main%d plans%d", err, mains.Load(), plans.Load())
 	}
 }

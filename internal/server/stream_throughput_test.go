@@ -36,6 +36,7 @@ func TestRunEventsHighThroughputCoalescingPreservesText(t *testing.T) {
 	provider := streamMock(t, chunks, true)
 	defer provider.Close()
 	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
 	a.settings = Settings{BaseURL: provider.URL, Model: "profile"}
 	server := httptest.NewServer(a.Handler())
 	defer server.Close()
