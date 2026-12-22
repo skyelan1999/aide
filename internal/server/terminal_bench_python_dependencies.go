@@ -1,0 +1,124 @@
+package server
+
+import (
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+var (
+	terminalBenchPythonFromImport = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+([.A-Za-z_][.A-Za-z0-9_]*)[ \t]+import[ \t]+([^\r\n#]+)`)
+	terminalBenchPythonImport     = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([^\r\n#]+)`)
+	terminalBenchPythonModule     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+)
+
+// These are possible local source paths, not a claim about Python's import
+// resolution. Only previously observed files can become review evidence.
+func terminalBenchPythonImportPaths(parent, content string) map[string]bool {
+	result := map[string]bool{}
+	root := benchPathRoot(parent)
+	if root == "" || path.Ext(parent) != ".py" || len(content) > 32<<10 {
+		return result
+	}
+	add := func(base, module string) {
+		if len(result) >= 128 || len(module) > 256 || !terminalBenchPythonModule.MatchString(module) {
+			return
+		}
+		parts := strings.Split(module, ".")
+		if len(parts) > 8 {
+			return
+		}
+		for i := range parts {
+			dir := path.Join(append([]string{base}, parts[:i+1]...)...)
+			candidates := []string{path.Join(dir, "__init__.py")}
+			if i == len(parts)-1 {
+				candidates = append(candidates, dir+".py")
+			}
+			for _, candidate := range candidates {
+				if p, err := benchPath(candidate); len(result) < 128 && err == nil && benchPathRoot(p) == root {
+					result[p] = true
+				}
+			}
+		}
+	}
+	absolute := func(module string) {
+		add(path.Dir(parent), module)
+		add(root, module)
+	}
+	for _, match := range terminalBenchPythonImport.FindAllStringSubmatch(content, 32) {
+		for _, part := range strings.SplitN(match[1], ",", 33) {
+			if fields := strings.Fields(part); len(fields) > 0 {
+				absolute(fields[0])
+			}
+		}
+	}
+	for _, match := range terminalBenchPythonFromImport.FindAllStringSubmatch(content, 32) {
+		module := match[1]
+		dots := len(module) - len(strings.TrimLeft(module, "."))
+		name := module[dots:]
+		if dots == 0 {
+			absolute(name)
+			for _, part := range strings.SplitN(match[2], ",", 33) {
+				if fields := strings.Fields(part); len(fields) > 0 {
+					absolute(name + "." + fields[0])
+				}
+			}
+			continue
+		}
+		base := path.Dir(parent)
+		for i := 1; i < dots && base != root; i++ {
+			base = path.Dir(base)
+		}
+		if dots > 1 && base == root {
+			// The root is not a Python package parent for relative imports.
+			continue
+		}
+		if name != "" {
+			add(base, name)
+		}
+		for _, part := range strings.SplitN(match[2], ",", 33) {
+			if fields := strings.Fields(part); len(fields) > 0 {
+				if name == "" {
+					add(base, fields[0])
+				} else {
+					add(base, name+"."+fields[0])
+				}
+			}
+		}
+	}
+	return result
+}
+
+// Traverse only source files already present in the review history. The
+// ordinary evidence collector still revalidates selected historical files.
+func terminalBenchPythonEvidencePaths(entry string, sources map[string]string) map[string]bool {
+	found := map[string]bool{}
+	if _, ok := sources[entry]; !ok {
+		return found
+	}
+	frontier := []string{entry}
+	seen := map[string]bool{entry: true}
+	for depth := 0; depth < 4 && len(frontier) > 0 && len(found) < terminalBenchRelatedMaxFiles; depth++ {
+		var next []string
+		for _, parent := range frontier {
+			refs := terminalBenchPythonImportPaths(parent, sources[parent])
+			var paths []string
+			for p := range refs {
+				if _, ok := sources[p]; ok && !seen[p] {
+					paths = append(paths, p)
+				}
+			}
+			sort.Strings(paths)
+			for _, p := range paths {
+				if seen[p] || len(found) >= terminalBenchRelatedMaxFiles {
+					continue
+				}
+				seen[p], found[p] = true, true
+				next = append(next, p)
+			}
+		}
+		frontier = next
+	}
+	return found
+}
