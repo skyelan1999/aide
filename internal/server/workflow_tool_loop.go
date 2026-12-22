@@ -403,7 +403,21 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		task.HarnessPromptSubmitted = true
 		a.mu.Unlock()
 	}
+	// The stop flag is persisted before cancellation reaches the provider.
+	// Check both, including when a late response would trigger another round.
+	stopErr := func() error {
+		a.mu.Lock()
+		stopped := task.StopRequested
+		a.mu.Unlock()
+		if stopped {
+			return context.Canceled
+		}
+		return ctx.Err()
+	}
 	for round := 0; round < maxRounds; round++ {
+		if err := stopErr(); err != nil {
+			return "", input, err
+		}
 		// 插话优先：从第二轮起先吸收已到达的插话，长工具链结束后也能立刻生效。
 		// 首轮沿用原有语义，避免把任务开始前预置的输入并进第一次请求。
 		if round > 0 {
@@ -641,6 +655,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		a.mu.Lock()
 		task.Usage = addUsage(task.Usage, usage)
 		a.mu.Unlock()
+		if stop := stopErr(); stop != nil {
+			a.endSteerRound(task)
+			return partialResult(round, out, input, stop)
+		}
 		recoverLength := func() (bool, error) {
 			emptyLength := isEmptyOutputLimit(out, calls, finish, err)
 			emptyWhileRecovering := lengthRecoveryAttempts > 0 && isEmptyCompletionErr(err) && len(calls) == 0 && strings.TrimSpace(out) == ""
@@ -804,6 +822,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return partialResult(round, out, input, retryErr)
 				case <-backoff.C:
 				}
+				if stop := stopErr(); stop != nil {
+					cancelRetry()
+					a.endSteerRound(task)
+					return partialResult(round, out, input, stop)
+				}
 				requestStarted = time.Now()
 				out, calls, usage, finish, err = requestModel(retryCtx)
 				retryErr := retryCtx.Err()
@@ -816,6 +839,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				a.mu.Lock()
 				task.Usage = addUsage(task.Usage, usage)
 				a.mu.Unlock()
+				if stop := stopErr(); stop != nil {
+					a.endSteerRound(task)
+					return partialResult(round, out, input, stop)
+				}
 				if routingRecovery && retryErr != nil && roundCtx.Err() == nil {
 					return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err, retryErr))
 				}
@@ -1202,12 +1229,12 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		input = append(input, providerAssistantMessage(cfg, out, calls, usage))
 	dispatchTools:
-		if ctx.Err() != nil {
+		if stop := stopErr(); stop != nil {
 			for _, call := range calls {
 				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
 			}
 			saveCheckpoint()
-			return "", input, ctx.Err()
+			return "", input, stop
 		}
 		batchCost := 0
 		for _, call := range calls {
