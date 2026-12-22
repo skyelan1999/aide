@@ -392,6 +392,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	partialStreamContinuations := 0
 	planStagnationNudged := false
 	readFileStagnationNudged := false
+	benchReadRecoveryPending := false
 	partialResult := func(round int, out string, chain []Message, err error) (string, []Message, error) {
 		if errors.Is(err, errIncompleteProviderStream) {
 			err = errors.Join(errDeliveryIncomplete, err)
@@ -458,6 +459,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		a.mu.Lock()
 		tools = a.routedPluginSchemasLocked(task, tools, task.Prompt)
 		a.mu.Unlock()
+		// Omit read_file for one request after repeated full reads. The
+		// ordinary tool set is restored on the following round.
+		readRecoveryThisRound := benchReadRecoveryPending && task.TerminalBenchBridgeRequired
+		benchReadRecoveryPending = false
+		requestTools := tools
+		if readRecoveryThisRound {
+			requestTools, _ = withoutTerminalBenchReadTool(tools)
+		}
 		if err := a.checkpointExecution(task, stepName, input, "model_request", nil, ""); err != nil {
 			return "", input, err
 		}
@@ -468,7 +477,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 		}
 		var contextErr error
-		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, tools, task)
+		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, requestTools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
 		}
@@ -500,9 +509,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 		}
 		if !lengthRetryUsed {
-			cfg = a.routedModel(task, cfg, input, params, tools, stepName)
+			cfg = a.routedModel(task, cfg, input, params, requestTools, stepName)
 		}
-		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, tools, task)
+		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, requestTools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
 		}
@@ -524,7 +533,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		// qwen4-max 在 Token Plan 上的默认输出上限是 32768；默认 profile 的 8192
 		// 会让高思考每轮都撞 length。按默认值放宽一次，后续轮次沿用该预算。
 		if qwenExpandedOutputModel(cfg) && task.Profile == "default" && requestParams.MaxTokens == maxTokensDefault {
-			requestParams.MaxTokens = expandedOutputBudget(cfg, requestParams.MaxTokens, requestWindow, input, tools)
+			requestParams.MaxTokens = expandedOutputBudget(cfg, requestParams.MaxTokens, requestWindow, input, requestTools)
 		}
 		a.mu.Lock()
 		tokenBudget, tokensUsed := task.TokenBudget, task.Usage.Total
@@ -539,14 +548,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 		}
 		if expandRecoveryOutput {
-			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, tools)
+			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, requestTools)
 			if tokenBudget > 0 {
 				requestParams.MaxTokens = min(requestParams.MaxTokens, tokenBudget-tokensUsed)
 			}
 			expandRecoveryOutput = false
 		}
 		snapshotIndex := -1
-		activeRequestTools := tools
+		activeRequestTools := requestTools
 		requestRecoveryAttempt := 0
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
@@ -607,7 +616,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		markSnapshotComplete := func(started, completed time.Time, usage TokenUsage, finish string, requestErr error, out string, calls []ToolCall) (string, bool) {
 			emptyResponse := len(calls) == 0 && strings.TrimSpace(out) == ""
-			prose, unissuedTools := toolResponseProse(task.Prompt, out, finish, tools, calls, requestErr)
+			prose, unissuedTools := toolResponseProse(task.Prompt, out, finish, requestTools, calls, requestErr)
 			a.mu.Lock()
 			outcome := "completed"
 			if requestErr != nil {
@@ -649,7 +658,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		requestModel := func(requestCtx context.Context) (string, []ToolCall, TokenUsage, string, error) {
 			requestCfg := cfg
-			activeRequestTools = tools
+			activeRequestTools = requestTools
 			requestRecoveryAttempt = qwenRecoveryAttemptPending
 			qwenRecoveryAttemptPending = 0
 			if requestRecoveryAttempt > 0 {
@@ -659,7 +668,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// SSE reports an entirely empty declared call as an empty completion.
 			// Treat it like the equivalent JSON reply at the tool protocol boundary.
 			var empty *emptyCompletionError
-			if len(tools) > 0 && errors.As(err, &empty) && toolCallFinish(empty.finish) {
+			if len(requestTools) > 0 && errors.As(err, &empty) && toolCallFinish(empty.finish) {
 				return out, calls, usage, empty.finish, nil
 			}
 			return out, calls, usage, finish, err
@@ -919,9 +928,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		task.ContextAnchor = &ContextUsageAnchor{
 			ContextWindow: requestWindow,
 			Scope:         scope,
-			Usage:         usage, PromptEstimate: estimateProviderRequestPromptTokens(cfg, input, tools),
+			Usage:         usage, PromptEstimate: estimateProviderRequestPromptTokens(cfg, input, requestTools),
 			CompletionEstimate: contextMessageTokens(Message{Role: "assistant", Content: out, ToolCalls: calls}) + deepSeekReasoningTokens(usage.deepSeekReasoning),
-			HeaderFingerprint:  contextHeaderFingerprint(cfg, system, tools),
+			HeaderFingerprint:  contextHeaderFingerprint(cfg, system, requestTools),
 			CompactedAt:        compactedAt,
 			SummaryFingerprint: contextSummaryFingerprint(input),
 		}
@@ -998,7 +1007,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				continue
 			}
 		}
-		if requestRecoveryAttempt > 0 && len(tools) > 0 && len(calls) == 0 && finish != "length" {
+		if requestRecoveryAttempt > 0 && len(requestTools) > 0 && len(calls) == 0 && finish != "length" {
 			// A short fallback response is not delivery for an interrupted
 			// tool task. Return to the ordinary model/tool round without
 			// resetting the consecutive no-progress allowance.
@@ -1016,6 +1025,16 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				return out, input, errors.Join(errDeliveryIncomplete, errors.New(outputLimitPauseMessage))
 			}
+			saveCheckpoint()
+			continue
+		}
+		if readRecoveryThisRound && len(calls) == 0 && strings.HasPrefix(strings.TrimSpace(out), terminalBenchReadNeededPrefix) && round+1 < maxRounds {
+			// A model may need a different file. Restore read_file before
+			// accepting a final answer or asking for that new input.
+			if strings.TrimSpace(out) != "" {
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+			}
+			input = append(input, Message{Role: "user", Content: terminalBenchReadRestoredInstruction})
 			saveCheckpoint()
 			continue
 		}
@@ -1276,7 +1295,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 		}
 		imageSink := &pluginImageSink{textOnly: modelExplicitlyTextOnly(cfg)}
-		parallelReadBatch := len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
+		parallelReadBatch := !readRecoveryThisRound && len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
 		var readBatchResults []ToolResult
 		beforeToolBlocks := make(map[string]*HarnessHookBlockError)
 		heartbeatStops := make([]chan struct{}, len(calls))
@@ -1346,7 +1365,22 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 			}
 		}
-		if reason, bad := invalidToolCallReason(calls, tools); bad {
+		if reason, bad := invalidToolCallReason(calls, requestTools); bad {
+			if readRecoveryThisRound {
+				// Close the rejected tool exchange before the next provider
+				// request. Without IDs the exchange cannot be represented.
+				hasIDs := true
+				for _, call := range calls {
+					hasIDs = hasIDs && call.ID != ""
+				}
+				if !hasIDs {
+					input = input[:len(input)-1]
+				} else {
+					for _, call := range calls {
+						input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：本轮未声明该工具；读取工具将在下一轮恢复。"})
+					}
+				}
+			}
 			task.invalidToolCallStreak++
 			if task.invalidToolCallStreak >= invalidToolCallStreakLimit {
 				_ = a.checkpointExecution(task, stepName, input, "invalid_tool_call_breaker", nil, "")
@@ -1486,6 +1520,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			toolMessageIndex := len(input)
 			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, result)})
 			input = append(input, execution.ContextMessages...)
+			if callIndex == len(calls)-1 && terminalBenchShouldRecoverRead(task, call, execution.Content, pauseRepeats) {
+				if _, available := withoutTerminalBenchReadTool(tools); available {
+					benchReadRecoveryPending = true
+					input = append(input, Message{Role: "user", Content: terminalBenchReadRecoveryInstruction})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提醒模型使用已读内容，下一轮恢复读取工具", Round: round})
+				}
+			}
 			if err := a.checkpointExecution(task, stepName, input, "tool_result", &call, result); err != nil {
 				return "", input, err
 			}
@@ -1608,7 +1649,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				return result, input, nil
 			}
-			if a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
+			if !benchReadRecoveryPending && a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
 				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, repeats)
 				a.mu.Lock()
 				task.Usage = addUsage(task.Usage, reflectionUsage)
@@ -1622,7 +1663,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if ctx.Err() != nil {
 					return "", input, ctx.Err()
 				}
-			} else if a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
+			} else if !benchReadRecoveryPending && a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
 				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, 0)
 				a.mu.Lock()
 				task.Usage = addUsage(task.Usage, reflectionUsage)
