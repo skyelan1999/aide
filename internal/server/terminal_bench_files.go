@@ -559,6 +559,22 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if expectedSnapshot != "" && approvalFingerprint(before.Version) != expectedSnapshot {
 		return "", errors.New("文件在分段读取期间发生变化；请从 byteOffset=0 重新读取")
 	}
+	// A complete set of bounded reads can authorize the same review as a full
+	// read. Revalidate one range against the live whole-file identity first.
+	var coveredVersion string
+	if op == "write_file" && before.Exists {
+		a.mu.Lock()
+		version := t.benchVersions[p]
+		needsCoverage := !t.benchReadFull[p] && strings.HasPrefix(version, "range:")
+		uses := append([]ToolUse(nil), t.ToolUses...)
+		a.mu.Unlock()
+		if needsCoverage {
+			if proof, ok := terminalBenchCompleteRangeRead(uses, p, version, before); ok &&
+				a.revalidateTerminalBenchSnapshot(ctx, t, b, proof, false) {
+				coveredVersion = version
+			}
+		}
+	}
 	a.mu.Lock()
 	if !a.benchCurrentLocked(t, b) || ctx.Err() != nil || t.Status != "running" {
 		a.mu.Unlock()
@@ -569,6 +585,10 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	}
 	if t.benchReadFull == nil {
 		t.benchReadFull = map[string]bool{}
+	}
+	if op == "write_file" && coveredVersion != "" && t.benchVersions[p] == coveredVersion && !t.benchReadFull[p] {
+		t.benchVersions[p] = before.Version
+		t.benchReadFull[p] = true
 	}
 	if op == "read_file" {
 		partial := len(ranges) != 0 && before.Exists

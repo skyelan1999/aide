@@ -190,3 +190,31 @@ func TestTerminalBenchImageRecoveryStatReceipt(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminalBenchImageRecoveryFromPartialStat(t *testing.T) {
+	tools := []any{map[string]any{"function": map[string]any{"name": "view_image"}}}
+	const claim = "实际调用 `view_image` 查看 `/app/input/diagram.png` 时返回错误。"
+	const output = "⚠ 命令执行失败（exit code: 1）\n--- 原始输出 ---\nregular file /app/input/diagram.png\nstat: cannot statx '/app/output/new.txt': No such file or directory\n"
+	for _, tc := range []struct{ name, command, result, want string }{
+		{"partial stat", "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt", output, "/app/input/diagram.png"},
+		{"unrelated command", "python /app/check.py", output, ""},
+		{"different file", "stat -c '%F %n' -- /app/other.png /app/output/new.txt", output, ""},
+		{"not regular", "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt", strings.Replace(output, "regular file", "directory", 1), ""},
+		{"shell expression", "stat -c '%F %n' -- /app/input/diagram.png; echo x", output, ""},
+		{"newline command", "stat -c '%F %n' -- /app/input/diagram.png\n/app/output/new.txt", output, ""},
+		{"wrong missing path", "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt", strings.Replace(output, "/app/output/new.txt", "/app/other.txt", 1), ""},
+		{"permission denied", "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt", strings.Replace(output, "No such file or directory", "Permission denied", 1), ""},
+		{"extra output", "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt", output + "unexpected output\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			use := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]string{"command": tc.command}), Result: tc.result}
+			if got := terminalBenchImageRecoveryPath(claim, "", tools, []ToolUse{use}); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+	use := ToolUse{Tool: "run_shell", Args: mustJSON(map[string]string{"command": "stat -c '%F %n' -- /app/input/diagram.png /app/output/new.txt"}), Result: output}
+	if got := terminalBenchImageRecoveryPath("view_image returned an error for /app/input/diagram.png: permission denied", "", tools, []ToolUse{use}); got != "" {
+		t.Fatalf("access denied must not trigger recovery: %q", got)
+	}
+}
