@@ -131,6 +131,11 @@ static bool speechShutdownCheck(const wchar_t* wave) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    if (std::string(aide_desktop::localSpeechFailureMessage(E_ACCESSDENIED, false)).find("隐私权限") == std::string::npos ||
+        std::string(aide_desktop::localSpeechFailureMessage(HRESULT_FROM_WIN32(ERROR_NOT_FOUND), true)).find("简体中文") == std::string::npos) {
+        std::cerr << "Speech permission or language error message is unclear" << std::endl;
+        return 1;
+    }
     if (!tokenLanguageCheck()) {
         std::cerr << "SAPI Language lookup did not read Attributes or clean up its owned test token" << std::endl;
         return 1;

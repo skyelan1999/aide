@@ -1,0 +1,77 @@
+{
+  "id": "windows-speech-live-918-20261221",
+  "request": "把 #918 Windows 真实麦克风授权及听写搞定",
+  "baseline": "6f2868584ab230b2cbf251df11bb282c53ab66c0",
+  "initial_status": "?? .aide-update-agent.lock/\n?? .temp-codex-bridge-go-test-1128/\n?? docs/architecture/windows-rust-migration-assessment.md\n?? docs/tasks/codex-bridge-windows-20261215.json\n?? docs/tasks/cpp-rust-assessment-20261220.json\n?? docs/tasks/open-issues-retest-20261221.json",
+  "github_actor": "skyelan1999",
+  "acceptance": [
+    "在真实 Windows WebView2 工作台确认本机语音授权拒绝与允许行为，并核对系统麦克风使用记录。",
+    "从默认麦克风获得包含预期词语的渐进中文听写，停止后撤销会话。",
+    "验证相关原生、工作台和构建回归，记录未通过的现场验收。"
+  ],
+  "scope": [
+    "native/windows-launcher/desktop_speech.hpp",
+    "scripts/windows_desktop_smoke.cpp",
+    "scripts/windows_speech_live_test.hpp",
+    "scripts/windows_speech_bridge_smoke.cpp",
+    "scripts/ci/windows_desktop_speech_live.py",
+    "docs/architecture/windows-desktop.md",
+    "docs/tasks/windows-speech-live-918-20261221.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "继续处理用户指定的 #918。确认操作账号和开放报告，保留原工作区改动。",
+      "evidence": ["gh api user：skyelan1999", "按账号刷新开放报告：仅 #918"]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用独立工作树和真实 WebView2 测试窗口。现场测试须显式启用麦克风，报告只保存状态与匹配数量。",
+      "evidence": ["native/windows-launcher/desktop.hpp", "native/windows-launcher/desktop_speech.hpp", "scripts/windows_desktop_smoke.cpp"]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "区分中文离线组件缺失和麦克风访问拒绝提示。增加独立现场验收流程，覆盖应用确认、系统使用记录、渐进听写和停止撤销。",
+      "evidence": ["scripts/windows_speech_live_test.hpp", "scripts/ci/windows_desktop_speech_live.py", "scripts/windows_speech_bridge_smoke.cpp"]
+    },
+    "verification": {
+      "status": "blocked",
+      "summary": "Windows 系统允许桌面麦克风访问。真实 WebView2 应用确认拒绝与允许、系统麦克风启用及停止撤销通过。扬声器回放普通话样本未得到预期渐进听写，可能受设备回声消除影响。缺少可验证的实际人声输入，#918 保持开放。",
+      "evidence": [
+        "最终 Windows 测试宿主 SHA256 b8868d89ee8158d3bf2d3254a57116993eae1a4ed86881ab66df208bfde7e90e",
+        "python scripts/ci/windows_desktop_speech_live.py --allow-microphone：最终宿主确认拒绝、录音、Windows 使用记录、撤销均通过；无语音时听写失败，exit 1",
+        "同一流程使用公开普通话 WAV 回放：此前宿主 SHA256 1e9dd1debf5b2615bbba75ead11224205e4fba2c628fdefaa8ad2d82e5775fc3，系统使用记录通过，预期词匹配 0，exit 1",
+        "公开样本 SHA256 46dbc998c9d1d48111267c40741dd3200f2e5bcf4075f8c4c97f4451160dce50；直接离线识别能得到部分匹配，物理麦克风回放未得到预期词",
+        "隔离诊断副本仅将原生识别输入替换为合成 WAV。真实 WebView2 中渐进文字、2 个预期词和停止撤销通过，exit 0。诊断宿主 SHA256 863704dc43754903666a3763b87b8d11f8a6e7729eb116712c3ce22f04939f34，合成 WAV SHA256 3bd36b6337674612f78aa79c05b602ef041a74c07454eda72024e06bdbbf3435。此项不代表麦克风听写通过。",
+        "pwsh -NoProfile -File scripts/test_windows_speech_offline.ps1：合成中文识别通过，exit 0，1.60 秒",
+        "Windows WebView2 常规桌面冒烟：exit 0",
+        "python scripts/test_windows_speech_bridge.py：exit 0，7.95 秒",
+        "node --test scripts/windows-speech-workbench-bridge.test.cjs scripts/plugin-workbench.test.cjs：39 通过，exit 0，0.49 秒",
+        "python -m py_compile scripts/ci/windows_desktop_speech_live.py：exit 0",
+        "Docker golang:1.26 go build ./internal/...：exit 0，36.68 秒；go vet ./internal/server：exit 0，36.86 秒",
+        "日用 Aide 只读基线记录镜像 sha256:e9e24463734790c86da874b1e8439df5b4a814be185d17f5e839fb873924a6a，二进制 SHA256 918bcdc8a8fa5412bf9db2ffe4a835629325eedd6f367ff92792ba4742351c7e；现场使用合成工作台，日用插件未验证",
+        "Git 内容指纹 native/windows-launcher/desktop_speech.hpp a3bafa8437be82a281e0fcc5fa1b073061d57134，scripts/windows_speech_live_test.hpp ac27ab93d9cce62e4ecd53b1dc3b41469858e27f",
+        "Git 内容指纹 scripts/ci/windows_desktop_speech_live.py 8cf75b4eb9b537ca2796bad717f2b27364fc4b36，scripts/windows_desktop_smoke.cpp 91934965f8b0c2e72cd1a810b7792ed283d9bf14，scripts/windows_speech_bridge_smoke.cpp b11f1dc7226bfbb63c5b8611b531668c878eae6e",
+        "原始本地日志留在忽略目录"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充 Windows 现场验收命令、隐私边界和回放限制。",
+      "evidence": ["docs/architecture/windows-desktop.md", "python scripts/check_docs.py"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "本次测试窗口与临时服务均已停止，保留忽略目录中的本地证据。检查版本时误启动额外 Aide 实例，因端口占用退出，原服务仍健康。启动窗口内缓存索引和本地配置文件的修改时间变化，缺少此前内容，无法核实差异，未覆盖这些文件。",
+      "evidence": ["docker ps：原 Aide 服务 healthy；本次测试容器已退出", "Windows 临时现场验收目录已清理"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅准备源码修复与测试，不执行全量 Release。真实听写未验收，#918 保持开放。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户此前授权修复后推送合并。未授权全量 Release 或生产替换。",
+  "rollback": "回退本次源码提交可恢复原提示及测试行为。未替换日用服务。",
+  "handoff": "授权与麦克风使用已验证，真实听写仍未通过。需要设备接收到独立人声后运行现场测试。保留 #918 开放。原 Aide 服务健康，未执行发布。"
+}
