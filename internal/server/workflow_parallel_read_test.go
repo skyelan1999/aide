@@ -162,6 +162,28 @@ func TestExecuteIndexedToolBatchRunsConcurrentlyAndKeepsCallOrder(t *testing.T) 
 	}
 }
 
+// Runtime notices may precede the batch. Check the assistant call and its
+// adjacent tool results by ID instead of assuming fixed message positions.
+func hasOrderedToolBatch(chain []Message, ids ...string) bool {
+	for i, message := range chain {
+		if message.Role != "assistant" || len(message.ToolCalls) != len(ids) || i+len(ids) >= len(chain) {
+			continue
+		}
+		matches := true
+		for j, id := range ids {
+			result := chain[i+j+1]
+			if message.ToolCalls[j].ID != id || result.Role != "tool" || result.ToolCallID != id {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			return true
+		}
+	}
+	return false
+}
+
 func TestToolLoopParallelReadBatchKeepsResultAndAuditOrder(t *testing.T) {
 	a, _, task := parallelFixture(t, 1)
 	if err := a.workspace.WriteFile("a.txt", []byte("alpha"), 0600); err != nil {
@@ -192,7 +214,7 @@ func TestToolLoopParallelReadBatchKeepsResultAndAuditOrder(t *testing.T) {
 	if !strings.Contains(out, "alpha") || !strings.Contains(out, "bravo") || len(task.ToolUses) != 2 || task.ToolUses[0].Tool != "read_file" || !strings.Contains(task.ToolUses[0].Result, "alpha") || !strings.Contains(task.ToolUses[1].Result, "bravo") {
 		t.Fatalf("read batch results or audit order lost: out=%q tools=%#v", out, task.ToolUses)
 	}
-	if len(chain) < 3 || chain[1].Role != "assistant" || len(chain[1].ToolCalls) != 2 || chain[2].Role != "tool" || chain[2].ToolCallID != "read-a" {
+	if !hasOrderedToolBatch(chain, "read-a", "read-b") {
 		t.Fatalf("model tool result order changed: %#v", chain)
 	}
 }
@@ -424,7 +446,7 @@ func TestToolLoopBatchesLocalSemanticSearches(t *testing.T) {
 	if !strings.Contains(out, "Both independent local searches completed") || len(task.ToolUses) != 2 || !strings.Contains(task.ToolUses[0].Result, "search-auth.md") || !strings.Contains(task.ToolUses[1].Result, "search-recovery.md") {
 		t.Fatalf("semantic batch results were missing or reordered: out=%q uses=%#v", out, task.ToolUses)
 	}
-	if len(chain) < 3 || chain[2].Role != "tool" || chain[2].ToolCallID != "search-auth" {
+	if !hasOrderedToolBatch(chain, "search-auth", "search-recovery") {
 		t.Fatalf("semantic batch changed tool-result order: %#v", chain)
 	}
 }

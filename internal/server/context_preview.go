@@ -186,6 +186,18 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	} else {
 		first = append(append([]Message{}, history...), Message{Role: "user", Content: instruction})
 	}
+	// Include the first tool budget notice in the same request shown by the
+	// preview and used for context-window checks. The loop replaces it later.
+	budgetNotice := ""
+	if len(tools) > 0 {
+		budgetNotice = toolRoundBudgetNotice(0, toolRoundBudgetLimit(policy.ToolMaxRounds))
+		if budgetNotice != "" {
+			first = append([]Message{first[0], {Role: "system", Content: budgetNotice}}, first[1:]...)
+			bd.System.addText(budgetNotice)
+			bd.SystemChars = bd.System.Bytes
+			bd.RoleFrames++
+		}
+	}
 
 	replayDeepSeek := deepSeekReplaysReasoning(cfg, tools)
 	for i := historyStart; i < len(history)-1; i++ {
@@ -262,6 +274,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	fp.Write([]byte(cfg.Model))
 	fp.Write([]byte(prompt))
 	fp.Write([]byte(mode))
+	fp.Write([]byte(budgetNotice))
 	if avatarEnabled {
 		fp.Write([]byte("avatar-feedback"))
 	}

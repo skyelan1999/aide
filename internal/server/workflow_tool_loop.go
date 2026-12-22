@@ -22,6 +22,61 @@ const (
 
 const terminalBenchToolRepeatWindow = 32
 
+const toolRoundBudgetNoticePrefix = "【AIDE 轮次预算】"
+
+func toolRoundBudgetLimit(rounds int) int {
+	if rounds > 0 {
+		return rounds
+	}
+	return 60
+}
+
+// toolRoundBudgetNotice reports the number of model requests still available
+// in this execution segment, including the current request. Tool calls within
+// one response do not each consume a model round.
+func toolRoundBudgetNotice(round, maxRounds int) string {
+	if maxRounds <= 0 || round < 0 || round >= maxRounds {
+		return ""
+	}
+	remaining := maxRounds - round
+	if round != 0 && remaining != 16 && remaining != 4 && remaining != 1 {
+		return ""
+	}
+	notice := fmt.Sprintf("%s本次请求包含在剩余 %d 轮内。请按已有工具回执推进必要操作和核验，避免重复探测。", toolRoundBudgetNoticePrefix, remaining)
+	if remaining == 1 {
+		return notice + "这是最后一轮；如已完成，请直接给出有证据的最终答复；仍有未完成事项时请如实说明。"
+	}
+	return notice
+}
+
+// A notice describes one request only. Remove it before building the next
+// request so an earlier remaining count cannot be mistaken for the current one.
+func withoutToolRoundBudgetNotices(input []Message) []Message {
+	for i, message := range input {
+		if message.Role != "system" || !strings.HasPrefix(message.Content, toolRoundBudgetNoticePrefix) {
+			continue
+		}
+		out := make([]Message, 0, len(input)-1)
+		out = append(out, input[:i]...)
+		for _, next := range input[i+1:] {
+			if next.Role != "system" || !strings.HasPrefix(next.Content, toolRoundBudgetNoticePrefix) {
+				out = append(out, next)
+			}
+		}
+		return out
+	}
+	return input
+}
+
+func hasToolRoundBudgetNotice(input []Message, notice string) bool {
+	for _, message := range input {
+		if message.Role == "system" && strings.HasPrefix(message.Content, toolRoundBudgetNoticePrefix) {
+			return message.Content == notice
+		}
+	}
+	return false
+}
+
 // Track recent successful shell calls and suppressed reads separately from
 // lifetime counts for other tool results.
 type terminalBenchToolRepeats struct {
@@ -330,11 +385,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	a.mu.Unlock()
 	tools = withAvatarCueTool(tools, avatarEnabled && avatarCuesUsed < avatarCueBudget)
 	tools = filterTaskTools(task, tools)
-	maxRounds := taskExecutionPolicy(task).ToolMaxRounds
+	maxRounds := toolRoundBudgetLimit(taskExecutionPolicy(task).ToolMaxRounds)
 	correctionLimit := taskExecutionPolicy(task).ResearchCorrections
-	if maxRounds <= 0 {
-		maxRounds = 60
-	}
 	consecutiveFail := map[string]int{} // 工具名 → 连续失败次数
 	toolCallsUsed := 0
 	maxToolCalls := maxToolCallsForRounds(maxRounds)
@@ -435,6 +487,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		return ctx.Err()
 	}
+	budgetNoticeInInput := true // A resumed checkpoint may contain an old notice.
 	for round := 0; round < maxRounds; round++ {
 		if err := stopErr(); err != nil {
 			return "", input, err
@@ -448,6 +501,20 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				input = append(input, Message{Role: "user", Content: wrapSteer(steer)})
 			}
+		}
+		notice := ""
+		if len(tools) > 0 {
+			notice = toolRoundBudgetNotice(round, maxRounds)
+		}
+		// Keep the first notice supplied by the shared preview builder intact.
+		// Resumed checkpoints and later rounds may carry an obsolete count.
+		if budgetNoticeInInput && (round != 0 || notice == "" || !hasToolRoundBudgetNotice(input, notice)) {
+			input = withoutToolRoundBudgetNotices(input)
+			budgetNoticeInInput = false
+		}
+		if notice != "" && !budgetNoticeInInput {
+			input = append(input, Message{Role: "system", Content: notice})
+			budgetNoticeInInput = true
 		}
 		roundCtx, _ := a.beginSteerRound(ctx, task)
 		if environmentPool != nil {

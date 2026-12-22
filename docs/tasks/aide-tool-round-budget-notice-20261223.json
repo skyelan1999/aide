@@ -1,0 +1,72 @@
+{
+  "id": "aide-tool-round-budget-notice-20261223",
+  "request": "修复任务工具轮次耗尽前模型没有剩余轮次提醒导致交付暂停的问题",
+  "baseline": "605f1e0a26d7a464c03875a5f2db7905d5d96aec",
+  "initial_status": "",
+  "acceptance": [
+    "首轮和剩余 16、4、1 轮时向模型提供准确的剩余模型请求轮次",
+    "不改变轮次上限、工具审批和原有暂停行为",
+    "合成工具循环覆盖提醒与边界，执行相关回归和仓库门禁"
+  ],
+  "scope": [
+    "internal/server/context_preview.go",
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/tool_round_budget_notice_test.go",
+    "internal/server/workflow_parallel_read_test.go",
+    "docs/architecture/execution-policy.md",
+    "docs/tasks/aide-tool-round-budget-notice-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对旧试次暂停与模型未收到预算提示的事实；不将数值错误归因于 AIDE。",
+      "evidence": [
+        "旧试次 480 轮暂停，4 项验证中 3 项通过。",
+        "#1294 合成复现与截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按执行段的模型请求数计算剩余轮次，保留原上限与工具审批。",
+      "evidence": [
+        "检查 toolLoop 的轮次循环与暂停分支。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "首轮及剩余 16、4、1 轮注入提示，最后一轮要求如实交付。",
+      "evidence": [
+        "workflow_tool_loop.go",
+        "tool_round_budget_notice_test.go",
+        "并行读取测试按调用 ID 核验顺序，允许运行提示出现在前文。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "基线合成回归失败，修复后轮次边界、预览与首轮请求一致性、竞态和仓库快速门禁通过。",
+      "evidence": [
+        "TestToolLoopNotifiesBeforeRoundLimit 基线失败；修复后定向测试通过。",
+        "TestToolRoundBudgetNoticeMatchesFirstRequestPreview 验证实际首轮与预览一致。",
+        "轮次相关测试的 go test -race 通过；agent-route.py verify quick 的 367 项检查通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录工具轮次提醒的范围和限制。",
+      "evidence": ["docs/architecture/execution-policy.md"]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已审阅改动并移除临时依赖链接。",
+      "evidence": ["git diff --check 通过。"]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "提交 PR 并跟踪 CI，合并后使用最新 main 原生验证。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送、CI 通过后合并，正式发行未请求。",
+  "rollback": "回退本任务提交即可恢复原轮次提示行为。",
+  "handoff": "合并后核对主分支 CI，构建原生 AIDE 并复测。"
+}
