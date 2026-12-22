@@ -212,18 +212,21 @@ func terminalBenchReviewPathsWithDiagnostics(task *Task, command string) []strin
 		if json.Unmarshal([]byte(u.Args), &args) != nil {
 			continue
 		}
-		commands, joins, valid := shellcmd.LiteralCommands(args.Command)
-		if !valid || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 2 ||
-			len(terminalBenchDiagnosticPrefix(args.Command)) != 1 {
-			continue
-		}
-		switch path.Base(commands[0][0]) {
-		case "stat", "readlink":
-		default:
-			continue
-		}
-		for _, word := range commands[0][1:] {
-			add(word)
+		// A successful shell call may contain a literal diagnostic prefix
+		// followed by conditionals. Only the parsed stat/readlink words are
+		// candidates; never interpret the unparsed remainder of the command.
+		for _, words := range terminalBenchDiagnosticPrefix(args.Command) {
+			if len(words) < 2 {
+				continue
+			}
+			switch path.Base(words[0]) {
+			case "stat", "readlink":
+			default:
+				continue
+			}
+			for _, word := range words[1:] {
+				add(word)
+			}
 		}
 	}
 	return paths
