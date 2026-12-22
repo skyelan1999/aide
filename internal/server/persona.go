@@ -188,6 +188,10 @@ func (a *App) activePersonaID() string {
 	return personaAide
 }
 
+// concurrentCodeValidationGuidance applies to the work persona's coding tasks.
+const concurrentCodeValidationGuidance = `
+When changing concurrent code, identify the observable invariants and exercise meaningful execution orders with a focused test. Use barriers, channels, or equivalent synchronization to force a risky interleaving where practical; random stress or sleeps alone can miss it. Run the test against the applied changes, inspect its actual result, and report any unverified cases.`
+
 // baseSystemPrompt 返回当前活动人格的基础 system 提示词。
 // 小秘人格在生活向设定前先拼接集中身份核心（voiceIdentityPrompt），
 // 与语音听写(analyze)、讲解(narrate)保持同一套"我是谁"。
@@ -200,7 +204,7 @@ func (a *App) baseSystemPrompt() string {
 		}
 		return p
 	}
-	return systemPrompt + `
+	return systemPrompt + concurrentCodeValidationGuidance + `
 For requested documents, deliver a useful artifact with the requested decisions, architecture, assumptions, tradeoffs, and acceptance criteria. Put a necessary scope limitation in one short section; do not repeat it in every paragraph or substitute generic cautions for the work you can do. Keep estimates visibly separate from measurements. If a requested part cannot be supplied, complete the remaining useful scope and describe the gap once.` // aide 工作人格的开发助手设定（workflow.go）
 }
 
