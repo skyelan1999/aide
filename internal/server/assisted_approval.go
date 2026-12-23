@@ -829,18 +829,21 @@ history:
 		seen[key] = true
 		items = append(items, evidence{key: key, data: data, path: pathName, rangeMode: rangeMode, rangeStart: rangeStart, priority: priority, use: u, historical: itemHistorical})
 	}
-	// A complete, freshly verified read already contains its matching ranges.
-	// Keeping both can exhaust the evidence budget before a dependency is shown.
-	// Revalidate the complete file before removing any range, even if no shell
-	// boundary was crossed. If it changed, retain and revalidate the ranges.
+	// A complete, freshly verified read or write contains its matching ranges.
+	// Revalidate it before removing ranges, even without a shell boundary. If
+	// it changed, retain and revalidate the ranges independently.
 	if verify != nil {
 		fullByPath := map[string]int{}
 		for i, item := range items {
-			if item.use.Tool != "read_file" || item.rangeMode != "" {
+			if (item.use.Tool != "read_file" && item.use.Tool != "write_file") || item.rangeMode != "" {
 				continue
 			}
 			header, content, ok := strings.Cut(item.data, "\n")
-			if ok && header == "Harbor file "+item.path+" SHA256 "+approvalFingerprint(content) {
+			prefix := "Harbor file "
+			if item.use.Tool == "write_file" {
+				prefix = "Harbor file verified "
+			}
+			if ok && header == prefix+item.path+" SHA256 "+approvalFingerprint(content) {
 				fullByPath[item.path] = i
 			}
 		}
