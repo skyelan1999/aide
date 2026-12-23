@@ -83,6 +83,7 @@ func terminalBenchAddModuleCandidates(paths map[string]bool, base, root string) 
 // file's ancestor directories, and follow only exact, local string mappings
 // from manifests that were already read and can be revalidated.
 func terminalBenchAddReferences(wanted map[string]bool, manifests, tsConfigs map[string]map[string]bool, observedTSConfigs map[string]bool, parent, content string) {
+	terminalBenchAddTestIncludes(wanted, parent, content)
 	for candidate := range terminalBenchReferencedPaths(parent, content) {
 		wanted[candidate] = true
 	}
@@ -389,7 +390,8 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 			}
 		}
 	}
-	terminalBenchAddReferences(wanted, manifests, tsConfigs, observedTSConfigs, file.Path, file.Before+"\n"+file.Content)
+	terminalBenchAddReferences(wanted, manifests, tsConfigs, observedTSConfigs, file.Path, file.Before)
+	terminalBenchAddReferences(wanted, manifests, tsConfigs, observedTSConfigs, file.Path, file.Content)
 	seen := map[string]bool{file.Path: true}
 	rangeChecked := map[string]bool{}
 	var related []terminalBenchRelatedFile
