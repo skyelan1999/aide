@@ -12,6 +12,7 @@ import (
 // review. They never grant access to a new path or authorize execution.
 var terminalBenchRelativeReference = regexp.MustCompile(`["'](\.{1,2}/[^"'\r\n]+)["']`)
 var terminalBenchPackageReference = regexp.MustCompile(`\b(from[ \t]*|import[ \t]*(\([ \t]*)?|require[ \t]*\([ \t]*)["'](#[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*)["']`)
+var terminalBenchTypeScriptReference = regexp.MustCompile(`\b(from[ \t]*|import[ \t]*(\([ \t]*)?|require[ \t]*\([ \t]*)["']([A-Za-z0-9_@~$-][A-Za-z0-9_@~$/.-]*)["']`)
 
 // Only explicit absolute paths in the user request are candidates. Matching
 // a path never reads it; the caller still requires a prior verified receipt.
@@ -57,28 +58,31 @@ func terminalBenchReferencedPaths(parent, content string) map[string]bool {
 			continue
 		}
 		base := path.Join(path.Dir(parent), ref)
-		candidates := []string{base}
-		for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json"} {
-			candidates = append(candidates, base+ext, path.Join(base, "index"+ext))
-		}
-		if path.Ext(base) == ".js" {
-			stem := strings.TrimSuffix(base, ".js")
-			candidates = append(candidates, stem+".ts", stem+".tsx")
-		}
-		for _, candidate := range candidates {
-			p, err := benchPath(candidate)
-			if err == nil && benchPathRoot(p) == benchPathRoot(parent) {
-				paths[p] = true
-			}
-		}
+		terminalBenchAddModuleCandidates(paths, base, benchPathRoot(parent))
 	}
 	return paths
+}
+
+func terminalBenchAddModuleCandidates(paths map[string]bool, base, root string) {
+	candidates := []string{base}
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json"} {
+		candidates = append(candidates, base+ext, path.Join(base, "index"+ext))
+	}
+	if path.Ext(base) == ".js" {
+		stem := strings.TrimSuffix(base, ".js")
+		candidates = append(candidates, stem+".ts", stem+".tsx")
+	}
+	for _, candidate := range candidates {
+		if p, err := benchPath(candidate); err == nil && root != "" && benchPathRoot(p) == root {
+			paths[p] = true
+		}
+	}
 }
 
 // Package import mappings are evidence only. Select manifests in the source
 // file's ancestor directories, and follow only exact, local string mappings
 // from manifests that were already read and can be revalidated.
-func terminalBenchAddReferences(wanted map[string]bool, manifests map[string]map[string]bool, parent, content string) {
+func terminalBenchAddReferences(wanted map[string]bool, manifests, tsConfigs map[string]map[string]bool, observedTSConfigs map[string]bool, parent, content string) {
 	for candidate := range terminalBenchReferencedPaths(parent, content) {
 		wanted[candidate] = true
 	}
@@ -90,18 +94,36 @@ func terminalBenchAddReferences(wanted map[string]bool, manifests map[string]map
 	default:
 		return
 	}
-	refs := terminalBenchPackageReference.FindAllStringSubmatch(content, 64)
 	root := benchPathRoot(parent)
-	if root == "" || len(refs) == 0 {
+	if root == "" {
+		return
+	}
+	packageRefs := terminalBenchPackageReference.FindAllStringSubmatch(content, 64)
+	typeScriptRefs := terminalBenchTypeScriptReference.FindAllStringSubmatch(content, 64)
+	if len(packageRefs) == 0 && len(typeScriptRefs) == 0 {
 		return
 	}
 	for dir, depth := path.Dir(parent), 0; depth < 32 && (dir == root || strings.HasPrefix(dir, root+"/")); dir, depth = path.Dir(dir), depth+1 {
-		manifest := path.Join(dir, "package.json")
-		if manifests[manifest] == nil {
-			manifests[manifest] = map[string]bool{}
+		if len(packageRefs) > 0 {
+			manifest := path.Join(dir, "package.json")
+			if manifests[manifest] == nil {
+				manifests[manifest] = map[string]bool{}
+			}
+			for _, ref := range packageRefs {
+				manifests[manifest][ref[3]] = true
+			}
 		}
-		for _, ref := range refs {
-			manifests[manifest][ref[3]] = true
+		// Use the nearest observed configuration. An unverified configuration
+		// cannot supply mappings, and must not cause a parent to be substituted.
+		config := path.Join(dir, "tsconfig.json")
+		if len(typeScriptRefs) > 0 && observedTSConfigs[config] {
+			if tsConfigs[config] == nil {
+				tsConfigs[config] = map[string]bool{}
+			}
+			for _, ref := range typeScriptRefs {
+				tsConfigs[config][ref[3]] = true
+			}
+			typeScriptRefs = nil
 		}
 	}
 }
@@ -157,6 +179,194 @@ func terminalBenchAddPackageTargets(wanted map[string]bool, manifest, content st
 	}
 }
 
+// TypeScript configuration accepts JSON comments and trailing commas. Remove
+// those tokens while preserving quoted strings and rejecting unfinished comments.
+func terminalBenchTypeScriptJSON(content string) ([]byte, bool) {
+	if len(content) > 32<<10 {
+		return nil, false
+	}
+	data := []byte(strings.TrimPrefix(content, "\ufeff"))
+	quoted, escaped := false, false
+	for i := 0; i < len(data); i++ {
+		if quoted {
+			if escaped {
+				escaped = false
+			} else if data[i] == '\\' {
+				escaped = true
+			} else if data[i] == '"' {
+				quoted = false
+			}
+			continue
+		}
+		if data[i] == '"' {
+			quoted = true
+			continue
+		}
+		if data[i] != '/' || i+1 >= len(data) {
+			continue
+		}
+		switch data[i+1] {
+		case '/':
+			for i < len(data) && data[i] != '\n' && data[i] != '\r' {
+				data[i] = ' '
+				i++
+			}
+			i--
+		case '*':
+			data[i], data[i+1] = ' ', ' '
+			i += 2
+			for i+1 < len(data) && !(data[i] == '*' && data[i+1] == '/') {
+				if data[i] != '\n' && data[i] != '\r' {
+					data[i] = ' '
+				}
+				i++
+			}
+			if i+1 >= len(data) {
+				return nil, false
+			}
+			data[i], data[i+1] = ' ', ' '
+			i++
+		}
+	}
+	quoted, escaped = false, false
+	for i := 0; i < len(data); i++ {
+		if quoted {
+			if escaped {
+				escaped = false
+			} else if data[i] == '\\' {
+				escaped = true
+			} else if data[i] == '"' {
+				quoted = false
+			}
+			continue
+		}
+		if data[i] == '"' {
+			quoted = true
+		} else if data[i] == ',' {
+			j := i + 1
+			for j < len(data) && strings.ContainsRune(" \t\r\n", rune(data[j])) {
+				j++
+			}
+			if j < len(data) && (data[j] == '}' || data[j] == ']') {
+				data[i] = ' '
+			}
+		}
+	}
+	return data, !quoted
+}
+
+func terminalBenchSafeTypeScriptPath(p string) bool {
+	if p == "" || len(p) > 512 || path.IsAbs(p) || strings.ContainsAny(p, "\\\x00\r\n?#%:*") {
+		return false
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// Only a revalidated, previously observed tsconfig can contribute candidates.
+// Inherited settings are left unresolved when their base URL is unknown.
+func terminalBenchAddTypeScriptTargets(wanted map[string]bool, config, content string, refs map[string]bool) bool {
+	if len(refs) == 0 {
+		return false
+	}
+	data, ok := terminalBenchTypeScriptJSON(content)
+	if !ok {
+		return false
+	}
+	var settings struct {
+		Extends         json.RawMessage `json:"extends"`
+		CompilerOptions struct {
+			BaseURL *string             `json:"baseUrl"`
+			Paths   map[string][]string `json:"paths"`
+		} `json:"compilerOptions"`
+	}
+	if json.Unmarshal(data, &settings) != nil || len(settings.CompilerOptions.Paths) > 256 {
+		return false
+	}
+	base := "."
+	if settings.CompilerOptions.BaseURL != nil {
+		base = *settings.CompilerOptions.BaseURL
+		if base == "" {
+			base = "."
+		}
+	} else if len(settings.Extends) > 0 && string(settings.Extends) != "null" {
+		return false
+	}
+	if !terminalBenchSafeTypeScriptPath(base) {
+		return false
+	}
+	keys := make([]string, 0, len(settings.CompilerOptions.Paths))
+	for key := range settings.CompilerOptions.Paths {
+		keys = append(keys, key)
+	}
+	// Exact mappings precede patterns. For patterns prefer the longest prefix.
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		ai, bi := strings.IndexByte(a, '*'), strings.IndexByte(b, '*')
+		if (ai < 0) != (bi < 0) {
+			return ai < 0
+		}
+		if ai != bi {
+			return ai > bi
+		}
+		return a < b
+	})
+	orderedRefs := make([]string, 0, len(refs))
+	for ref := range refs {
+		orderedRefs = append(orderedRefs, ref)
+	}
+	sort.Strings(orderedRefs)
+	added := false
+	for _, ref := range orderedRefs {
+		if !terminalBenchSafeTypeScriptPath(ref) {
+			continue
+		}
+		for _, key := range keys {
+			if len(key) > 512 || strings.Count(key, "*") > 1 {
+				continue
+			}
+			prefix, suffix, wildcard := strings.Cut(key, "*")
+			matched := ref == key
+			capture := ""
+			if wildcard {
+				matched = len(ref) >= len(prefix)+len(suffix) && strings.HasPrefix(ref, prefix) && strings.HasSuffix(ref, suffix)
+				if matched {
+					capture = ref[len(prefix) : len(ref)-len(suffix)]
+				}
+			}
+			if !matched {
+				continue
+			}
+			targets := settings.CompilerOptions.Paths[key]
+			if len(targets) > 8 {
+				break
+			}
+			for _, target := range targets {
+				if strings.Count(target, "*") > 1 || (!wildcard && strings.Contains(target, "*")) {
+					continue
+				}
+				target = strings.Replace(target, "*", capture, 1)
+				if !terminalBenchSafeTypeScriptPath(target) {
+					continue
+				}
+				dir := path.Dir(config)
+				candidate := path.Join(dir, base, target)
+				if len(wanted) >= 4096 {
+					return added
+				}
+				terminalBenchAddModuleCandidates(wanted, candidate, benchPathRoot(config))
+				added = true
+			}
+			break
+		}
+	}
+	return added
+}
+
 // Only complete, previously read or verified-written files can be supplied.
 // The caller must revalidate each one through the bound trial bridge.
 func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) bool) []terminalBenchRelatedFile {
@@ -166,7 +376,20 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 	wanted := map[string]bool{}
 	promptFiles := terminalBenchPromptFiles(task.Prompt)
 	manifests := map[string]map[string]bool{}
-	terminalBenchAddReferences(wanted, manifests, file.Path, file.Before+"\n"+file.Content)
+	tsConfigs := map[string]map[string]bool{}
+	observedTSConfigs := map[string]bool{}
+	for _, use := range task.ToolUses {
+		if use.Tool != "read_file" && use.Tool != "write_file" {
+			continue
+		}
+		var args struct{ Path string }
+		if json.Unmarshal([]byte(use.Args), &args) == nil {
+			if p, err := benchPath(args.Path); err == nil && path.Base(p) == "tsconfig.json" {
+				observedTSConfigs[p] = true
+			}
+		}
+	}
+	terminalBenchAddReferences(wanted, manifests, tsConfigs, observedTSConfigs, file.Path, file.Before+"\n"+file.Content)
 	seen := map[string]bool{file.Path: true}
 	rangeChecked := map[string]bool{}
 	var related []terminalBenchRelatedFile
@@ -179,6 +402,9 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 			eligible[p] = true
 		}
 		for p := range manifests {
+			eligible[p] = true
+		}
+		for p := range tsConfigs {
 			eligible[p] = true
 		}
 		added := false
@@ -210,19 +436,24 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 					continue
 				}
 			}
-			seen[p] = true
-			if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || (!rangeVerified && !verify(use)) {
+			if tsConfigs[p] != nil && !wanted[p] && !terminalBenchAddTypeScriptTargets(map[string]bool{}, p, content, tsConfigs[p]) {
 				continue
 			}
+			if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || (!rangeVerified && !verify(use)) {
+				seen[p] = true
+				continue
+			}
+			seen[p] = true
 			related = append(related, terminalBenchRelatedFile{p, approvalFingerprint(content), content})
 			size += len(content)
 			if wanted[p] {
-				terminalBenchAddReferences(wanted, manifests, p, content)
+				terminalBenchAddReferences(wanted, manifests, tsConfigs, observedTSConfigs, p, content)
 			}
 			// A later dependency can introduce another import from a manifest
 			// already verified during an earlier traversal step.
 			for _, evidence := range related {
 				terminalBenchAddPackageTargets(wanted, evidence.Path, evidence.Content, manifests[evidence.Path])
+				terminalBenchAddTypeScriptTargets(wanted, evidence.Path, evidence.Content, tsConfigs[evidence.Path])
 			}
 			added = true
 			if len(related) == terminalBenchRelatedMaxFiles {
