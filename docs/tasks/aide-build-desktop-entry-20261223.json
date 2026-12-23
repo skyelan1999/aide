@@ -1,0 +1,73 @@
+{
+  "id": "aide-build-desktop-entry-20261223",
+  "request": "使用 build.command 在 macOS 上单独编译原生桌面，保留默认完整构建",
+  "baseline": "14ce1f85cab69603e891136b603734837765243a",
+  "initial_status": "独立工作树基于 main；原工作区既有文档改动保留。",
+  "acceptance": [
+    "macOS 的 build.command --desktop-only 使用现有原生桌面构建器并输出签名应用路径。",
+    "入口不依赖 Docker；缺少 Apple 工具时沿用系统安装提示。",
+    "默认完整构建行为不变，拒绝额外参数与非 macOS 调用。"
+  ],
+  "scope": [
+    "build.command",
+    "scripts/test_launcher_contract.py",
+    "docs/runtime-bundle.md",
+    "docs/en/runtime-bundle.md",
+    "docs/tasks/aide-build-desktop-entry-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确桌面编译入口与完整构建的边界。",
+      "evidence": [
+        "#1308 上传本机真实命令与磁盘预检截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有 Swift 桌面构建器，保持默认完整构建。",
+      "evidence": [
+        "现有 Apple 工具安装提示与 Python 版本预检继续生效。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "添加 macOS 桌面编译参数与入口契约测试。",
+      "evidence": [
+        "build.command 和 scripts/test_launcher_contract.py。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "实际 macOS 编译、签名、入口测试、文档检查和快速门禁通过。",
+      "evidence": [
+        "bash -n build.command；python3 scripts/test_launcher_contract.py 47 项通过。",
+        "bash build.command --desktop-only 实际编译，codesign --verify --deep --strict 通过。",
+        "python3 scripts/check_docs.py 通过。",
+        "python3 scripts/agent-route.py verify quick 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "中英文运行包文档记录桌面入口及完整构建边界。",
+      "evidence": [
+        "docs/runtime-bundle.md 与 docs/en/runtime-bundle.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅修改独立工作树内任务文件，原工作区改动保留。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅合并源码修复并验证 main CI，不执行全量产品发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权修复、推送并在 CI 通过后合并。",
+  "rollback": "回退新增参数、测试与对应文档即可恢复原入口。",
+  "handoff": "核验 PR、main CI 和原生构建后继续 Harbor 测评。"
+}
