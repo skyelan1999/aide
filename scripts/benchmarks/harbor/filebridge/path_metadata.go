@@ -21,7 +21,21 @@ type pathMetadata struct {
 	Links uint64
 }
 
+func metadataWorkspaceRoot(p string) bool {
+	switch p {
+	case "/app", "/output", "/workspace", "/results":
+		return true
+	default:
+		return false
+	}
+}
+
 func validMetadataPath(p string) bool {
+	// Root directory metadata is useful for checking explicit local paths.
+	// It exposes no contents and retains the same no-follow mount boundary.
+	if metadataWorkspaceRoot(p) {
+		return true
+	}
 	if len(p) > 1024 || path.Clean(p) != p || strings.ContainsAny(p, "\\\x00\r\n") ||
 		!(strings.HasPrefix(p, "/app/") || strings.HasPrefix(p, "/output/") ||
 			strings.HasPrefix(p, "/workspace/") || strings.HasPrefix(p, "/results/")) {
@@ -106,14 +120,20 @@ func inspectPaths(root int, paths, blocked []string) ([]pathMetadata, error) {
 		if !executableBlocked(p, blocked) {
 			// Open each parent without following links or crossing mounts.
 			// O_PATH on the final component observes a link without following it.
-			parent, err := openBeneath(root, strings.TrimPrefix(path.Dir(p), "/"), &unix.OpenHow{
-				Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve,
-			})
+			parent := root
+			var err error
+			if !metadataWorkspaceRoot(p) {
+				parent, err = openBeneath(root, strings.TrimPrefix(path.Dir(p), "/"), &unix.OpenHow{
+					Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve,
+				})
+			}
 			if err == nil {
 				fd, openErr := openBeneath(parent, path.Base(p), &unix.OpenHow{
 					Flags: unix.O_PATH | unix.O_NOFOLLOW | unix.O_CLOEXEC, Resolve: resolve,
 				})
-				_ = unix.Close(parent)
+				if !metadataWorkspaceRoot(p) {
+					_ = unix.Close(parent)
+				}
 				if errors.Is(openErr, unix.ENOENT) {
 					m.Type = "missing"
 				} else if openErr == nil {

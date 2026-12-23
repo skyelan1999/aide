@@ -1,0 +1,78 @@
+{
+  "id": "bench-local-executable-metadata-20261224",
+  "request": "修复任务内显式可执行文件的实时路径元数据缺失，保持独立审批并验证",
+  "baseline": "2bda970f264520e58b6a37d109451fb2b32aaa4a",
+  "initial_status": "Isolated worktree at 2bda970f; main contains unrelated user changes.",
+  "acceptance": [
+    "Collect bounded current path metadata for literal workspace-local executable paths and their parent directories.",
+    "Reject unsupported, sensitive, traversing or expanded paths; keep independent command approval and no-follow bridge behavior.",
+    "Verify workspace-root metadata and blocked/symlink handling with synthetic tests."
+  ],
+  "scope": [
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_local_executable_test.go",
+    "scripts/benchmarks/harbor/filebridge/path_metadata.go",
+    "scripts/benchmarks/harbor/filebridge/path_metadata_test.go",
+    "docs/architecture/model-led-agent.md",
+    "docs/tasks/bench-local-executable-metadata-20261224.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Reproduced missing current workspace executable metadata with synthetic literal commands.",
+      "evidence": [
+        "Baseline 2bda970f; local v103 review logs show repeated missing current path evidence.",
+        "Issue #1328, with a sanitized baseline screenshot."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Collect bounded no-follow path facts for explicit local executable paths and parents. Keep approval decisions independent.",
+      "evidence": [
+        "Existing path_metadata bridge checks mount and symlink boundaries."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Collect bounded metadata for explicit local executable paths and parent directories through the existing independent review flow.",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go",
+        "scripts/benchmarks/harbor/filebridge/path_metadata.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Baseline regressions failed; related server tests, all 15 Linux bridge tests, Go build and vet passed.",
+      "evidence": [
+        "TestBenchLocalExecutableReviewMetadata",
+        "TestPathMetadataIncludesOnlyAllowedWorkspaceRoots",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "Linux arm64 bridge test binary in a network-disabled container"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented bounded metadata and independent approval.",
+      "evidence": [
+        "docs/architecture/model-led-agent.md",
+        "python3 scripts/check_docs.py passed"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed scoped changes and formatting. No user files were modified.",
+      "evidence": [
+        "git diff --check passed"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No product release or version change requested. Native build and CI are tracked separately.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized fixing, pushing and monitoring CI.",
+  "rollback": "Revert the isolated change and rebuild the native application.",
+  "handoff": "Issue #1328. Live benchmark results require a native build and a new trial after merge."
+}

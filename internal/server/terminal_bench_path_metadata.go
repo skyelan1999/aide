@@ -146,12 +146,66 @@ func terminalBenchReviewPaths(command string) []string {
 	return paths
 }
 
+// terminalBenchLocalExecutablePaths identifies an explicit workspace-local
+// executable and its parents for bounded metadata inspection. Bare names,
+// shell expressions and compound commands are deliberately not resolved.
+func terminalBenchLocalExecutablePaths(command string) []string {
+	if len(command) > 16000 || strings.ContainsAny(command, "\x00\r\n") {
+		return nil
+	}
+	commands, joins, ok := shellcmd.LiteralCommands(command)
+	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) == 0 {
+		return nil
+	}
+	name := commands[0][0]
+	if !strings.Contains(name, "/") {
+		return nil
+	}
+	name = strings.TrimPrefix(name, "./")
+	if strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./+-") != "" {
+		return nil
+	}
+	p, err := benchPath(name)
+	if err != nil {
+		return nil
+	}
+	root := benchPathRoot(p)
+	var paths []string
+	for len(paths) < 16 && p != "/" {
+		if p != root {
+			if _, err := benchPath(p); err != nil {
+				return nil
+			}
+		}
+		paths = append(paths, p)
+		if p == root {
+			return paths
+		}
+		p = path.Dir(p)
+	}
+	return nil
+}
+
 // terminalBenchReviewPathsWithDiagnostics refreshes paths from successful
 // literal diagnostics when the same Python entry was previously refused.
 // These are bounded metadata candidates only; the current command still
 // requires independent approval and the bridge never follows links.
 func terminalBenchReviewPathsWithDiagnostics(task *Task, command string) []string {
 	paths := terminalBenchReviewPaths(command)
+	if task != nil && task.TerminalBenchBridgeRequired {
+		local := terminalBenchLocalExecutablePaths(command)
+		if len(local) > 0 {
+			seen := make(map[string]bool, len(local)+len(paths))
+			merged := make([]string, 0, 16)
+			for _, p := range append(local, paths...) {
+				if !seen[p] && len(merged) < 16 {
+					seen[p] = true
+					merged = append(merged, p)
+				}
+			}
+			paths = merged
+		}
+	}
 	if task == nil || !task.TerminalBenchBridgeRequired || len(paths) >= 16 {
 		return paths
 	}

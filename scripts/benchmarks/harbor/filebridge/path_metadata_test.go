@@ -92,3 +92,29 @@ func TestCoqMetadataIsBoundToVisibleSource(t *testing.T) {
 		t.Fatalf("mount boundary: %+v %v", got, err)
 	}
 }
+
+func TestPathMetadataIncludesOnlyAllowedWorkspaceRoots(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "app"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(root, "output")); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	got, err := inspectPaths(fd, []string{"/app", "/output"}, nil)
+	if err != nil || len(got) != 2 || got[0].Type != "directory" || got[0].Mode != "0750" || got[1].Type != "symlink" {
+		t.Fatalf("metadata = %+v, error = %v", got, err)
+	}
+	got, err = inspectPaths(fd, []string{"/app"}, []string{"/app"})
+	if err != nil || len(got) != 1 || got[0].Type != "unavailable" {
+		t.Fatalf("blocked metadata = %+v, error = %v", got, err)
+	}
+	if _, err := inspectPaths(fd, []string{"/", "/etc"}, nil); err == nil {
+		t.Fatal("accepted paths outside workspace roots")
+	}
+}
