@@ -1,12 +1,13 @@
 {
   "id": "codex-usage-1298",
-  "request": "修复 Codex Bridge 用量回传和 AIDE 的 TPOT 计时，关联 #1298、#1299。",
+  "request": "修复 Codex Bridge 用量回传、AIDE 的 TPOT 计时与 Headless 空工具白名单，关联 #1298、#1299、#1301。",
   "baseline": "652d50677f3c8502327657aa01fa5454a68ce3a0",
   "initial_status": "从 origin/main 创建独立工作树；原工作区的已有修改保留。",
   "acceptance": [
     "桥接将实际用量与可用的推理和缓存计数转发给 AIDE，缺失计数不伪造。",
     "流式文本计时排除未展示的推理 Token，工具交接不产生 TPOT。",
-    "用原生 AIDE 的合成模型会话验证工具交接、用量与计时。"
+    "用原生 AIDE 的合成模型会话验证工具交接、用量与计时。",
+    "显式空工具白名单不提供工具；省略或 null 保持默认行为。"
   ],
   "scope": [
     "docker/codex-host-source.json",
@@ -17,14 +18,17 @@
     "docs/architecture/data-layout.md",
     "AGENTS.md",
     "docs/agent/WORKFLOW.md",
-    "docs/tasks/codex-usage-1298.json"
+    "docs/tasks/codex-usage-1298.json",
+    "internal/server/workflow.go",
+    "internal/server/headless_allowed_tools_test.go"
   ],
   "stages": {
     "requirements": {
       "status": "pass",
       "summary": "确认桥接忽略实际用量，并发现隐藏推理和工具交接影响 TPOT。",
       "evidence": [
-        "#1298、#1299 附合成复现截图。"
+        "#1298、#1299 附合成复现截图。",
+        "#1301 附本地回归失败截图：空白名单暴露 62 个工具。"
       ]
     },
     "design": {
@@ -36,7 +40,7 @@
     },
     "implementation": {
       "status": "pass",
-      "summary": "桥接转发实际用量；AIDE 排除隐藏推理和工具交接的输出计时。锁定插件 0.4.6 的 PR 提交。",
+      "summary": "桥接转发实际用量；AIDE 修正输出计时和显式空工具白名单，锁定插件 0.4.6 的合并历史提交。",
       "evidence": [
         "provider.go、provider_complete.go、output_rate_test.go。",
         "插件 PR 22；docker/codex-host-source.json 固定提交 c0d677efe517b373394bd67384f088ee96166614。",
@@ -53,7 +57,8 @@
         "原生 GPT-6 Luna max 合成会话完成：4 次真实用量调用，工具交接没有 TPOT；3 次文本调用有计时。",
         "锁定的插件源码归档通过六种平台架构构建和 9 项源码锁测试。",
         "提供商、Token、流式与 Codex 相关 Go 回归及竞态测试通过。",
-        "SSH 实测 GitHub 认证为 skyelan1999。"
+        "SSH 实测 GitHub 认证为 skyelan1999。",
+        "Headless 空白名单回归测试已复现并修复；补充省略、null、空列表和单工具覆盖。"
       ]
     },
     "documentation": {
