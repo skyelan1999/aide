@@ -494,14 +494,14 @@
                         if (m.method === 'markdown.open') {
                             const args = m.arguments || {};
                             if (!window.AideWorkbenchMarkdown || !services.markdownScope || markdownSessions.size >= 4 ||
-                                Object.keys(args).some(key => !['title', 'markdown'].includes(key))) {
+                                Object.keys(args).some(key => !['title', 'markdown', 'path', 'documents'].includes(key))) {
                                 send({ requestId: m.requestId, status: 'error', error: 'Markdown page request not permitted' });
                                 return;
                             }
                             let fallback = null;
                             try {
                                 const session = window.AideWorkbenchMarkdown.create({
-                                    title: args.title, markdown: args.markdown, scope: services.markdownScope(), valid: () => !invalid(),
+                                    title: args.title, markdown: args.markdown, path: args.path, documents: args.documents, scope: services.markdownScope(), valid: () => !invalid(),
                                     emit: (value) => { if (!invalid())
                                         item.port?.postMessage({ protocol: 1, ...value }); },
                                     fallback: (open) => {
@@ -864,7 +864,7 @@
                     const sendDocumentEvent = (result) => { if (!invalid())
                         item.port?.postMessage({ protocol: 1, event: 'document.saved', result }); };
                     item.port.start();
-                    frame.contentWindow.postMessage({ type: 'aide.workbench.connect', protocol: 1, pluginId: plugin.id, tools: b.tools, capabilities: [...(plugin.workbench.geolocation === true ? ['location.device'] : []), ...(plugin.workbench.microphone === true && plugin.workbench.onDeviceSpeech === true ? ['speech.local'] : []), ...(b.hostComponent === true && plugin.id === 'codex-bridge' ? ['host.component.codex-bridge'] : []), ...(b.viewer === true && b.viewerWindow === true && plugin.id === 'terminal' ? ['viewer.window'] : []), ...(plugin.id === 'terminal' && views.some((view) => view.kind === 'viewer') ? ['terminal.viewer.close'] : []), ...(windowViews.size ? ['window.open'] : []), ...(terminalViewerIntent ? ['terminal.viewer.intent'] : []), ...(b.terminalOutput === true && plugin.id === 'terminal' ? ['terminal.output'] : []), 'bridge.renew', 'daemon.detach', 'file.manual-save', 'markdown.live', ...(plugin.id === 'professional-project' ? ['file.pp365-save'] : []), ...(b.fileAccess ? ['files.select'] : []), ...(b.projectMessages ? ['project.messages'] : []), ...(b.mobileCapture ? ['capture.auto-network'] : []), ...(b.mobileCapture ? ['capture', ...(b.mobileCaptureVersion >= 2 ? ['capture.locations', 'capture.unclassified', ...(b.mobileCaptureVersion >= 3 ? ['capture.person-binding'] : [])] : [])] : []), ...(b.document ? ['document.read', 'document.save'] : [])], selection: selection(services.selection) }, '*', [channel.port2]);
+                    frame.contentWindow.postMessage({ type: 'aide.workbench.connect', protocol: 1, pluginId: plugin.id, tools: b.tools, capabilities: [...(plugin.workbench.geolocation === true ? ['location.device'] : []), ...(plugin.workbench.microphone === true && plugin.workbench.onDeviceSpeech === true ? ['speech.local'] : []), ...(b.hostComponent === true && plugin.id === 'codex-bridge' ? ['host.component.codex-bridge'] : []), ...(b.viewer === true && b.viewerWindow === true && plugin.id === 'terminal' ? ['viewer.window'] : []), ...(plugin.id === 'terminal' && views.some((view) => view.kind === 'viewer') ? ['terminal.viewer.close'] : []), ...(windowViews.size ? ['window.open'] : []), ...(terminalViewerIntent ? ['terminal.viewer.intent'] : []), ...(b.terminalOutput === true && plugin.id === 'terminal' ? ['terminal.output'] : []), 'bridge.renew', 'daemon.detach', 'file.manual-save', 'markdown.live', 'markdown.links', ...(plugin.id === 'professional-project' ? ['file.pp365-save'] : []), ...(b.fileAccess ? ['files.select'] : []), ...(b.projectMessages ? ['project.messages'] : []), ...(b.mobileCapture ? ['capture.auto-network'] : []), ...(b.mobileCapture ? ['capture', ...(b.mobileCaptureVersion >= 2 ? ['capture.locations', 'capture.unclassified', ...(b.mobileCaptureVersion >= 3 ? ['capture.person-binding'] : [])] : [])] : []), ...(b.document ? ['document.read', 'document.save'] : [])], selection: selection(services.selection) }, '*', [channel.port2]);
                 };
             }
             frame.src = result.url;

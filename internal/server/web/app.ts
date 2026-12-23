@@ -13303,7 +13303,10 @@ async function initialize() {
   if (window.syncVirtualAvatarSettings) await window.syncVirtualAvatarSettings();
   window.AideStartupProgress?.advance(2);
   if(window.AideWorkbenchMarkdown?.route()){
-    window.AideWorkbenchMarkdown.start({scope:recoveryScope,blocked:()=>lockScreen.locked||!state.token,render:(text: string)=>renderMarkdown(text,false,undefined,{transient:true}),t});
+    window.AideWorkbenchMarkdown.start({scope:recoveryScope,blocked:()=>lockScreen.locked||!state.token,
+      render:(text: string)=>renderMarkdown(text,false,undefined,{transient:true}),load:ensureVendorScript,
+      diagrams:(host: HTMLElement)=>window.AideMarkdownDiagrams!.render(host,{load:ensureVendorScript,errorText:t('流程图渲染失败')}),
+      exportDiagrams:(host: HTMLElement)=>window.AideMarkdownDiagrams!.render(host,{load:ensureVendorScript,dark:false,errorText:t('流程图渲染失败'),strict:true}),t});
     window.AideStartupProgress?.advance(3);return;
   }
   if (window.AideFileRoute?.read()) { await Promise.all([loadWorkspaceConfig(), loadSourcesList()]); window.AideStartupProgress?.advance(3); if(!fileView.spec)await openFileViewMode(); return; }
