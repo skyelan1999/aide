@@ -973,9 +973,27 @@ history:
 			}
 		}
 		dependencies := terminalBenchNodeReviewDependencies(entry, sources, verify)
-		for i := range items {
-			if dependencies[items[i].path] && items[i].priority > 1 {
-				items[i].priority = 1
+		if len(dependencies) > 0 {
+			// Show the entry and one prefix per dependency before additional
+			// ranges from large files. Direct dependencies precede transitive
+			// ones so a large nested file cannot displace its importing file.
+			for i := range items {
+				item := &items[i]
+				if item.use.Tool == "read_file" && item.path == entry {
+					item.priority = 0
+					if item.rangeMode != "" && item.rangeStart > 0 {
+						item.priority = 6
+					}
+				} else if depth, ok := dependencies[item.path]; ok && item.use.Tool == "read_file" {
+					item.priority = depth
+					if item.rangeMode != "" && item.rangeStart > 0 {
+						item.priority = 6 + depth
+					}
+				} else if item.priority == 1 {
+					item.priority = 5
+				} else if item.priority > 1 {
+					item.priority = 11
+				}
 			}
 		}
 	}
