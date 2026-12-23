@@ -1,0 +1,71 @@
+{
+  "id": "codex-bridge-parallel-1314",
+  "request": "修复 Codex Bridge 并行工具交接并更新 AIDE 内置宿主源码锁，验证后合并 CI",
+  "baseline": "430341d699cd81ec3dc927b103e17fcadb3f7474",
+  "initial_status": "从最新 main 创建独立工作树；原工作区用户文件保留。",
+  "acceptance": [
+    "内置宿主源码锁指向 0.4.7 的固定提交和 SHA256。",
+    "同轮多个工具调用按顺序交给 AIDE，未知和重复调用拒绝。",
+    "源码锁、宿主构建、文档和 CI 通过。"
+  ],
+  "scope": [
+    "docker/codex-host-source.json",
+    "docs/architecture/codex-plugin-host.md",
+    "docs/tasks/codex-bridge-parallel-1314.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认桥接同时收到多个工具调用时返回错误，且 AIDE 宿主锁仍指向 0.4.6。",
+      "evidence": [
+        "Aide #1314 真实脱敏截图；桥接 PR #23。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "固定新版桥接源码并校验 SHA256，保留 AIDE 工具审批边界。",
+      "evidence": [
+        "桥接 PR #23；0.4.7 版本 PR #24。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "更新宿主源码锁与版本说明。",
+      "evidence": [
+        "docker/codex-host-source.json"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "使用合并提交的归档校验和构建宿主，执行本地门禁。",
+      "evidence": [
+        "桥接 PR #24 CI 51267485566：7 个任务通过；合并提交与测试提交的 Git tree 一致。",
+        "六个平台架构的宿主构建通过；源码锁测试 9 项通过。",
+        "go build ./internal/... 和 go vet ./internal/server 通过。",
+        "agent-route verify quick：367 项通过；check_docs.py 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新宿主生命周期文档的桥接版本。",
+      "evidence": [
+        "docs/architecture/codex-plugin-host.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树仅包含源码锁、文档和任务记录。",
+      "evidence": [
+        "git diff --check 通过；原工作区的未提交改动保留。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次合并代码并跟踪 CI；未执行产品发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权修复、推送、合并并跟踪 CI；不执行产品发布。",
+  "rollback": "回退源码锁和对应文档提交；现有用户设置保持不变。",
+  "handoff": "核对桥接与 AIDE 主分支 CI，使用原生 AIDE 继续测试。"
+}

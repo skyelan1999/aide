@@ -3,9 +3,11 @@
 Issue: https://github.com/skyelan1999/aide/issues/615
 Companion plugin: https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/15
 
+Codex Bridge 0.4.7 includes the ordered parallel tool handoff fix: [#1314](https://github.com/skyelan1999/aide/issues/1314), [PR #23](https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/23) and [PR #24](https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/24). The host source is pinned by commit and SHA256; plugin publication is tracked separately.
+
 ## User flow
 
-Start the updated full Aide bundle, enable Codex Bridge 0.4.6, then use Install,
+Start the updated full Aide bundle, enable Codex Bridge 0.4.7, then use Install,
 Start, Stop, Uninstall and Generate key in its workbench. No separate manager
 window, EXE download or pairing code is required on this path. Host Node.js 18+
 and an installed, logged-in Codex CLI are still prerequisites. Copy the model
