@@ -1,0 +1,78 @@
+{
+  "id": "bench-completion-file-ledger-20261224",
+  "request": "让 Harbor 交付自检列出已核对写入的文件，核查原位修复的交付范围",
+  "baseline": "fe3eede4f1e65fa53b266d382de5e441b24f5198",
+  "initial_status": "Isolated worktree at fe3eede4; main contains unrelated user changes.",
+  "acceptance": [
+    "Show verified Harbor write receipts during completion review, including earlier writes.",
+    "Distinguish previously read, missing and unobserved files without claiming live file state.",
+    "Keep the ledger bounded and restricted to Harbor tasks. Encourage scope and dependency review for in-place repairs."
+  ],
+  "scope": [
+    "internal/server/terminal_bench_completion_ledger.go",
+    "internal/server/terminal_bench_completion_ledger_test.go",
+    "internal/server/model_led_agent.go",
+    "internal/server/context_preview.go",
+    "docs/architecture/model-led-agent.md",
+    "docs/tasks/bench-completion-file-ledger-20261224.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Reproduced missing Harbor write receipts in the completion ledger.",
+      "evidence": [
+        "Issue #1330 with sanitized baseline test screenshot."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Build a bounded historical ledger from verified bridge receipts and include conditional scope guidance.",
+      "evidence": [
+        "Ordinary task.Files does not contain Harbor writes."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Add Harbor completion ledger and delivery scope guidance.",
+      "evidence": [
+        "internal/server/terminal_bench_completion_ledger.go",
+        "internal/server/terminal_bench_completion_ledger_test.go",
+        "internal/server/model_led_agent.go",
+        "internal/server/context_preview.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Baseline regression failed. Related completion and Harbor tests, Go build, vet and documentation checks passed.",
+      "evidence": [
+        "TestBenchCompletionReviewIncludesVerifiedFileHistory",
+        "TestBenchCompletionFileLedgerBoundaries",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document the bounded historical ledger and scope guidance.",
+      "evidence": [
+        "docs/architecture/model-led-agent.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed scoped changes and formatting.",
+      "evidence": [
+        "git diff --check passed"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No product release or version change requested. Native build and CI are tracked separately.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized fixes, pushes and CI monitoring.",
+  "rollback": "Revert the isolated change and rebuild the native application.",
+  "handoff": "Issue #1330. Native trial results remain separate from synthetic regression checks."
+}
