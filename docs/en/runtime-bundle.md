@@ -11,6 +11,8 @@ bash scripts/aide.sh build  # first build or apply changed source
 bash scripts/aide.sh start  # daily startup
 ```
 
+On macOS, `bash build.command` compiles and signs the native desktop first, then builds and starts the complete product through the launcher. Use `bash build.command --desktop-only` to compile only the desktop and print its app path without Docker. If Apple Command Line Tools are missing, complete the system installer and retry.
+
 Windows uses build.bat / start.bat. Initial source bootstrap needs Docker Engine, Buildx and system PowerShell to build the native launcher inside Docker. A successful build verifies and starts the new artifact; failure preserves the error instead of silently falling back to an older program. Check source, image and running binary identities separately.
 
 Old AIDE_FORCE_REBUILD=1 start, AIDE_RELEASE_FALLBACK and start.ps1 instructions are not the current source-update interface. Browser refresh does not replace embedded application code. Use the scoped [maintenance entries](docker-maintenance.md) and preserve data/configuration.

@@ -461,6 +461,75 @@ class LauncherContractTests(unittest.TestCase):
                          '--repo', 'skyelan1999/aide', '--ref', 'main', '-f', 'release_tag=v0.1.17.6-RC1'])
 
 
+@unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'requires POSIX shell')
+class BuildCommandDesktopTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='aide build entry ')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        (self.root / 'scripts').mkdir()
+        shutil.copyfile(ROOT / 'build.command', self.root / 'build.command')
+        self.calls = self.root / 'calls'
+        stubs = {
+            'uname': 'if [ -n "$AIDE_TEST_OS" ]; then echo "$AIDE_TEST_OS"; else echo Darwin; fi',
+            'xcrun': 'if [ -n "$AIDE_TEST_XCRUN_STATUS" ]; then exit "$AIDE_TEST_XCRUN_STATUS"; fi',
+            'xcode-select': 'echo "xcode-select $*" >> "$AIDE_TEST_CALLS"',
+            'python3': 'echo "python3 $*" >> "$AIDE_TEST_CALLS"',
+            'docker': 'echo "docker $*" >> "$AIDE_TEST_CALLS"',
+        }
+        for name, body in stubs.items():
+            stub = self.bin / name
+            stub.write_text('#!/bin/sh\n' + body + '\n')
+            stub.chmod(0o755)
+        (self.root / 'scripts/aide.sh').write_text('echo "launcher $*" >> "$AIDE_TEST_CALLS"\n')
+
+    def run_build(self, *args, **changes):
+        env = dict(os.environ)
+        for name in ('AIDE_TEST_OS', 'AIDE_TEST_XCRUN_STATUS'):
+            env.pop(name, None)
+        env.update(PATH=str(self.bin) + ':/usr/bin:/bin', AIDE_TEST_CALLS=str(self.calls), **changes)
+        return subprocess.run(['bash', str(self.root / 'build.command'), *args], env=env,
+                              text=True, capture_output=True, timeout=10)
+
+    def test_desktop_only_uses_native_builder_without_docker(self):
+        result = self.run_build('--desktop-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertIn('python3 scripts/build-macos-desktop.py --root ' + str(self.root), calls)
+        self.assertNotIn('launcher ', calls)
+        self.assertNotIn('docker ', calls)
+
+    def test_default_still_runs_complete_build(self):
+        result = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertIn('launcher build', calls)
+        self.assertIn('build-macos-desktop.py', calls)
+        self.assertLess(calls.index('build-macos-desktop.py'), calls.index('launcher build'))
+
+    def test_default_does_not_compile_mac_host_on_other_platforms(self):
+        result = self.run_build(AIDE_TEST_OS='Linux')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertIn('launcher build', calls)
+        self.assertNotIn('build-macos-desktop.py', calls)
+
+    def test_missing_apple_tools_requests_system_installer(self):
+        result = self.run_build('--desktop-only', AIDE_TEST_XCRUN_STATUS='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('xcode-select --install', self.calls.read_text())
+        self.assertNotIn('build-macos-desktop.py', self.calls.read_text())
+
+    def test_desktop_only_rejects_extra_arguments_and_other_platforms(self):
+        for args, changes in [(('--desktop-only', '--extra'), {}),
+                              (('--desktop-only',), {'AIDE_TEST_OS': 'Linux'})]:
+            result = self.run_build(*args, **changes)
+            self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('build-macos-desktop.py', self.calls.read_text())
+
+
 class TypeScriptBuildTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='aide-typescript-build-')
