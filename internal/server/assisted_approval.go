@@ -943,6 +943,42 @@ history:
 			}
 		}
 	}
+	// A Node entry may load other already-read files. Give those files space
+	// in the bounded review payload after revalidating their receipts.
+	if entry, ok := terminalBenchNodeReviewTarget(command); ok && verify != nil {
+		sources := map[string]terminalBenchNodeSource{}
+		for _, item := range items {
+			if item.use.Tool != "read_file" || !terminalBenchNodeSourcePath(item.path) ||
+				(item.rangeMode != "" && item.rangeStart != 0) {
+				continue
+			}
+			header, content, ok := strings.Cut(item.data, "\n")
+			if !ok || len(content) > 32<<10 {
+				continue
+			}
+			hash := approvalFingerprint(content)
+			if item.rangeMode == "" {
+				if header != "Harbor file "+item.path+" SHA256 "+hash {
+					continue
+				}
+			} else {
+				meta := terminalBenchRangeMetadata(item.data, item.path)
+				if meta["range"] != item.rangeMode || meta["rangeSHA256"] != hash ||
+					!validOutputLimitHash(meta["snapshotID"]) {
+					continue
+				}
+			}
+			if prior, exists := sources[item.path]; !exists || len(content) > len(prior.content) {
+				sources[item.path] = terminalBenchNodeSource{content: content, use: item.use}
+			}
+		}
+		dependencies := terminalBenchNodeReviewDependencies(entry, sources, verify)
+		for i := range items {
+			if dependencies[items[i].path] && items[i].priority > 1 {
+				items[i].priority = 1
+			}
+		}
+	}
 	// Put the exact entrypoint first, then dependencies requested by the most
 	// recent refusal. Order byte/line ranges for each file so reviewers can
 	// reconstruct the source without treating it as approval authority.
