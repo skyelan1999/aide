@@ -1,6 +1,8 @@
 interface MdMediaRange { start: number; end: number; value: string }
 interface MdMediaMountOptions {
   spec: any;
+  /** Virtual documents can link existing resources, but cannot create workspace files. */
+  linksOnly?: boolean;
   t?: (key: string) => string;
   currentSpec: () => any;
   edit: () => void;
@@ -83,21 +85,23 @@ interface Window {
       if (images) input.accept='.png,.jpg,.jpeg,.gif,.webp,.svg,.bmp,.ico';
       input.onchange=() => { const files=[...(input.files as FileList)]; if(files.length) run(()=>addFiles(files, range)); }; input.click();
     }
-    button('插入图片','image',()=>pick(true)); button('插入文件','file',()=>pick(false));
-    button('插入链接','link', () => {
+    const insertLink = (asImage = false): void => {
       const range=capture(); const dlg=document.createElement('dialog'); dlg.className='md-link-dialog';
       const heading=document.createElement('h3');heading.textContent=t('插入文件或图片链接');
       const path=document.createElement('input');path.placeholder=t('相对路径或 https:// 链接');path.setAttribute('aria-label',path.placeholder);
       const caption=document.createElement('input');caption.placeholder=t('显示名称');caption.setAttribute('aria-label',caption.placeholder);
-      const image=document.createElement('input');image.type='checkbox';const imageLabel=document.createElement('label');imageLabel.append(image,document.createTextNode(t('作为图片插入')));
+      const image=document.createElement('input');image.type='checkbox';image.checked=asImage;const imageLabel=document.createElement('label');imageLabel.append(image,document.createTextNode(t('作为图片插入')));
       const ok=document.createElement('button');ok.type='button';ok.className='primary';ok.textContent=t('插入');
       const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet';cancel.textContent=t('取消');cancel.onclick=()=>dlg.close();
       ok.onclick=()=>{const value=path.value.trim();if(!value || /^(?:javascript|data|file|vbscript):/i.test(value) || value.startsWith('//')) { path.focus(); return; }
         const encoded=/^https?:/i.test(value)?encodeURI(value).replace(/[()]/g,c=>'%'+c.charCodeAt(0).toString(16)):url(value);
         try {commit(`${image.checked?'\n!':''}[${label(caption.value || value.split('/').pop()!)}](${encoded})${image.checked?'\n':''}`,range);dlg.close();} catch(e: any){options.error(e.message);} };
       dlg.append(heading,path,caption,imageLabel,ok,cancel);dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();path.focus();
-    });
-    button('插入 draw.io 图','diagram',()=>{ const range=capture();run(async()=>{const svg=await diagram('',t);const ref=await saveAsset(svg,'diagram.drawio.svg');commit(`\n![draw.io](${url(ref)})\n`,range);}); });
+    };
+    button('插入图片','image',()=>options.linksOnly?insertLink(true):pick(true));
+    button('插入文件','file',()=>options.linksOnly?insertLink():pick(false));
+    button('插入链接','link',()=>insertLink());
+    if(!options.linksOnly)button('插入 draw.io 图','diagram',()=>{ const range=capture();run(async()=>{const svg=await diagram('',t);const ref=await saveAsset(svg,'diagram.drawio.svg');commit(`\n![draw.io](${url(ref)})\n`,range);}); });
     // CommonMark/GFM structures stay one click away; each icon carries a
     // visible-on-focus tooltip and a complete screen-reader label.
     const templateIcons: Record<string, string> = {
@@ -184,7 +188,7 @@ interface Window {
     const paste = (e: ClipboardEvent): void => {const files=[...(e.clipboardData?.files || [])]; if(files.length && valid()){e.preventDefault();e.stopPropagation();const range=capture();run(()=>addFiles(files,range));} };
     const drop = (e: DragEvent): void => {const files=[...(e.dataTransfer?.files || [])];if(files.length && valid()){e.preventDefault();e.stopPropagation();const range=capture();run(()=>addFiles(files,range));} };
     const over = (e: DragEvent): void => {if(e.dataTransfer?.types.includes('Files')) {e.preventDefault();e.stopPropagation();}};
-    editor.addEventListener('paste',paste);editor.addEventListener('drop',drop);editor.addEventListener('dragover',over);
+    if(!options.linksOnly){editor.addEventListener('paste',paste);editor.addEventListener('drop',drop);editor.addEventListener('dragover',over);}
     mounted.set(editor,()=>{bar.remove();editor.removeEventListener('paste',paste);editor.removeEventListener('drop',drop);editor.removeEventListener('dragover',over);});
   }
   function dispose(editor: HTMLTextAreaElement): void { mounted.get(editor)?.();mounted.delete(editor); }

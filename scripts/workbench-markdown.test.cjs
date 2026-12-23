@@ -57,3 +57,34 @@ test('the editor route is available before app startup',()=>{
  const app=html.indexOf('src="/app.js?');
  assert(editor>=0&&app>editor);
 });
+
+test('linked documents resolve within the bundle and apply independently',async()=>{
+ const f=fixture(),events=[];
+ const docs=[{path:'architecture.md',title:'Root',markdown:'# Root'},
+  {path:'modules/gateway/README.md',title:'Gateway',markdown:'# Gateway'}];
+ const session=f.api.create({title:'Root',markdown:'# Root',path:'architecture.md',documents:docs,scope:'workspace',
+  valid:()=>true,emit:e=>events.push(e),fallback:()=>{}});
+ const client=new f.Channel('aide-workbench-markdown-'+session.id),messages=[];
+ client.onmessage=e=>messages.push(e.data);
+ try{
+  assert.equal(f.api.resolveDocumentLink('modules/gateway/README.md','../../architecture.md#overview').path,'architecture.md');
+  for(const href of ['../../../secret.md','https://example.com/a.md','//host/a.md','%2e%2e/%2e%2e/%2e%2e/x.md','file:///x.md','a%5cb.md'])
+   assert.equal(f.api.resolveDocumentLink('modules/gateway/README.md',href),null,href);
+  client.postMessage({type:'hello',scope:'workspace'});await flush();assert.equal(messages.pop().documents.length,2);
+  const request='c'.repeat(32);
+  client.postMessage({type:'apply',scope:'workspace',request,version:0,documentPath:'other.md',markdown:'bad'});
+  await flush();assert.equal(messages.pop().ok,false);assert.equal(events.length,0);
+  client.postMessage({type:'apply',scope:'workspace',request,version:0,documentPath:docs[1].path,markdown:'# Updated'});
+  await flush();assert.equal(events[0].documentPath,docs[1].path);
+  assert(session.reply(request,true,''));await flush();assert.equal(messages.pop().version,1);
+  client.postMessage({type:'hello',scope:'workspace'});await flush();const state=messages.pop();
+  assert.equal(state.markdown,'# Root');assert.equal(state.documents[1].markdown,'# Updated');
+ }finally{session.close();client.close();}
+});
+
+test('linked bundles reject duplicate, unsafe and mismatched paths',()=>{
+ const f=fixture(),base={title:'Root',markdown:'# Root',path:'architecture.md',scope:'workspace',valid:()=>true,fallback:()=>{}};
+ const doc={path:'architecture.md',title:'Root',markdown:'# Root'};
+ for(const documents of [[doc,doc],[{...doc,path:'../architecture.md'}],[{...doc,markdown:'other'}]])
+  assert.throws(()=>f.api.create({...base,documents}));
+});

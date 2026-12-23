@@ -15,7 +15,7 @@ interface Window {
   function connect(): Promise<any>{if(closed)return Promise.reject(Error('Client closed'));if(port)return Promise.resolve({protocol:1,tools:tools.slice(),capabilities:capabilities.slice()});if(!connecting){connecting=new Promise((resolve,reject)=>{settle={resolve,reject,timer:setTimeout(()=>revoke('Host bridge unavailable'),10000)};});window.parent.postMessage({type:'aide.workbench.ready',protocol:1,requestIds:'monotonic'},'*');}return connecting;}
   async function request(method: string,body: any): Promise<any>{await connect();if(closed||!port)throw Error('Bridge closed');if(pending.size)throw Error('A call is already pending');const requestId='r_'+(++next);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Error('Reply timeout; outcome uncertain, do not automatically retry'));},320000);pending.set(requestId,{resolve,reject,timer});try{port.postMessage({protocol:1,requestId,method,...body});}catch(e){pending.delete(requestId);clearTimeout(timer);reject(e);}});}
   return {connect,
-   openMarkdown:(args: {title: string; markdown: string})=>request('markdown.open',{arguments:args}),
+   openMarkdown:(args: {title: string; markdown: string; path?: string; documents?: {path: string; title: string; markdown: string}[]})=>request('markdown.open',{arguments:args}),
    replyMarkdown:(args: {sessionId: string; applyId: string; ok: boolean; error?: string})=>request('markdown.reply',{arguments:args}),
    openWindow:(args: any)=>request('window.open',{arguments:args}),
    speech:(args: any)=>request('speech.local',{arguments:args}),

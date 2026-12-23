@@ -157,7 +157,7 @@ interface Window {
     const smaller = control('−', labels.zoomOut || '缩小');
     const reset = control('', labels.actualSize || '原始大小'); reset.classList.add('md-reader-zoom-value');
     const larger = control('+', labels.zoomIn || '放大');
-    const header = host.id === 'file-view-preview'
+    const header = host.id === 'file-view-preview' || host.classList.contains('workbench-markdown-preview')
       ? host.closest('.file-view')?.querySelector('.file-view-head-actions')
       : host.id === 'editor-preview'
         ? host.closest('.editor-dialog')?.querySelector('.dialog-actions')

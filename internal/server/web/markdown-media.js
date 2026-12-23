@@ -115,9 +115,7 @@
                 run(() => addFiles(files, range)); };
             input.click();
         }
-        button('插入图片', 'image', () => pick(true));
-        button('插入文件', 'file', () => pick(false));
-        button('插入链接', 'link', () => {
+        const insertLink = (asImage = false) => {
             const range = capture();
             const dlg = document.createElement('dialog');
             dlg.className = 'md-link-dialog';
@@ -131,6 +129,7 @@
             caption.setAttribute('aria-label', caption.placeholder);
             const image = document.createElement('input');
             image.type = 'checkbox';
+            image.checked = asImage;
             const imageLabel = document.createElement('label');
             imageLabel.append(image, document.createTextNode(t('作为图片插入')));
             const ok = document.createElement('button');
@@ -162,8 +161,12 @@
             document.body.append(dlg);
             dlg.showModal();
             path.focus();
-        });
-        button('插入 draw.io 图', 'diagram', () => { const range = capture(); run(async () => { const svg = await diagram('', t); const ref = await saveAsset(svg, 'diagram.drawio.svg'); commit(`\n![draw.io](${url(ref)})\n`, range); }); });
+        };
+        button('插入图片', 'image', () => options.linksOnly ? insertLink(true) : pick(true));
+        button('插入文件', 'file', () => options.linksOnly ? insertLink() : pick(false));
+        button('插入链接', 'link', () => insertLink());
+        if (!options.linksOnly)
+            button('插入 draw.io 图', 'diagram', () => { const range = capture(); run(async () => { const svg = await diagram('', t); const ref = await saveAsset(svg, 'diagram.drawio.svg'); commit(`\n![draw.io](${url(ref)})\n`, range); }); });
         // CommonMark/GFM structures stay one click away; each icon carries a
         // visible-on-focus tooltip and a complete screen-reader label.
         const templateIcons = {
@@ -289,9 +292,11 @@
             e.preventDefault();
             e.stopPropagation();
         } };
-        editor.addEventListener('paste', paste);
-        editor.addEventListener('drop', drop);
-        editor.addEventListener('dragover', over);
+        if (!options.linksOnly) {
+            editor.addEventListener('paste', paste);
+            editor.addEventListener('drop', drop);
+            editor.addEventListener('dragover', over);
+        }
         mounted.set(editor, () => { bar.remove(); editor.removeEventListener('paste', paste); editor.removeEventListener('drop', drop); editor.removeEventListener('dragover', over); });
     }
     function dispose(editor) { mounted.get(editor)?.(); mounted.delete(editor); }
