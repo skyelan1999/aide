@@ -222,7 +222,8 @@ func (a *App) agentCompletionReview(task *Task) string {
 		fmt.Fprintf(&b, "工具记录%d %s 参数：%s；返回：%s\n", i+1, use.Tool, boundedEvidenceText(use.Args, 1000), string(result))
 	}
 	b.WriteString("\n文件实际状态（计划状态不等于落盘状态）：\n")
-	if len(task.Files) == 0 {
+	benchLedger := terminalBenchCompletionFileLedger(task)
+	if len(task.Files) == 0 && benchLedger == "" {
 		b.WriteString("无文件提案或落盘记录。\n")
 	}
 	for i, file := range task.Files {
@@ -243,6 +244,7 @@ func (a *App) agentCompletionReview(task *Task) string {
 		}
 		fmt.Fprintf(&b, "- %s：%s\n", path, state)
 	}
+	b.WriteString(benchLedger)
 	b.WriteString("\n反思记录（只用于核对策略是否真正改变，不作为完成证据）：\n")
 	for _, reflection := range task.Reflections {
 		encoded, _ := json.Marshal(reflection)
