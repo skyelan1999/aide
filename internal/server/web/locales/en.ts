@@ -6081,4 +6081,6 @@ window.aideEnglish = {
   "还没有任务规划": "No task plan yet",
   "这个会话的历史任务没有保存计划记录；从现在开始的新任务会自动显示先后步骤和当前进度。": "Earlier tasks in this session have no saved plan records. New tasks will automatically show ordered steps and current progress.",
   "开始一项工作后，这里会列出先做什么、当前在做什么和接下来做什么。": "Once work starts, this view lists what comes first, what is in progress, and what comes next.",
+  "关联文档不存在": "Linked document does not exist",
+  "请等待回传完成": "Please wait for the update to be returned",
 };
