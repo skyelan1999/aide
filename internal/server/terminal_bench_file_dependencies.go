@@ -82,7 +82,7 @@ func terminalBenchAddReferences(wanted map[string]bool, manifests map[string]map
 	for candidate := range terminalBenchReferencedPaths(parent, content) {
 		wanted[candidate] = true
 	}
-	for candidate := range terminalBenchPythonImportPaths(parent, content) {
+	for candidate := range terminalBenchPythonReferencePaths(parent, content) {
 		wanted[candidate] = true
 	}
 	switch strings.ToLower(path.Ext(parent)) {
