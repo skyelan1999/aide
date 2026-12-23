@@ -1,0 +1,72 @@
+{
+  "id": "aide-token-budget-overrun-20261223",
+  "request": "修复模型返回的实际 Token 用量超过任务预算时仍执行工具的问题",
+  "baseline": "dce347e48ba0dcb3e1e896fb92963687abb67393",
+  "initial_status": "?? internal/server/token_budget_overrun_test.go",
+  "acceptance": [
+    "保留报告的实际用量，超出任务预算时不执行响应中的工具",
+    "首次请求和重试请求均受保护；未设预算时保持原行为",
+    "预算无法限制已发出的上游请求，文档说明此边界"
+  ],
+  "scope": [
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/token_budget_overrun_test.go",
+    "docs/agent-core.md",
+    "docs/tasks/aide-token-budget-overrun-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "修复已复现的任务预算超限后工具执行行为。",
+      "evidence": [
+        "GitHub #1312；本地合成回归测试在修复前失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在首次和重试响应的用量入账后检查预算，优先保留取消语义。",
+      "evidence": [
+        "检查现有 toolLoop 的请求、重试及工具派发路径。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在首次和重试响应记账后拦截超预算工具派发；取消优先。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/token_budget_overrun_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试覆盖首次与重试超限、预算内和不限预算；构建、静态检查及快速门禁通过。",
+      "evidence": [
+        "go test ./internal/server -run ^(TestTokenBudgetOverrunStopsToolExecution|TestHeadlessTokenBudgetBoundsNextRound)$ -count=1 通过。",
+        "go build ./internal/... 与 go vet ./internal/server 通过。",
+        "agent-route.py verify quick 367 项通过；隔离工作树使用锁定的 TypeScript 5.9.3。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明用量可能为估算，以及已发生的上游消耗不可撤回。",
+      "evidence": [
+        "docs/agent-core.md；python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树，保留用户工作区与本地验证记录。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次通过 PR 和 main CI 交付源码；不执行正式产品发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退本次预算检查、回归测试和文档；不涉及数据迁移。",
+  "handoff": "合并后核验 main CI，重新构建原生 AIDE 并跟踪后续试次。"
+}

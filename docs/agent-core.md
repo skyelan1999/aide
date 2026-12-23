@@ -89,6 +89,8 @@ aide run --workspace . --context context --data .data \
 
 正常完成退出码为 0；任务等待审批、等待澄清、失败、取消、暂停或预算耗尽时不会伪报成功。工具自动批准仍受声明式权限和原有提案机制约束。
 
+任务设置总 Token 预算时，Aide 在每次模型响应及重试响应记入用量（可能为估算）后检查预算；若已超出，保留用量并在执行该响应的工具前停止。提供方可能在单次请求中返回超过所请求上限的用量，Aide 无法撤回已经发生的上游消耗。
+
 ## 统一 Provider Event Stream
 
 `ProviderEvent` / `ProviderEventStream` 是协议中立的内部流契约。Chat Completions、Responses、Gemini 归一后的 OpenAI 风格流和 Realtime 流都映射为文本、推理、工具调用、用量、完成及错误事件，再由共用聚合器生成原有模型步骤。

@@ -740,6 +740,18 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			return out, calls, usage, finish, err
 		}
+		// A provider may report more usage than requested in a single response.
+		// Record it, but do not dispatch that response's tools after an overrun.
+		recordUsage := func(usage TokenUsage) error {
+			a.mu.Lock()
+			task.Usage = addUsage(task.Usage, usage)
+			used, budget := task.Usage.Total, task.TokenBudget
+			a.mu.Unlock()
+			if budget > 0 && used > budget {
+				return fmt.Errorf("token budget exhausted: used=%d budget=%d", used, budget)
+			}
+			return nil
+		}
 		requestStarted := time.Now()
 		out, calls, usage, finish, err := requestModel(roundCtx)
 		streamDeltas.close()
@@ -748,12 +760,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if err != nil {
 			a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
 		}
-		a.mu.Lock()
-		task.Usage = addUsage(task.Usage, usage)
-		a.mu.Unlock()
+		usageErr := recordUsage(usage)
 		if stop := stopErr(); stop != nil {
 			a.endSteerRound(task)
 			return partialResult(round, out, input, stop)
+		}
+		if usageErr != nil {
+			a.endSteerRound(task)
+			return partialResult(round, out, input, usageErr)
 		}
 		recoverLength := func() (bool, error) {
 			emptyLength := isEmptyOutputLimit(out, calls, finish, err)
@@ -932,12 +946,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if err != nil {
 					a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
 				}
-				a.mu.Lock()
-				task.Usage = addUsage(task.Usage, usage)
-				a.mu.Unlock()
+				usageErr := recordUsage(usage)
 				if stop := stopErr(); stop != nil {
 					a.endSteerRound(task)
 					return partialResult(round, out, input, stop)
+				}
+				if usageErr != nil {
+					a.endSteerRound(task)
+					return partialResult(round, out, input, usageErr)
 				}
 				if routingRecovery && retryErr != nil && roundCtx.Err() == nil {
 					return partialResult(round, out, input, errors.Join(errDeliveryIncomplete, err, retryErr))
