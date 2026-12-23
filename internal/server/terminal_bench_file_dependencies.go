@@ -82,6 +82,9 @@ func terminalBenchAddReferences(wanted map[string]bool, manifests map[string]map
 	for candidate := range terminalBenchReferencedPaths(parent, content) {
 		wanted[candidate] = true
 	}
+	for candidate := range terminalBenchPythonImportPaths(parent, content) {
+		wanted[candidate] = true
+	}
 	switch strings.ToLower(path.Ext(parent)) {
 	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
 	default:
@@ -165,6 +168,7 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 	manifests := map[string]map[string]bool{}
 	terminalBenchAddReferences(wanted, manifests, file.Path, file.Before+"\n"+file.Content)
 	seen := map[string]bool{file.Path: true}
+	rangeChecked := map[string]bool{}
 	var related []terminalBenchRelatedFile
 	size := 0
 	// Traverse verified references one level at a time so nested imports do
@@ -192,12 +196,14 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 				continue
 			}
 			var content string
+			rangeVerified := false
 			if use.Tool == "read_file" {
-				header, body, ok := strings.Cut(use.Result, "\n")
-				if !ok || header != "Harbor file "+p+" SHA256 "+approvalFingerprint(body) {
+				var ok bool
+				content, rangeVerified, ok = terminalBenchRelatedReadContent(use, task.ToolUses, p,
+					terminalBenchRelatedMaxBytes-size, rangeChecked, verify)
+				if !ok {
 					continue
 				}
-				content = body
 			} else {
 				content = args.Content
 				if use.Result != "Harbor file verified "+p+" SHA256 "+approvalFingerprint(content) {
@@ -205,7 +211,7 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 				}
 			}
 			seen[p] = true
-			if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || !verify(use) {
+			if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || (!rangeVerified && !verify(use)) {
 				continue
 			}
 			related = append(related, terminalBenchRelatedFile{p, approvalFingerprint(content), content})
@@ -242,12 +248,13 @@ func terminalBenchRelatedFiles(task *Task, file Change, verify func(ToolUse) boo
 		if err != nil || !promptFiles[p] || seen[p] {
 			continue
 		}
-		header, content, ok := strings.Cut(use.Result, "\n")
-		if !ok || header != "Harbor file "+p+" SHA256 "+approvalFingerprint(content) {
+		content, rangeVerified, ok := terminalBenchRelatedReadContent(use, task.ToolUses, p,
+			terminalBenchRelatedMaxBytes-size, rangeChecked, verify)
+		if !ok {
 			continue
 		}
 		seen[p] = true
-		if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || !verify(use) {
+		if len(content) > 32<<10 || size+len(content) > terminalBenchRelatedMaxBytes || (!rangeVerified && !verify(use)) {
 			continue
 		}
 		related = append(related, terminalBenchRelatedFile{p, approvalFingerprint(content), content})

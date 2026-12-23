@@ -1,0 +1,71 @@
+{
+  "id": "aide-terminal-bench-python-review-20261223",
+  "request": "修复 Harbor 文件审核遗漏已验证 Python 导入和分段正文的证据传递；保留文件重验和失败关闭规则。",
+  "baseline": "a8f4deb548220d87e1e1eb21b91eb05eff9cdfbc",
+  "initial_status": "从 origin/main 创建独立工作树；原工作区已有修改保留。",
+  "acceptance": [
+    "审核可使用已观察并重新核验的 Python 本地导入与明确输入文件。",
+    "仅同版本、从零连续覆盖全文且逐段重新核验的读取回执可重建正文；缺失或不匹配时拒绝。",
+    "保持文件数量、字节和分段上限；增加回归并通过 CI。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_file_dependencies.go",
+    "internal/server/terminal_bench_related_ranges.go",
+    "internal/server/terminal_bench_related_python_ranges_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-terminal-bench-python-review-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "从 Harbor 审核停止证据定位 Python 依赖及分段输入正文缺失。",
+      "evidence": [
+        "#1302 附真实回归失败截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅收集本次试次已观察的依赖；按版本、摘要、位置和大小验证分段，再通过试次文件桥重验。",
+      "evidence": [
+        "现有审核预算保持 12 文件和 32 KiB；分段最多 12 段。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "加入静态 Python 导入选择与经过验证的完整分段正文。",
+      "evidence": [
+        "terminal_bench_file_dependencies.go、terminal_bench_related_ranges.go。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归、竞态、构建、vet 和快速门禁通过。",
+      "evidence": [
+        "Go 定向回归竞态通过；go build ./internal/...、go vet ./internal/server 通过。",
+        "快速门禁 367 条命令全部通过；文档检查通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 文件证据规则及限制。",
+      "evidence": [
+        "docs/architecture/harness-integration.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对独立工作树差异并保留原工作区修改。",
+      "evidence": [
+        "git diff --check 通过；依赖目录已由 gitignore 排除。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "合并并跟踪 CI，不执行全量发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退关联文件选择和分段重建变更；现有审核和权限规则保留。",
+  "handoff": "PR 通过 CI 后合并，核对 main CI，重新构建原生桌面并继续 Harbor 测试。"
+}
