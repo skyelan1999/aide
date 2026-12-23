@@ -232,6 +232,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	requestStartedAt := time.Now()
 	rateMeter := newSessionRequestOutputMeter(ctx)
 	var firstOutputAt, lastOutputAt time.Time
+	var reasoningStreamed bool
 	markOutput := func(delta string) {
 		if delta == "" {
 			return
@@ -460,6 +461,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 			finishReason = event.Finish
 		}
 		if event.Reasoning != "" {
+			reasoningStreamed = true
 			if keepDeepSeekReason {
 				deepSeekReason.WriteString(event.Reasoning)
 			}
@@ -519,7 +521,7 @@ func completeStreamWithIdleTimeout(ctx context.Context, cfg Settings, messages [
 	}
 	text := content.String()
 	emptyOutput := strings.TrimSpace(text) == "" && len(calls) == 0
-	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt, requestStartedAt: requestStartedAt}
+	tu := TokenUsage{Model: cfg.Model, Provider: cfg.BaseURL, firstOutputAt: firstOutputAt, lastOutputAt: lastOutputAt, requestStartedAt: requestStartedAt, reasoningStreamed: reasoningStreamed, toolCallOutput: len(calls) > 0}
 	if usage != nil {
 		tu.Prompt = usage.PromptTokens
 		tu.Completion = usage.CompletionTokens

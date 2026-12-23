@@ -109,6 +109,9 @@ type TokenUsage struct {
 	firstOutputAt     time.Time
 	lastOutputAt      time.Time
 	requestStartedAt  time.Time
+	reasoningTokens   int
+	reasoningStreamed bool
+	toolCallOutput    bool
 	ProviderID        string `json:"providerId,omitempty"`
 	KeyID             string `json:"keyId,omitempty"`
 	KeyLabel          string `json:"keyLabel,omitempty"`
@@ -149,11 +152,20 @@ func tokenUsageTiming(started time.Time, usage TokenUsage) (ttftMillis int64, tp
 	if !first.Before(started) {
 		ttftMillis = first.Sub(started).Milliseconds()
 	}
-	if usage.Completion <= 1 || usage.lastOutputAt.Sub(first) < minimumTokenTimingWindow {
+	// Tool calls can be delivered as a buffered handoff, so their chunk timing
+	// does not reliably measure token generation speed.
+	if usage.toolCallOutput || usage.reasoningTokens < 0 || usage.reasoningTokens > usage.Completion {
+		return ttftMillis, 0, 0
+	}
+	visibleTokens := usage.Completion
+	if !usage.reasoningStreamed {
+		visibleTokens -= usage.reasoningTokens
+	}
+	if visibleTokens <= 1 || usage.lastOutputAt.Sub(first) < minimumTokenTimingWindow {
 		return ttftMillis, 0, 0
 	}
 	seconds := usage.lastOutputAt.Sub(first).Seconds()
-	tokens := float64(usage.Completion - 1)
+	tokens := float64(visibleTokens - 1)
 	tpotMillis = seconds * 1000 / tokens
 	decodeTokensPerSecond = tokens / seconds
 	return ttftMillis, tpotMillis, decodeTokensPerSecond
@@ -189,6 +201,9 @@ type providerUsage struct {
 
 func applyPromptCacheUsage(dst *TokenUsage, src providerUsage) {
 	dst.responseOutput = src.ResponseOutput
+	if src.CompletionDetails.ReasoningTokens != nil {
+		dst.reasoningTokens = *src.CompletionDetails.ReasoningTokens
+	}
 	if src.CompletionDetails.ReasoningTokens != nil && *src.CompletionDetails.ReasoningTokens > 0 {
 		dst.ReasoningKnown = true
 		dst.Reasoning = *src.CompletionDetails.ReasoningTokens > 0
