@@ -1,0 +1,72 @@
+{
+  "id": "aide-terminal-bench-sibling-evidence-20261223",
+  "request": "修复 Harbor 审核缺少已验证的 Python 兄弟文件路径引用正文，保持审批和文件重验规则。",
+  "baseline": "337203a61cb457d5de58e60bb4eac6434facffb4",
+  "initial_status": "从 origin/main 建立独立工作树；原工作区已有修改保留。",
+  "acceptance": [
+    "仅选择已观察且经当前试次重验的 Python 兄弟文件。",
+    "识别有界的路径拼接和 with_name 字面量，忽略无关字符串及跨目录路径。",
+    "保留原有审批、文件和字节预算；定向回归、构建、vet 和 quick 门禁通过。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_file_dependencies.go",
+    "internal/server/terminal_bench_python_siblings_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-terminal-bench-sibling-evidence-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "从原生试次的审核拒绝定位已读取的 Python 兄弟文件正文遗漏。",
+      "evidence": [
+        "#1304 附本地回归失败截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅从简单字面量生成同目录候选，使用原有已观察回执和实时重验。",
+      "evidence": [
+        "保留文件数量、字节和审核限制；不执行路径。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "为文件提案和命令审核统一选择 Python 兄弟路径。",
+      "evidence": [
+        "terminal_bench_python_dependencies.go、terminal_bench_file_dependencies.go。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向竞态回归、Go 构建、vet 和文档检查通过。",
+      "evidence": [
+        "Go 定向竞态回归通过；go build ./internal/... 和 go vet ./internal/server 退出 0。",
+        "文档检查通过 617 个 Markdown 和 3398 个本地链接。",
+        "本机磁盘低于离线启动门限；仅对离线测试夹具模拟磁盘空间后，15 项夹具测试通过。远端 CI 使用真实门禁。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 关联文件规则和适用限制。",
+      "evidence": [
+        "docs/architecture/harness-integration.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对范围内差异并保留原工作区修改。",
+      "evidence": [
+        "git diff --check 通过；依赖目录已由 gitignore 排除。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "PR CI 通过后合并并核对 main CI。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退兄弟路径候选选择；保留现有文件重验和审批规则。",
+  "handoff": "核对 main CI 后构建原生 AIDE，继续测试。"
+}

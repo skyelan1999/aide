@@ -8,10 +8,34 @@ import (
 )
 
 var (
-	terminalBenchPythonFromImport = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+([.A-Za-z_][.A-Za-z0-9_]*)[ \t]+import[ \t]+([^\r\n#]+)`)
-	terminalBenchPythonImport     = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([^\r\n#]+)`)
-	terminalBenchPythonModule     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+	terminalBenchPythonFromImport       = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+([.A-Za-z_][.A-Za-z0-9_]*)[ \t]+import[ \t]+([^\r\n#]+)`)
+	terminalBenchPythonImport           = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([^\r\n#]+)`)
+	terminalBenchPythonModule           = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+	terminalBenchPythonSiblingReference = regexp.MustCompile(`(?:\b[A-Za-z_][A-Za-z0-9_]*[ \t]*/[ \t]*|\.with_name\([ \t]*)(["'])([A-Za-z_][A-Za-z0-9_]{0,127}\.py)(["'])`)
 )
+
+// Literal sibling paths are candidates only. They never authorize a file read
+// or execution; the caller still requires an observed and verified receipt.
+func terminalBenchPythonReferencePaths(parent, content string) map[string]bool {
+	result := terminalBenchPythonImportPaths(parent, content)
+	root := benchPathRoot(parent)
+	if root == "" || path.Ext(parent) != ".py" || len(content) > 32<<10 {
+		return result
+	}
+	for _, match := range terminalBenchPythonSiblingReference.FindAllStringSubmatch(content, 64) {
+		if len(result) >= 128 {
+			break
+		}
+		if match[1] != match[3] {
+			continue
+		}
+		p, err := benchPath(path.Join(path.Dir(parent), match[2]))
+		if err == nil && benchPathRoot(p) == root {
+			result[p] = true
+		}
+	}
+	return result
+}
 
 // These are possible local source paths, not a claim about Python's import
 // resolution. Only previously observed files can become review evidence.
@@ -102,7 +126,7 @@ func terminalBenchPythonEvidencePaths(entry string, sources map[string]string) m
 	for depth := 0; depth < 4 && len(frontier) > 0 && len(found) < terminalBenchRelatedMaxFiles; depth++ {
 		var next []string
 		for _, parent := range frontier {
-			refs := terminalBenchPythonImportPaths(parent, sources[parent])
+			refs := terminalBenchPythonReferencePaths(parent, sources[parent])
 			var paths []string
 			for p := range refs {
 				if _, ok := sources[p]; ok && !seen[p] {
