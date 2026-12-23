@@ -12,6 +12,7 @@ var (
 	terminalBenchPythonImport           = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([^\r\n#]+)`)
 	terminalBenchPythonModule           = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
 	terminalBenchPythonSiblingReference = regexp.MustCompile(`(?:\b[A-Za-z_][A-Za-z0-9_]*[ \t]*/[ \t]*|\.with_name\([ \t]*)(["'])([A-Za-z_][A-Za-z0-9_]{0,127}\.py)(["'])`)
+	terminalBenchPythonRunPathReference = regexp.MustCompile(`(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*|return[ \t]+)?runpy[ \t]*\.[ \t]*run_path[ \t]*\([ \t]*(["'])(/[A-Za-z0-9_./-]+\.py)(["'])[ \t]*[,)]`)
 )
 
 // Literal sibling paths are candidates only. They never authorize a file read
@@ -31,6 +32,21 @@ func terminalBenchPythonReferencePaths(parent, content string) map[string]bool {
 		}
 		p, err := benchPath(path.Join(path.Dir(parent), match[2]))
 		if err == nil && benchPathRoot(p) == root {
+			result[p] = true
+		}
+	}
+	// An exact absolute run_path literal is a candidate for review only.
+	// The caller must still have observed and revalidated the file; this
+	// does not authorize a read or execution.
+	for _, match := range terminalBenchPythonRunPathReference.FindAllStringSubmatch(content, 64) {
+		if len(result) >= 128 {
+			break
+		}
+		if match[1] != match[3] {
+			continue
+		}
+		p, err := benchPath(match[2])
+		if err == nil && p == match[2] && benchPathRoot(p) == root {
 			result[p] = true
 		}
 	}

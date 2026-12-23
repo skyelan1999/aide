@@ -1,0 +1,70 @@
+{
+  "id": "aide-harbor-python-runpath-20261223",
+  "request": "修复 Harbor 审核遗漏已读取且重新核验的同根 Python runpy.run_path 绝对路径源码证据。",
+  "baseline": "cdebfecf2d9ea5b994dfaa5e5e4918d045c26dcf",
+  "initial_status": "独立工作树基于 main；原工作区已有文档改动，保持原样。",
+  "acceptance": [
+    "已读取的同根绝对 runpy.run_path 字面量源码可进入文件与命令审核证据。",
+    "跨根、非规范路径、动态表达式、注释和未通过实时校验的内容不纳入。",
+    "保持现有证据预算与独立审批权限；通过定向回归、竞态、构建、vet 和快速门禁。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_python_runpath_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-harbor-python-runpath-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "从原生 Harbor 试次的审核拒绝定位已读取绝对路径源码遗漏，使用合成回归复现。",
+      "evidence": [
+        "#1306 附实际失败截图，main cdebfecf 两项回归失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅识别同根规范的字面量 run_path；候选由原有已观察证据与实时重验决定是否采用。",
+      "evidence": [
+        "不改变文件读取、执行授权、证据数量及字节上限。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "将静态 run_path 目标加入已有 Python 引用选择。",
+      "evidence": [
+        "terminal_bench_python_dependencies.go 和合成正反回归。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向竞态、构建、vet 和快速门禁通过。",
+      "evidence": [
+        "本地定向 go test -race、go build ./internal/...、go vet ./internal/server 退出 0。",
+        "agent-route.py verify quick 重试退出 0；独立工作树使用与锁文件一致的 TypeScript 依赖。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 证据范围和边界说明。",
+      "evidence": [
+        "scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树仅包含本任务文件，原工作区改动保留。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 和 main CI 后继续原生构建与本地测评；不执行全量发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送，CI 通过后合并。",
+  "rollback": "回退静态引用选择与对应文档和测试；审核权限保持原样。",
+  "handoff": "核对 PR 与 main CI，构建原生版本并接续 Harbor 测评。"
+}
