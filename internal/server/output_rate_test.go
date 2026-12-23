@@ -296,6 +296,59 @@ func TestTokenUsageTimingWindowBoundary(t *testing.T) {
 	}
 }
 
+func TestTokenUsageTimingAccountsForHiddenReasoningAndToolHandoffs(t *testing.T) {
+	started := time.Unix(1000, 0)
+	first := started.Add(250 * time.Millisecond)
+	for _, tc := range []struct {
+		name               string
+		reasoning          int
+		streamed, tool     bool
+		wantTPOT, wantRate float64
+	}{
+		{"hidden reasoning", 5, false, false, 200, 5},
+		{"streamed reasoning", 5, true, false, 100, 10},
+		{"tool handoff", 5, false, true, 0, 0},
+		{"no visible tokens", 11, false, false, 0, 0},
+		{"invalid reasoning count", 12, false, false, 0, 0},
+		{"negative reasoning count", -1, false, false, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usage := TokenUsage{Completion: 11, firstOutputAt: first, lastOutputAt: first.Add(time.Second), reasoningStreamed: tc.streamed, toolCallOutput: tc.tool}
+			src := providerUsage{}
+			src.CompletionDetails.ReasoningTokens = &tc.reasoning
+			applyPromptCacheUsage(&usage, src)
+			ttft, tpot, rate := tokenUsageTiming(started, usage)
+			if ttft != 250 || tpot != tc.wantTPOT || rate != tc.wantRate || usage.Completion != 11 {
+				t.Fatalf("ttft=%d tpot=%g rate=%g usage=%+v", ttft, tpot, rate, usage)
+			}
+		})
+	}
+}
+
+func TestStreamRecordsReasoningAndToolTimingEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, delta    string
+		streamed, tool bool
+	}{
+		{"text", `"content":"hello"`, false, false},
+		{"reasoning", `"reasoning_content":"thinking","content":"hello"`, true, false},
+		{"tool", `"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{}"}}]`, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{%s},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":11,\"total_tokens\":21,\"completion_tokens_details\":{\"reasoning_tokens\":5}}}\n\n", tc.delta)
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			}))
+			defer provider.Close()
+			_, _, usage, _, err := completeStream(context.Background(), Settings{BaseURL: provider.URL, Model: "fixture"}, nil, ProfileParams{}, nil, nil, nil, nil)
+			if err != nil || usage.reasoningTokens != 5 || usage.reasoningStreamed != tc.streamed || usage.toolCallOutput != tc.tool {
+				t.Fatalf("usage=%+v err=%v", usage, err)
+			}
+		})
+	}
+}
+
 func TestTokenStatsFiltersUnmeasurableHistoricalTiming(t *testing.T) {
 	a := testApp(t)
 	a.tokenCalls = []TokenCallRec{

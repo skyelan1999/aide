@@ -5,7 +5,7 @@ Companion plugin: https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/15
 
 ## User flow
 
-Start the updated full Aide bundle, enable Codex Bridge 0.4.5, then use Install,
+Start the updated full Aide bundle, enable Codex Bridge 0.4.6, then use Install,
 Start, Stop, Uninstall and Generate key in its workbench. No separate manager
 window, EXE download or pairing code is required on this path. Host Node.js 18+
 and an installed, logged-in Codex CLI are still prerequisites. Copy the model
@@ -49,9 +49,13 @@ this documentation.
 ## Packaging and startup
 
 `docker/codex-host-source.json` pins a public source commit, SHA-256 and version.
-Codex Bridge 0.4.5 disables native Codex execution surfaces and rejects unexpected
+Codex Bridge 0.4.6 disables native Codex execution surfaces and rejects unexpected
 native item events. Aide receives and approves declared dynamic tool calls.
-See https://github.com/skyelan1999/aide/issues/1296.
+The bridge forwards reported token usage in the final streaming usage frame.
+For tool handoffs it interrupts the Codex turn to collect available usage before
+returning the tool to Aide; missing or invalid counters are omitted. See
+https://github.com/skyelan1999/aide/issues/1296 and
+https://github.com/skyelan1999/aide/issues/1298.
 
 `scripts/build-codex-host.py` verifies the archive and builds six CGO-free native
 binaries (Windows, macOS, Linux; x64 and ARM64). Each embeds the same-version

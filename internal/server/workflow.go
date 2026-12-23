@@ -741,7 +741,9 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	}}
 	task.TerminalBenchBridgeRequired = s.TerminalBenchBridgeRequired
 	task.AgentTools = append([]string(nil), in.AllowedTools...)
-	task.AgentToolsSet = len(in.AllowedTools) > 0
+	// An explicit empty allowlist denies all tools; an omitted or null list
+	// retains the default tool policy.
+	task.AgentToolsSet = in.AllowedTools != nil
 	task.TokenBudget = in.MaxTokens
 	task.OutputSchema = append(json.RawMessage(nil), in.OutputSchema...)
 	task.ProjectInstructionContext = instructionContext

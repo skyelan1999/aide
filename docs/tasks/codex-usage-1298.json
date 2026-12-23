@@ -1,0 +1,87 @@
+{
+  "id": "codex-usage-1298",
+  "request": "修复 Codex Bridge 用量回传、AIDE 的 TPOT 计时与 Headless 空工具白名单，关联 #1298、#1299、#1301。",
+  "baseline": "652d50677f3c8502327657aa01fa5454a68ce3a0",
+  "initial_status": "从 origin/main 创建独立工作树；原工作区的已有修改保留。",
+  "acceptance": [
+    "桥接将实际用量与可用的推理和缓存计数转发给 AIDE，缺失计数不伪造。",
+    "流式文本计时排除未展示的推理 Token，工具交接不产生 TPOT。",
+    "用原生 AIDE 的合成模型会话验证工具交接、用量与计时。",
+    "显式空工具白名单不提供工具；省略或 null 保持默认行为。"
+  ],
+  "scope": [
+    "docker/codex-host-source.json",
+    "internal/server/provider.go",
+    "internal/server/provider_complete.go",
+    "internal/server/output_rate_test.go",
+    "docs/architecture/codex-plugin-host.md",
+    "docs/architecture/data-layout.md",
+    "AGENTS.md",
+    "docs/agent/WORKFLOW.md",
+    "docs/tasks/codex-usage-1298.json",
+    "internal/server/workflow.go",
+    "internal/server/headless_allowed_tools_test.go"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认桥接忽略实际用量，并发现隐藏推理和工具交接影响 TPOT。",
+      "evidence": [
+        "#1298、#1299 附合成复现截图。",
+        "#1301 附本地回归失败截图：空白名单暴露 62 个工具。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "桥接转发有效的上游用量；AIDE 在可测量文本计时中扣除未流式呈现的推理量，工具响应省略 TPOT。",
+      "evidence": [
+        "插件 PR 22；原生 AIDE 合成会话与服务端计时链路。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "桥接转发实际用量；AIDE 修正输出计时和显式空工具白名单，锁定插件 0.4.6 的合并历史提交。",
+      "evidence": [
+        "provider.go、provider_complete.go、output_rate_test.go。",
+        "插件 PR 22；docker/codex-host-source.json 固定提交 c0d677efe517b373394bd67384f088ee96166614。",
+        "AGENTS.md 和 WORKFLOW.md 增加 Issue 截图与账号门禁。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本地 Go 测试、竞态、快速门禁、锁定源码构建和原生合成会话通过；远程 CI 单独跟踪。",
+      "evidence": [
+        "go test ./internal/server -run TestTokenUsageTiming|TestStreamRecordsReasoningAndToolTimingEvidence；go build ./internal/...；go vet ./internal/server。",
+        "python3 scripts/test_codex_host_source.py：9 项通过。",
+        "快速门禁 367 项通过；独立工作树使用与锁文件一致的 TypeScript 5.9.3。",
+        "原生 GPT-6 Luna max 合成会话完成：4 次真实用量调用，工具交接没有 TPOT；3 次文本调用有计时。",
+        "锁定的插件源码归档通过六种平台架构构建和 9 项源码锁测试。",
+        "提供商、Token、流式与 Codex 相关 Go 回归及竞态测试通过。",
+        "SSH 实测 GitHub 认证为 skyelan1999。",
+        "Headless 空白名单回归测试已复现并修复；补充省略、null、空列表和单工具覆盖。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新插件宿主版本与统计计时边界。",
+      "evidence": [
+        "docs/architecture/codex-plugin-host.md、docs/architecture/data-layout.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树仅包含本次修复、门禁和任务记录；已核对差异。",
+      "evidence": [
+        "git diff --check 通过；原工作区已有修改保留。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅合并代码并验证 CI，不执行全量发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退 AIDE 计时变更与宿主源码锁；保留原有用量和费用记录。",
+  "handoff": "插件 CI 通过后以合并提交保留固定的源码提交，再合并 AIDE PR，核对主分支 CI 并运行原生测试。"
+}
