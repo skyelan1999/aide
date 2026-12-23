@@ -307,6 +307,49 @@ func terminalBenchHistoricalDiagnostics(task *Task, command, current string) str
 	return out.String()
 }
 
+// A review can refer to a source file by its identifier without an extension.
+// Only use such names when they identify one observed source path.
+func terminalBenchSourceIdentifier(p string) string {
+	base := path.Base(p)
+	ext := path.Ext(base)
+	switch ext {
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go":
+	default:
+		return ""
+	}
+	name := strings.TrimSuffix(base, ext)
+	if len(name) < 4 {
+		return ""
+	}
+	for i := 0; i < len(name); i++ {
+		if !terminalBenchIdentifierByte(name[i]) || (i == 0 && name[i] >= '0' && name[i] <= '9') {
+			return ""
+		}
+	}
+	return name
+}
+
+func terminalBenchIdentifierByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '$'
+}
+
+func terminalBenchMentionsIdentifier(text, name string) bool {
+	for offset := 0; offset < len(text); {
+		index := strings.Index(text[offset:], name)
+		if index < 0 {
+			return false
+		}
+		start := offset + index
+		end := start + len(name)
+		if (start == 0 || !terminalBenchIdentifierByte(text[start-1])) &&
+			(end == len(text) || !terminalBenchIdentifierByte(text[end])) {
+			return true
+		}
+		offset = end
+	}
+	return false
+}
+
 func terminalBenchRequestedReviewPaths(task *Task) map[string]bool {
 	requested := map[string]bool{}
 	if task == nil {
@@ -322,11 +365,11 @@ func terminalBenchRequestedReviewPaths(task *Task) map[string]bool {
 	if len(reasons) == 0 {
 		return requested
 	}
-	// A refusal may name a file read much earlier in a long trial. Find its
-	// recorded path outside the recent command-evidence window. File contents
-	// are revalidated through the trial bridge before use.
-	for i := len(task.ToolUses) - 1; i >= 0; i-- {
-		u := task.ToolUses[i]
+	// A refusal may name a file read much earlier in a long trial. File
+	// contents are revalidated through the trial bridge before use.
+	paths := map[string]bool{}
+	identifiers := map[string]string{}
+	for _, u := range task.ToolUses {
 		if u.Tool != "read_file" && u.Tool != "write_file" {
 			continue
 		}
@@ -335,12 +378,24 @@ func terminalBenchRequestedReviewPaths(task *Task) map[string]bool {
 			continue
 		}
 		p, err := benchPath(args.Path)
-		if err != nil {
+		if err != nil || paths[p] {
 			continue
 		}
+		paths[p] = true
+		if name := terminalBenchSourceIdentifier(p); name != "" {
+			if previous, exists := identifiers[name]; exists && previous != p {
+				identifiers[name] = ""
+			} else if !exists {
+				identifiers[name] = p
+			}
+		}
+	}
+	for p := range paths {
 		base := path.Base(p)
+		name := terminalBenchSourceIdentifier(p)
 		for _, reason := range reasons {
-			if strings.Contains(reason, p) || strings.Contains(reason, base) {
+			if strings.Contains(reason, p) || strings.Contains(reason, base) ||
+				(name != "" && identifiers[name] == p && terminalBenchMentionsIdentifier(reason, name)) {
 				requested[p] = true
 				break
 			}
