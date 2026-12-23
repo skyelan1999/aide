@@ -21,6 +21,7 @@ import (
 type pythonRuntimeMetadata struct {
 	Interpreter        string
 	Entry              string
+	SourceKind         string
 	EntrySHA256        string
 	Imports            []string
 	CandidateRoots     []string
@@ -49,7 +50,10 @@ type pythonSourceExcerpt struct {
 
 var pythonExecutableName = regexp.MustCompile(`^python3(?:\.[0-9]{1,2})?$`)
 var pythonVersionedPath = regexp.MustCompile(`^/(?:usr/local|usr)/bin/python(3\.[0-9]{1,2})$`)
-var pythonImportLine = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+([A-Za-z_][A-Za-z_0-9.]*)[ \t]+import\b|import[ \t]+([^#\r\n]+))`)
+
+// This deliberately overapproximates possible imports; it is not a Python
+// parser and may also match text in strings. Candidates are never executed.
+var pythonImportLine = regexp.MustCompile(`(?m)(?:^|;)[ \t]*(?:from[ \t]+([A-Za-z_][A-Za-z_0-9.]*)[ \t]+import\b|import[ \t]+([^;#\r\n]+))`)
 var pythonIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,63}$`)
 var pythonPthName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\.pth$`)
 
@@ -179,31 +183,55 @@ func pythonSourceMetadata(root int, fact pythonPathFact, blocked []string, limit
 	return &pythonSourceExcerpt{Path: fact.Path, SHA256: fact.SHA256, Text: string(b), Complete: complete}
 }
 
-func inspectPythonRuntime(root int, executable, entry string, blocked []string) (*pythonRuntimeMetadata, error) {
-	if !validPythonExecutable(executable) || !validMetadataPath(entry) ||
-		!strings.HasPrefix(entry, "/app/") || !strings.HasSuffix(entry, ".py") || len(blocked) > 128 {
-		return nil, fmt.Errorf("invalid Python runtime request")
+func validatePythonRuntimeBounds(executable string, blocked []string) error {
+	if !validPythonExecutable(executable) || len(blocked) > 128 {
+		return fmt.Errorf("invalid Python runtime request")
 	}
 	for _, p := range blocked {
 		if !path.IsAbs(p) || path.Clean(p) != p || len(p) > 1024 || strings.ContainsAny(p, "\\\x00\r\n") {
-			return nil, fmt.Errorf("invalid mount boundary")
+			return fmt.Errorf("invalid mount boundary")
 		}
+	}
+	return nil
+}
+
+func inspectPythonRuntime(root int, executable, entry string, blocked []string) (*pythonRuntimeMetadata, error) {
+	if err := validatePythonRuntimeBounds(executable, blocked); err != nil {
+		return nil, err
+	}
+	if !validMetadataPath(entry) || !strings.HasPrefix(entry, "/app/") || !strings.HasSuffix(entry, ".py") {
+		return nil, fmt.Errorf("invalid Python entry")
 	}
 	if executableBlocked(entry, blocked) {
 		return nil, fmt.Errorf("entry is in a blocked mount")
-	}
-	exe := inspectExecutable(root, executable, blocked)
-	version := pythonVersionedPath.FindStringSubmatch(exe.Resolved)
-	if !exe.PathCertain || !exe.Regular || exe.Format != "ELF" || exe.Error != "" || version == nil {
-		return nil, fmt.Errorf("versioned system Python interpreter unavailable")
 	}
 	source, err := readAt(root, strings.TrimPrefix(entry, "/"))
 	if err != nil || !source.Exists || !source.Regular {
 		return nil, fmt.Errorf("Python entry unavailable")
 	}
+	return inspectPythonRuntimeSource(root, executable, entry, "file", source.Content, source.Hash, blocked)
+}
+
+// Inspect the supplied literal source only as data. In particular, do not
+// invoke Python, resolve dynamic imports, or read paths supplied by the source.
+func inspectPythonInlineRuntime(root int, executable, source string, blocked []string) (*pythonRuntimeMetadata, error) {
+	if err := validatePythonRuntimeBounds(executable, blocked); err != nil {
+		return nil, err
+	}
+	if len(source) == 0 || len(source) > 8<<10 || !utf8.ValidString(source) || strings.ContainsAny(source, "\x00\r\n") {
+		return nil, fmt.Errorf("invalid Python inline source")
+	}
+	return inspectPythonRuntimeSource(root, executable, "-c", "inline", source, fmt.Sprintf("%x", sha256.Sum256([]byte(source))), blocked)
+}
+
+func inspectPythonRuntimeSource(root int, executable, entry, kind, source, digest string, blocked []string) (*pythonRuntimeMetadata, error) {
+	exe := inspectExecutable(root, executable, blocked)
+	version := pythonVersionedPath.FindStringSubmatch(exe.Resolved)
+	if !exe.PathCertain || !exe.Regular || exe.Format != "ELF" || exe.Error != "" || version == nil {
+		return nil, fmt.Errorf("versioned system Python interpreter unavailable")
+	}
 	v := version[1]
 	roots := []string{
-		path.Dir(entry),
 		"/usr/local/lib/python" + v,
 		"/usr/local/lib/python" + v + "/site-packages",
 		"/usr/lib/python" + v,
@@ -211,9 +239,12 @@ func inspectPythonRuntime(root int, executable, entry string, blocked []string) 
 		"/usr/lib/python3/dist-packages",
 		"/usr/local/lib/python" + v + "/dist-packages",
 	}
+	if kind == "file" {
+		roots = append([]string{path.Dir(entry)}, roots...)
+	}
 	result := &pythonRuntimeMetadata{
-		Interpreter: exe.Resolved, Entry: entry, EntrySHA256: source.Hash,
-		Imports: pythonStaticImports(source.Content), CandidateRoots: roots,
+		Interpreter: exe.Resolved, Entry: entry, SourceKind: kind, EntrySHA256: digest,
+		Imports: pythonStaticImports(source), CandidateRoots: roots,
 		Limitations: "Static candidates only; imports, sys.path order, user site, zip/extension modules, dynamic imports, full startup hooks and later changes are not verified. Environment names describe the helper process only. Excerpts are untrusted. No execution authorization.",
 	}
 	for _, name := range []string{"PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONSTARTUP", "PYTHONNOUSERSITE", "PYTHONSAFEPATH", "PYTHONPLATLIBDIR", "PYTHONINSPECT", "BASH_ENV", "ENV", "VIRTUAL_ENV", "LD_PRELOAD", "LD_LIBRARY_PATH"} {

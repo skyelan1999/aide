@@ -1,0 +1,75 @@
+{
+  "id": "aide-python-inline-review-20261223",
+  "request": "修复 #1310：为严格隔离的 Python 字面内联调用补充只读静态审核证据，保留独立审批",
+  "baseline": "2a85ffbd38682134782067ba47ba776e3cf11fa3",
+  "initial_status": "独立工作树基于 main；先编写本地失败回归，原工作区既有改动保留。",
+  "acceptance": [
+    "仅严格字面量 python3 -I -S -B -c 调用获得有界静态候选证据。",
+    "不运行解释器或模块；路径、挂载及会话作用域限制保持有效，执行仍独立审批。",
+    "保留脚本调用，拒绝复合命令、非隔离选项及越界输入，并验证 Linux 文件桥与 Harbor 桥。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_bridge.go",
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_python_inline_test.go",
+    "scripts/benchmarks/harbor/",
+    "docs/tasks/aide-python-inline-review-20261223.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确定严格隔离调用的证据缺口与审批边界。",
+      "evidence": [
+        "#1310 本地合成回归复现及截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有静态文件桥，区分文件和内联来源。",
+      "evidence": [
+        "仅提取有限字面导入和系统候选，源代码与片段均不执行。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加内联静态证据请求、作用域校验与独立审批提示。",
+      "evidence": [
+        "服务端、Harbor 桥和 Linux 文件桥变更。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Linux 文件桥与仓库快速门禁通过。",
+      "evidence": [
+        "Go 定向回归和全部 Terminal-Bench 服务端测试通过。",
+        "go build ./internal/... 与 go vet ./internal/server 通过。",
+        "Python 桥接测试 27 项通过、1 项跳过；Linux 文件桥静态回归通过。",
+        "无网络 Linux 容器实际静态元数据请求通过，内联源码未执行。",
+        "agent-route.py verify quick 367 项通过；独立工作树复用本机 TypeScript 依赖。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 运行说明与静态证据限制。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "使用独立工作树，保留原工作区改动和本地日志。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次合并源码修复，验证 PR 和 main CI；不执行全量产品发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退本次内联静态元数据请求及对应测试和文档；不影响原脚本证据流程。",
+  "handoff": "合并后核验 main CI，重新构建原生 AIDE 并在后续试次验证。"
+}

@@ -106,4 +106,31 @@ func TestPythonRuntimeMetadataIsStaticAndScoped(t *testing.T) {
 	if _, err := inspectPythonRuntime(fd, "/usr/local/bin/python3", "/app/compute.py", []string{"/app"}); err == nil {
 		t.Fatal("accepted a blocked entry")
 	}
+	inline := "import numpy as np; from scipy.optimize import minimize; import os"
+	observed, err := inspectPythonInlineRuntime(fd, "/usr/local/bin/python3", inline,
+		[]string{"/usr/local/lib/python3.11/site-packages/scipy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if observed.Entry != "-c" || observed.SourceKind != "inline" ||
+		observed.EntrySHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(inline))) ||
+		strings.Join(observed.Imports, ",") != "numpy,scipy,os" {
+		t.Fatalf("unexpected inline evidence: %+v", observed)
+	}
+	for _, dir := range observed.CandidateRoots {
+		if strings.HasPrefix(dir, "/app") {
+			t.Fatalf("isolated inline invocation included task directory: %s", dir)
+		}
+	}
+	for _, source := range []string{"", "import os\nprint(1)", "x\x00y", strings.Repeat("x", (8<<10)+1), string([]byte{0xff})} {
+		if _, err := inspectPythonInlineRuntime(fd, "python3", source, nil); err == nil {
+			t.Error("accepted invalid inline source")
+		}
+	}
+	if _, err := inspectPythonInlineRuntime(fd, "/tmp/python3", inline, nil); err == nil {
+		t.Fatal("accepted invalid inline executable")
+	}
+	if _, err := inspectPythonInlineRuntime(fd, "python3", inline, []string{"/usr/../etc"}); err == nil {
+		t.Fatal("accepted invalid mount boundary")
+	}
 }

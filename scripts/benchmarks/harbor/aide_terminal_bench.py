@@ -436,7 +436,7 @@ class HarborCommandBroker:
         cmd = (f"printf '%s  %s\\n' '{digest}' '{dest}' | sha256sum -c - >/dev/null"
                f" && '{dest}' '{encoded}'")
         result = await self.environment.exec(cmd, timeout_sec=(
-            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata", "path_metadata", "python_runtime_metadata"} else 20))
+            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata", "path_metadata", "python_runtime_metadata", "python_inline_runtime_metadata"} else 20))
         limit = 6 * 1024 * 1024 if data["Op"] == "image" else 256 * 1024
         if result.return_code != 0 or not result.stdout or len(result.stdout) > limit:
             return {"Error": "trial file helper or integrity check failed"}
@@ -504,6 +504,22 @@ class HarborCommandBroker:
                 return result
             except (RuntimeError, OSError):
                 return {"Error": "executable metadata unavailable"}
+        if payload.get("op") == "python_inline_runtime_metadata":
+            executable, source = payload.get("executable"), payload.get("source")
+            if not isinstance(executable, str) or not isinstance(source, str):
+                raise ValueError("invalid Python inline request")
+            name = PurePosixPath(executable)
+            if (str(name) != executable or
+                    (name.is_absolute() and str(name.parent) not in {"/usr/local/bin", "/usr/bin"}) or
+                    (not name.is_absolute() and len(name.parts) != 1) or
+                    not re.fullmatch(r"python3(?:\.[0-9]{1,2})?", name.name) or
+                    not 0 < len(source.encode("utf-8")) <= 8192 or any(c in source for c in "\0\r\n")):
+                raise ValueError("invalid Python inline target")
+            try:
+                return await self._run_file_helper({"Op": "python_inline_runtime_metadata", "Executable": executable,
+                                                    "Source": source, "BlockedRoots": self._blocked_mounts()})
+            except (RuntimeError, OSError):
+                return {"Error": "Python runtime metadata unavailable"}
         if payload.get("op") == "python_runtime_metadata":
             executable, entry = payload.get("executable"), payload.get("path")
             if not isinstance(executable, str) or not isinstance(entry, str):

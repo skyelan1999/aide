@@ -33,6 +33,7 @@ type request struct {
 	Paths        []string
 	Names        []string
 	Executable   string
+	Source       string
 	BlockedRoots []string
 	SkillsRoot   string
 	Version      string
@@ -521,6 +522,10 @@ func run() (snapshot, error) {
 	}
 	if r.Op == "python_runtime_metadata" {
 		metadata, err := inspectPythonRuntime(root, r.Executable, r.Path, r.BlockedRoots)
+		return snapshot{PythonRuntime: metadata}, err
+	}
+	if r.Op == "python_inline_runtime_metadata" {
+		metadata, err := inspectPythonInlineRuntime(root, r.Executable, r.Source, r.BlockedRoots)
 		return snapshot{PythonRuntime: metadata}, err
 	}
 	if r.Op == "path_metadata" {
