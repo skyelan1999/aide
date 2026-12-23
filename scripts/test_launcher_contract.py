@@ -506,6 +506,14 @@ class BuildCommandDesktopTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text()
         self.assertIn('launcher build', calls)
+        self.assertIn('build-macos-desktop.py', calls)
+        self.assertLess(calls.index('build-macos-desktop.py'), calls.index('launcher build'))
+
+    def test_default_does_not_compile_mac_host_on_other_platforms(self):
+        result = self.run_build(AIDE_TEST_OS='Linux')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertIn('launcher build', calls)
         self.assertNotIn('build-macos-desktop.py', calls)
 
     def test_missing_apple_tools_requests_system_installer(self):

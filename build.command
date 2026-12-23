@@ -24,8 +24,7 @@ if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys; raise Syste
   exit 1
 fi
 
-# The native host can be compiled before Docker is installed. The default
-# build still compiles and starts the complete product through the launcher.
+# The native host can be compiled before Docker is installed.
 if [[ "${1:-}" == --desktop-only ]]; then
   if [[ $# -ne 1 ]]; then
     echo 'AIDE: --desktop-only does not accept additional arguments.' >&2
@@ -36,6 +35,12 @@ if [[ "${1:-}" == --desktop-only ]]; then
     exit 1
   fi
   exec python3 scripts/build-macos-desktop.py --root "$PWD"
+fi
+
+# Compile the Mac host first, even on a new machine without Docker. The
+# complete build can then reuse the compiled host through the launcher.
+if [[ "$(uname -s)" == Darwin ]]; then
+  python3 scripts/build-macos-desktop.py --root "$PWD"
 fi
 
 exec bash scripts/aide.sh build "$@"

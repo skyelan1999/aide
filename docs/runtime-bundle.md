@@ -13,7 +13,7 @@ bash scripts/aide.sh build
 bash scripts/aide.sh start
 ```
 
-macOS 可运行 `bash build.command --desktop-only` 单独编译并签名原生桌面。该命令复用桌面构建器，输出应用路径，不要求 Docker；缺少 Apple Command Line Tools 时会打开系统安装提示，安装后重试。默认 `bash build.command` 仍构建并启动完整产品。
+macOS 的 `bash build.command` 会先编译并签名原生桌面，再由启动器构建完整产品。可用 `bash build.command --desktop-only` 只编译桌面并输出应用路径，无需 Docker。缺少 Apple Command Line Tools 时会打开系统安装提示，安装后重试。
 
 Windows 使用 `build.bat` / `start.bat`。首次源码构建会在 Docker 中生成原生启动器，需 Docker Engine、Buildx 和系统 PowerShell；之后由原生启动器管理。构建失败保留错误，成功才启动新构建，不回退成旧 Release 冒充构建成功。源码目录、镜像和正在运行的二进制必须分别核对。
 
