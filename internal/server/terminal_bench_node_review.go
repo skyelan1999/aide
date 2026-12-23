@@ -60,8 +60,8 @@ func terminalBenchNodeSourcePath(p string) bool {
 
 // Follow only relative literal imports in previously observed source. A live
 // receipt check is required for each source before it can influence ordering.
-func terminalBenchNodeReviewDependencies(entry string, sources map[string]terminalBenchNodeSource, verify func(ToolUse) bool) map[string]bool {
-	found := map[string]bool{}
+func terminalBenchNodeReviewDependencies(entry string, sources map[string]terminalBenchNodeSource, verify func(ToolUse) bool) map[string]int {
+	found := map[string]int{}
 	if verify == nil {
 		return found
 	}
@@ -101,7 +101,7 @@ func terminalBenchNodeReviewDependencies(entry string, sources map[string]termin
 				if !verify(sources[p].use) {
 					continue
 				}
-				found[p] = true
+				found[p] = depth + 1
 				next = append(next, p)
 			}
 		}
