@@ -78,5 +78,18 @@
   },
   "release_authorization": "用户授权自主修复、使用 skyelan1999 提交推送，并在 CI 通过后合并。测试材料和报告保留本地。",
   "rollback": "回退本次证据排序与测试依赖选择改动及对应测试、文档，无数据库迁移。",
-  "handoff": "修复已完成本地回归和 quick 检查。原生运行与 Harbor 正式评分需在合并后使用对应提交验证，私有试次材料保留本地。"
+  "handoff": "修复已完成本地回归和 quick 检查。原生运行与 Harbor 正式评分需在合并后使用对应提交验证，私有试次材料保留本地。",
+  "native_aide_validation": {
+    "status": "in_progress",
+    "isolated_authorization": "用户在本会话明确要求保持 main 最新、使用原生 AIDE 和 Codex Bridge gpt-6-luna max 执行 Terminal-Bench 4.1 全量可安全题目，分析停止及失败、修复并重测；本机只跳过超出资源限制和安全范围的题。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_used": true
+  }
 }
