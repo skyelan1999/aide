@@ -1,0 +1,87 @@
+{
+  "id": "merge-beneficial-actions-20261224",
+  "request": "合并经审查仍有价值的 Aide 提交并推送，集成两项 GitHub Actions 依赖更新。",
+  "baseline": "f45e3df0bdd6062f7d0f3dfffbe0ea774d2b9c8f",
+  "initial_status": "",
+  "acceptance": [
+    "保留两个依赖更新的原始提交历史",
+    "核对上游标签对应的不可变提交并通过工作流引用检查",
+    "以日用原生 Aide 验证运行状态，保留现有项目"
+  ],
+  "scope": [
+    ".github/workflows/aide-ci.yml",
+    ".github/workflows/aide-delivery.yml",
+    ".github/workflows/pages.yml",
+    "docs/tasks/merge-beneficial-actions-20261224.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用 Aide /healthz 返回 ok，认证后的会话列表读取成功。",
+      "与日用版本基线相比仅修改 GitHub Actions 工作流，应用程序源码和资源未变化。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "本机日用 Aide HTTPS 9999",
+    "native_health": {
+      "fingerprint": "1aea36d3703fe5ed7f322979c0d04f91898538ba1ea4669bd41bdea862b177d6",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-24T13:16:34.845257596Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "审查现存分支并排除已合入或已被替代的历史改动。",
+      "evidence": [
+        "检查 Git 历史、PR 状态及关键实现。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "将两项独立的依赖更新合并并保留原提交。",
+      "evidence": [
+        "核对上游标签 SHA 和合并后的文件差异。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "合并 setup-node 和 upload-pages-artifact 更新。",
+      "evidence": [
+        "仅变更三个工作流文件。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "验证工作流引用和日用服务。",
+      "evidence": [
+        "test_workflow_action_pins.py 通过。",
+        "日用 Aide 健康和认证会话读取通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录本次合并与验收。",
+      "evidence": [
+        "本任务记录。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留其他工作树和暂存记录。",
+      "evidence": [
+        "未修改其他工作树或 stash。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "按用户要求仅合并推送 Aide，不发布 Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户此前明确要求 Aide 无需 Release。",
+  "rollback": "回退两个工作流依赖更新，恢复原有 SHA。",
+  "handoff": "工作流更新将经 CI 合并至 main。"
+}
