@@ -1,0 +1,101 @@
+{
+  "id": "harbor-test-range-review-20261224",
+  "request": "修复 Terminal-Bench 测试审批遗漏已分段读取源码的证据排序，并验证后推送",
+  "baseline": "d46cfaca7e521048a1aa3822c93420cb25cb77b0",
+  "initial_status": "独立工作树基于 d46cfaca。原工作区既有改动保持不变。",
+  "acceptance": [
+    "测试命令优先展示已读取的静态导入依赖及同版本片段。",
+    "无效或不匹配的回执不能获得依赖优先级，历史证据继续实时核验。",
+    "保持证据预算和独立审批边界。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go 和回归测试",
+    "docs/architecture/harness-integration.md 与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本地原生 AIDE 经 Codex Bridge 使用 gpt-6-luna max 完成精确响应，零工具调用。",
+      "历史审核回放和分段快照专项回归通过，Harbor 回归与专项竞态测试通过。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户明确要求使用原生 AIDE 和 Codex Bridge gpt-6-luna max 跟进安全题目，修复并验证，保持 main 最新。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 原生候选基于 d46cfaca 加本次改动，HTTPS 127.0.0.1:8199。",
+    "confirmed_native_url": "https://127.0.0.1:8199",
+    "native_endpoint_confirmation": "用户明确授权使用隔离原生 AIDE 和指定模型跟进与验证，服务仅绑定本机。",
+    "native_health": {
+      "fingerprint": "49b9126f8c4e84cec36a8ff118a2b732bcbf93deacf2c18114b017be20738f5f",
+      "url": "https://127.0.0.1:8199",
+      "instanceId": "2026-12-24T11:42:18.946489Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认测试审核上下文遗漏已分段读取的依赖。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1343"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅调整已观察的有效片段排序，继续使用现有实时核验。",
+      "evidence": [
+        "internal/server/assisted_approval.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "解析起始片段的导入并优先选择同一快照的范围。",
+      "evidence": [
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_test_range_review_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "历史证据回放、Harbor 回归、专项竞态、构建和静态检查通过。快速检查 367 项通过，离线启动夹具模拟了磁盘容量。",
+      "evidence": [
+        "历史试次回放保留相关依赖。",
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1 通过。",
+        "go test -race ./internal/server -run ^TestBenchTestReview -count=1 通过。",
+        "go build ./internal/... 和 go vet ./internal/server 通过。",
+        "python3 scripts/agent-route.py verify quick 通过 367 项。",
+        "原生 AIDE 的 Codex Bridge gpt-6-luna max 精确响应通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录测试审核的分段证据与核验边界。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "提交仅包含代码、测试和文档。试次及截图留在本地或已授权的议题附件中。",
+      "evidence": [
+        "git diff --check 通过。",
+        "git status --short 已核对。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "已授权推送并在 CI 通过后合并，合并后继续原生重测。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1343"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、使用 skyelan1999 推送，并在 CI 通过后合并。测试材料和报告保留本地。",
+  "rollback": "回退本次审批排序、测试和文档改动，无数据迁移。",
+  "handoff": "基线回归失败截图已关联 #1343。合并后继续原生重测。"
+}

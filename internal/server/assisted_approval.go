@@ -1086,12 +1086,29 @@ history:
 	// to a test review than unrelated source files. This changes ordering only.
 	sources := map[string]string{}
 	if _, testCommand := terminalBenchTestReviewArguments(command); testCommand {
+		// A verified prefix can identify imports even when the file is too
+		// large for a full read. Only ranges from the same snapshot may be
+		// prioritized together. Live revalidation still applies below.
+		snapshots := map[string]string{}
 		for _, item := range items {
-			if item.rangeMode != "" || (item.use.Tool != "read_file" && item.use.Tool != "write_file") {
+			if item.use.Tool != "read_file" && item.use.Tool != "write_file" {
+				continue
+			}
+			if _, exists := sources[item.path]; exists {
 				continue
 			}
 			header, content, ok := strings.Cut(item.data, "\n")
 			if !ok || len(content) > 32<<10 {
+				continue
+			}
+			if item.rangeMode != "" {
+				meta := terminalBenchRangeMetadata(item.data, item.path)
+				if item.use.Tool == "read_file" && item.rangeStart == 0 &&
+					meta["range"] == item.rangeMode && validOutputLimitHash(meta["snapshotID"]) &&
+					meta["rangeSHA256"] == approvalFingerprint(content) {
+					sources[item.path] = content
+					snapshots[item.path] = meta["snapshotID"]
+				}
 				continue
 			}
 			prefix := "Harbor file "
@@ -1104,8 +1121,25 @@ history:
 		}
 		dependencies := terminalBenchTestReviewDependencies(command, sources)
 		for i := range items {
-			if depth, ok := dependencies[items[i].path]; ok && items[i].rangeMode == "" {
-				items[i].priority = -5 + depth
+			item := &items[i]
+			depth, ok := dependencies[item.path]
+			if !ok {
+				continue
+			}
+			if item.rangeMode == "" {
+				item.priority = -5 + depth
+				continue
+			}
+			meta := terminalBenchRangeMetadata(item.data, item.path)
+			_, content, ok := strings.Cut(item.data, "\n")
+			if !ok || meta["range"] != item.rangeMode || snapshots[item.path] == "" ||
+				meta["snapshotID"] != snapshots[item.path] || meta["rangeSHA256"] != approvalFingerprint(content) {
+				continue
+			}
+			if item.rangeStart == 0 {
+				item.priority = -5 + depth
+			} else {
+				item.priority = -2 + depth
 			}
 		}
 	}
