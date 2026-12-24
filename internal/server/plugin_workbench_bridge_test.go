@@ -16,14 +16,14 @@ import (
 func bridgeFixture(t *testing.T) (*App, string) {
 	a := workbenchFixture(t)
 	dir := filepath.Join(a.pluginsPath, "workbench-fixture")
-	code := `module.exports={apply(ctx){const add=(name,handler,resources=[])=>ctx.tool({name,description:name,parameters:{type:'object',properties:{},additionalProperties:true},scheduling:{resources},handler});add('bridge_echo',args=>({value:args.value}));add('bridge_write',(args,api)=>api.proposeWrite(args.path,args.content),[{root:'workspace',argument:'path',access:'write'}]);add('bridge_badwrite',(args,api)=>api.proposeWrite(args.path,args.content));add('bridge_wait',async args=>{require('fs').writeFileSync(args.marker,'started');await new Promise(resolve=>setTimeout(resolve,10000));return {finished:true};});}};`
+	code := `module.exports={apply(ctx){const add=(name,handler,resources=[])=>ctx.tool({name,description:name,parameters:{type:'object',properties:{},additionalProperties:true},scheduling:{resources},handler});add('bridge_echo',args=>({value:args.value}));add('bridge_write',(args,api)=>api.proposeWrite(args.path,args.content),[{root:'workspace',argument:'path',access:'write'}]);add('bridge_stage_write',async(args,api)=>{await api.sources({operation:'stage',source:'workspace',path:args.path,slot:'path'});return api.proposeWrite(args.path,args.content);},[{root:'workspace',argument:'path',access:'write'}]);add('bridge_badwrite',(args,api)=>api.proposeWrite(args.path,args.content));add('bridge_wait',async args=>{require('fs').writeFileSync(args.marker,'started');await new Promise(resolve=>setTimeout(resolve,10000));return {finished:true};});}};`
 	if e := os.WriteFile(filepath.Join(dir, "index.js"), []byte(code), 0644); e != nil {
 		t.Fatal(e)
 	}
 	for i := range a.pluginRegistry.Plugins {
 		p := &a.pluginRegistry.Plugins[i]
 		if p.ID == "workbench-fixture" {
-			p.Workbench.Tools = []string{"bridge_echo", "bridge_write", "bridge_wait", "bridge_badwrite"}
+			p.Workbench.Tools = []string{"bridge_echo", "bridge_write", "bridge_stage_write", "bridge_wait", "bridge_badwrite"}
 		}
 	}
 	a.runPluginHost(context.Background())
@@ -113,6 +113,39 @@ func TestPluginWorkbenchBridgeProposalStaysPendingUntilHostApproval(t *testing.T
 		t.Fatal(w.Body.String())
 	}
 	requireStatus(t, bridgeCall(a, key, "write-existing", "bridge_write", map[string]any{"path": "bridge-test.txt", "content": "unattached"}), 400)
+}
+
+func TestPluginWorkbenchBridgeBindsStagedWorkspaceVersion(t *testing.T) {
+	a, key := bridgeFixture(t)
+	file := filepath.Join(a.workPath, "existing.pp")
+	before := []byte(`{"name":"before"}`)
+	if err := os.WriteFile(file, before, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"path": "existing.pp", "content": `{"name":"after"}`}
+	// A previous or unstaged read must not authorize a write.
+	requireStatus(t, bridgeCall(a, key, "unstaged", "bridge_write", args), 400)
+	w := bridgeCall(a, key, "staged", "bridge_stage_write", args)
+	requireStatus(t, w, 200)
+	var out struct {
+		Status   string `json:"status"`
+		Proposal string `json:"proposalId"`
+		Session  string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Status != "proposal_pending" || out.Proposal == "" || out.Session == "" {
+		t.Fatalf("invalid proposal: %s, %v", w.Body.String(), err)
+	}
+	if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, before) {
+		t.Fatalf("unapproved write changed file: %q, %v", got, err)
+	}
+	// A changed file must still be protected when the proposal is approved.
+	if err := os.WriteFile(file, []byte(`{"name":"concurrent"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	request(a, "POST", "/api/sessions/"+out.Session+"/runs/"+out.Proposal+"/apply", nil)
+	if got, err := os.ReadFile(file); err != nil || string(got) != `{"name":"concurrent"}` {
+		t.Fatalf("stale proposal overwrote concurrent change: %q, %v", got, err)
+	}
 }
 func TestPluginWorkbenchBridgeScopeCloseAndPackageRevocation(t *testing.T) {
 	for _, change := range []string{"workspace", "disabled", "page", "closed", "package"} {

@@ -300,7 +300,12 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	raw, err := a.callPluginToolContext(ctx, id, req.Tool, req.Arguments)
+	// Bind proposals to the bytes the host actually staged during this call,
+	// just as the chat tool path does. A workbench call has its own task and
+	// cannot rely on a previous call's read snapshot.
+	stageReads := &pluginStageReceipts{}
+	pluginCtx := context.WithValue(ctx, pluginStageReceiptKey{}, stageReads)
+	raw, err := a.callPluginToolContext(pluginCtx, id, req.Tool, req.Arguments)
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -319,6 +324,7 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text, proposals := normalizePluginResult(raw)
+	versions = stageReads.withVersions(versions)
 	for _, prop := range proposals {
 		if _, err = a.recordToolProposal(task, versions, prop); err != nil {
 			fail(w, 400, err)
