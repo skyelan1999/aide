@@ -12388,7 +12388,11 @@ function pluginGuideServices() { return { api, t, blocked: () => lockScreen.lock
         pluginPageKey = '';
         document.title = t('aide · AI 开发工作台');
     } closeSidePanels(); $('files-toggle').click(); }, openWorkbench: (plugin) => window.AidePluginWorkbench.open(plugin, pluginWorkbenchServices()) }; }
-function pluginWorkbenchServices() { return { api, t, toast, markdownScope: recoveryScope, guide: (plugin) => window.AidePluginGuide.open(plugin, { ...pluginGuideServices(), inWorkbench: true }), reviewProposal: reviewPluginWorkbenchProposal, blocked: () => lockScreen.locked || !state.token, scope: () => recoveryScope() + ':' + chatRecoveryEpoch, enabled: (id) => state.plugins.some((item) => item.id === id && item.enabled), openPage: (plugin, selection) => window.AidePluginWorkbenchTabs.open(plugin, { t, toast, selection, blocked: () => lockScreen.locked || !state.token, workspace: recoveryScope }) }; }
+function pluginWorkbenchServices() {
+    return { api, t, toast, markdownScope: recoveryScope,
+        markdownPreview: (text) => window.AideWorkbenchMarkdown.preview(text, (value) => renderMarkdown(value, false, undefined, { transient: true, workbenchPreview: true }), (host) => window.AideMarkdownDiagrams.render(host, { load: ensureVendorScript, errorText: t('流程图渲染失败') })),
+        guide: (plugin) => window.AidePluginGuide.open(plugin, { ...pluginGuideServices(), inWorkbench: true }), reviewProposal: reviewPluginWorkbenchProposal, blocked: () => lockScreen.locked || !state.token, scope: () => recoveryScope() + ':' + chatRecoveryEpoch, enabled: (id) => state.plugins.some((item) => item.id === id && item.enabled), openPage: (plugin, selection) => window.AidePluginWorkbenchTabs.open(plugin, { t, toast, selection, blocked: () => lockScreen.locked || !state.token, workspace: recoveryScope }) };
+}
 let pluginPageOpening = false, pluginPageKey = '';
 async function openRoutedPluginWorkbench() {
     const route = window.AidePluginWorkbenchTabs?.read();
@@ -16837,7 +16841,8 @@ function renderMarkdown(src, live, basePath, viewerSpec) {
             const div = el('div', 'mermaid', codeEl.textContent);
             pre.replaceWith(div);
         });
-        window.AideMarkdownCode?.decorate(body, { live, t });
+        if (!viewerSpec?.workbenchPreview)
+            window.AideMarkdownCode?.decorate(body, { live, t });
         // 标记相对路径链接（事件委托在 timeline 上统一处理）
         body.querySelectorAll('a[href]').forEach((a) => {
             const href = a.getAttribute('href') || '';

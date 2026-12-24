@@ -74,6 +74,20 @@ func TestPluginWorkbenchBridgeOwnToolsReplayAndPolicy(t *testing.T) {
 	a.mu.Unlock()
 	requireStatus(t, bridgeCall(a, key, "disabled", "bridge_echo", nil), 403)
 }
+
+func TestPluginWorkbenchBridgeLargeToolArguments(t *testing.T) {
+	a, key := bridgeFixture(t)
+	value := strings.Repeat("方案 ' \" \\ ", 20000)
+	w := bridgeCall(a, key, "large", "bridge_echo", map[string]any{"value": value})
+	requireStatus(t, w, 200)
+	var out struct {
+		Status string         `json:"status"`
+		Result map[string]any `json:"result"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Status != "result" || out.Result["value"] != value {
+		t.Fatalf("large tool argument was not returned intact: %v, status %q", err, out.Status)
+	}
+}
 func TestPluginWorkbenchBridgeProposalStaysPendingUntilHostApproval(t *testing.T) {
 	a, key := bridgeFixture(t)
 	w := bridgeCall(a, key, "write1", "bridge_write", map[string]any{"path": "bridge-test.txt", "content": "candidate"})

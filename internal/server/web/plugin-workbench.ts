@@ -203,6 +203,20 @@ interface Window {
        host.classList.add('plugin-labeled');
        send({requestId:m.requestId,status:'result',result:{updated:true}});return;
       }
+      if(m.method==='markdown.render'){
+       const args=m.arguments||{};
+       if(!services.markdownPreview||!services.markdownScope||item.markdownPreviewPending||
+          Object.keys(args).some(key=>key!=='markdown')){
+        send({requestId:m.requestId,status:'error',error:'Markdown preview request not permitted'});return;
+       }
+       item.markdownPreviewPending=true;
+       try{
+        const html=await services.markdownPreview(args.markdown);
+        if(!invalid())send({requestId:m.requestId,status:'result',result:{html}});
+       }catch(e){if(!invalid())send({requestId:m.requestId,status:'error',error:String((e as Error).message||e)});}
+       finally{item.markdownPreviewPending=false;}
+       return;
+      }
       if(m.method==='markdown.open'){
        const args=m.arguments||{};
        if(!window.AideWorkbenchMarkdown||!services.markdownScope||markdownSessions.size>=4||
@@ -405,7 +419,7 @@ interface Window {
       if(saved.result.warning)services.toast(saved.result.warning);
      }catch(error: any){if(!invalid())services.toast(error.message);}finally{item.inflight=null;busy=false;documentSave.disabled=false;}};
      const sendDocumentEvent=(result: any): void=>{if(!invalid())item.port?.postMessage({protocol:1,event:'document.saved',result});};
-     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save','markdown.live','markdown.links',...(plugin.id==='professional-project'?['file.pp365-save']:[]),...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
+     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save','markdown.live','markdown.links','markdown.render',...(plugin.id==='professional-project'?['file.pp365-save']:[]),...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
     };
    }
    frame.src=result.url;return true;

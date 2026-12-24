@@ -1,0 +1,89 @@
+{
+  "id": "workbench-native-markdown-preview",
+  "request": "为工作台提供复用原生 Markdown 渲染的只读预览接口",
+  "baseline": "d46cfaca7e521048a1aa3822c93420cb25cb77b0",
+  "initial_status": "",
+  "acceptance": [
+    "工作台通过 markdown.render 使用原生 Markdown 和 Mermaid 渲染",
+    "限制临时文档大小、并发及资源访问，保留工作区撤销边界",
+    "在日用 Aide 工作台验证原生预览"
+  ],
+  "scope": [
+    "internal/server/web",
+    "docs/plugin-protocol.md",
+    "docs/tasks/workbench-native-markdown-preview.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用 Aide 通过 PP 0.5.7-dev.7 打开临时方案的原生 Markdown 编辑页并应用到草稿。",
+      "在日用 PP 预览中目视确认标题、表格及 Mermaid 开始—处理—结束流程图正常显示。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "本机日用 Aide 桌面服务（HTTPS 9999）",
+    "native_health": {
+      "fingerprint": "d566641234df300db63b81ba9ddeee22d1694f333fb25c2a371a3113f6978b34",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-24T13:16:34.845257596Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "提供无文件访问的只读工作台预览。",
+      "evidence": [
+        "现有 markdown.live 页面与原生渲染链已检查。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用原生临时 Markdown 渲染和 Mermaid 渲染，返回受限 HTML。",
+      "evidence": [
+        "工作台保持不透明沙箱，SVG 作为图片返回。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "添加受限 markdown.render 工作台协议。",
+      "evidence": [
+        "workbench-markdown.ts、plugin-workbench.ts、app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用 Aide 重新构建并验证原生预览。",
+      "evidence": [
+        "build.sh 完成，9999 /healthz 返回 ok。",
+        "Web 构建、TypeScript 类型及源文件检查通过。",
+        "日用 PP 0.5.7-dev.7 的标准表格与 Mermaid 图经原生页面应用后实际显示。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录工作台只读 Markdown 渲染协议。",
+      "evidence": [
+        "docs/plugin-protocol.md 记录 markdown.render 的限制和返回值。",
+        "scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清理 PP 自带 Markdown 解析器并保留原生编辑入口。",
+      "evidence": [
+        "删除旧 marked 资源与构建引用，设计和交付预览共用原生桥接。",
+        "日用验收仅使用未保存的临时草稿，未改动现有项目。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "本次仅合并推送 Aide，按用户要求不发布 Aide Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户明确要求 Aide 不做 Release。",
+  "rollback": "移除 markdown.render 能力和处理分支，保留 markdown.live 编辑页面。",
+  "handoff": "日用原生 Aide 和 PP 已验证原生预览；Aide 仅合并推送。"
+}

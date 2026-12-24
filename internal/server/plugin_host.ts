@@ -429,6 +429,9 @@ function daemonCommand(pluginPath) {
 if (command === 'validate') validateCommand(args[0]);
 else if (command === 'run') runCommand(args[0], args[1], args[2]);
 else if (command === 'call') callCommand(args[0], args[1], args[2]);
+// Large tool arguments exceed the OS limit for a single argv entry.
+// Read the request before invoking the plugin so stdin cannot carry plugin input.
+else if (command === 'call-stdin') callCommand(args[0], fs.readFileSync(0, 'utf8'), args[1]);
 else if (command === 'daemon') daemonCommand(args[0]);
 else if (command === 'agent') { /* host-only stdin IPC below */ }
 else {
