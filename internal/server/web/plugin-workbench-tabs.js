@@ -41,6 +41,13 @@
         if (selected)
             params.set('selection', JSON.stringify(selected));
         url.hash = params.toString();
+        // A double-click already created a standalone file tab. Switch its startup
+        // route before any file viewer loads, without opening a second window.
+        if (services.replaceFileTab && selected) {
+            history.replaceState(null, '', url.href);
+            location.reload();
+            return true;
+        }
         // Open directly in the click path, before any asynchronous bridge/API work.
         const page = window.open(url.href, '_blank');
         if (!page) {

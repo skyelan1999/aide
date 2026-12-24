@@ -271,6 +271,7 @@ type Task struct {
 	MediaGeneration      *MediaGeneration     `json:"mediaGeneration,omitempty"`
 	ModelRoutes          []ModelRouteDecision `json:"modelRoutes,omitempty"`
 	WorkflowPhase        string               `json:"workflowPhase,omitempty"`
+	OmitDefaultPlan      bool                 `json:"omitDefaultPlan,omitempty"`
 	AgentPlan            *AgentPlan           `json:"agentPlan,omitempty"`
 	AgentReviewDone      bool                 `json:"agentReviewDone,omitempty"`
 	AgentReviewCount     int                  `json:"agentReviewCount,omitempty"`
@@ -736,11 +737,6 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task := &Task{DiagnosticTraceID: incidentTrace(r.Context()), AssistantManaged: assistantManaged, AssistantAuthorization: assistantAuthorization, ModelSelection: cloneModelSelection(&choice), Parallelism: in.Parallelism, NetworkAccess: networkAccess, ID: newID(), PlanTaskID: in.PlanTaskID, PlanContext: a.planContextLocked(s, in.PlanTaskID, 6), AutoReview: a.sessionAutoReviewLocked(s, assistantManaged), WorkflowPhase: in.WorkflowPhase, AvatarFeedback: in.AvatarFeedback, Mode: in.Mode, Prompt: in.Prompt, Status: "running", Steer: make(chan string, 4), Created: time.Now().UTC().Format(time.RFC3339Nano), Steps: []Step{}, Files: []Change{}, Commands: []string{}, Attachments: in.Attachments, Strategy: strategy, Profile: profileID, Model: cfg.Model, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(), WorkspaceRemotePath: a.wsConfig.Workspace.Path, AgentRoot: a.snapshotAgentRootLocked()}
-	task.AgentPlan = &AgentPlan{Explanation: "初始计划会随实际执行持续更新。", Items: []AgentPlanItem{
-		{Step: "理解目标并确认必要输入", Status: "in_progress"},
-		{Step: "执行用户要求的工作", Status: "pending"},
-		{Step: "检查结果并汇报", Status: "pending"},
-	}}
 	task.TerminalBenchBridgeRequired = s.TerminalBenchBridgeRequired
 	task.AgentTools = append([]string(nil), in.AllowedTools...)
 	// An explicit empty allowlist denies all tools; an omitted or null list
@@ -895,6 +891,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	task.seedInitialPlan(preview)
 	historyMessages := preview.Messages
 	if in.Mode != "chat" && len(historyMessages) > 0 {
 		historyMessages = historyMessages[:len(historyMessages)-1] // workflow 指令在 execute 首轮再加
@@ -1947,7 +1944,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resumed.ID = newID()
-	if resumed.AgentPlan == nil || len(resumed.AgentPlan.Items) == 0 {
+	if !resumed.OmitDefaultPlan && (resumed.AgentPlan == nil || len(resumed.AgentPlan.Items) == 0) {
 		resumed.AgentPlan = &AgentPlan{Explanation: "从已保存检查点继续，并随实际执行更新计划。", Items: []AgentPlanItem{
 			{Step: "读取检查点并确认续接位置", Status: "in_progress"},
 			{Step: "按原任务要求继续执行", Status: "pending"},

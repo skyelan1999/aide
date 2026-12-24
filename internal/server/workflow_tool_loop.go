@@ -525,14 +525,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		a.mu.Lock()
 		tools = a.routedPluginSchemasLocked(task, tools, task.Prompt)
+		requestTools, _ := a.focusFileToolsLocked(task, tools, task.Prompt)
 		a.mu.Unlock()
 		// Omit read_file for one request after repeated full reads. The
 		// ordinary tool set is restored on the following round.
 		readRecoveryThisRound := benchReadRecoveryPending && task.TerminalBenchBridgeRequired
 		benchReadRecoveryPending = false
-		requestTools := tools
 		if readRecoveryThisRound {
-			requestTools, _ = withoutTerminalBenchReadTool(tools)
+			requestTools, _ = withoutTerminalBenchReadTool(requestTools)
 		}
 		if err := a.checkpointExecution(task, stepName, input, "model_request", nil, ""); err != nil {
 			return "", input, err

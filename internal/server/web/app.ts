@@ -4108,13 +4108,16 @@ function openFileContextMenu(ev?: any, rowBtn?: any, nameSpan?: any, file?: any)
 }
 
 let fileOpenRequest=0;
-async function openProjectFileWorkbench(path?: any,root?: any,source?: any,current?: any) {
+async function openProjectFileWorkbench(path?: any,root?: any,source?: any,current?: any,reuseFileTab=false) {
   const data=await api('/plugins');if(!current())return true;
   state.plugins=data.plugins||[];
   const matches=state.plugins.filter((p?: any)=>p.enabled&&!p.error&&p.workbench?.protocol===1&&p.workbench.fileExtensions?.includes('.pp'));
   if(matches.length!==1){if(matches.length>1)toast(t('多个插件关联了此文件类型，请从插件面板选择工作台。'));return false;}
   const selectedSource=source?'source:'+source:root;
-  await window.AidePluginWorkbench!.open(matches[0],{...pluginWorkbenchServices(),selection:{left:{source:selectedSource,path,directory:false}}});return true;
+  const selection={left:{source:selectedSource,path,directory:false}};
+  const services=pluginWorkbenchServices();
+  if(reuseFileTab)return window.AidePluginWorkbenchTabs!.open(matches[0],{...services,workspace:recoveryScope,selection,replaceFileTab:true});
+  await window.AidePluginWorkbench!.open(matches[0],{...services,selection});return true;
 }
 async function openFile(path?: any, options: any={}) {
   if(!options.native&&(globalThis as unknown as Window).AidePluginWorkbench?.prepareFileOpen?.()===false)return;
@@ -12554,7 +12557,7 @@ async function openFileViewMode(forceNative=false) {
   const fileName = String(spec.path).split(/[\\/]/).filter(Boolean).pop() || String(spec.path);
   document.title = fileName + ' · aide';
   $('file-view-path').textContent = (spec.source ? 'sources/' + spec.source : spec.root) + ' · ' + spec.path;
-  if(/\.pp$/i.test(spec.path))await openProjectFileWorkbench(spec.path,spec.root,spec.source||'',()=>fileViewRouteCurrent(spec,openToken,openScope,openEpoch));
+  if(!forceNative&&/\.pp$/i.test(spec.path)&&await openProjectFileWorkbench(spec.path,spec.root,spec.source||'',()=>fileViewRouteCurrent(spec,openToken,openScope,openEpoch),true))return;
   // Single URL resources retain their virtual path; the graph carries a bounded
   // format hint for choosing an existing viewer. Requests still use spec.path.
   const format = String(spec.format || '').toLowerCase();

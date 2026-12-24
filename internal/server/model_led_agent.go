@@ -31,6 +31,25 @@ var updatePlanTool = map[string]any{"type": "function", "function": map[string]a
 	}, "required": []string{"plan"}},
 }}
 
+// A focused file request without update_plan cannot advance the synthetic
+// checklist. Seeding it repeatedly requests the very same completion review.
+// Carry the choice across checkpoints, leaving real plans and the evidence
+// review after each new operation intact.
+func (task *Task) seedInitialPlan(preview *ContextPreview) {
+	if task.AgentPlan != nil {
+		return
+	}
+	task.OmitDefaultPlan = preview.fileFocused && !requestToolNames(preview.Tools)["update_plan"]
+	if task.OmitDefaultPlan {
+		return
+	}
+	task.AgentPlan = &AgentPlan{Explanation: "初始计划会随实际执行持续更新。", Items: []AgentPlanItem{
+		{Step: "理解目标并确认必要输入", Status: "in_progress"},
+		{Step: "执行用户要求的工作", Status: "pending"},
+		{Step: "检查结果并汇报", Status: "pending"},
+	}}
+}
+
 func modelLedWorkflow(task *Task) bool {
 	if task.Mode != "workflow" || task.Strategy != "auto" || (task.WorkflowPhase != "" && task.WorkflowPhase != "auto") {
 		return false

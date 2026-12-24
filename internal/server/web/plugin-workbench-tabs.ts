@@ -22,6 +22,13 @@ interface Window {
   const url=new URL('/',location.href),params=new URLSearchParams({pluginWorkbench:plugin.id,workspace});
   const selected=window.AidePluginWorkbench.selection(services.selection);if(services.selection&&!selected)return false;
   if(selected)params.set('selection',JSON.stringify(selected));url.hash=params.toString();
+  // A double-click already created a standalone file tab. Switch its startup
+  // route before any file viewer loads, without opening a second window.
+  if(services.replaceFileTab&&selected){
+    history.replaceState(null,'',url.href);
+    location.reload();
+    return true;
+  }
   // Open directly in the click path, before any asynchronous bridge/API work.
   const page=window.open(url.href,'_blank');
   if(!page){services.toast(services.t('请允许 Aide 打开新页面后重试'));return false;}
