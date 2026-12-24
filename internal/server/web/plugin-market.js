@@ -49,19 +49,21 @@
                     installedList.append(node('p', 'muted', t('正在读取 Aide 系统 Skills…')));
                 return;
             }
-            installedStatus.textContent = t('包含 Aide 系统 Skills 与当前工作空间 Skill 引用；系统项只读。');
+            installedStatus.textContent = t('系统和插件附带的 Skill 只读。工作区引用可单独管理。');
             if (!items.length) {
                 installedList.append(node('p', 'muted', t('没有匹配的 Skill')));
                 return;
             }
             for (const item of items) {
-                const card = node('article', 'plugin-card skill-reference-card'), head = node('div', 'plugin-card-head'), name = node('span', 'plugin-name', item.system ? t(item.name || item.id) : (item.name || item.id)), badge = node('span', 'plugin-badge', item.system ? t('系统 Skill') : 'Skill');
+                const card = node('article', 'plugin-card skill-reference-card'), head = node('div', 'plugin-card-head'), name = node('span', 'plugin-name', item.system ? t(item.name || item.id) : (item.name || item.id)), badge = node('span', 'plugin-badge', item.system ? t('系统 Skill') : item.plugin ? t('插件 Skill') : 'Skill');
                 head.append(name, badge);
                 card.append(head);
                 if (item.description)
                     card.append(node('p', 'plugin-desc', item.system ? t(item.description) : item.description));
                 const source = node('p', 'skill-reference-source');
-                if (item.system)
+                if (item.plugin)
+                    source.textContent = item.plugin + ' · ' + item.version + ' · ' + t('随插件更新');
+                else if (item.system)
                     source.textContent = t('Aide 内置 · 只读 · 可由 Aide 助理读取') + ' · ' + item.path;
                 else if (item.repository) {
                     source.textContent = item.repository + '/' + (item.skillPath || '') + ' · ' + t('固定提交') + ' ' + String(item.commit || '').slice(0, 12);
@@ -69,12 +71,12 @@
                 else
                     source.textContent = item.path || '';
                 card.append(source);
-                if (item.system && item.content) {
+                if ((item.system || item.plugin) && item.content) {
                     const details = node('details', 'skill-reference-details'), summary = node('summary', '', t('查看使用指引')), content = node('pre', '', item.content);
                     details.append(summary, content);
                     card.append(details);
                 }
-                const foot = node('div', 'plugin-card-foot'), statusParts = item.system ? [t('Aide 内置'), t('只读'), t('对 AI 可见')] : [item.rw ? t('读写') : t('只读'), item.enabled ? t('已启用') : t('已停用'), item.aiVisible ? t('对 AI 可见') : t('对 AI 隐藏')];
+                const foot = node('div', 'plugin-card-foot'), statusParts = item.plugin ? [t('只读'), t('随插件启停')] : item.system ? [t('Aide 内置'), t('只读'), t('对 AI 可见')] : [item.rw ? t('读写') : t('只读'), item.enabled ? t('已启用') : t('已停用'), item.aiVisible ? t('对 AI 可见') : t('对 AI 隐藏')];
                 foot.append(node('small', '', statusParts.join(' · ')));
                 if (item.repository && item.commit) {
                     const link = node('a', 'skill-reference-link', t('查看来源'));
@@ -83,7 +85,7 @@
                     link.rel = 'noopener noreferrer';
                     foot.append(link);
                 }
-                if (!item.system) {
+                if (!item.system && !item.plugin) {
                     const actions = node('div', 'skill-reference-actions'), toggleLabel = node('label', 'skill-reference-toggle'), toggle = node('input'), toggleTrack = node('span', 'skill-reference-switch'), toggleText = node('span', '', t('启用'));
                     toggle.type = 'checkbox';
                     toggle.checked = !!item.enabled;

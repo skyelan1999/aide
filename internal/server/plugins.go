@@ -62,6 +62,7 @@ type PluginWorkbench struct {
 }
 
 type PluginManifest struct {
+	ToolRouting     *pluginToolRouting     `json:"toolRouting,omitempty"`
 	AssistantAgent  *PluginAssistantAgent  `json:"assistantAgent,omitempty"`
 	ProviderSupport *PluginProviderSupport `json:"providerSupport,omitempty"`
 	ModelRouter     *PluginModelRouter     `json:"modelRouter,omitempty"`

@@ -75,7 +75,7 @@
             const help = document.createElement('button');
             help.type = 'button';
             help.textContent = services.t('使用说明');
-            help.onclick = () => services.guide(plugin);
+            help.onclick = () => { help.focus(); services.guide(plugin); };
             header.insertBefore(help, button);
         }
         const reviewBack = document.createElement('button');
@@ -490,6 +490,18 @@
                                 return;
                             }
                             seen.add(m.requestId);
+                        }
+                        if (m.method === 'workbench.label') {
+                            const label = m.arguments?.label;
+                            if (!services.inPage || services.document || typeof label !== 'string' || label.length > 120 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(label)) {
+                                send({ requestId: m.requestId, status: 'error', error: 'Invalid workbench label' });
+                                return;
+                            }
+                            const suffix = plugin.workbench.title;
+                            document.title = (label.trim() ? label.trim() + ' · ' : '') + suffix + ' · aide';
+                            host.classList.add('plugin-labeled');
+                            send({ requestId: m.requestId, status: 'result', result: { updated: true } });
+                            return;
                         }
                         if (m.method === 'markdown.open') {
                             const args = m.arguments || {};

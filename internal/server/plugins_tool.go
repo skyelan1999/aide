@@ -275,6 +275,71 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 	return pluginResourceResult(footprint, workspace, result.Result, nil)
 }
 
+// A plugin may describe a proposed edit, but only Aide can confirm that the
+// target was written. Never include the proposal body or arbitrary result keys.
+func pluginChangeReceipt(prop, result map[string]any) string {
+	raw, ok := result["changeReceipt"].(map[string]any)
+	if !ok || prop["type"] != "file" {
+		return ""
+	}
+	source := "workspace"
+	if id, _ := prop["source"].(string); id != "" {
+		source = "source:" + id
+	}
+	out := map[string]any{"state": "pending_approval", "path": prop["path"], "fileSource": source}
+	for _, key := range []string{"baseHash", "baseDeliveryRevision", "deliveryRevision"} {
+		switch v := raw[key].(type) {
+		case string:
+			if len(v) <= 256 {
+				out[key] = v
+			}
+		case float64, int:
+			out[key] = v
+		}
+	}
+	for _, key := range []string{"items", "records"} {
+		entries, _ := raw[key].([]any)
+		var compact []map[string]any
+		for _, entry := range entries {
+			if len(compact) >= 50 {
+				out["truncated"] = true
+				break
+			}
+			item, _ := entry.(map[string]any)
+			row := map[string]any{}
+			for _, field := range []string{"field", "kind", "id", "action", "count", "scheme", "node", "baseRevision", "truncated"} {
+				switch v := item[field].(type) {
+				case string, float64, int, bool:
+					row[field] = v
+				}
+			}
+			for _, field := range []string{"ids", "keys"} {
+				values, _ := item[field].([]any)
+				var labels []string
+				for _, v := range values {
+					if s, ok := v.(string); ok && len(s) <= 120 && len(labels) < 50 {
+						labels = append(labels, s)
+					}
+				}
+				if len(labels) > 0 {
+					row[field] = labels
+				}
+			}
+			if len(row) > 0 {
+				compact = append(compact, row)
+			}
+		}
+		if len(compact) > 0 {
+			out[key] = compact
+		}
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil || len(encoded) > 4096 {
+		return "变更明细较长，请核对待审提案。"
+	}
+	return "变更提案（待审批） " + string(encoded)
+}
+
 // normalizePluginResult 归一化插件工具结果：文本摘要 + 提案列表。
 func normalizePluginResult(raw any) (string, []map[string]any) {
 	text := "插件工具已执行。"
@@ -289,6 +354,9 @@ func normalizePluginResult(raw any) (string, []map[string]any) {
 			if prop, ok := t["proposal"].(map[string]any); ok {
 				pluginProposalSource(prop)
 				proposals = append(proposals, prop)
+				if note := pluginChangeReceipt(prop, t); note != "" {
+					text = note
+				}
 			} else if s, ok := t["text"].(string); ok {
 				text = sourceReceipt(t) + s
 				// Keep actual PDF coverage even when text normalization would

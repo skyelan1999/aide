@@ -33,8 +33,13 @@ var fileDeliveryAction = regexp.MustCompile(`(?i)(生成|制作|创建|导出|�
 var projectFileAction = regexp.MustCompile(`(?i)(梳理成|整理成|做成|写成|写到|填入|补充|生成|制作|创建|更新|修改|编写|撰写|写入|保存|导出|输出|交付|完善|写|create|update|edit|write|save|export|deliver)[^\n。！？]{0,60}?\bpp\b`)
 var projectFileBeforeAction = regexp.MustCompile(`(?i)\.pp\b[^\n。！？]{0,35}?(更新|修改|补充|完善|写入|保存|update|edit|write|save)`)
 var projectToolTarget = regexp.MustCompile(`(?i)^(插件|技能|工具|代码|接口|协议|plugin\b|tool\b|api\b)`)
-var projectIntentNegation = regexp.MustCompile(`(?i)(不要|不用|无需|别|停止|取消|do not\s*|don't\s*|stop\s*|cancel\s*)$`)
+var projectIntentNegation = regexp.MustCompile(`(?i)(不要|不用|无需|不|禁止|不得|别|停止|取消|do not\s*|don't\s*|stop\s*|cancel\s*)$`)
 var projectIntentQuestion = regexp.MustCompile(`(?i)(如何|怎么|怎样|是否|how to\s*)$`)
+
+// A read-back often names a file such as PP交付验收.pp. Ignore action-like
+// words inside that name, but retain explicit writes elsewhere in the request.
+var projectReadIntent = regexp.MustCompile(`(?i)只读|只查|读取|查阅|查询|查看|核对|回读|不写入|read[- ]?only|\bread\b`)
+var projectNameOrNoun = regexp.MustCompile(`(?i)^(交付(验收|物|概览|记录|状态|报告|日报|周报|月报|进度)|delivery|deliverable)`)
 
 // PP is a native project file. A mention of the plugin alone does not request
 // a file, so require an action that names the format as its output or target.
@@ -45,7 +50,11 @@ func requestsProjectFile(prompt string) bool {
 			return false
 		}
 	}
+	read := projectReadIntent.MatchString(prompt)
 	for _, match := range projectFileAction.FindAllStringIndex(prompt, -1) {
+		if read && projectNameOrNoun.MatchString(prompt[match[0]:]) {
+			continue
+		}
 		prefix := strings.TrimSpace(prompt[:match[0]])
 		if projectIntentNegation.MatchString(prefix) || projectIntentQuestion.MatchString(prefix) {
 			continue
@@ -54,7 +63,16 @@ func requestsProjectFile(prompt string) bool {
 			return true
 		}
 	}
-	return projectFileBeforeAction.MatchString(prompt) && !mediaCodeRequest.MatchString(prompt)
+	if mediaCodeRequest.MatchString(prompt) {
+		return false
+	}
+	for _, match := range projectFileBeforeAction.FindAllStringSubmatchIndex(prompt, -1) {
+		prefix := strings.TrimSpace(prompt[:match[2]])
+		if !projectIntentNegation.MatchString(prefix) && !projectIntentQuestion.MatchString(prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func proposalMatchesRequestedArtifact(prompt, filePath string) bool {

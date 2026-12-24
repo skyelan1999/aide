@@ -82,6 +82,27 @@
             if (!guide.workbench && !guide.providerSupport && !guide.modelRouter && !executable.length)
                 steps.append(n('li', '', t('此包没有独立工作台或当前可执行工具。能力声明不会新增执行器；请查看包内说明，确认它如何与 Aide 配合。')));
             steps.append(n('li', '', t('核对实际结果：文件是否保存、连接是否成功、工具是否返回有效结果。启用状态不能代替这些检查。')));
+            // A package can lead its plain-text guide with a versioned, numbered
+            // quick start. Keep the instructions attributed to the installed package.
+            const lines = String(guide.readme || '').slice(0, 8192).split(/\r?\n/);
+            const start = lines.findIndex((s, i) => i < 6 && s.startsWith('## ') && s.endsWith('使用指南 · ' + guide.version));
+            const quick = [];
+            if (start >= 0) {
+                for (const line of lines.slice(start + 1, start + 12)) {
+                    if (!line.trim())
+                        continue;
+                    const entry = /^(\d+)\. (.{1,480})$/.exec(line);
+                    if (!entry || Number(entry[1]) !== quick.length + 1)
+                        break;
+                    quick.push(entry[2]);
+                }
+            }
+            if (quick.length && guide.enabled && !guide.error) {
+                status.textContent = lines[start].slice(3) + ' · ' + t('来自安装包');
+                steps.replaceChildren(...quick.map(s => n('li', '', s)));
+                if (services.inWorkbench)
+                    dismiss.textContent = t('关闭');
+            }
             body.append(steps);
             if (guide.workbench?.fileHandler?.extensions?.length)
                 body.append(n('p', 'muted', t('支持的文件类型：') + guide.workbench.fileHandler.extensions.join(', ')));
@@ -98,7 +119,8 @@
             if (guide.readmeTruncated)
                 readme.append(n('p', 'muted', t('说明较长，此处仅显示前 128 KiB。')));
             body.append(readme);
-            addAction('插件设置', () => services.settings?.(plugin));
+            if (!quick.length || !services.inWorkbench || !guide.enabled || guide.error)
+                addAction('插件设置', () => services.settings?.(plugin));
             if (fileFirst.has(guide.id))
                 addAction('前往项目文件', services.inWorkbench ? undefined : services.files);
             else if (guide.workbench && guide.enabled && !guide.error && !services.inWorkbench)
