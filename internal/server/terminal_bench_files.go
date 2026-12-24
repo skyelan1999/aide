@@ -414,11 +414,16 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 		switch use.Tool {
 		case "run_shell":
 			var args struct{ Command string }
-			if json.Unmarshal([]byte(use.Args), &args) != nil || !strings.HasPrefix(use.Result, "exit code: 0") {
+			header, _, _ := strings.Cut(use.Result, "\n")
+			exitCode, hasExitCode := strings.CutPrefix(header, "exit code: ")
+			code, exitErr := strconv.Atoi(exitCode)
+			// Failed commands may leave partial range results. Keep the existing
+			// range retry behavior until the requested range is read again.
+			if json.Unmarshal([]byte(use.Args), &args) != nil || strings.TrimSpace(args.Command) == "" || !hasExitCode || exitErr != nil || (code != 0 && len(ranges) != 0) {
 				return ""
 			}
 			if !terminalBenchMetadataRead(args.Command) {
-				// A successful execution can change files. Reuse a receipt only
+				// Even a failed execution can change files. Reuse a receipt only
 				// after live verification, for both full and ranged reads.
 				if verify == nil {
 					return ""

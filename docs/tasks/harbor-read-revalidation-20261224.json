@@ -1,0 +1,103 @@
+{
+  "id": "harbor-read-revalidation-20261224",
+  "request": "修复 Harbor 执行失败命令后重复读取未变化文件的问题",
+  "baseline": "920918eac590367f9eb45aa764402a391dd9a7f9",
+  "initial_status": "独立工作树基于 920918ea。原工作区既有改动保持不变。",
+  "acceptance": [
+    "可解析的非零退出码命令后，相同文件读取先实时核验。",
+    "文件变化、核验不可用、无效命令回执或写入同一文件时允许重新读取。",
+    "保留分段读取、审批和权限边界。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go 和相关测试",
+    "docs/architecture/harness-integration.md 与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本地原生会话精确响应通过，模型 gpt-6-luna，reasoningEffort=max，工具调用 0。",
+      "TestBenchFailedShellReadUsesLiveBridge 使用本地模拟文件桥核对未变化、变化与核验失败。",
+      "专项竞态与 Harbor 回归通过。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户在当前会话明确要求使用原生 AIDE 和 Codex Bridge gpt-6-luna max 跟进安全题目，修复并验证，保持 main 最新。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 原生候选基于 920918ea 加本次改动，HTTPS 127.0.0.1:8195，gpt-6-luna max。",
+    "summary": "原生 macOS 候选启动并完成真实 Codex Bridge 会话，变更路径通过文件桥集成与竞态测试。",
+    "confirmed_native_url": "https://127.0.0.1:8195",
+    "native_endpoint_confirmation": "用户在本会话明确授权使用隔离原生 AIDE 进行 Terminal-Bench 修复验证，候选仅绑定本机。",
+    "native_health": {
+      "fingerprint": "7e3c1a88e66b2a35449f3cb7c2bdfdbc23130872f23ce953378e881c579e0890",
+      "url": "https://127.0.0.1:8195",
+      "instanceId": "2026-12-24T08:33:49.248648Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认失败命令后的重复读取路径缺少实时核验。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1340"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有文件桥实时核验，保留未识别回执与同文件写入边界。",
+      "evidence": [
+        "internal/server/terminal_bench_files.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "对可解析的失败退出码执行同样的实时文件核验。",
+      "evidence": [
+        "internal/server/terminal_bench_files.go",
+        "internal/server/terminal_bench_failed_shell_read_test.go",
+        "internal/server/terminal_bench_read_guidance_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "专项和实时桥模拟竞态测试通过。首次 quick 因缺少 TypeScript 依赖及磁盘不足失败，补齐依赖并清理可重建缓存后复跑通过。",
+      "evidence": [
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1：PASS",
+        "go test -race ./internal/server -run 相关失败命令与实时桥测试：PASS",
+        "go build ./internal/... 与 go vet ./internal/server：PASS",
+        "python3 scripts/check_docs.py：PASS",
+        "python3 scripts/agent-route.py verify quick：367/367 PASS",
+        "本机原生候选 AIDE 使用 Codex Bridge gpt-6-luna max 的精确响应冒烟通过，零工具调用。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新失败命令后的完整读取与分段读取边界。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "私有试次与截图保留在仓库外，提交只包含代码、测试与文档。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "已授权推送和 CI 通过后合并，合并后须继续原生重测。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1340"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、使用 skyelan1999 推送，并在 CI 通过后合并。测试材料和报告保留本地。",
+  "rollback": "回退本次读取回执复核改动、测试和文档，无数据迁移。",
+  "handoff": "基线回归失败截图已关联 #1340。正式 Harbor 评分需要合并后原生重测。"
+}
