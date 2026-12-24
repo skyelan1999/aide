@@ -56,7 +56,10 @@ func TestTerminalBenchRepeatedFullReadAfterExecution(t *testing.T) {
 		{"unchanged", command, true, true, true},
 		{"changed", command, true, false, false},
 		{"no verification", command, false, false, false},
-		{"failed command", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, true, true, false},
+		{"failed command, unchanged", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, true, true, true},
+		{"failed command, changed", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, true, false, false},
+		{"failed command, no verification", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, false, true, false},
+		{"unrecognized receipt", ToolUse{Tool: "run_shell", Args: command.Args, Result: "command unavailable"}, true, true, false},
 		{"write boundary", ToolUse{Tool: "write_file", Args: `{"path":"/app/source.py","content":"new"}`}, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,7 +79,7 @@ func TestTerminalBenchRepeatedFullReadAfterExecution(t *testing.T) {
 			if strings.HasPrefix(got, terminalBenchSuppressedReadPrefix) != tc.want {
 				t.Fatalf("guidance=%q want suppression=%v", got, tc.want)
 			}
-			if tc.last.Tool == "run_shell" && strings.HasPrefix(tc.last.Result, "exit code: 0") && tc.verify && calls != 1 {
+			if tc.last.Tool == "run_shell" && strings.HasPrefix(tc.last.Result, "exit code: ") && tc.verify && calls != 1 {
 				t.Fatalf("expected one live verification, got %d", calls)
 			}
 		})
