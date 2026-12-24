@@ -1,0 +1,102 @@
+{
+  "id": "harbor-python-alias-review-20261224",
+  "request": "修复 Harbor Python 别名缺少静态审核证据的问题",
+  "baseline": "1876063f53c58ec23ade9f46eebdc2ca9a41392c",
+  "initial_status": "基于 1876063f 的独立工作树。",
+  "acceptance": [
+    "仅识别规范系统路径的 Python 别名。",
+    "桥接核验版本化 Python 3 解释器，未知目标不提供证据。",
+    "不改变独立审批与路径限制。"
+  ],
+  "scope": [
+    "internal/server Python 审核目标及测试",
+    "Harbor filebridge Python 静态证据及测试",
+    "架构文档和任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS ARM64 原生候选使用 gpt-6-luna max 完成精确回复，零工具调用。",
+      "工作树源码指纹对应本轮原生健康回执。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权原生候选构建与验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "本机 macOS ARM64 原生候选，HTTPS 127.0.0.1:18301。",
+    "confirmed_native_url": "https://127.0.0.1:18301",
+    "native_endpoint_confirmation": "用户授权本轮本机隔离原生候选验证。",
+    "native_health": {
+      "fingerprint": "88143c259d0a3799a20ca9c9f19e63b9e58acb98737a10ec86a2b34cb4b3d555",
+      "url": "https://127.0.0.1:18301",
+      "instanceId": "2026-12-24T22:23:08.683888Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次审核缺少 Python 别名证据，基线回归失败。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1354"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "别名仅作为静态证据候选，桥接核验版本化 Python 3 ELF。",
+      "evidence": [
+        "internal/server/terminal_bench_python_runtime.go",
+        "scripts/benchmarks/harbor/filebridge/python_runtime_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "两端同步识别别名，保留路径和独立审批限制。",
+      "evidence": [
+        "internal/server/terminal_bench_python_alias_test.go",
+        "scripts/benchmarks/harbor/filebridge/python_runtime_metadata_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "针对性基线失败，修复后 Harbor 与流式回归通过。Linux 文件桥回归、后端构建和 vet 通过。",
+      "evidence": [
+        "go build -p 2 ./internal/...",
+        "go vet -p 2 ./internal/server",
+        "go test -p 2 ./internal/server -run ^Test(Bench|TerminalBench|ToolLoop.*CodexNativeTool) -count=1",
+        "Linux ARM64 文件桥 TestPythonRuntime 通过",
+        "原生 gpt-6-luna max 精确回复，零工具调用",
+        "仓库快速检查通过，离线启动测试使用隔离的磁盘容量夹具。",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录别名的核验边界。",
+      "evidence": [
+        "docs/architecture/model-led-agent.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已移除临时依赖链接与本机候选进程，保留本地验证记录。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退本次提交可恢复原有别名识别。",
+  "handoff": "原生与 CI 验证后重测，完整基准结果待核验。"
+}

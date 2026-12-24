@@ -134,3 +134,41 @@ func TestPythonRuntimeMetadataIsStaticAndScoped(t *testing.T) {
 		t.Fatal("accepted invalid mount boundary")
 	}
 }
+
+func TestPythonRuntimeAliasRequiresVersionedPython3(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"usr/local/bin/python3.11": "\x7fELFsynthetic",
+		"app/tool.py":              "import example\n",
+		"usr/local/lib/python3.11/site-packages/example/__init__.py": "# synthetic\n",
+	} {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("python3.11", filepath.Join(root, "usr/local/bin/python")); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	got, err := inspectPythonRuntime(fd, "/usr/local/bin/python", "/app/tool.py", nil)
+	if err != nil || got.Interpreter != "/usr/local/bin/python3.11" || len(got.SourceExcerpts) == 0 {
+		t.Fatalf("versioned alias evidence unavailable: %+v, %v", got, err)
+	}
+	if err := os.Remove(filepath.Join(root, "usr/local/bin/python")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "usr/local/bin/python"), []byte("\x7fELFsynthetic"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inspectPythonRuntime(fd, "/usr/local/bin/python", "/app/tool.py", nil); err == nil {
+		t.Fatal("accepted an alias without a verified versioned Python 3 target")
+	}
+}

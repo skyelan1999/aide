@@ -9,7 +9,8 @@ import (
 	"aide/internal/shellcmd"
 )
 
-var terminalBenchPythonName = regexp.MustCompile(`^python3(?:\.[0-9]{1,2})?$`)
+// An unversioned alias is only a candidate. The bridge must resolve it to a verified versioned Python 3 ELF.
+var terminalBenchPythonName = regexp.MustCompile(`^python(3(\.[0-9]{1,2})?)?$`)
 var terminalBenchPythonExportName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func terminalBenchPythonExecutable(executable string) bool {

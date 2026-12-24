@@ -48,7 +48,7 @@ type pythonSourceExcerpt struct {
 	Complete bool
 }
 
-var pythonExecutableName = regexp.MustCompile(`^python3(?:\.[0-9]{1,2})?$`)
+var pythonExecutableName = regexp.MustCompile(`^python(3(\.[0-9]{1,2})?)?$`)
 var pythonVersionedPath = regexp.MustCompile(`^/(?:usr/local|usr)/bin/python(3\.[0-9]{1,2})$`)
 
 // This deliberately overapproximates possible imports; it is not a Python
