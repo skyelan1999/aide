@@ -1,0 +1,77 @@
+{
+  "id": "harbor-python-sequence-metadata-20261224",
+  "request": "修复 Harbor 中字面 Python 调用序列缺少静态依赖证据导致辅助审查阻塞的问题，保持独立审批与路径边界",
+  "baseline": "7ed5653f55319ba5188bd4152d781cc1917d8052",
+  "initial_status": "隔离工作树基于 main 7ed5653f。主工作区已有用户改动保留。",
+  "acceptance": [
+    "相同 Python 入口的有限字面调用序列可采集现有静态运行时证据。",
+    "不同入口、解释器参数变化、展开、管道、目录变化和已知启动环境导出不采集序列证据。",
+    "证据仅供独立审核，不授予执行或文件访问权限。",
+    "合成回归、竞态、构建、vet、Linux 文件桥、桥接测试、文档和快速门禁通过。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_python_sequence_test.go",
+    "internal/server/assisted_approval.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-python-sequence-metadata-20261224.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Issue #1334 记录相同 Python 入口字面调用序列缺少静态证据。",
+      "evidence": [
+        "#1334，基线合成回归失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅识别有界、同入口同解释器参数的字面序列，复用原静态桥接和独立审核。",
+      "evidence": [
+        "不执行入口，不扩大文件桥路径权限。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加序列选择与启动环境导出限制，审核提示说明逐项检查。",
+      "evidence": [
+        "合成测试覆盖正例和不确定路径、展开、管道、环境变更等拒绝例。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、竞态、构建、vet、Linux 文件桥、桥接、文档和 quick 均通过。",
+      "evidence": [
+        "修复前 TestTerminalBenchPythonSequenceMetadataRequest 失败，修复后通过。",
+        "go test -race ./internal/server -run ^TestTerminalBenchPython；go build ./internal/...；go vet ./internal/server。",
+        "Linux arm64 filebridge 全部测试通过；29 项 Python 桥接测试通过。",
+        "本地受控回放确认实际拒绝序列可选出静态证据，原试次材料仅本地保存。",
+        "文档检查和 verify quick 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核证据范围和限制说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离工作树仅保留本次改动，临时依赖链接和本地回放测试已移除。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅通过 PR 合并并跟踪 CI，不进行版本发行。",
+      "evidence": [
+        "用户已授权自主推送、CI 通过后合并。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次改动。",
+  "handoff": "合并后使用最新 main 构建原生 AIDE，并在安全边界内补测受影响任务。"
+}
