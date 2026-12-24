@@ -206,6 +206,10 @@ def main():
     verify.add_argument('--root', type=Path, required=True)
     args = parser.parse_args()
     if args.action == 'run':
+        import sys
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        from native_aide_gate import check_or_exit
+        check_or_exit(record_use=True)
         run(args.image, args.out, args.market)
     else:
         lock = load_lock()

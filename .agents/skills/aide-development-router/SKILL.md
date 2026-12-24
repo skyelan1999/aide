@@ -11,6 +11,7 @@ Use this skill only as the entry point. Keep project policy in `AGENTS.md` and `
 
 1. From the repository root, read `AGENTS.md`, `docs/agent/WORKFLOW.md`, `docs/agent/router.json`, then inspect Git status and the applicable `docs/tasks/<id>.json`.
 2. Run `python3 scripts/agent-route.py route --request "<original request>"` to select specialist skills. Treat its output as routing advice, not permission to spawn agents, edit outside scope, push, publish, or stop services.
+   Use the local daily native Aide service for development and acceptance. Do not use, start or build an isolated Aide instance without the user's explicit prior authorization or request. Record the authorization and scope when an exception is explicitly granted.
 3. Assign one primary skill to the implementation owner. Add a second specialist only for a distinct, necessary concern. Keep a coordinator responsible for shared task record, integration, and final verification.
 4. If routes overlap, split by non-overlapping files or work products. Avoid multiple agents editing the same file concurrently. If no route matches, stay with the coordinator and inspect before delegating.
 

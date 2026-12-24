@@ -2,6 +2,7 @@
 """Default distribution excludes optional STEP payloads; keep DXF/STL assets."""
 from pathlib import Path
 import subprocess,sys,os
+from native_aide_gate import check_or_exit
 ROOT=Path(__file__).resolve().parents[1]
 def check_source():
  for name in ('Dockerfile','Dockerfile.local','compose.yaml','docker/compose.offline.yaml','scripts/aide.sh','start.bat','native/windows-launcher/main.cpp'):
@@ -13,6 +14,7 @@ def check_source():
  for name in ('vendor/dxf-parser/dxf-parser.js','vendor/three.min.js','vendor/OrbitControls.js','urdf-preview.js'):assert (web/name).is_file(),name
  assert 'dxf-parser + SVG' in (web/'app.js').read_text()
  assert 'test ! -e /opt/aide-cad' in (ROOT/'docker/Dockerfile.local-base').read_text()
+check_or_exit(record_use=True)
 check_source()
 image=sys.argv[1] if len(sys.argv)>1 else (os.environ.get('AIDE_TEST_IMAGE') or 'aide:local')
 subprocess.run(['docker','run','--rm','--pull=never','--network=none','--entrypoint','sh',image,'-ec',

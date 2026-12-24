@@ -15,6 +15,16 @@ aide = AI + IDE，产品主旨是让人更专注于专业工作。本路由用�
 4. 读取相关现行 PRD、架构、源代码与测试；按需读，不向模型重复灌整个资料库。
    记录基线 SHA 和已有改动。按任务选择分支；已有工作不能被“保持干净”覆盖。
 
+### 原生 Aide 验收门禁
+
+- 开发及验收以本机日用原生 Aide 服务为基准。功能、界面、性能和联调须在该服务上用只读检查或合成数据验证。保留用户项目、草稿和运行中的任务。
+- 未获用户事先明确授权或要求，严禁使用、启动或构建隔离的 Aide 程序及实例。授权须记录用户原话或消息定位与授权范围。日用服务不可用时记录阻碍，不自动改用隔离实例。
+- 本地需要隔离验证时，在任务的 `native_aide_validation.isolated_authorization` 记录授权来源，在 `isolated_authorized_actions` 填入 `isolated-aide-validation`。涉及构建隔离 Aide 时还须记录 `isolated-aide-build`。随后运行 `verify full --task <任务号>`，直接运行相关隔离检查时须设置 `AIDE_ISOLATED_AUTHORIZATION_TASK`。脚本会记录已使用的授权范围。
+- Delivery 的 full 和 browser 范围须填写单独的隔离授权输入。仅 hosts 的宿主检查不启动隔离 Aide。发布启动器只转交已记录的授权任务编号，普通 CI 不视为授权。不要在授权记录中填写密钥。
+- 单元测试和静态检查可补充证据。完成实际验收后，先在任务的 `native_aide_validation` 记录 pass、具体证据及 `runtime_identity`，注明日用版本和构建指纹，再运行 `python3 scripts/agent-route.py native-check <任务号>`。命令检查本地服务健康，并将源码指纹和实例标识写入任务收据。CI 的 `native-source-check` 核对已提交的收据与当前源码。健康检查不能代替功能验收。
+- 默认检查本机日用地址 `https://127.0.0.1:9999`。其他地址须在任务中填写 `confirmed_native_url` 和 `native_endpoint_confirmation`，记录用户对该日用地址的确认，再使用 `--url`。
+- 发布检查要求当前源码对应的原生验收收据和任务证据。使用过隔离 Aide 的任务还须记录事先取得的明确授权。
+
 ## 阶段与退出条件
 
 任务 JSON 的 stages 按下面顺序更新，每项含 status、summary、evidence。
@@ -44,12 +54,12 @@ Aide 主程序及所有公开插件是同一产品能力的一部分：所有 bu
 ## 检查与证据
 
 - `python3 scripts/agent-route.py verify quick`：JS 语法、diff、版本格式、路由自身回归，以及全局审批、会话切换、Markdown 图片与下载、星图红外/路径/时间线和锁屏期间恢复写入中止逻辑回归（使用 VM/模拟 API，不替代真实模型或浏览器验收）。
-- `python3 scripts/agent-route.py verify full`：quick + 隔离的一次性 Docker Go race/vet。
+- `python3 scripts/agent-route.py verify full --task <任务号>`：quick + 隔离的一次性 Docker Go race/vet。仅在事先取得并记录用户授权后运行。
 
   先用 `AIDE_TEST_IMAGE` 指定已有的本地运行镜像，用 `AIDE_TEST_TOOLCHAIN_IMAGE` 指定已有的 SDK 镜像（均可使用不可变镜像 ID）；前者验证资产，后者编译当前源码。两个资产检查的显式位置参数优先于环境变量，未设置时仅保留旧 `aide:local` 默认值，使用 `--pull=never`，不会替开发者从仓库隐式拉取默认镜像。先单独运行 `test_runtime_assets.py` 与 `test_optional_step.py` 验证镜像前提，再开始耗时的 full。当前版本运行包的同源验证仍由正式 Delivery 负责，不能把本地依赖镜像检查当作新发行镜像验收。
   Docker 不可用即失败；不重启生产，不自动调用付费模型。服务器测试包先编译 race 测试二进制，再按全部注册的 Test/Fuzz/Example 名称划分为二十四个互斥分片，默认单进程依次运行以控制 race 内存开销，在原包目录执行；每个注册项保留一次，任一分片失败则 full 失败。其他包与 vet 仍完整执行。
 - UI：实际查看桌面/窄屏、专业/经典明暗、键盘与核心交互；保留截图或具体观察记录。
-- 浏览器验收先盘点标签，优先复用已有测试页。同一实例最多保留一个自建工作台页和一个当前组件测试页；打开下一轮前关闭上一轮自建页，完成后立即关闭组件页。保留用户页面、未保存表单和草稿，不用关闭整个浏览器代替清理。实际工作台仍从用户指定的 `start.command` 启动；已有验收页时可设置 `AIDE_OPEN_BROWSER=0`，启动完成后复用该页。
+- 浏览器验收使用日用原生 Aide 服务，先盘点标签，优先复用已有测试页。同一实例最多保留一个自建工作台页和一个当前组件测试页；打开下一轮前关闭上一轮自建页，完成后立即关闭组件页。保留用户页面、未保存表单和草稿，不用关闭整个浏览器代替清理。已有验收页时可设置 `AIDE_OPEN_BROWSER=0`，启动完成后复用该页。
 - 打开页面超时代表结果未知：先检查现有标签和请求状态，再决定下一步，不叠加打开请求或切换多个浏览器重试。遇到内存压力先停止新增页面、并行构建和重型验收，记录系统诊断；恢复后从一个测试页开始。不能把浏览器退出后的低占用当成事故已修复。
 - 工作区/路径/权限/缓存/统计变化：补相关 API/并发/持久化回归；不能只跑语法检查。
 - 原始日志在 `.agent-state/`（忽略、不发布），持久可审阅结论在 `docs/tasks/`。
@@ -85,7 +95,7 @@ Aide 主程序及所有公开插件是同一产品能力的一部分：所有 bu
 
    **启动任何全量 Release 之前（包括无 tag 候选和正式发行），必须先全量核对文档并更新所有受影响的说明。** 发布执行者必须按候选版本和上次发布之间的变化盘点仓库维护的全部文档，包括 README（各语言）、用户指南、架构与 API、配置与部署、插件、测试验收及发布说明。自动运行 `python3 scripts/check_docs.py`，对照实现和验证结果更新受影响的对应说明，写明兼容性、迁移或已知限制，并把更新与候选版本一并提交。历史验收和第三方许可原件保留原貌。将检查结果、更新路径及无需修改的依据记入任务的 `documentation` 阶段。发现断链、说明遗漏或与候选行为不一致时，先修复并重新检查，再启动全量 Delivery；需要正式发行时再按后续步骤升版打 tag。候选内容变化后，重新核对受影响的文档并对新提交运行检查。
 3. 范围内文件逐个审阅/暂存/提交（不使用不加区分的 git add -A）。准备 PR 或本地合并按授权执行。
-4. main 干净，运行 full，再运行 `python3 scripts/agent-route.py release-check <id>`。
+4. main 干净，完成原生验收并在已有明确隔离授权时运行 full，再运行 `python3 scripts/agent-route.py release-check <id>`。缺少隔离授权时 full 会阻断，保留未验证状态。
    该门禁只检查，不发布；失败不得继续。本地前提通过后，会只读验证默认镜像清单中的 ARM64/AMD64 公开附件、共同源码身份和 SHA256 元数据；网络/API 不可用、附件缺失、未上传或摘要不符均拒绝。此检查不代替镜像实际导入与运行验收。工具不能判断授权文字真假，操作者仍须核对用户消息。
 5. 使用 `bash scripts/version.sh bump <档位> -m "说明"` 或 `patch`，仅 main。
    版本含义见 docs/prd/2026-09-21-version-management.md；该脚本会提交并打 tag。
