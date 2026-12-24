@@ -234,11 +234,24 @@ func terminalBenchReadFileStreak(task *Task) int {
 const maxProviderRequestRetries = 2
 const maxPartialProviderStreamContinuations = 2
 
+const codexNativeToolRetryPrompt = "【系统】上一次响应请求了 AIDE 不支持的 Codex 原生工具，桥接已拒绝该事件。本轮仅使用 AIDE 提供的工具，所有调用继续经过 AIDE 审批。上次未完成的工具调用没有执行，请根据已有回执重新提交完整调用。"
+
+// The bridge rejects native Codex tools. An incomplete response may be
+// requested once more with the AIDE tool boundary explicit. No buffered
+// calls from the rejected response are dispatched.
+func codexNativeToolStreamRejected(err error) bool {
+	return errors.Is(err, errIncompleteProviderStream) &&
+		strings.Contains(strings.ToLower(err.Error()), "native codex tools are disabled for aide requests")
+}
+
 const partialProviderStreamContinuationPrompt = "【系统】上一次模型流式响应因临时上游错误中断；它留下的正文可能不完整。失败响应中的工具调用片段没有执行，也没有对应工具回执。请以现有工具回执和当前文件状态为准，从最后一项已核实进度继续；不要盲目重放已成功的副作用，不要绕过 AIDE 审批。需要继续操作时，重新提交完整、可审查的工具调用；任务完成后再给出结果。"
 
 func retryableProviderFailure(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
+	}
+	if codexNativeToolStreamRejected(err) {
+		return true
 	}
 	var providerErr *providerHTTPError
 	if errors.As(err, &providerErr) {
@@ -272,6 +285,9 @@ func providerRequestRetryDelayWithRouting(err error, attempt int, routing bool) 
 	limit := maxProviderRequestRetries
 	if routing {
 		limit = len(delays)
+	}
+	if codexNativeToolStreamRejected(err) {
+		limit = 1
 	}
 	if attempt < 1 || attempt > limit {
 		return 0, limit
@@ -442,6 +458,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	coverageCorrections := 0
 	researchContinuations := 0 // Repair immediate read commitments at most twice.
 	partialStreamContinuations := 0
+	nativeToolCorrectionUsed := false
 	planStagnationNudged := false
 	readFileStagnationNudged := false
 	benchReadRecoveryPending := false
@@ -861,15 +878,23 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return partialResult(round, out, input, fmt.Errorf("%w：连续 %d 次请求没有返回正文或工具调用。可从检查点继续。%w", errDeliveryIncomplete, emptyFallback, err))
 			}
 			if strings.TrimSpace(out) != "" {
+				if codexNativeToolStreamRejected(err) && nativeToolCorrectionUsed {
+					return partialResult(round, out, input, err)
+				}
 				if retryableProviderFailure(err) && partialStreamContinuations < maxPartialProviderStreamContinuations && round+1 < maxRounds {
 					if saveErr := a.saveOutputSegment(task, stepIndex, round, out); saveErr != nil {
 						return partialResult(round, out, input, errors.Join(err, saveErr))
 					}
 					partialStreamContinuations++
 					a.endSteerRound(task)
+					continuation := partialProviderStreamContinuationPrompt
+					if codexNativeToolStreamRejected(err) {
+						continuation += " " + codexNativeToolRetryPrompt
+						nativeToolCorrectionUsed = true
+					}
 					input = append(input,
 						Message{Role: "assistant", Content: out},
-						Message{Role: "user", Content: partialProviderStreamContinuationPrompt},
+						Message{Role: "user", Content: continuation},
 					)
 					saveCheckpoint()
 					a.publishStream(task.ID, streamEvent{Event: "note", Text: "上游流式响应中断，已保留进度，正在从检查点安全续接…", Round: round})
@@ -908,6 +933,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				delay, retryLimit := providerRequestRetryDelayWithRouting(err, retryAttempt, routingRecovery)
 				if delay == 0 {
 					return partialResult(round, out, input, err)
+				}
+				if codexNativeToolStreamRejected(err) {
+					if nativeToolCorrectionUsed {
+						return partialResult(round, out, input, err)
+					}
+					input = append(input, Message{Role: "user", Content: codexNativeToolRetryPrompt})
+					nativeToolCorrectionUsed = true
 				}
 				if checkpointErr := a.checkpointExecution(task, stepName, input, "model_retry", nil, ""); checkpointErr != nil {
 					return "", input, checkpointErr
@@ -1718,6 +1750,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				// is recorded. Later interruptions are independent of that
 				// recovered request chain.
 				partialStreamContinuations = 0
+				nativeToolCorrectionUsed = false
 			}
 			if ctx.Err() != nil && !parallelReadBatch {
 				for _, skipped := range calls[callIndex+1:] {
