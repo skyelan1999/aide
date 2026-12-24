@@ -472,6 +472,32 @@ workbench.fileExtensions 可声明最多 8 个不重复的小写扩展名，例�
 
 商店 listing 可提供有界 `routing:{keywords,extensions,summary}`，每次上架/升级构建自动生成索引；宿主默认后台更新，在本地匹配需求，只披露选中插件的工具 schema。`route_plugins` 可发现能力，用户单独开启自动安装后可安装缺少的官方公开兼容插件；不会覆盖已安装插件或重新启用已停用插件，也不会扩大执行权限。完整接口、授权与缓存边界见[插件路由](architecture/plugin-routing.md)。
 
+### 已安装插件的工具分组和 Skill
+
+工具较多的插件可在 `manifest.json` 里声明 `toolRouting`。下例把常用操作放在第一组，查询历史记录时再加载第二组。完整声明应涵盖所有需要向模型提供的工具。
+
+```json
+{
+  "toolRouting": {
+    "keywords": ["示例文档", "文档版本", "文档历史"],
+    "extensions": [".example"],
+    "summary": "读取示例文档，通过 example_help 获取操作指南。",
+    "skill": true,
+    "groups": [
+      {"tools": ["example_help", "example_read", "example_edit"]},
+      {"keywords": ["文档历史"], "tools": ["example_history"]}
+    ]
+  }
+}
+```
+
+- 安装后命中插件时，宿主优先加载首组。首组不填关键词。后续组按关键词、工具名或显式工具选择匹配。每组 1 到 32 个工具，最多 16 组，工具名不可重复。未声明分组时保留整组加载方式。
+- 插件定义共享 24 KiB 预算。匹配成功仅代表发现了插件，实际可调用项仍受预算、启停、工具选择和授权限制。需要补充操作时用 `route_plugins` 指明目标工具。工作台单独使用 `workbench.tools`。
+- 声明 `skill: true` 时，包根目录须有非空的 UTF-8 `SKILL.md`，上限 16 KiB。启用插件后可经 `/api/skills` 发现只读条目。正文由插件通过受权限控制的工具提供，宿主不会把第三方文档直接加入系统指令。
+- 版本化快速指南可放在安装包 README 前六行内，以 `## 插件名使用指南 · 版本号` 为标题，版本号与清单一致。其后按顺序使用 `1. 操作说明` 等单行条目。工作台帮助按纯文本显示这些步骤和来源。
+
+文件提案可附带 `changeReceipt`，用 `items` 或 `records` 列出变更对象、ID 和字段名，并提供版本号。宿主根据实际提案确定目标来源、路径和 `pending_approval` 状态。插件回执不能证明已保存。工作流计划阶段已有待审批文件时，宿主保留原始绑定并进入只读审查。批准后应从同一来源和路径重新读取目标记录并核实版本。
+
 ## 模型自动选型声明 · protocol 1 候选扩展（2026-10-22）
 
 manifest 可声明 `"modelRouter":{"protocol":1,"catalog":"capabilities.json"}`。档案为包内单个 JSON 文件（不允许路径、符号链接逃逸；最多128KiB、64个模型、16个角色规则）。宿主导入时验证结构，执行时在工作区启用插件中重新读取；仅一个有效声明可生效。该扩展于 2026-10-22 作为源码候选加入，当时 v0.1.17.5-RC2 尚未包含；当前 main 与 v0.1.19.0-RC2 均已包含 `auto_model_router.go` 实现。

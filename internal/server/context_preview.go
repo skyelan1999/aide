@@ -115,9 +115,14 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		markContextEvidenceOpaque(&history[0], task, "personality_context_unsupported")
 		history[0].Content += "\n\n## 你的性格（仅影响对话风格）\n" + strings.TrimSpace(pa.Prompt)
 	}
+	if task == nil {
+		task = &Task{HarnessConfig: &harness}
+	}
+	avatarEnabled := len(avatarFeedback) > 0 && avatarFeedback[0] && avatarCueFormatAllowed(params)
+	tools := a.routedPluginSchemasLocked(task, filterTaskTools(task, withAvatarCueTool(a.executionToolsLocked(task, a.contextToolsFor(s)), avatarEnabled)), prompt)
 	// MM-05：注入已启用插件的能力域感知与使用经验（小秘会话不直接持有插件工具，跳过）
 	if (s == nil || s.Kind != assistantSessionKind) && !terminalBench {
-		if capHint := a.pluginCapabilityHint(); capHint != "" {
+		if capHint := a.pluginCapabilityHint(tools); capHint != "" {
 			markContextEvidenceOpaque(&history[0], task, "plugin_capability_context_unsupported")
 			history[0].Content += "\n\n" + capHint
 		}
@@ -171,11 +176,9 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	if mode == "workflow" {
 		instruction = policy.AgentInstruction
 	}
-	avatarEnabled := len(avatarFeedback) > 0 && avatarFeedback[0] && avatarCueFormatAllowed(params)
-	if task == nil {
-		task = &Task{HarnessConfig: &harness}
+	if len(task.pluginRouteSkipped) > 0 {
+		instruction += "\n部分插件工具组超出共享上限，未加载：" + strings.Join(task.pluginRouteSkipped, ",") + "。可用 route_plugins 聚焦单个工具，仍不可用时报告限制，勿重复调用。"
 	}
-	tools := a.routedPluginSchemasLocked(task, filterTaskTools(task, withAvatarCueTool(a.executionToolsLocked(task, a.contextToolsFor(s)), avatarEnabled)), prompt)
 	instruction += "\n" + runtimeCapabilityInstruction(tools, prompt, mode, policy)
 	var first []Message
 	if mode == "chat" {

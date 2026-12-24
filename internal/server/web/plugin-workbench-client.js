@@ -79,6 +79,7 @@
             pluginAssetInfo: (asset, options = {}) => request('document.package.info', { arguments: { asset, metadataOnly: options.metadataOnly === true } }),
             readPluginAsset: (args = {}) => request('document.package.read', { arguments: args }),
             failDocumentPreview: () => request('document.error', { arguments: {} }),
+            setWorkbenchLabel: (label) => request('workbench.label', { arguments: { label } }),
             setDocumentDirty: (dirty) => request('document.dirty', { arguments: { dirty: dirty === true } }),
             abortDocumentSave: () => request('document.save.abort', { arguments: {} }),
             beginDocumentSave: (size, version) => request('document.save.begin', { arguments: { size, version } }),

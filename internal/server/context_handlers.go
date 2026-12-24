@@ -117,7 +117,7 @@ func (a *App) contextPreviewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	harness, _ := a.loadHarnessConfig()
-	previewTask := &Task{Mode: in.Mode, Parallelism: in.Parallelism, WorkspaceMode: a.workspaceMode(), HarnessConfig: &harness}
+	previewTask := &Task{Mode: in.Mode, Attachments: in.Attachments, Parallelism: in.Parallelism, WorkspaceMode: a.workspaceMode(), HarnessConfig: &harness}
 	policy := a.currentExecutionPolicy()
 	preview := a.buildContextPreviewWithTask(s, in.Prompt, in.Mode, contextText, images, cfg, params, !in.Baseline, policy, harness, previewTask, in.AvatarFeedback)
 	a.applyWorkflowContextWithPolicy(preview, in.Mode, in.WorkflowPhase, policy)

@@ -1,0 +1,97 @@
+{
+  "id": "plugin-tool-routing-20261224",
+  "request": "优化日用 Aide 插件工具按需加载、技能发现与操作回执、原生工作台交互，验证真实模型调用",
+  "baseline": "57df65d86476eea94ec26f6a03027fe64e919655",
+  "initial_status": "",
+  "acceptance": [
+    "超预算时仍按规则提供可执行的核心工具，维持权限边界",
+    "日用原生工作台可加载，真实模型能经测试引用读写并回读",
+    "记录审批、冲突与未验证项"
+  ],
+  "scope": [
+    "插件路由、工具发现、工作台标题和技能接口",
+    "本机日用服务和合成测试数据"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用服务对话和工作流各 20 条上下文预览符合预期。常用请求 7 个核心工具，专用请求按需追加，普通问候和未命中文档未加载该插件。",
+      "合并前日用镜像 e1da3a95ed24 复验了真实模型读写。真实模型通过专用合成引用分两次提出修改。首次新增任务和依赖，复验工作流仅改备注。分别核对审批前内容保持不变、批准后同源内容摘要与提案一致、模型回读正确，旧版本请求被拒绝。",
+      "macOS 原生工作台打开同一远程测试文件，任务详情可见更新。确认帮助展示安装包同版内容，Esc 关闭帮助和课程可归还焦点。",
+      "合入远端 4dd3ae4d 后重新构建日用服务，复验 40 条工具匹配、同版 Skill、准确搜索及追溯、验收、快照、报告四项只读查询。合成样本摘要未变。",
+      "补齐插件英文文案后复建日用服务，确认英文资源生效、40 条工具匹配通过，PP 0.5.5 的 Skill、文件检索和四项交付只读查询复验通过，合成样本摘要未变。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS Aide.app · aide-aide-1 · https://localhost:9999/ · 0.1.19.0 RC6 · image 6348c239ca68",
+    "native_health": {
+      "fingerprint": "7ea146927ba48cbdd0b02537b7bfa838427e030bf5df312ff82087aed721374b",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-24T07:30:30.684785134Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对用户指令和日用服务边界。",
+      "evidence": [
+        "AGENTS.md",
+        "docs/agent/WORKFLOW.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在现有工具定义预算内按能力分组。工具已形成的候选文件保持来源绑定，未经审批不写入。",
+      "evidence": [
+        "docs/plugin-protocol.md",
+        "internal/server/plugin_tool_groups.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充按需发现、只读技能、提案摘要和工作流审查。工作台显示项目标签与安装包指南。",
+      "evidence": [
+        "internal/server/workflow.go",
+        "internal/server/plugins_tool.go",
+        "internal/server/skill_library.go",
+        "internal/server/web/plugin-guide.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、内部包编译、服务端静态检查、前端构建和类型检查通过。真实工作流复验保留原来源和审批，未运行全量测试。",
+      "evidence": [
+        "internal/server/plugin_tool_groups_test.go",
+        ".agent-state/plugin-routing-tests.log",
+        ".agent-state/plugin-routing-build4.log",
+        "native_aide_validation.evidence",
+        ".agent-state/plugin-routing-merged-tests.log",
+        ".agent-state/plugin-routing-merge-build.log"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录清单分组、技能、帮助和审批回执约定。",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已关闭验收标签，移除临时测试引用，保留云端合成文件和版本。未修改默认模型和审批设置。",
+      "evidence": [
+        "日用 Aide 主窗口已核对临时引用移除状态"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权将本次主机改动合并推送。仅插件发版，主程序不创建发行版本。",
+  "rollback": "使用本次更新前的安装备份及对应插件版本恢复，保留应用数据、引用配置和未提交工作。",
+  "handoff": "主机变更经合并请求提交，远端结果由对应 PR 和 CI 记录。原生验证限 macOS 日用实例，未做多设备并写、完整读屏及跨平台回归。"
+}

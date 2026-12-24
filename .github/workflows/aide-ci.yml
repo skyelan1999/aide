@@ -46,6 +46,7 @@ jobs:
         run: bash scripts/ci/test_private_pip_buildkit.sh
       - name: Repository quick gate and CI contracts
         run: |
+          python3 scripts/agent-route.py native-source-check
           python3 scripts/test_workflow_action_pins.py
           python3 scripts/test_windows_native_host.py
           python3 scripts/test_windows_native_portable.py

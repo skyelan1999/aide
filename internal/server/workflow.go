@@ -223,6 +223,8 @@ type Task struct {
 	restoredOutputLimitReads map[string]bool
 
 	pluginRouteToolNames      map[string]bool
+	pluginRouteFocus          string
+	pluginRouteSkipped        []string
 	PluginRoutes              []string                  `json:"pluginRoutes,omitempty"`
 	ModelSelection            *SessionModelSelection    `json:"modelSelection,omitempty"`
 	ReleaseReceipts           []taskReleaseReceipt      `json:"releaseReceipts,omitempty"`
@@ -1141,14 +1143,7 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 	} else {
 		_, err = step("plan", planInstruction, true)
 		if err == nil {
-			var proposal string
-			proposal, err = step("propose", `Generate an implementation proposal. Return ONLY a JSON object: {"summary":"...","files":[{"path":"relative/path","content":"complete new file content"}],"commands":["suggested test command"]}. Never include markdown fences. You may propose modifying an existing workspace file only if you inspected it with read_file during this task or it was attached to this task; do not overwrite uninspected files. New files are allowed. Paths must be relative to /workspace, never /context. Do not propose secrets, .env, .git or binary files. If context is insufficient, leave files empty and explain in summary. If only part of the request can be fulfilled, propose the independently useful remainder when possible, and explain the omitted part once. Do not invent a file solely to repeat a limitation. Commands are suggestions, not executions.`, false)
-			if err == nil {
-				err = a.acceptProposal(s, task, proposal, versions)
-			}
-		}
-		if err == nil {
-			answer, err = step("review", "审查上述计划和 JSON 修改方案，先说明已形成的可交付内容及其是否满足用户目标，再指出确实影响交付的功能缺口、路径风险和需要运行的验证步骤。对于可独立完成的部分，给出具体补全建议；必要的范围限制只说明一次，不要反复用泛泛的提醒替代方案。如果 files 和 commands 均为空，明确说明没有实现提案，不要把审查写成已交付。所有文件仍然只是提案，任何命令都没有被运行；不要宣称测试通过。用中文给出简明结论。", true)
+			answer, err = a.finishPlannedWorkflow(s, task, versions, step)
 		}
 	}
 	a.mu.Lock()
@@ -1295,6 +1290,32 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 	}
 	a.finishLiveRun(s.ID, task.ID, task.Status) // #35：done/interrupted/failed
 	a.finishStream(task.ID, task.Status, task.Error)
+}
+
+// The plan may already have staged files through a tool. Workspace proposal
+// JSON cannot express a reference binding or an existing file action. Review
+// those candidates without replaying tools or replacing them with JSON.
+func (a *App) finishPlannedWorkflow(s *Session, task *Task, versions map[string]Change, step func(string, string, bool) (string, error)) (string, error) {
+	a.mu.Lock()
+	pending := agentPendingFileApproval(task)
+	for _, f := range task.Files {
+		if executionFileActionUnresolved(f) {
+			a.mu.Unlock()
+			return "", fileContractError("cannot_replace_unknown_action")
+		}
+	}
+	a.mu.Unlock()
+	if pending {
+		return step("review", "工具已经提交文件修改提案，等待审批。请根据工具回执审查本次变更、目标来源和范围，说明尚未验证的内容。保留原引用路径。不要重新生成提案、重复调用工具或声称已写入。用中文简明答复。", false)
+	}
+	proposal, err := step("propose", `Generate an implementation proposal. Return ONLY a JSON object: {"summary":"...","files":[{"path":"relative/path","content":"complete new file content"}],"commands":["suggested test command"]}. Never include markdown fences. You may propose modifying an existing workspace file only if you inspected it with read_file during this task or it was attached to this task; do not overwrite uninspected files. New files are allowed. Paths must be relative to /workspace, never /context. Do not propose secrets, .env, .git or binary files. If context is insufficient, leave files empty and explain in summary. If only part of the request can be fulfilled, propose the independently useful remainder when possible, and explain the omitted part once. Do not invent a file solely to repeat a limitation. Commands are suggestions, not executions.`, false)
+	if err != nil {
+		return "", err
+	}
+	if err := a.acceptProposal(s, task, proposal, versions); err != nil {
+		return "", err
+	}
+	return step("review", "审查上述计划和 JSON 修改方案，先说明已形成的可交付内容及其是否满足用户目标，再指出确实影响交付的功能缺口、路径风险和需要运行的验证步骤。对于可独立完成的部分，给出具体补全建议；必要的范围限制只说明一次，不要反复用泛泛的提醒替代方案。如果 files 和 commands 均为空，明确说明没有实现提案，不要把审查写成已交付。所有文件仍然只是提案，任何命令都没有被运行；不要宣称测试通过。用中文给出简明结论。", true)
 }
 
 func (a *App) acceptProposal(s *Session, task *Task, raw string, versions map[string]Change) (resultErr error) {

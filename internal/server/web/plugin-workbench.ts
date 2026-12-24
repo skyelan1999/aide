@@ -27,7 +27,7 @@ interface Window {
   frame.title=plugin.workbench.title;frame.setAttribute('allow','fullscreen *');frame.setAttribute('allowfullscreen','');frame.setAttribute('sandbox','allow-scripts allow-downloads');frame.referrerPolicy='no-referrer';
   const speechStart=document.createElement('button'),speechStop=document.createElement('button');speechStart.textContent=services.t('开始本机录音');speechStop.textContent=services.t('停止本机录音');speechStart.hidden=true;speechStop.hidden=true;header.append(speechStart,speechStop);
   header.append(title,notice,button);host.append(header,frame);document.body.append(host);
-  if(services.guide){const help=document.createElement('button');help.type='button';help.textContent=services.t('使用说明');help.onclick=()=>services.guide(plugin);header.insertBefore(help,button);}
+  if(services.guide){const help=document.createElement('button');help.type='button';help.textContent=services.t('使用说明');help.onclick=()=>{help.focus();services.guide(plugin);};header.insertBefore(help,button);}
   const reviewBack=document.createElement('button');reviewBack.type='button';reviewBack.className='plugin-workbench-return';reviewBack.hidden=true;reviewBack.textContent=services.t('返回插件工作台');document.body.append(reviewBack);
   const review=document.createElement('button');review.type='button';review.hidden=true;review.textContent=services.t('查看待审批提案');header.append(review);
   const save=document.createElement('button');save.type='button';save.className='plugin-workbench-export';save.hidden=true;header.append(save);
@@ -193,6 +193,16 @@ interface Window {
       if(busy&&!terminalStreamMethod){send({requestId:m.requestId,status:'error',error:'A call is already pending'});return;}
       if(sequenced){const match=/^r_([1-9][0-9]{0,14})$/.exec(m.requestId),number=match?Number(match[1]):0;if(!Number.isSafeInteger(number)||number<=highest){send({requestId:m.requestId,status:'error',error:'Invalid or replayed sequence'});return;}highest=number;}
       else{if(seen.has(m.requestId)||seen.size>=128){send({requestId:m.requestId,status:'error',error:'Duplicate or exhausted request'});return;}seen.add(m.requestId);}
+      if(m.method==='workbench.label'){
+       const label=m.arguments?.label;
+       if(!services.inPage||services.document||typeof label!=='string'||label.length>120||/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(label)){
+        send({requestId:m.requestId,status:'error',error:'Invalid workbench label'});return;
+       }
+       const suffix=plugin.workbench.title;
+       document.title=(label.trim()?label.trim()+' · ':'')+suffix+' · aide';
+       host.classList.add('plugin-labeled');
+       send({requestId:m.requestId,status:'result',result:{updated:true}});return;
+      }
       if(m.method==='markdown.open'){
        const args=m.arguments||{};
        if(!window.AideWorkbenchMarkdown||!services.markdownScope||markdownSessions.size>=4||

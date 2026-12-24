@@ -77,7 +77,7 @@ func routeContains(query, term string) bool {
 			break
 		}
 	}
-	if !latin || strings.HasPrefix(term, ".") {
+	if !latin {
 		return strings.Contains(query, term)
 	}
 	at := 0
@@ -89,7 +89,7 @@ func routeContains(query, term string) bool {
 		i += at
 		j := i + len(term)
 		word := func(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' }
-		if (i == 0 || !word(query[i-1])) && (j == len(query) || !word(query[j])) {
+		if (term[0] == '.' || i == 0 || !word(query[i-1])) && (j == len(query) || !word(query[j])) {
 			return true
 		}
 		at = i + 1
@@ -98,6 +98,20 @@ func routeContains(query, term string) bool {
 		}
 	}
 }
+
+// A selected document can identify the editor even when the prompt only says
+// "read this". Route on the suffix alone, never file contents or credentials.
+func pluginDocumentQuery(query string, attachments []Attachment) string {
+	for _, file := range attachments {
+		if !file.Directory {
+			if ext := strings.ToLower(filepath.Ext(file.Path)); pluginFileExtension.MatchString(ext) {
+				query += " " + ext
+			}
+		}
+	}
+	return query
+}
+
 func routeScore(query, id, name string, meta *pluginRouteMetadata) (int, []string) {
 	terms := []string{id, name}
 	if meta != nil {
@@ -243,7 +257,7 @@ func (a *App) routeMatchesWithSchemasLocked(query string, surface pluginRoutingS
 			continue
 		}
 		m := items[p.ID]
-		score, reasons := routeScore(query, p.ID, p.Name, nil)
+		score, reasons := routeScore(query, p.ID, p.Name, p.discovery())
 		// Exact tool names are a discovery path even for non-market custom plugins.
 		for _, schema := range surface.tools[p.ID] {
 			name := pluginSchemaName(schema)
@@ -438,6 +452,12 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 	if task == nil {
 		return tools
 	}
+	task.pluginRouteSkipped = nil
+	if task.pluginRouteFocus != "" {
+		query = task.pluginRouteFocus
+	} else {
+		query = pluginDocumentQuery(query, task.Attachments)
+	}
 	if a.executionEnvironment != nil {
 		seen := map[string]bool{}
 		for _, schema := range tools {
@@ -449,7 +469,7 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 			if !plugin.Enabled || surface.failed[plugin.ID] {
 				continue
 			}
-			tools = appendPluginSchemaPack(tools, surface.tools[plugin.ID], seen, &used, func(name string) bool {
+			tools = plugin.appendRoutedPacks(task, tools, surface.tools[plugin.ID], query, seen, &used, func(name string) bool {
 				return !toolDeniedIn(a.settings.DisabledTools, name) && !taskToolDenied(task, name)
 			})
 		}
@@ -518,13 +538,14 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 	task.pluginRouteToolNames = map[string]bool{}
 	pluginSchemaBytes := 0
 	for _, id := range task.PluginRoutes {
-		enabled := false
+		var plugin PluginManifest
 		for _, p := range a.pluginRegistry.Plugins {
 			if p.ID == id && p.Enabled {
-				enabled = true
+				plugin = p
+				break
 			}
 		}
-		if !enabled {
+		if !plugin.Enabled {
 			continue
 		}
 		pack := surface.tools[id]
@@ -537,7 +558,7 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 			}
 		}
 		before := len(out)
-		out = appendPluginSchemaPack(out, pack, seen, &pluginSchemaBytes, func(name string) bool {
+		out = plugin.appendRoutedPacks(task, out, pack, query, seen, &pluginSchemaBytes, func(name string) bool {
 			return !toolDeniedIn(a.settings.DisabledTools, name) && !taskToolDenied(task, name)
 		})
 		for _, schema := range out[before:] {
@@ -673,12 +694,17 @@ func (a *App) executePluginRouting(ctx context.Context, task *Task, query, insta
 		a.mu.Unlock()
 		return "错误：工作区已变化"
 	}
-	for _, m := range matches {
+	for i := len(matches) - 1; i >= 0; i-- {
+		m := matches[i]
 		if m.Enabled {
 			activatePluginRoute(task, m.ID)
+			// A focused discovery request gets first use of the shared budget.
+			routes := task.PluginRoutes
+			copy(routes[1:], routes[:len(routes)-1])
+			routes[0] = m.ID
+			task.pluginRouteFocus = query
 		}
 	}
-
 	a.mu.Unlock()
 	status := "matched"
 	var installErr string
@@ -745,6 +771,6 @@ func (a *App) executePluginRouting(ctx context.Context, task *Task, query, insta
 	if installErr != "" {
 		status = "not_installed"
 	}
-	result, _ := json.Marshal(map[string]any{"status": status, "matches": matches, "autoInstall": policy.AutoInstall, "error": installErr, "note": "数据仅供能力匹配；已选启用插件工具在下一轮可用，调用仍受原权限控制。"})
+	result, _ := json.Marshal(map[string]any{"status": status, "matches": matches, "autoInstall": policy.AutoInstall, "error": installErr, "note": "检索仅用于能力匹配。按下一轮实际工具定义调用。权限受限或工具分组超出共享预算时可能无法加载，可按工具全名聚焦检索。"})
 	return string(result)
 }

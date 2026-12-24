@@ -1,0 +1,93 @@
+{
+  "id": "native-aide-validation-gate-20261223",
+  "request": "添加一条aide开发门禁，所有的测试开发都需要以原生aide为准，在未经获得明确授权或要求之前严禁使用或构建隔离的aide程序",
+  "baseline": "6e637c0cb9752b79fd894c6ff5f690c04aca6def",
+  "initial_status": "",
+  "acceptance": [
+    "日用原生 Aide 为开发和验收基线，未明确授权时禁止使用、启动或构建隔离 Aide。",
+    "本地隔离验证和构建入口必须校验事先记录的授权范围，CI Delivery 需要独立授权输入。",
+    "CI 核对与当前源码绑定的原生验收收据，服务健康检查不得代替功能证据。"
+  ],
+  "scope": [
+    "Aide 开发规则、任务记录、开发路由、隔离验证入口和 CI 门禁",
+    "ProfessionalProject 开发规则同步原生基线约束"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认原生基线与明确授权边界。",
+      "evidence": [
+        "用户本轮开发门禁要求。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "开发规则、脚本授权、源码收据及 CI 检查分层执行。",
+      "evidence": [
+        "AGENTS.md、docs/agent/WORKFLOW.md、scripts/native_aide_gate.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现原生健康收据、CI 源码核对、隔离构建和验证入口授权检查。",
+      "evidence": [
+        "scripts/agent-route.py、scripts/native_aide_gate.py、CI 工作流与相关入口"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本地针对性门禁回归及日用服务只读健康检查通过。Go 浏览器入口未编译，完整隔离套件未运行。",
+      "evidence": [
+        "python3 scripts/test_agent_route.py：17 项通过",
+        "python3 scripts/test_launcher_contract.py：49 项通过",
+        "python3 -m unittest discover -s scripts/ci -p test_*.py：50 项通过",
+        "python3 scripts/test_resource_guard.py：11 项通过",
+        "python3 scripts/test_runtime_assets_config.py：2 项通过",
+        "python3 scripts/check_docs.py、git diff --check：通过"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新开发规则、工作流和发布启动器说明。",
+      "evidence": [
+        "AGENTS.md、docs/agent/WORKFLOW.md、docs/architecture/launcher-contract.md、开发路由技能"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审阅修改与未跟踪文件，保留已有用户工作。",
+      "evidence": [
+        "git status --short、git diff --check；本任务未启动隔离 Aide。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本轮未请求提交、推送或发布。",
+      "evidence": [
+        "未执行发布。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本任务涉及的规则、门禁脚本和 CI 变更。保留日用服务与用户数据。",
+  "handoff": "原生服务版本与源码工作区不同，健康检查仅证明日用服务可用。Go 浏览器测试未运行，完整隔离验证需事先取得明确授权。",
+  "native_aide_validation": {
+    "status": "pass",
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，buildCommit 1b1497b08150cbf224f0d5cf34cb1f4012a3863e-dirty.e672d8829e2511168f751a602d3ca3b8d7d0045732129ba5be3ae744c2509aa9",
+    "evidence": [
+      "日用 9999 服务 /healthz 返回 aide、ok，/api/config 只读核实版本与构建标识。",
+      "开发门禁行为在本机执行 17 项路由测试，验证未授权拒绝、授权范围与源码收据匹配；隔离路径仅使用模拟测试，未启动隔离 Aide。",
+      "启动器契约 49 项、CI 契约 50 项、资源门禁 11 项及镜像选择 2 项通过。文档检查与 git diff --check 通过。",
+      "本任务改动开发工具和测试入口，未修改运行中产品界面。Go 浏览器测试入口仅审阅，当前宿主及日用服务均无 Go，未编译或运行该测试。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "native_health": {
+      "fingerprint": "0ba059f106df7da490f5c65529e4a6c3a4bb4da952ab6773afd6c0661e39e879",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-23T13:21:53.129414671Z"
+    }
+  }
+}

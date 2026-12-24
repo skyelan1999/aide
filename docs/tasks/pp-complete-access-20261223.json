@@ -1,0 +1,91 @@
+{
+  "id": "pp-complete-access-20261223",
+  "request": "合并，然后打通aide对pp所有信息的读者能力",
+  "baseline": "14953fa3babc46f3683785ad38e5a7bf1e1aa996",
+  "initial_status": "",
+  "acceptance": [
+    "已存储的 PP 字段可按路径和分页读取，支持长文档及附件",
+    "不同字段和分页不被重复读取限制误判",
+    "使用日用原生 Aide 验证插件读取、方案编辑和保存审批边界"
+  ],
+  "scope": [
+    "Aide PP 工具调用进度识别",
+    "PP 插件访问接口及打包适配",
+    "日用 Aide 原生联调"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生 Aide 工作台通过合成 PP 联调，读取 38 个根字段、任务分页、长正文分段、方案来源、横向图和日历。",
+      "同一文件生成保存提案进入待审批，原文件哈希保持不变；临时文件、提案会话和测试索引已清理。",
+      "原生服务健康，PP 插件 0.4.22 已安装并启用。",
+      "日用 Aide 对已配置的 pp365 引用执行只读浏览及 PP 根字段读取，读取 38 个字段并取得来源版本。未执行公网写入。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "0.1.19.0 RC6; buildCommit 14953fa3babc46f3683785ad38e5a7bf1e1aa996-dirty.3caa8e19d0dd2bb169988b09381d32c88e254a0c3cd08756372460f3a313480b; image sha256:c48264e3c73a0b646094ab8c85acc2f3fd4bde07eb1c25042143ab57dd82d5a2",
+    "native_health": {
+      "fingerprint": "1f209f5d98d0f9019a7160c28f2e087c2b47eb4fa1f77d740438b9238c841dad",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-24T00:43:13.371823968Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认读取范围覆盖项目原始字段、方案文档、架构关系与附件。",
+      "evidence": [
+        "核对现有 PP 工具和数据定义。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "通过 JSON Pointer 分页和长度限制读取，方案写入校验版本并保留审批。",
+      "evidence": [
+        "复用现有方案定义和文件来源权限。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已合并 Aide 分页进度识别，PP 访问及商业适配已合并各自本地主分支。",
+      "evidence": [
+        "Aide 识别不同字段及分页，重复页面仍计数。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完成 PP 单元测试、Aide 定向测试、源码构建和日用原生工作台联调。",
+      "evidence": [
+        "PP 93 项 Node 测试和 135 项 Python 测试通过。",
+        "Aide 工作台提案与读取进度定向 Go 测试通过，go build ./internal/... 和 go vet ./... 通过。",
+        "bash build.command 成功，日用服务健康，合成 PP 联调通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充 PP 读取、方案修改与审批说明。",
+      "evidence": [
+        "PP 插件仓库 docs/AI-ACCESS.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清理本轮生成的合成测试数据，保留用户项目。",
+      "evidence": [
+        "测试 PP 文件、临时提案会话及对应库存索引已清理。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅本地合并，未请求推送或发布。",
+      "evidence": [
+        "未推送、未发布。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退各仓库本轮合并提交并恢复 Aide 插件升级备份。",
+  "handoff": "本地合并并更新日用 Aide 和 PP 插件；未推送或发布。构建发生于修复提交前，镜像中的源码与该提交一致。"
+}

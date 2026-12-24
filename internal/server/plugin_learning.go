@@ -69,7 +69,11 @@ func (a *App) parsePluginSurface() *pluginSurfaceModel {
 // pluginCapabilityHint 生成系统提示中的「扩展能力」段落。
 // 只描述加载成功、且至少有一个可执行工具的插件；纯面板插件（无 executable
 // 工具）对模型的工具选择无意义，不列以免噪声。
-func (a *App) pluginCapabilityHint() string {
+func (a *App) pluginCapabilityHint(offered ...[]any) string {
+	var allowed map[string]bool
+	if len(offered) > 0 {
+		allowed = requestToolNames(offered[0])
+	}
 	m := a.parsePluginSurface()
 	if m == nil {
 		return ""
@@ -81,7 +85,7 @@ func (a *App) pluginCapabilityHint() string {
 		}
 		domain := capabilityDomain{PluginID: p.ID, Capability: strings.Join(p.Provided, "/")}
 		for _, t := range p.Tools {
-			if t.Executable {
+			if t.Executable && (allowed == nil || allowed[t.Name]) {
 				domain.ExecTools = append(domain.ExecTools, t.Name)
 			} else {
 				domain.AllTools = append(domain.AllTools, t.Name)
@@ -97,7 +101,7 @@ func (a *App) pluginCapabilityHint() string {
 	}
 	sort.Slice(domains, func(i, j int) bool { return domains[i].PluginID < domains[j].PluginID })
 	var b strings.Builder
-	b.WriteString("## 已启用的扩展能力（插件）\n")
+	b.WriteString("## 首轮扩展能力（插件，后续以当轮工具列表为准）\n")
 	b.WriteString("除内置工具外，下列插件提供额外的可调用工具；请在任务匹配其能力域时主动使用，不要重复用内置命令造轮子：\n")
 	for _, d := range domains {
 		fmt.Fprintf(&b, "- 能力域「%s」（插件 %s）：可调用 %s。\n",

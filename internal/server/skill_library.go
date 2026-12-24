@@ -399,9 +399,16 @@ func (a *App) listSkillReferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	workspace := a.wsID()
+	plugins := append([]PluginManifest(nil), a.pluginRegistry.Plugins...)
+	dir := a.pluginsPath
 	a.mu.Unlock()
 
 	result := make([]map[string]any, 0, len(items))
+	for _, p := range plugins {
+		if info := pluginSkillInfo(dir, p); info != nil {
+			result = append(result, info)
+		}
+	}
 	for _, source := range items {
 		item := map[string]any{
 			"id": source.ID, "name": source.Name, "path": source.Config.Path,

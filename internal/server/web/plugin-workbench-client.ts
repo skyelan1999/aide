@@ -31,6 +31,7 @@ interface Window {
    pluginAssetInfo:(asset: string,options: any={})=>request('document.package.info',{arguments:{asset,metadataOnly:options.metadataOnly===true}}),
    readPluginAsset:(args={})=>request('document.package.read',{arguments:args}),
    failDocumentPreview:()=>request('document.error',{arguments:{}}),
+   setWorkbenchLabel:(label: string)=>request('workbench.label',{arguments:{label}}),
    setDocumentDirty:(dirty: boolean)=>request('document.dirty',{arguments:{dirty:dirty===true}}),
    abortDocumentSave:()=>request('document.save.abort',{arguments:{}}),
    beginDocumentSave:(size: number,version: any)=>request('document.save.begin',{arguments:{size,version}}),

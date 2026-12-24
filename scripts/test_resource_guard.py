@@ -109,6 +109,7 @@ class ResourceGuardTests(unittest.TestCase):
                     report.parent.mkdir(parents=True, exist_ok=True)
                     report.write_text('{"status":"pass"}')
             with mock.patch.dict(os.environ, {'AIDE_TEST_WORKERS': '1', 'AIDE_TEST_EVIDENCE_DIR': str(evidence)}), \
+                 mock.patch('native_aide_gate.check_or_exit'), \
                  mock.patch.object(snapshot.subprocess, 'check_output', return_value=b''), \
                  mock.patch.object(snapshot.subprocess, 'run', side_effect=container_result) as run:
                 snapshot.main()

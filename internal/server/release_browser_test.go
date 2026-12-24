@@ -18,6 +18,10 @@ func TestReleaseBrowserMatrix(t *testing.T) {
 	if os.Getenv("AIDE_RELEASE_BROWSER") != "1" {
 		t.Skip("Delivery runs this separately with all three installed engines")
 	}
+	gate := exec.Command("python3", "../../scripts/native_aide_gate.py", "--record-use")
+	if output, err := gate.CombinedOutput(); err != nil {
+		t.Fatalf("isolated Aide browser validation requires prior user authorization: %v\n%s", err, output)
+	}
 	out := os.Getenv("AIDE_EVIDENCE_DIR")
 	if out == "" {
 		t.Fatal("AIDE_EVIDENCE_DIR required")

@@ -36,14 +36,16 @@ COMMAND = ('set -euo pipefail; snapshot=$(mktemp -d /tmp/aide-verify.XXXXXX); '
 
 
 def main():
+    workers = os.environ.get('AIDE_TEST_WORKERS', '1')
+    if workers not in ('1', '2'):
+        raise ValueError('AIDE_TEST_WORKERS must be 1 or 2')
+    from native_aide_gate import check_or_exit
+    check_or_exit(record_use=True)
     names = subprocess.check_output(
         ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=ROOT).split(b'\0')
     state = ROOT / '.agent-state'
     state.mkdir(exist_ok=True)
     image = os.environ.get('AIDE_TEST_TOOLCHAIN_IMAGE', os.environ.get('AIDE_TEST_IMAGE', 'aide:dev'))
-    workers = os.environ.get('AIDE_TEST_WORKERS', '1')
-    if workers not in ('1', '2'):
-        raise ValueError('AIDE_TEST_WORKERS must be 1 or 2')
     memory, cpus = ('8g', '4') if workers == '2' else ('4g', '2')
     container = 'aide-verify-' + uuid.uuid4().hex[:12]
     evidence = Path(os.environ.get('AIDE_TEST_EVIDENCE_DIR', state / ('go-suite-' + uuid.uuid4().hex[:12]))).resolve()

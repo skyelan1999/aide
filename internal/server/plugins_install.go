@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ===== 插件安装、启停与删除（自 plugins.go 拆出，内容与顺序不变）=====
@@ -207,6 +208,12 @@ func parsePluginBundle(raw []byte) (PluginManifest, map[string][]byte, error) {
 	code := packageFiles[main]
 	if len(code) == 0 || len(code) > maxPluginCode {
 		return PluginManifest{}, nil, errors.New("插件入口缺失或超过 256 KiB")
+	}
+	if err := validateToolRouting(manifest.ToolRouting); err != nil {
+		return PluginManifest{}, nil, err
+	}
+	if manifest.ToolRouting != nil && manifest.ToolRouting.Skill && (len(packageFiles["SKILL.md"]) == 0 || len(packageFiles["SKILL.md"]) > maxPluginSkill || !utf8.Valid(packageFiles["SKILL.md"])) {
+		return PluginManifest{}, nil, errors.New("插件需提供不超过 16 KiB 的 UTF-8 格式 SKILL.md")
 	}
 	if manifest.AssistantAgent != nil && manifest.AssistantAgent.Protocol != 1 {
 		return PluginManifest{}, nil, errors.New("unsupported assistant agent protocol")

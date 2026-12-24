@@ -125,10 +125,12 @@ print(json.dumps({'status': 'pass', 'uid': os.geteuid(), 'readableFiles': len(fi
 '''
 
 if __name__ == '__main__':
+    from native_aide_gate import check_or_exit
     parser = argparse.ArgumentParser()
     parser.add_argument('image', nargs='?', default=os.environ.get('AIDE_TEST_IMAGE') or 'aide:local')
     parser.add_argument('--require-lan-bridge', action='store_true')
     args = parser.parse_args()
+    check_or_exit(record_use=True)
     check_build_inputs()
     image = args.image
     container = 'aide-assets-' + uuid.uuid4().hex[:12]
