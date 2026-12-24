@@ -1,0 +1,82 @@
+{
+  "id": "harbor-test-review-evidence-20261224",
+  "request": "修复 Harbor 测试审核证据达到字节上限时遗漏已核验源码的问题",
+  "baseline": "ff1b777fa89dcb87cbd20ce229c51b0b685149fb",
+  "initial_status": "隔离工作树初始干净，基线为 ff1b777fa89dcb87cbd20ce229c51b0b685149fb。原工作区保留既有改动。",
+  "acceptance": [
+    "超过审核正文预算的单个候选不会阻止后续较小的已核验源码进入证据，截断明确标记。",
+    "包管理器与 Vitest 的字面量测试入口、根目录配置及已观察的本地导入优先展示，限制深度、数量和总字节数。",
+    "历史回执仍须重新核验，缺失或变更的源文件不得作为已核验证据，测试命令继续独立审核。",
+    "覆盖超大候选、导入链、配置、字面量边界和未核验回执的回归测试。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go：证据预算和排序",
+    "internal/server/terminal_bench_test_review*.go：静态测试依赖选择及测试",
+    "docs/architecture/harness-integration.md 和本任务记录"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现审核上下文达上限后遗漏测试源码的问题，保留独立审核和权限边界。",
+      "evidence": [
+        "GitHub Issue #1336 的脱敏复现截图",
+        "本地 v108 试次回执与 v109 基线测试"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留原有预算与实时回执核验，优先选择测试入口和已观察的静态依赖。",
+      "evidence": [
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_test_review.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "跳过不能完整容纳的候选，补充有界的测试入口与依赖排序。",
+      "evidence": [
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_test_review.go",
+        "internal/server/terminal_bench_test_review_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "专项与 TerminalBench 回归、竞态、构建、静态检查、文档和完整 quick 检查均通过。首次 quick 因本机可用空间低于离线启动测试要求失败，清理独立可重建 Go 缓存后复跑通过。",
+      "evidence": [
+        "go test ./internal/server -run '^Test(BenchReview|BenchTestReview|TerminalBench)' -count=1：PASS",
+        "CGO_ENABLED=1 go test -race ./internal/server -run '^Test(BenchReview|BenchTestReview|TerminalBenchNodeReview)' -count=1：PASS",
+        "go build ./internal/... 与 go vet ./internal/server：PASS",
+        "python3 scripts/check_docs.py：PASS",
+        "python3 scripts/agent-route.py verify quick：367/367 PASS",
+        "python3 scripts/test_offline_bundle.py：15/15 PASS",
+        "git diff --check：PASS"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录有界测试证据排序和核验限制。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "变更位于隔离工作树，私有试次与截图保留在仓库外。",
+      "evidence": [
+        "git status --short",
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "已获得提交推送与合并授权，PR CI、合并及原生构建由后续流程核验。",
+      "evidence": [
+        "用户已明确授权自主修复、推送并在 CI 通过后合并。"
+      ]
+    }
+  },
+  "release_authorization": "用户授权自主修复、使用 skyelan1999 提交推送，并在 CI 通过后合并。测试材料和报告保留本地。",
+  "rollback": "回退本次证据排序与测试依赖选择改动及对应测试、文档，无数据库迁移。",
+  "handoff": "修复已完成本地回归和 quick 检查。原生运行与 Harbor 正式评分需在合并后使用对应提交验证，私有试次材料保留本地。"
+}

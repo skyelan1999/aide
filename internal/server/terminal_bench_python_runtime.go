@@ -10,6 +10,7 @@ import (
 )
 
 var terminalBenchPythonName = regexp.MustCompile(`^python3(?:\.[0-9]{1,2})?$`)
+var terminalBenchPythonExportName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func terminalBenchPythonExecutable(executable string) bool {
 	return terminalBenchPythonName.MatchString(path.Base(executable)) &&
@@ -36,6 +37,9 @@ func terminalBenchPythonMetadataRequest(command string) map[string]any {
 	if executable, entry, ok := terminalBenchPythonReviewTarget(command); ok {
 		return map[string]any{"op": "python_runtime_metadata", "executable": executable, "path": entry}
 	}
+	if executable, entry, ok := terminalBenchPythonSequenceReviewTarget(command); ok {
+		return map[string]any{"op": "python_runtime_metadata", "executable": executable, "path": entry}
+	}
 	if executable, source, ok := terminalBenchPythonInlineReviewTarget(command); ok {
 		return map[string]any{"op": "python_inline_runtime_metadata", "executable": executable, "source": source}
 	}
@@ -46,13 +50,81 @@ func terminalBenchPythonMetadataRequest(command string) map[string]any {
 // evidence. This does not change the command or authorize its execution.
 func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
 	commands, joins, ok := shellcmd.LiteralCommands(command)
-	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 2 || len(commands[0]) > 32 {
+	if !ok || len(commands) != 1 || len(joins) != 0 {
 		return "", "", false
 	}
-	words := commands[0]
+	executable, entry, _, ok := terminalBenchPythonReviewWords(commands[0])
+	return executable, entry, ok
+}
+
+// A literal sequence can share static evidence for one Python entry. This
+// only selects a candidate for inspection. It does not approve any segment,
+// its arguments, exported values, or the sequence's effects.
+func terminalBenchPythonSequenceReviewTarget(command string) (string, string, bool) {
+	commands, joins, ok := shellcmd.LiteralCommands(command)
+	if !ok || len(commands) < 2 || len(commands) > 5 {
+		return "", "", false
+	}
+	for _, join := range joins {
+		if join != ";" && join != "&&" {
+			return "", "", false
+		}
+	}
+	start := 0
+	if commands[0][0] == "export" {
+		if len(commands[0]) < 2 || len(commands[0]) > 17 {
+			return "", "", false
+		}
+		for _, assignment := range commands[0][1:] {
+			name, value, found := strings.Cut(assignment, "=")
+			if !found || !terminalBenchPythonDataExport(name, value) {
+				return "", "", false
+			}
+		}
+		start++
+	}
+	if len(commands)-start > 4 {
+		return "", "", false
+	}
+	var executable, entry, flags string
+	for _, words := range commands[start:] {
+		exe, p, index, valid := terminalBenchPythonReviewWords(words)
+		if !valid {
+			return "", "", false
+		}
+		currentFlags := strings.Join(words[1:index], "\x00")
+		if executable == "" {
+			executable, entry, flags = exe, p, currentFlags
+		} else if executable != exe || entry != p || flags != currentFlags {
+			return "", "", false
+		}
+	}
+	return executable, entry, executable != ""
+}
+
+func terminalBenchPythonDataExport(name, value string) bool {
+	if !terminalBenchPythonExportName.MatchString(name) || len(name) > 128 || len(value) > 1024 {
+		return false
+	}
+	for _, prefix := range []string{"PYTHON", "LD_", "DYLD_", "BASH", "LC_"} {
+		if strings.HasPrefix(name, prefix) {
+			return false
+		}
+	}
+	switch name {
+	case "PATH", "HOME", "SHELL", "ENV", "IFS", "CDPATH", "VIRTUAL_ENV", "GCONV_PATH", "LOCPATH", "GLIBC_TUNABLES":
+		return false
+	}
+	return true
+}
+
+func terminalBenchPythonReviewWords(words []string) (string, string, int, bool) {
+	if len(words) < 2 || len(words) > 32 {
+		return "", "", 0, false
+	}
 	executable := words[0]
 	if !terminalBenchPythonExecutable(executable) {
-		return "", "", false
+		return "", "", 0, false
 	}
 	i := 1
 	// Match the isolated standard-library probe recommended by Harbor, as
@@ -63,7 +135,7 @@ func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
 		i++
 	}
 	if i >= len(words) || strings.HasPrefix(words[i], "-") || !strings.HasSuffix(words[i], ".py") {
-		return "", "", false
+		return "", "", 0, false
 	}
 	entry := words[i]
 	if strings.HasPrefix(entry, "./") {
@@ -71,7 +143,7 @@ func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
 	}
 	entry, err := benchPath(entry)
 	if err != nil || !strings.HasPrefix(entry, "/app/") {
-		return "", "", false
+		return "", "", 0, false
 	}
-	return executable, entry, true
+	return executable, entry, i, true
 }
