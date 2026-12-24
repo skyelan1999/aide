@@ -1,0 +1,96 @@
+{
+  "id": "harbor-python-isolated-site-review-20261225",
+  "request": "修复 Harbor 对 Python -I -B 脚本遗漏静态审核证据",
+  "baseline": "9fa37c232f32af7b18a1574d4a0e0acd78aad4d6",
+  "initial_status": "独立工作树基于 9fa37c23，初始工作树干净。",
+  "acceptance": [
+    "对字面 -I -B 脚本调用请求静态元数据。",
+    "保留动态命令、越界路径及不同调用序列的拒绝行为。",
+    "独立审核不变，运行原生回归验证。"
+  ],
+  "scope": [
+    "internal/server Python 审核目标与回归测试",
+    "架构文档与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS ARM64 原生候选完成 gpt-6-luna max 精确回复，零工具调用。",
+      "Go 回归核对 -I -B 的静态证据请求和拒绝边界。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权本轮原生构建、辅助通过和 AIDE 基准验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "本机 macOS ARM64 原生候选 HTTPS 127.0.0.1:18302。",
+    "confirmed_native_url": "https://127.0.0.1:18302",
+    "native_endpoint_confirmation": "用户授权本机隔离原生候选验证。",
+    "native_health": {
+      "fingerprint": "ca659bae0686fad43e71202f8ba7b130390d170cf32a9bf535b43882b7fc12cd",
+      "url": "https://127.0.0.1:18302",
+      "instanceId": "2026-12-24T23:27:46.615263Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生 production-planning 试次中 -I -B 脚本未产生元数据请求。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1356"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅扩展静态证据候选识别，保留现有审核和桥接限制。",
+      "evidence": [
+        "internal/server/terminal_bench_python_runtime.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "识别明确的 -I -B 脚本及同入口序列，执行策略不变。",
+      "evidence": [
+        "internal/server/terminal_bench_python_isolated_site_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "基线回归失败，修复后 Harbor 回归、后端构建和 vet 通过。原生候选连接通过，完整基准待复测。",
+      "evidence": [
+        "go test -p 2 ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "go build -p 2 ./internal/...",
+        "go vet -p 2 ./internal/server",
+        "原生 gpt-6-luna max 精确回复，零工具调用。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录系统 site 仍启用及证据边界。",
+      "evidence": [
+        "docs/architecture/model-led-agent.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "验证结束后关闭本次原生候选，保留本地证据。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退本次提交即可恢复原有候选识别。",
+  "handoff": "合并后使用原生 AIDE 重测，核对真实验证结果。"
+}

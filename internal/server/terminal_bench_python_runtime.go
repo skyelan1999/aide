@@ -132,6 +132,10 @@ func terminalBenchPythonReviewWords(words []string) (string, string, int, bool) 
 	// well as the existing bytecode-only option. Other flags remain ineligible.
 	if len(words) >= 4 && words[1] == "-I" && words[2] == "-S" && words[3] == "-B" {
 		i = 4
+	} else if len(words) >= 3 && words[1] == "-I" && words[2] == "-B" {
+		// Isolated mode still loads system site configuration. Collect the
+		// same static evidence for review without changing execution.
+		i = 3
 	} else if words[i] == "-B" {
 		i++
 	}
