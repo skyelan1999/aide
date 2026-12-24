@@ -80,7 +80,7 @@
   "rollback": "回退本次证据排序与测试依赖选择改动及对应测试、文档，无数据库迁移。",
   "handoff": "修复已完成本地回归和 quick 检查。原生运行与 Harbor 正式评分需在合并后使用对应提交验证，私有试次材料保留本地。",
   "native_aide_validation": {
-    "status": "in_progress",
+    "status": "pass",
     "isolated_authorization": "用户在本会话明确要求保持 main 最新、使用原生 AIDE 和 Codex Bridge gpt-6-luna max 执行 Terminal-Bench 4.1 全量可安全题目，分析停止及失败、修复并重测；本机只跳过超出资源限制和安全范围的题。",
     "isolated_authorized_actions": [
       "isolated-aide-build",
@@ -90,6 +90,21 @@
       "isolated-aide-build",
       "isolated-aide-validation"
     ],
-    "isolated_used": true
+    "isolated_used": true,
+    "summary": "最新 main 提交 3973d852 的原生 macOS arm64 AIDE 已启动。隔离本地 Codex Bridge 预检通过，模型选择为 gpt-6-luna max。合成短提示返回精确标记，零工具调用，服务状态正常。",
+    "evidence": [
+      "本地原生运行记录 native-v110-stamped-smoke.json：gpt-6-luna，完成，精确响应校验通过，0 次工具调用，TTFT 5301 ms，TPOT 9.97 ms。",
+      "本机 AIDE 会话记录确认 model=gpt-6-luna 且 reasoningEffort=max。",
+      "本机预检通过：短期隔离 AIDE session 建立、assisted_auto 审批、Codex Bridge 协议绑定及清理。",
+      "macOS arm64 原生可执行文件由 main 3973d85263462c03e984dc71326b468eb24a15de 构建，SHA-256 f5ab06f649d7ec714c8d6eb84e39bf30abba91dc22ffb904f4feb2cce4db0984。"
+    ],
+    "runtime_identity": "macOS arm64 AIDE commit 3973d85263462c03e984dc71326b468eb24a15de；隔离实例 https://127.0.0.1:8194；Codex Bridge http://127.0.0.1:8825；gpt-6-luna reasoningEffort=max；instance 2026-12-24T07:51:52.511469Z。",
+    "confirmed_native_url": "https://127.0.0.1:8194",
+    "native_endpoint_confirmation": "本轮构建后启动的独立 loopback AIDE HTTPS 实例，端口 8194，实例 ID 见本机 health 检查记录。",
+    "native_health": {
+      "fingerprint": "7ea146927ba48cbdd0b02537b7bfa838427e030bf5df312ff82087aed721374b",
+      "url": "https://127.0.0.1:8194",
+      "instanceId": "2026-12-24T07:51:52.511469Z"
+    }
   }
 }
