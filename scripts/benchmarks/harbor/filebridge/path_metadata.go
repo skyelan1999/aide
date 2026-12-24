@@ -86,6 +86,21 @@ func coqMetadataSource(p string, paths []string) bool {
 	return false
 }
 
+// The Next default output directory may be inspected as metadata only when
+// the same request contains the exact visible CLI path. No contents or link
+// targets are exposed, and the usual no-follow and mount checks still apply.
+func nextMetadataSource(p string, paths []string) bool {
+	if p != "/app/.next" {
+		return false
+	}
+	for _, candidate := range paths {
+		if candidate == "/app/node_modules/next/dist/bin/next" && validMetadataPath(candidate) {
+			return true
+		}
+	}
+	return false
+}
+
 func coqMetadataStem(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
 		return false
@@ -109,7 +124,7 @@ func inspectPaths(root int, paths, blocked []string) ([]pathMetadata, error) {
 	}
 	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
-		if (!validMetadataPath(p) && !coqMetadataSource(p, paths)) || seen[p] {
+		if (!validMetadataPath(p) && !coqMetadataSource(p, paths) && !nextMetadataSource(p, paths)) || seen[p] {
 			return nil, errors.New("invalid or duplicate path")
 		}
 		seen[p] = true
