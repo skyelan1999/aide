@@ -1,0 +1,81 @@
+{
+  "id": "bench-workspace-root-metadata-20261224",
+  "request": "修复 Harbor 当前路径元数据请求因工作区根目录被拒绝的问题，保持根目录仅可查询元数据并验证挂载边界",
+  "baseline": "e92887e517b43688bca57c8f7c4f0b75e8a94554",
+  "initial_status": "Isolated worktree at e92887e517b43688bca57c8f7c4f0b75e8a94554. Root workspace changes remain untouched.",
+  "acceptance": [
+    "Allow current path metadata for exact workspace roots only in the path_metadata operation.",
+    "Keep read, write and image path restrictions unchanged.",
+    "Reject blocked mounts, traversal, hidden paths and unsupported roots.",
+    "Verify the full local Harbor bridge over a network-disabled Docker fixture and preserve independent command review."
+  ],
+  "scope": [
+    "scripts/benchmarks/harbor/aide_terminal_bench.py",
+    "scripts/benchmarks/harbor/test_bridge.py",
+    "docs/architecture/model-led-agent.md",
+    "docs/tasks/bench-workspace-root-metadata-20261224.json"
+  ],
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "A synthetic baseline regression reproduced the actual root cause. Workspace executable metadata includes /app and the broker called the general file-path guard, which rejects the root before the no-follow metadata helper runs.",
+      "evidence": [
+        "Baseline e92887e5",
+        "TestBridge.test_path_metadata_can_inspect_workspace_roots_only fails with ValueError outside the trial roots",
+        "Screenshot-backed issue #1332"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Permit four exact workspace roots only when validating a path_metadata request. Continue validating each request against declared bind mounts and keep all content operations subject to the existing path rules.",
+      "evidence": [
+        "Root path allowlist is identical to the Go metadata helper",
+        "Read, write and image operations retain ordinary path checks"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Path metadata requests identify their operation during validation. Exact roots can reach the existing no-follow metadata helper. Added unit and offline-container regression coverage.",
+      "evidence": [
+        "scripts/benchmarks/harbor/aide_terminal_bench.py",
+        "scripts/benchmarks/harbor/test_bridge.py",
+        "docs/architecture/model-led-agent.md"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Scoped regression and full offline bridge suites pass. The broader quick gate was attempted but several Node fixture tests could not load the absent local TypeScript package.",
+      "evidence": [
+        "Baseline regression failed before fix with the expected ValueError",
+        "AIDE_OFFLINE_DOCKER=1 python3 -m unittest test_bridge test_image_provenance passed, 33 tests",
+        "go test ./internal/server -run ^TestBenchLocalExecutableReviewMetadata$ -count=1 passed",
+        "python3 -m py_compile aide_terminal_bench.py test_bridge.py passed",
+        "python3 scripts/check_docs.py passed",
+        "python3 scripts/agent-route.py verify quick attempted, unrelated Node tests fail because node_modules/typescript is absent in this fresh worktree"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented the root-metadata exception and unchanged content-access restrictions.",
+      "evidence": [
+        "docs/architecture/model-led-agent.md",
+        "python3 scripts/check_docs.py passed"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Only the broker, bridge tests, architecture note and this task record are in scope. The isolated worktree leaves the main checkout untouched.",
+      "evidence": [
+        "git diff --check passed"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No versioned product release was requested. Push, CI, merge and native retest are tracked separately.",
+      "evidence": []
+    }
+  },
+  "release_authorization": "User authorized fixing, pushing and monitoring CI.",
+  "rollback": "Revert the isolated change and rebuild native AIDE.",
+  "handoff": "Issue #1332 records a synthetic, screenshot-backed reproduction. New Harbor trial evidence requires the merged build and a fresh trial."
+}

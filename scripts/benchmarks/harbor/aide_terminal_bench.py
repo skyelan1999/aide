@@ -359,7 +359,8 @@ class HarborCommandBroker:
             raise ValueError("noncanonical or hidden path")
         if skill_path and operation != "read":
             raise ValueError("Harbor skills are read-only")
-        trial_path = path.startswith(("/app/", "/output/", "/workspace/", "/results/"))
+        trial_path = (path.startswith(("/app/", "/output/", "/workspace/", "/results/"))
+                      or (operation == "path_metadata" and path in {"/app", "/output", "/workspace", "/results"}))
         if not trial_path and not (skill_path and operation == "read"):
             raise ValueError("outside the trial roots")
         mounts = getattr(self.environment, "_host_mounts", None)
@@ -546,7 +547,7 @@ class HarborCommandBroker:
             for p in paths:
                 source = _coq_metadata_source(p, paths)
                 if source is None:
-                    self._guard_path(p)
+                    self._guard_path(p, "path_metadata")
                 else:
                     # Only stat metadata for the bound auxiliary/cache path.
                     # Both the source and the actual target must avoid mounts.

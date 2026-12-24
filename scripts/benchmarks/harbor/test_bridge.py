@@ -425,6 +425,23 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
             await broker._dispatch({**base, "runId": "other", "paths": paths})
         self.assertEqual(broker._run_file_helper.await_count, 1)
 
+    async def test_path_metadata_can_inspect_workspace_roots_only(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/output"}]), "s", "test-only")
+        broker._run_file_helper = AsyncMock(return_value={"Paths": []})
+        broker.bind_run("r")
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10, "op": "path_metadata"}
+        paths = ["/app/bin/tool", "/app/bin", "/app", "/workspace", "/results"]
+        await broker._dispatch({**base, "paths": paths})
+        broker._run_file_helper.assert_awaited_once_with(
+            {"Op": "path_metadata", "Paths": paths, "BlockedRoots": ["/output"]})
+        for invalid in (["/output"], ["/output/file"], ["/"], ["/app/../etc"], ["/app/.env"]):
+            with self.subTest(paths=invalid), self.assertRaises(ValueError):
+                await broker._dispatch({**base, "paths": invalid})
+        for op in ("read", "write", "image"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                broker._guard_path("/app", op)
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+
     async def test_coq_auxiliary_metadata_is_bound_and_mount_scoped(self):
         broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[]), "s", "test-only")
         broker._run_file_helper = AsyncMock(return_value={"Paths": []})
@@ -679,6 +696,11 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         await request("read", path="/app/bound/file.txt", expected=400)
         await request("read", path="/app/../local/dbg/file.txt", expected=400)
         await request("shell", command="pwd", protocol=1, expected=400)
+        roots = await request("path_metadata", paths=["/app", "/app/file.txt"])
+        self.assertEqual([(x["Path"], x["Type"]) for x in roots["Paths"]],
+                         [("/app", "directory"), ("/app/file.txt", "missing")], roots)
+        await request("read", path="/app", expected=400)
+        await request("path_metadata", paths=["/app/bound"], expected=400)
         meta = await request("executable_metadata", names=["ls"])
         self.assertEqual(meta["Executables"][0]["Format"], "ELF", meta)
         self.assertTrue(meta["Executables"][0]["Parents"])
