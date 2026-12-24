@@ -23,13 +23,10 @@ func terminalBenchNodeReviewTarget(command string) (string, bool) {
 	if !ok || len(commands) != 1 || len(joins) != 0 {
 		return "", false
 	}
-	words := commands[0]
-	if len(words) > 32 {
+	if len(commands[0]) > 32 {
 		return "", false
 	}
-	if len(words) > 0 && words[0] == "NODE_DISABLE_COMPILE_CACHE=1" {
-		words = words[1:]
-	}
+	words := terminalBenchEvidenceCommandWords(commands[0])
 	if len(words) < 2 {
 		return "", false
 	}

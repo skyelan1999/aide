@@ -1,0 +1,96 @@
+{
+  "id": "harbor-env-evidence-20261224",
+  "request": "修复 Harbor 固定环境变量前缀命令遗漏可执行文件和路径审核证据",
+  "baseline": "621223dcee52e23ca784e80a433f367ada19ac72",
+  "initial_status": "基于 621223dc 的独立工作树，保留原工作区改动。",
+  "acceptance": [
+    "固定 Node 环境前缀的命令收集可执行文件和脚本路径候选。",
+    "未知变量不产生可执行文件或路径证据，独立审批保持不变。"
+  ],
+  "scope": [
+    "internal/server Harbor 审核证据和回归测试",
+    "docs/architecture/harness-integration.md 与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Harbor 服务回归、构建、vet 和固定前缀正反向测试通过。",
+      "原生 Codex Bridge gpt-6-luna max 精确响应完成，零工具调用。",
+      "367 项快速检查通过，离线启动测试使用限定夹具的磁盘容量模拟。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 验证并自主修复、推送和合并，明确授权本轮本机隔离原生候选构建和验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "本机 macOS ARM64 原生候选，基于 621223dc 与本次源码，HTTPS 127.0.0.1:18297。",
+    "confirmed_native_url": "https://127.0.0.1:18297",
+    "native_endpoint_confirmation": "用户已授权本轮原生 AIDE 隔离候选仅绑定本机回环地址。",
+    "native_health": {
+      "fingerprint": "f28ee199aae7b15d5a06bf8a079f1033a05894e73ecbfdf43d9121eff8f00343",
+      "url": "https://127.0.0.1:18297",
+      "instanceId": "2026-12-24T19:07:48.678756Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现固定环境前缀导致证据候选为空。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1349"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅为两个固定环境变量值提取命令词；未知变量不采集推断证据，审批不变。",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "固定前缀仅用于收集只读证据候选。",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归、构建、vet、文档、快速检查和原生模型冒烟通过。",
+      "evidence": [
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "go build ./internal/...；go vet ./internal/server",
+        "verify quick 367 项，离线启动夹具模拟磁盘容量。",
+        "原生 Codex Bridge gpt-6-luna max 精确响应通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录固定前缀的证据和权限边界。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时依赖链接并核对变更。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户已授权推送、跟踪 CI 并合并。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1349"
+      ]
+    }
+  },
+  "release_authorization": "用户明确授权修复、推送、跟踪 CI 并合并。",
+  "rollback": "回退本次证据采集变更，恢复原有审核行为。",
+  "handoff": "测试材料保留本地，公开议题仅附脱敏合成截图。"
+}
