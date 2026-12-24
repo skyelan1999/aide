@@ -227,6 +227,12 @@ func terminalBenchReviewPathsWithDiagnostics(task *Task, command string) []strin
 	if task == nil || !task.TerminalBenchBridgeRequired || len(paths) >= 16 {
 		return paths
 	}
+	// Next's default build directory is implicit. This is a metadata-only
+	// candidate, and the bridge accepts it only alongside the exact CLI path.
+	if terminalBenchNextBuild(command) {
+		paths = append(paths, "/app/.next")
+		return paths
+	}
 	_, entry, ok := terminalBenchPythonReviewTarget(command)
 	if !ok {
 		return paths

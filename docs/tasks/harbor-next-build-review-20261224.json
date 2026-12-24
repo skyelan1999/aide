@@ -1,0 +1,101 @@
+{
+  "id": "harbor-next-build-review-20261224",
+  "request": "修复 Harbor 中 Next.js 构建审核缺少已核验证据的问题，保留独立审批",
+  "baseline": "bb401973750c12bccae3062edc245c4b088d10d2",
+  "initial_status": "基于 bb401973 的独立工作树，保留原工作区改动。",
+  "acceptance": [
+    "明确的 Next build 调用收集默认输出目录的元数据候选。",
+    "项目配置和路由的已观察内容经实时核验后优先进入有界审核证据。",
+    "其他隐藏路径、复合命令和未知赋值不扩展元数据权限。"
+  ],
+  "scope": [
+    "internal/server Harbor 审核证据及回归测试",
+    "scripts/benchmarks/harbor/filebridge 路径元数据及测试",
+    "docs/architecture/harness-integration.md 与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生候选完成 gpt-6-luna max 精确回复，零工具调用。",
+      "Harbor Go 回归、Linux 文件桥测试、构建、vet 与快速检查通过。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 验证并自主修复、推送和合并，已授权本轮本机隔离原生候选构建和验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "本机 macOS ARM64 原生候选，HTTPS 127.0.0.1:18297。",
+    "confirmed_native_url": "https://127.0.0.1:18297",
+    "native_endpoint_confirmation": "用户已授权本轮本机原生候选验证，服务仅绑定回环地址。",
+    "native_health": {
+      "fingerprint": "649d2956801b1e66fd7dc0b17a27a392ec724a9a4f9ab6e11e757263231cc81b",
+      "url": "https://127.0.0.1:18297",
+      "instanceId": "2026-12-24T20:41:59.071034Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "基线回归复现默认输出候选缺失和项目证据优先级问题。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1351"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "严格识别字面 CLI，元数据仅限默认路径，源码需实时复核。",
+      "evidence": [
+        "internal/server/terminal_bench_next_build.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "限定 Next 默认输出元数据，优先展示经实时核验的项目证据。",
+      "evidence": [
+        "internal/server/terminal_bench_next_build.go",
+        "scripts/benchmarks/harbor/filebridge/path_metadata.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "基线失败，修复后针对性和 Harbor 回归通过。Linux 文件桥测试通过，原生模型冒烟通过。",
+      "evidence": [
+        "go test -p 2 ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "Linux ARM64 文件桥 Test(NextMetadata|PathMetadata|CoqMetadata)",
+        "go build -p 2 ./internal/...",
+        "go vet -p 2 ./internal/server",
+        "python3 scripts/agent-route.py verify quick",
+        "原生 gpt-6-luna max 精确回复，零工具调用"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor Next 构建证据说明，文档检查通过。",
+      "evidence": [
+        "docs/architecture/harness-integration.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除临时依赖链接和回放测试，保留本地证据。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权修复后推送并在 CI 通过后合并。",
+  "rollback": "回退本次提交即可恢复原有审核证据选择。",
+  "handoff": "待 PR CI 与合并，完整基准结果仍待验证。"
+}
