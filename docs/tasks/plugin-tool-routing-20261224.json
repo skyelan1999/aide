@@ -16,18 +16,19 @@
     "status": "pass",
     "evidence": [
       "日用服务对话和工作流各 20 条上下文预览符合预期。常用请求 7 个核心工具，专用请求按需追加，普通问候和未命中文档未加载该插件。",
-      "真实模型通过专用合成引用分两次提出修改。首次新增任务和依赖，复验工作流仅改备注。分别核对审批前内容保持不变、批准后同源内容摘要与提案一致、模型回读正确，旧版本请求被拒绝。",
-      "macOS 原生工作台打开同一远程测试文件，任务详情可见更新。确认帮助展示安装包同版内容，Esc 关闭帮助和课程可归还焦点。"
+      "合并前日用镜像 e1da3a95ed24 复验了真实模型读写。真实模型通过专用合成引用分两次提出修改。首次新增任务和依赖，复验工作流仅改备注。分别核对审批前内容保持不变、批准后同源内容摘要与提案一致、模型回读正确，旧版本请求被拒绝。",
+      "macOS 原生工作台打开同一远程测试文件，任务详情可见更新。确认帮助展示安装包同版内容，Esc 关闭帮助和课程可归还焦点。",
+      "合入远端 4dd3ae4d 后重新构建日用服务，复验 40 条工具匹配、同版 Skill、准确搜索及追溯、验收、快照、报告四项只读查询。合成样本摘要未变。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "macOS Aide.app · aide-aide-1 · https://localhost:9999/ · 0.1.19.0 RC6 · image e1da3a95ed24",
+    "runtime_identity": "macOS Aide.app · aide-aide-1 · https://localhost:9999/ · 0.1.19.0 RC6 · image f93af0e94f7d",
     "native_health": {
-      "fingerprint": "9713fc9deea0429cb60799bccbc2970e882a4d8a900d28e8fc2b4142994b1ac1",
+      "fingerprint": "e902c205cc927bfc662675a6d970364d9c8e72ec65b01e34811f33dcd894593e",
       "url": "https://127.0.0.1:9999",
-      "instanceId": "2026-12-24T07:11:30.173959008Z"
+      "instanceId": "2026-12-24T07:24:35.584998178Z"
     }
   },
   "stages": {
@@ -64,7 +65,9 @@
         "internal/server/plugin_tool_groups_test.go",
         ".agent-state/plugin-routing-tests.log",
         ".agent-state/plugin-routing-build4.log",
-        "native_aide_validation.evidence"
+        "native_aide_validation.evidence",
+        ".agent-state/plugin-routing-merged-tests.log",
+        ".agent-state/plugin-routing-merge-build.log"
       ]
     },
     "documentation": {
@@ -87,7 +90,7 @@
       "evidence": []
     }
   },
-  "release_authorization": "",
+  "release_authorization": "用户已授权将本次主机改动合并推送。仅插件发版，主程序不创建发行版本。",
   "rollback": "使用本次更新前的安装备份及对应插件版本恢复，保留应用数据、引用配置和未提交工作。",
-  "handoff": "仅更新本机日用环境。未提交、合并、推送或发布。尚未进行多设备同时写入、完整无障碍和跨平台回归。"
+  "handoff": "主机变更经合并请求提交，远端结果由对应 PR 和 CI 记录。原生验证限 macOS 日用实例，未做多设备并写、完整读屏及跨平台回归。"
 }
