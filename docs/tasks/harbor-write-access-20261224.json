@@ -1,0 +1,100 @@
+{
+  "id": "harbor-write-access-20261224",
+  "request": "修复 Harbor 文件写入前缺少目标权限回执导致重复审核和权限错误不清晰的问题",
+  "baseline": "8b5f5a380b3869b33eb25b2e51754f7bb24add3b",
+  "initial_status": "基于 8b5f5a38 的独立工作树，原工作区改动保留。",
+  "acceptance": [
+    "不可写的文件或父目录在审核前返回明确错误且不写入。",
+    "可写目标和已有路径、版本、权限校验保持有效。",
+    "以非 root Linux 夹具及服务回归验证权限回执。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go 与回归测试",
+    "scripts/benchmarks/harbor/filebridge 权限回执与测试",
+    "docs/architecture/harness-integration.md 与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生 macOS ARM64 候选经 Codex Bridge gpt-6-luna max 完成精确响应，零工具调用。",
+      "Harbor 服务回归、构建和 vet 通过；Linux 非 root 文件权限正反向夹具通过。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求保持 main 最新，使用原生 AIDE 和 Codex Bridge 跟进 Terminal-Bench 安全题目，分析失败、修复并验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 原生候选，基于 8b5f5a38 与本次修改，HTTPS 127.0.0.1:18297。",
+    "confirmed_native_url": "https://127.0.0.1:18297",
+    "native_endpoint_confirmation": "本轮用户要求使用原生 AIDE 验证；已授权的本机隔离候选仅绑定 loopback。",
+    "native_health": {
+      "fingerprint": "067a562935918487a983a7ee3e09a5f55b8cd0627c8caf69652d9b4e8521e9b6",
+      "url": "https://127.0.0.1:18297",
+      "instanceId": "2026-12-24T14:30:58.564226Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "已复现不可写目标的笼统错误。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1347"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在完整读取时检查权限，写入仍重新核验。",
+      "evidence": [
+        "scripts/benchmarks/harbor/filebridge/main.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加文件桥权限回执和服务端提前提示。",
+      "evidence": [
+        "internal/server/terminal_bench_files.go",
+        "scripts/benchmarks/harbor/filebridge/main.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Harbor 回归、构建、vet、非 root 权限测试、原生模型冒烟和 367 项快速检查通过。离线启动测试使用限定在测试夹具内的磁盘容量模拟。",
+      "evidence": [
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "go build ./internal/...；go vet ./internal/server",
+        "Linux 非 root TestFileWriteAccessReceipt 通过。",
+        "原生 Codex Bridge gpt-6-luna max 精确响应通过。",
+        "python3 scripts/agent-route.py verify quick --task harbor-write-access-20261224 通过 367 项。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录权限回执与实际写入的边界。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对变更范围，测试材料保留本地。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户已授权推送，等待 CI 通过后合并并重测。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1347"
+      ]
+    }
+  },
+  "release_authorization": "用户明确要求修复后提交推送，跟踪 CI 并合并。",
+  "rollback": "回退关联修复提交，恢复原有审核和写入行为。",
+  "handoff": "测试材料留本地，议题仅附脱敏合成复现截图。"
+}
