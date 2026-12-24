@@ -17,11 +17,12 @@ const (
 )
 
 type projectReadState struct {
-	full       bool
-	fullDigest [sha256.Size]byte
-	fullReads  int
-	failures   int
-	pages      map[[2]int]projectReadPage
+	full        bool
+	fullDigest  [sha256.Size]byte
+	fullReads   int
+	failures    int
+	pages       map[[2]int]projectReadPage
+	inspections map[string]projectReadPage
 }
 
 type projectReadPage struct {
@@ -61,6 +62,13 @@ func (p projectReadProgress) observe(call ToolCall, result string, ok bool) (int
 		IncludeProject bool   `json:"includeProject"`
 		Offset         int    `json:"offset"`
 		Limit          int    `json:"limit"`
+		Inspect        *struct {
+			Scope    string `json:"scope"`
+			Pointer  string `json:"pointer"`
+			Offset   int    `json:"offset"`
+			Limit    int    `json:"limit"`
+			MaxChars int    `json:"maxChars"`
+		} `json:"inspect"`
 	}
 	if json.Unmarshal([]byte(call.Function.Arguments), &args) != nil || !strings.EqualFold(path.Ext(args.Path), ".pp") {
 		return 0, false
@@ -80,6 +88,23 @@ func (p projectReadProgress) observe(call ToolCall, result string, ok bool) (int
 		return state.failures, true
 	}
 	state.failures = 0
+	// Each inspected field and page adds information even if the complete
+	// project was opened earlier. Repeated reads of the same page still count.
+	if args.Inspect != nil {
+		if state.inspections == nil {
+			state.inspections = make(map[string]projectReadPage)
+		}
+		encoded, _ := json.Marshal(args.Inspect)
+		key := string(encoded)
+		digest := sha256.Sum256([]byte(result))
+		page := state.inspections[key]
+		if page.reads == 0 || page.digest != digest {
+			page = projectReadPage{digest: digest}
+		}
+		page.reads++
+		state.inspections[key] = page
+		return page.reads, true
+	}
 	if args.IncludeProject {
 		// Compare the project itself so a changed source can be read again.
 		var response struct {
