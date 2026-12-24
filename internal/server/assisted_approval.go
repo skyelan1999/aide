@@ -1030,7 +1030,34 @@ history:
 				sources[item.path] = terminalBenchNodeSource{content: content, use: item.use}
 			}
 		}
-		dependencies := terminalBenchNodeReviewDependencies(entry, sources, verify)
+		checked := map[ToolUse]bool{}
+		verifyOnce := func(use ToolUse) bool {
+			if valid, ok := checked[use]; ok {
+				return valid
+			}
+			valid := verify(use)
+			checked[use] = valid
+			return valid
+		}
+		dependencies := terminalBenchNodeReviewDependencies(entry, sources, verifyOnce)
+		// Do not reintroduce a descendant as generic evidence when the
+		// importing chain could not be revalidated.
+		observed := terminalBenchNodeReviewDependencies(entry, sources, func(ToolUse) bool { return true })
+		kept := items[:0]
+		for _, item := range items {
+			_, candidate := observed[item.path]
+			_, valid := dependencies[item.path]
+			if candidate && !valid {
+				continue
+			}
+			if item.path == entry {
+				if root, ok := sources[entry]; ok && !verifyOnce(root.use) {
+					continue
+				}
+			}
+			kept = append(kept, item)
+		}
+		items = kept
 		if len(dependencies) > 0 {
 			// Show the entry and one prefix per dependency before additional
 			// ranges from large files. Direct dependencies precede transitive
@@ -1052,6 +1079,33 @@ history:
 				} else if item.priority > 1 {
 					item.priority = 11
 				}
+			}
+		}
+	}
+	// Literal test entrypoints and their observed local imports are more useful
+	// to a test review than unrelated source files. This changes ordering only.
+	sources := map[string]string{}
+	if _, testCommand := terminalBenchTestReviewArguments(command); testCommand {
+		for _, item := range items {
+			if item.rangeMode != "" || (item.use.Tool != "read_file" && item.use.Tool != "write_file") {
+				continue
+			}
+			header, content, ok := strings.Cut(item.data, "\n")
+			if !ok || len(content) > 32<<10 {
+				continue
+			}
+			prefix := "Harbor file "
+			if item.use.Tool == "write_file" {
+				prefix = "Harbor file verified "
+			}
+			if header == prefix+item.path+" SHA256 "+approvalFingerprint(content) {
+				sources[item.path] = content
+			}
+		}
+		dependencies := terminalBenchTestReviewDependencies(command, sources)
+		for i := range items {
+			if depth, ok := dependencies[items[i].path]; ok && items[i].rangeMode == "" {
+				items[i].priority = -5 + depth
 			}
 		}
 	}
@@ -1093,6 +1147,7 @@ history:
 	var out strings.Builder
 	shown := map[string]bool{}
 	retained := 0
+	partial := ""
 	for _, item := range items {
 		if retained >= terminalBenchReviewEvidenceMaxItems {
 			break
@@ -1100,18 +1155,22 @@ history:
 		if item.historical && (verify == nil || !verify(item.use)) {
 			continue
 		}
-		retained++
 		entry := item.key + "\n" + item.data + "\n"
-		if remaining := bodyLimit - out.Len(); len(entry) > remaining {
-			if remaining > 32 {
-				out.WriteString(strings.ToValidUTF8(entry[:remaining-24], "") + "\n[partial evidence]\n")
+		if len(entry) > bodyLimit-out.Len() {
+			// A large candidate must not displace later, smaller sources.
+			if partial == "" {
+				partial = entry
 			}
-			break
+			continue
 		}
+		retained++
 		out.WriteString(entry)
 		if item.use.Tool == "read_file" && item.rangeMode == "" {
 			shown[item.path] = true
 		}
+	}
+	if remaining := bodyLimit - out.Len(); partial != "" && remaining > 32 && retained < terminalBenchReviewEvidenceMaxItems {
+		out.WriteString(strings.ToValidUTF8(partial[:remaining-24], "") + "\n[partial evidence]\n")
 	}
 	// Keep a bounded index of other completed reads. Historical receipts
 	// require the same live revalidation as source bodies. Do not index ranges,
