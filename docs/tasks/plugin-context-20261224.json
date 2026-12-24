@@ -1,0 +1,96 @@
+{
+  "id": "plugin-context-20261224",
+  "request": "减少专用文件插件任务中重复的工具和上下文，修复关联文件双击重复页，使用日用原生服务和真实模型验证并对比消耗",
+  "baseline": "3973d85263462c03e984dc71326b468eb24a15de",
+  "initial_status": "",
+  "acceptance": [
+    "同一来源双击只出现一个关联工作台，未安装时保留通用文件页",
+    "指定单文档插件的首轮与工具循环使用一致的工具集，混合输入和显式路由可恢复通用能力",
+    "日用原生 Aide 使用真实模型验证提案、批准、云端写回及独立回读，按实际用量对比"
+  ],
+  "scope": [
+    "插件发现和按需发送工具定义",
+    "原生文件页转工作台",
+    "批准后按插件能力回读",
+    "配套文档和测试"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "合入最新基线前，日用桌面双击测试引用仅出现一个关联工作台，没有额外的原始文件页。复核任务工期和备注一致。",
+      "日用原生服务通过真实模型完成同输入对照。仅本次批准单个提案，原引用实际写入、内容摘要和独立会话只读核验一致。管理端核实只新增一个保存版本。工作流与独立读取首轮分别提供 10 和 7 个工具。",
+      "同步主分支后重建日用服务并核验健康状态、运行镜像和源码指纹。已启用插件的 23 个程序文件及关键清单字段与安装包一致，日用计算组件完成 100 项合成任务的 3 轮只读基准。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily macOS Aide on localhost:9999, aide-aide-1, image 550bfc8b1d30, source ad20545ebbd0",
+    "native_health": {
+      "fingerprint": "5a930684bca9aa5d11f5d965c8048cdfe1254b8fae21ba83e38624a9a9a396e3",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-24T09:35:53.904721713Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按文件任务控制请求开销，保留单次审批和真实写入校验。",
+      "evidence": [
+        "同输入对照，分开计量工作流、批准后续接与新会话读取。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "工作台和路由共同声明格式，匹配唯一已启用插件时只从已授权工具集中筛选。显式工具及其他格式按原路由处理。",
+      "evidence": [
+        "internal/server/plugin_file_focus.go",
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "共用预览和实际请求的工具筛选，避免重复策略。未提供计划工具的专用文件任务不再生成无法更新的默认计划。独立文件页直接切换到工作台。",
+      "evidence": [
+        "internal/server/context_preview.go",
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/web/plugin-workbench-tabs.ts",
+        "internal/server/web/app.ts",
+        "internal/server/model_led_agent.go",
+        "internal/server/workflow.go",
+        "internal/server/plugin_file_focus.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "通过专用文件路由、计划和自检、批准续接、文件页及桌面运行验证。保留对新操作和实际计划的核查。",
+      "evidence": [
+        "go test ./internal/server 针对插件路由、上下文预览、工具循环、模型规划和文件续接的用例通过。go build ./internal/... 与 go vet ./internal/server 通过。",
+        "npm run build:ts、npm run check:ts-sources、npm run typecheck 与工作台标签及关联文件 Node 用例通过。",
+        "python3 scripts/agent-route.py verify quick 367 项通过。用日用原生服务和真实模型验证读写与复核，并在桌面核对插件打开行为。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明可选的 fileFocus、读取集合、权限边界及退出方式。",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅移除本次测试来源，撤销对应的临时分享，保留合成文件、快照及审计。",
+      "evidence": [
+        "日用来源列表已确认移除。分享管理显示已撤销，服务健康，无待执行的本次任务。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已授权合并和推送主程序代码。本次无主程序发行。",
+  "rollback": "恢复变更前源码，按日用安装流程重建并验证同一服务。插件使用升级备份，测试文件使用原有云端快照。",
+  "handoff": "日用原生验证已完成。合并和推送主程序代码，配套插件单独发行。"
+}

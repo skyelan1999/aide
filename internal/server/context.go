@@ -173,6 +173,7 @@ func (b *ContextBreakdown) price() int {
 
 // ContextPreview 一次任务首轮请求的构建预览（R08-04）。
 type ContextPreview struct {
+	fileFocused       bool
 	Model             string           `json:"model"`
 	ContextWindow     int              `json:"contextWindow"`
 	OutputReserve     int              `json:"outputReserve"`

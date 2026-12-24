@@ -77,3 +77,16 @@ test('manual login resumes a plugin deep link after authentication and closes th
  assert.equal(nodes['login-dialog'].open,true);
  assert.equal(nodes['login-error'].textContent,'fixture authentication denied');
 });
+
+test('a dedicated file tab is reused once with its bound reference and no raw file route',()=>{
+ const f=fixture(),selection={left:{source:'source:demo',path:'中文 1.pp',directory:false}};
+ const changes=[];
+ f.context.history={replaceState:(_state,_title,url)=>changes.push(new URL(url))};
+ f.context.location.reload=()=>changes.push('reload');
+ assert(f.tabs.open(plugin,{...f.services,selection,replaceFileTab:true}));
+ assert.equal(f.calls.length,0);assert.equal(changes.length,2);assert.equal(changes[1],'reload');
+ assert.equal(changes[0].hash.includes('private-fixture'),false);
+ assert.equal(JSON.stringify(f.tabs.read(changes[0].hash).selection),JSON.stringify(selection));
+ f.block();assert.equal(f.tabs.open(plugin,{...f.services,selection,replaceFileTab:true}),false);
+ assert.equal(changes.length,2);
+});

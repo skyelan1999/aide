@@ -5476,7 +5476,7 @@ function openFileContextMenu(ev, rowBtn, nameSpan, file) {
     setTimeout(() => { document.addEventListener('click', closeFileContextMenu); document.addEventListener('keydown', onFileCtxKey); }, 0);
 }
 let fileOpenRequest = 0;
-async function openProjectFileWorkbench(path, root, source, current) {
+async function openProjectFileWorkbench(path, root, source, current, reuseFileTab = false) {
     const data = await api('/plugins');
     if (!current())
         return true;
@@ -5488,7 +5488,11 @@ async function openProjectFileWorkbench(path, root, source, current) {
         return false;
     }
     const selectedSource = source ? 'source:' + source : root;
-    await window.AidePluginWorkbench.open(matches[0], { ...pluginWorkbenchServices(), selection: { left: { source: selectedSource, path, directory: false } } });
+    const selection = { left: { source: selectedSource, path, directory: false } };
+    const services = pluginWorkbenchServices();
+    if (reuseFileTab)
+        return window.AidePluginWorkbenchTabs.open(matches[0], { ...services, workspace: recoveryScope, selection, replaceFileTab: true });
+    await window.AidePluginWorkbench.open(matches[0], { ...services, selection });
     return true;
 }
 async function openFile(path, options = {}) {
@@ -16933,8 +16937,8 @@ async function openFileViewMode(forceNative = false) {
     const fileName = String(spec.path).split(/[\\/]/).filter(Boolean).pop() || String(spec.path);
     document.title = fileName + ' · aide';
     $('file-view-path').textContent = (spec.source ? 'sources/' + spec.source : spec.root) + ' · ' + spec.path;
-    if (/\.pp$/i.test(spec.path))
-        await openProjectFileWorkbench(spec.path, spec.root, spec.source || '', () => fileViewRouteCurrent(spec, openToken, openScope, openEpoch));
+    if (!forceNative && /\.pp$/i.test(spec.path) && await openProjectFileWorkbench(spec.path, spec.root, spec.source || '', () => fileViewRouteCurrent(spec, openToken, openScope, openEpoch), true))
+        return;
     // Single URL resources retain their virtual path; the graph carries a bounded
     // format hint for choosing an existing viewer. Requests still use spec.path.
     const format = String(spec.format || '').toLowerCase();

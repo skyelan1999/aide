@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -11,8 +12,9 @@ import (
 // select schemas already on the plugin's surface, never authorize new tools.
 type pluginToolRouting struct {
 	pluginRouteMetadata
-	Skill  bool              `json:"skill,omitempty"`
-	Groups []pluginToolGroup `json:"groups,omitempty"`
+	FileFocus *pluginFileFocus  `json:"fileFocus,omitempty"`
+	Skill     bool              `json:"skill,omitempty"`
+	Groups    []pluginToolGroup `json:"groups,omitempty"`
 }
 type pluginToolGroup struct {
 	Tools    []string `json:"tools"`
@@ -46,6 +48,22 @@ func validateToolRouting(r *pluginToolRouting) error {
 				return errors.New("无效或重复的插件分组工具")
 			}
 			seen[n] = true
+		}
+	}
+	if f := r.FileFocus; f != nil {
+		if len(f.ReadTools) == 0 || len(r.Extensions) == 0 || len(f.ReadTools) > len(seen) || len(f.Keywords) > len(r.Keywords) {
+			return errors.New("文件聚焦需要扩展名和已分组的读取工具")
+		}
+		for _, name := range f.ReadTools {
+			if !seen[name] {
+				return errors.New("无效或重复的文件读取工具")
+			}
+			delete(seen, name)
+		}
+		for _, keyword := range f.Keywords {
+			if !slices.Contains(r.Keywords, keyword) {
+				return errors.New("文件聚焦关键词未声明")
+			}
 		}
 	}
 	return nil

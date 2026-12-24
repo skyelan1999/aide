@@ -43,7 +43,18 @@ func (a *App) buildContextPreviewWithHarness(s *Session, prompt, mode, contextTe
 func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText string, images []MessageImage, cfg Settings, params ProfileParams, includeBody bool, policy ExecutionPolicy, harness HarnessConfig, task *Task, avatarFeedback ...bool) *ContextPreview {
 	// 按会话 Kind 选基础 system 设定（小秘系统会话恒为小秘人格；普通会话跟随全局活动人格）
 	terminalBench := task != nil && task.TerminalBenchBridgeRequired
-	cwdPrompt, toolHint := a.cwdPromptLineLocked(), a.toolListHint()
+	if task == nil {
+		task = &Task{HarnessConfig: &harness}
+	}
+	avatarEnabled := len(avatarFeedback) > 0 && avatarFeedback[0] && avatarCueFormatAllowed(params)
+	tools := a.routedPluginSchemasLocked(task, filterTaskTools(task, withAvatarCueTool(a.executionToolsLocked(task, a.contextToolsFor(s)), avatarEnabled)), prompt)
+	tools, focused := a.focusFileToolsLocked(task, tools, prompt)
+	cwdPrompt, toolHint := a.cwdPromptLineLocked(), ""
+	if focused {
+		toolHint = "以本轮工具定义为准，已按文件类型精简。直接使用文件工具完成定位和读写。除非用户要求，无需额外记录操作计划或重复查提案。需要其他能力时用 route_plugins 查询，下一轮恢复可用工具。文件提案获批并验证后才算保存。"
+	} else if !terminalBench {
+		toolHint = a.toolListHint()
+	}
 	if terminalBench {
 		cwdPrompt = "当前执行目录属于本项 Harbor Terminal-Bench trial；请以本轮 run_shell 返回的 pwd 为准。"
 		toolHint = "read_file、write_file、view_image、run_shell（仅当前 Harbor trial）"
@@ -84,17 +95,17 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		markContextEvidenceOpaque(&history[0], task, "plan_context_unsupported")
 		history[0].Content += "\n\n## 任务与规划\n" + task.PlanContext
 	}
-	if enabled, embedded := a.markdownHistoryConfig(); enabled && !terminalBench {
+	if enabled, embedded := a.markdownHistoryConfig(); enabled && !terminalBench && !focused {
 		history[0].Content += fmt.Sprintf("\nMarkdown 历史追踪已启用（嵌入资源追踪=%t）。先读取现有 MD，再通过 write_file 提案修改原文件，不为备份另建副本；除非用户明确要求复制。实际保存才归档，未保存不算历史。可用 markdown_history 核实状态及版本。shell 或外部编辑不经过保存钩子，不能宣称已记录历史。", embedded)
 	}
-	if a.pjplanEnabledLocked() && !terminalBench {
+	if a.pjplanEnabledLocked() && !terminalBench && !focused {
 		history[0].Content += "\nPjPlan 文档规则：主动新建 Markdown、文本、表格和 Office 等文档前，先用 pjplan_class_lookup 确认分类，再用 pjplan_build_filename 生成完整文件名；PjPlan 项目标识和版本设置缺失时向用户询问/提示配置，不猜分类或文件名。新建文档通过 write_file 默认进入独立的自动系统文档来源；若目标是其他引用来源，显式传入 source，且仅能写入当前工作区对 AI 可见并已配置为读写的来源。编辑引用文件前先附加原文件并使用其来源 ID。代码及工程文件继续写入工作区。所有 write_file 都是审批提案，未收到应用回执前不声称已保存。"
 	}
 	if !terminalBench && (executionEvidenceEnabled(task) || os.Getenv("AIDE_EXECUTION_CONTRACTS") == "1") {
 		// Strong file contracts cannot yet prove mutable directory listings. Keep
 		// their input narrow instead of making every native-guide task unsupported.
 		history[0].Content += "\n执行合约模式：未注入未跟踪的动态环境目录清单；仅依据已绑定附件和带有执行证据的读取形成文件提案。"
-	} else if !terminalBench {
+	} else if !terminalBench && !focused {
 		if guide := a.environmentGuide(); guide != "" {
 			markContextEvidenceOpaque(&history[0], task, "environment_inventory_unsupported")
 			history[0].Content += "\n" + guide
@@ -115,13 +126,8 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		markContextEvidenceOpaque(&history[0], task, "personality_context_unsupported")
 		history[0].Content += "\n\n## 你的性格（仅影响对话风格）\n" + strings.TrimSpace(pa.Prompt)
 	}
-	if task == nil {
-		task = &Task{HarnessConfig: &harness}
-	}
-	avatarEnabled := len(avatarFeedback) > 0 && avatarFeedback[0] && avatarCueFormatAllowed(params)
-	tools := a.routedPluginSchemasLocked(task, filterTaskTools(task, withAvatarCueTool(a.executionToolsLocked(task, a.contextToolsFor(s)), avatarEnabled)), prompt)
 	// MM-05：注入已启用插件的能力域感知与使用经验（小秘会话不直接持有插件工具，跳过）
-	if (s == nil || s.Kind != assistantSessionKind) && !terminalBench {
+	if (s == nil || s.Kind != assistantSessionKind) && !terminalBench && !focused {
 		if capHint := a.pluginCapabilityHint(tools); capHint != "" {
 			markContextEvidenceOpaque(&history[0], task, "plugin_capability_context_unsupported")
 			history[0].Content += "\n\n" + capHint
@@ -175,6 +181,10 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	instruction := chatInstruction
 	if mode == "workflow" {
 		instruction = policy.AgentInstruction
+		if focused && requestToolNames(tools)["update_plan"] {
+			// runtimeCapabilityInstruction includes the same policy below.
+			instruction = ""
+		}
 	}
 	if len(task.pluginRouteSkipped) > 0 {
 		instruction += "\n部分插件工具组超出共享上限，未加载：" + strings.Join(task.pluginRouteSkipped, ",") + "。可用 route_plugins 聚焦单个工具，仍不可用时报告限制，勿重复调用。"
@@ -309,6 +319,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		OverLimit:      window > 0 && total > window,
 		EstimationNote: "组成来自即将发送的首轮消息与工具定义，估算口径对齐 DeepSeek Harness：按 UTF-16 字符数每 4 个约 1 token，并按消息/内容块计结构开销；图片按每张 384 token 的本地保守上界估算。若最近一次模型调用有真实 usage 且模型/系统提示/工具定义相同，会用其校准当前估算；其余情况仍是估算，不是 tokenizer 实测。最近任务累计 usage 另行显示。",
 		Instruction:    instruction,
+		fileFocused:    focused,
 		Breakdown:      bd,
 		Fingerprint:    hex.EncodeToString(fp.Sum(nil)),
 		WorkspaceID:    a.wsID(),
@@ -450,7 +461,12 @@ func (a *App) applyWorkflowContextWithPolicy(preview *ContextPreview, mode, phas
 	case "problem-solving":
 		addition = problemSolvingPhasePrompt
 	case "", "auto":
-		addition = strings.Replace(autoModePrompt, modelLedInstruction, policy.AgentInstruction, 1) + a.profileInventoryPrompt()
+		agentInstruction := policy.AgentInstruction
+		if preview.fileFocused && strings.Contains(preview.Instruction, agentInstruction) {
+			// The shared first request already contains the active policy.
+			agentInstruction = ""
+		}
+		addition = strings.Replace(autoModePrompt, modelLedInstruction, agentInstruction, 1) + a.profileInventoryPrompt()
 	}
 	if addition == "" {
 		return
