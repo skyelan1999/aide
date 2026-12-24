@@ -591,6 +591,7 @@ func terminalBenchExecutableNames(command string) []string {
 		}
 	}
 	for _, words := range commands {
+		words = terminalBenchEvidenceCommandWords(words)
 		if len(words) == 0 {
 			continue
 		}
