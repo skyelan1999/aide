@@ -39,6 +39,37 @@ interface Window {
     if(docs.get(options.path)?.markdown!==options.markdown)throw Error('Initial Markdown document does not match');
     return docs;
   }
+  // Render a bounded, read-only preview with the same parser and diagram
+  // renderer as the native Markdown page. The plugin never receives host DOM.
+  async function preview(markdown: unknown, render: (text: string) => string,
+      diagrams: (host: HTMLElement) => Promise<void>): Promise<string> {
+    if (!validText(markdown)) throw Error('Invalid Markdown preview');
+    const host=document.createElement('div');
+    host.innerHTML=render(markdown);
+    if(host.querySelectorAll('div.mermaid').length>16)throw Error('Too many diagrams in Markdown preview');
+    await diagrams(host);
+    // SVG stays inert in the opaque plugin frame. The native renderer owns
+    // Mermaid configuration and sanitization.
+    for(const diagram of host.querySelectorAll<HTMLElement>('div.mermaid')){
+      const svg=diagram.querySelector('svg');
+      if(!svg)continue;
+      // Mermaid uses percentage widths in the native page. Give the standalone
+      // SVG its viewBox dimensions so an <img> retains the native diagram scale.
+      const copy=svg.cloneNode(true) as SVGElement;
+      const bounds=(copy.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number);
+      if(bounds.length===4&&Number.isFinite(bounds[2])&&Number.isFinite(bounds[3])&&bounds[2]>0&&bounds[3]>0){
+        copy.setAttribute('width',String(bounds[2]));copy.setAttribute('height',String(bounds[3]));
+      }
+      const image=document.createElement('img');
+      image.alt='Mermaid 流程图';
+      image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(copy.outerHTML);
+      const frame=document.createElement('div');frame.className='aide-native-diagram';frame.append(image);
+      diagram.replaceWith(frame);
+    }
+    const html=host.innerHTML;
+    if(html.length>4*1024*1024)throw Error('Markdown preview is too large');
+    return html;
+  }
   function route(): string | null {
     const id=new URLSearchParams(location.hash.slice(1)).get('workbenchMarkdown');
     return validId(id)?id:null;
@@ -469,5 +500,5 @@ interface Window {
     },{once:true});
     return true;
   }
-  window.AideWorkbenchMarkdown=Object.freeze({route,create,start,resolveDocumentLink});
+  window.AideWorkbenchMarkdown=Object.freeze({route,create,start,resolveDocumentLink,preview});
 })();

@@ -208,15 +208,16 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 	defer os.Remove(outFile)
 	ctx, cancel := context.WithTimeout(parent, 310*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", "-e", pluginHostJS, "call", scope, string(req), outFile)
+	cmd := exec.CommandContext(ctx, "node", "-e", pluginHostJS, "call-stdin", scope, outFile)
 	if a.executionEnvironment != nil {
 		var cleanup func()
-		cmd, cleanup, err = a.executionEnvironment.command(ctx, []string{"call", scope, string(req), outFile}, nil)
+		cmd, cleanup, err = a.executionEnvironment.command(ctx, []string{"call-stdin", scope, outFile}, nil)
 		if err != nil {
 			return nil, err
 		}
 		defer cleanup()
 	}
+	cmd.Stdin = strings.NewReader(string(req))
 	configurePluginProcess(cmd, true)
 	if workspace != "" {
 		cmd.Dir = workspace
@@ -247,6 +248,9 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 		detail := strings.TrimSpace(pluginStderr.String())
 		if detail == "" {
 			detail = strings.TrimSpace(pluginStdout.String())
+		}
+		if detail == "" {
+			detail = runErr.Error()
 		}
 		return nil, fmt.Errorf("插件宿主失败: %s", detail)
 	}

@@ -608,6 +608,15 @@ HTTPS 图片需在预览中点击后加载。应用到工作台不会自动保�
 切换文档时保留各自尚未应用的修改。应用事件额外包含 `documentPath`，
 插件须按该路径和打开时的基线校验后回传。没有此能力时仍可打开单篇文档。
 
+### 工作台原生 Markdown 预览
+
+握手包含 `markdown.render` 时，SDK 可调用 `renderMarkdown(markdown)`，
+从响应的 `result.html` 获取由 Aide 原生 Markdown 渲染链生成的临时预览。
+接口不读取文件或访问工作区路径。正文上限为 131072 个 UTF-16 代码单元，
+单次最多 16 个 Mermaid 图，输出上限为 4 MiB。流程图由原生 Mermaid
+渲染后以惰性 SVG 图片返回。插件应按自己的文档关系处理链接，
+并自行决定远程图片的加载方式。此接口不保存内容。
+
 ### 已有项目文件的受控更新
 
 插件可通过 `api.proposeWrite(rel, content, source)` 指定已配置的文件来源。
