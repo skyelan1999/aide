@@ -449,7 +449,13 @@ class LauncherContractTests(unittest.TestCase):
     def test_release_uses_existing_notes_and_current_gate(self):
         sys.path.insert(0, str(ROOT / 'scripts/ci'))
         import delivery_gate
-        with patch.object(delivery_gate, 'release_notes', return_value='reviewed') as notes:
+        tasks = self.root / 'docs/tasks'
+        tasks.mkdir(parents=True)
+        (tasks / 'release-test.json').write_text(json.dumps({'native_aide_validation': {
+            'isolated_authorization': 'User explicitly approved isolated release build and validation',
+            'isolated_authorized_actions': ['isolated-aide-build', 'isolated-aide-validation']}}))
+        with patch.dict(os.environ, {'AIDE_ISOLATED_AUTHORIZATION_TASK': 'release-test', 'GITHUB_ACTIONS': 'false'}), \
+                patch.object(delivery_gate, 'release_notes', return_value='reviewed') as notes:
             self.launcher.gate = False
             with self.assertRaisesRegex(ValueError, 'successful required gate'):
                 self.launcher.release()
@@ -458,7 +464,16 @@ class LauncherContractTests(unittest.TestCase):
             self.launcher.release()
         notes.assert_called_with('v0.1.17.6-RC1')
         self.assertEqual(self.launcher.commands[-1], ['gh', 'workflow', 'run', 'aide-delivery.yml',
-                         '--repo', 'skyelan1999/aide', '--ref', 'main', '-f', 'release_tag=v0.1.17.6-RC1'])
+                         '--repo', 'skyelan1999/aide', '--ref', 'main', '-f', 'release_tag=v0.1.17.6-RC1',
+                         '-f', 'isolated_aide_authorization=Prior user authorization recorded in task release-test'])
+
+    def test_release_requires_explicit_isolated_build_authorization(self):
+        sys.path.insert(0, str(ROOT / 'scripts/ci'))
+        import delivery_gate
+        with patch.dict(os.environ, {}, clear=True), patch.object(delivery_gate, 'release_notes', return_value='reviewed'):
+            with self.assertRaisesRegex(ValueError, 'Isolated Aide is blocked'):
+                self.launcher.release()
+        self.assertFalse(any(c[:3] == ['gh', 'workflow', 'run'] for c in self.launcher.commands))
 
 
 @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'requires POSIX shell')

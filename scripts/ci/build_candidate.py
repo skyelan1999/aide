@@ -19,6 +19,8 @@ import uuid
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from native_aide_gate import ACTION, BUILD_ACTION, check_or_exit
 
 
 def run(args, **kwargs):
@@ -243,6 +245,7 @@ def main():
     parser.add_argument('--arch', choices=['arm64', 'amd64'], required=True)
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
+    check_or_exit(actions=(BUILD_ACTION, ACTION))
     native_platform(args.arch)
     run(['bash', 'scripts/version.sh', 'check'])
     version = capture(['bash', 'scripts/version.sh', 'show'])
@@ -255,6 +258,7 @@ def main():
     out = args.out.resolve()
     if out.exists() and any(out.iterdir()):
         raise ValueError('Use an empty output directory')
+    check_or_exit(record_use=True, actions=(BUILD_ACTION, ACTION))
     out.mkdir(parents=True, exist_ok=True)
     image = f'aide:ci-{commit[:12]}-{args.arch}'
     from release_base_images import build_args

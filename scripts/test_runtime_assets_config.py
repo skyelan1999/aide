@@ -20,8 +20,10 @@ class RuntimeAssetImageTests(unittest.TestCase):
                 os.environ['AIDE_TEST_IMAGE'] = environment
             with mock.patch.object(sys, 'argv', [script, *arguments]), \
                     mock.patch('subprocess.run') as execute, \
+                    mock.patch('native_aide_gate.check_or_exit') as gate, \
                     contextlib.redirect_stdout(io.StringIO()):
                 runpy.run_path(str(ROOT / 'scripts' / script), run_name='__main__')
+        gate.assert_called_once_with(record_use=True)
         commands = [call.args[0] for call in execute.call_args_list]
         runs = [command for command in commands if command[:2] == ['docker', 'run']]
         self.assertEqual(len(runs), 1)

@@ -827,9 +827,16 @@ class Launcher:
         if head != tagged:
             raise ValueError('The existing version.sh tag must identify this main commit')
         sys.path.insert(0, str(self.root / 'scripts/ci'))
+        sys.path.insert(0, str(ROOT / 'scripts'))
         from delivery_gate import release_notes
+        from native_aide_gate import ACTION, BUILD_ACTION, require_isolated_aide_authorization
         release_notes(tag)
-        command = ['gh', 'workflow', 'run', 'aide-delivery.yml', '--repo', 'skyelan1999/aide', '--ref', 'main', '-f', 'release_tag=' + tag]
+        require_isolated_aide_authorization(root=self.root, actions=(BUILD_ACTION, ACTION))
+        task = os.environ.get('AIDE_ISOLATED_AUTHORIZATION_TASK', '')
+        authorization_ref = ('Prior user authorization recorded in task ' + task
+                             if task else 'Explicit isolated build and validation authorization supplied by the dispatching workflow')
+        command = ['gh', 'workflow', 'run', 'aide-delivery.yml', '--repo', 'skyelan1999/aide', '--ref', 'main',
+                   '-f', 'release_tag=' + tag, '-f', 'isolated_aide_authorization=' + authorization_ref]
         if self.dry_run:
             print(json.dumps({'action': 'release', 'version': display, 'tag': tag, 'commit': head,
                               'notes': 'docs/releases/' + tag + '.md', 'command': command}, indent=2))

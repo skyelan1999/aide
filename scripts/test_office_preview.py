@@ -133,9 +133,11 @@ with tempfile.TemporaryDirectory() as temporary:
 '''
 
 if __name__ == '__main__':
+    from native_aide_gate import check_or_exit
     parser=argparse.ArgumentParser()
     parser.add_argument('image',nargs='?',default=os.environ.get('AIDE_TEST_IMAGE') or 'aide:local')
     args=parser.parse_args()
+    check_or_exit(record_use=True)
     source=Path(__file__).resolve().parents[1]/'internal/server/office_preview.py'
     name='aide-office-assets-'+uuid.uuid4().hex[:12]
     try:

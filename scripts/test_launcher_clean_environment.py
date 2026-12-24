@@ -185,6 +185,8 @@ def main():
     parser.add_argument('--resume-after-build',action='store_true',help='Resume lifecycle after a verified recorded cold build when repairing the acceptance harness only')
     args=parser.parse_args()
     if not args.allow_real_build:parser.error('--allow-real-build is required')
+    from native_aide_gate import ACTION, BUILD_ACTION, check_or_exit
+    check_or_exit(record_use=True, actions=(BUILD_ACTION, ACTION))
     acceptance=Acceptance(args.root,args.evidence,args.pip_index_url)
     try:
         if args.resume_after_build:acceptance.resume_after_build()
