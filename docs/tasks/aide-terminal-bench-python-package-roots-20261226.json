@@ -1,0 +1,94 @@
+{
+  "id": "aide-terminal-bench-python-package-roots-20261226",
+  "request": "持续跟进 Terminal-Bench，修复 AIDE 的 Python 包依赖审核证据缺失并验证",
+  "baseline": "384d6d76b06b95fd4b55ead74939c37cd29be2c8",
+  "initial_status": "isolated clone of main; no pre-existing changes",
+  "acceptance": [
+    "已读取且重新核验的多层 Python 包依赖进入文件审核证据",
+    "证据仍限定在试次根目录且不包含未验证或变更文件",
+    "定向回归、Go 构建与检查通过，原生 AIDE 验证后跟踪 CI"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_python_package_roots_test.go",
+    "docs/tasks/aide-terminal-bench-python-package-roots-20261226.json",
+    "docs/architecture/harness-integration.md"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "合成回归在基线失败，修复后 Python 相关回归、Go build、Go vet 和文档检查通过。",
+      "macOS ARM64 原生候选通过 gpt-6-luna max 桥接精确响应测试，无工具调用。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户明确要求使用原生 AIDE 测试并自主修复、推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 native candidate SHA256 f77c88226aa7c9ceb54850c8db72e49aec74ec97bf196c2918b9aa3d46b925ae at https://127.0.0.1:18317",
+    "confirmed_native_url": "https://127.0.0.1:18317",
+    "native_endpoint_confirmation": "用户要求在本轮使用原生 AIDE 测试并自主修复，候选仅监听本机。",
+    "native_health": {
+      "fingerprint": "84188b8243403b0c700b33497d7e57b2d67f27ffa8e5ed43fb59eb734bf9052e",
+      "url": "https://127.0.0.1:18317",
+      "instanceId": "2026-12-25T19:05:25.657281Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现多层 Python 包依赖证据缺失",
+      "evidence": [
+        "本地原生试次审核记录，已脱敏"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "从文件祖先中推断本地包候选，复用现有已观察及哈希复核边界",
+      "evidence": [
+        "terminal_bench_python_dependencies.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "从有限祖先目录提取候选 Python 包根。",
+      "evidence": [
+        "仅复用本试次已观察、重新核验的文件。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归及原生桥接验证通过。",
+      "evidence": [
+        "定向 Go 测试、go build、go vet、文档检查和原生 max 精确响应均通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 集成说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查变更范围与本地证据。",
+      "evidence": [
+        "合成截图对应 #1371，测试材料保留本地。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户要求修复后提交推送并跟踪 CI。",
+  "rollback": "回退本次提交即可恢复原候选路径行为。",
+  "handoff": ""
+}
