@@ -1,0 +1,95 @@
+{
+  "id": "ci-generated-workbench-20261225",
+  "request": "修复 CI 的 plugin-workbench.js 生成文件差异并验证原生 Aide",
+  "baseline": "d25dacb8208e7278b5f42c3f94a0406becdc2516",
+  "initial_status": "",
+  "acceptance": [
+    "TypeScript 编译生成的 plugin-workbench.js 与提交一致",
+    "原生 Aide 加载工作台脚本并验证专业项目能力握手",
+    "CI quick 和 Go 门禁通过"
+  ],
+  "scope": [
+    "internal/server/web/plugin-workbench.js",
+    "docs/tasks/ci-generated-workbench-20261225.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Native Aide served plugin-workbench.js byte-for-byte matching the generated source, SHA256 7f89525acc9d36ce95ebe6fb4c423a6caf53aa6bd16f3eb213fa18ee82257544.",
+      "Chrome loaded the native Aide UI and exercised the workbench handshake with synthetic plugin bridge and iframe fixtures. Professional project advertised file.large-proposal and file.pp365-save; terminal advertised neither.",
+      "Locked TypeScript 5.9.3 regenerated plugin-workbench.js; the CI build:ts and generated-output check passed on PR run 51694299086."
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用最新 main 和原生 AIDE 测试，修复并自主推送，持续跟踪 CI。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 native Aide candidate d25dacb8208e7278b5f42c3f94a0406becdc2516, HTTPS 127.0.0.1:18303; isolated instance, Chrome CDP",
+    "confirmed_native_url": "https://127.0.0.1:18303",
+    "native_endpoint_confirmation": "用户明确要求本机原生 AIDE 构建与测试，本次候选在独立本机端口验收。",
+    "native_health": {
+      "fingerprint": "1bb3d673f1b382c1da1d12e0891a348c15f5ad55eedba0d266e46a7a897634b3",
+      "url": "https://127.0.0.1:18303",
+      "instanceId": "2026-12-25T00:37:37.080664Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Reproduce the CI generated-output mismatch and preserve the current capability contract.",
+      "evidence": [
+        "CI run 51693458296 quick failed at generated JavaScript check."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Regenerate the tracked JavaScript using the locked TypeScript compiler.",
+      "evidence": [
+        "The source change is limited to the generated whitespace in the capability list."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Regenerated plugin-workbench.js from its TypeScript source.",
+      "evidence": [
+        "Commit d25dacb8 changes only the generated JavaScript."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Native Aide served the generated script and browser handshake checks passed with synthetic plugin fixtures.",
+      "evidence": [
+        "Native Aide served plugin-workbench.js byte-for-byte matching the generated source, SHA256 7f89525acc9d36ce95ebe6fb4c423a6caf53aa6bd16f3eb213fa18ee82257544.",
+        "Chrome loaded the native Aide UI and exercised the workbench handshake with synthetic plugin bridge and iframe fixtures. Professional project advertised file.large-proposal and file.pp365-save; terminal advertised neither.",
+        "Locked TypeScript 5.9.3 regenerated plugin-workbench.js; the CI build:ts and generated-output check passed on PR run 51694299086."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Recorded scoped native acceptance and CI evidence in this task.",
+      "evidence": [
+        "No user-facing behavior or documentation text changed."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Reviewed the isolated branch diff.",
+      "evidence": [
+        "Only generated JavaScript and this task record are included."
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the generated JavaScript and task record commit if needed.",
+  "handoff": "Native candidate and synthetic browser handshake verified. CI gate must pass before merge. No release performed."
+}
