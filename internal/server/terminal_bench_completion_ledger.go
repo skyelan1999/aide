@@ -71,5 +71,6 @@ func terminalBenchCompletionFileLedger(task *Task) string {
 		fmt.Fprintf(&b, "另有 %d 个文件写入记录省略。\n", omitted)
 	}
 	b.WriteString(terminalBenchDeliveryScopeGuidance + "\n")
+	b.WriteString("若修改了可执行代码，请在最后一次修改后运行适用的测试。可用独立构造的边界样例核对行为。无法运行时说明原因和未验证范围，避免留下未要求的文件。\n")
 	return b.String()
 }

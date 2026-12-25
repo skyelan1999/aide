@@ -1,0 +1,82 @@
+{
+  "id": "bench-post-write-verification-20261225",
+  "request": "修复 Terminal-Bench 文件修改后完成自检缺少边界验证提示的问题，回归测试并验收",
+  "baseline": "6ac369c2299c168e8186ba3f642d8fee5d2bd867",
+  "initial_status": "",
+  "acceptance": [
+    "Verified Harbor code writes include post-change test and boundary-case guidance in completion review.",
+    "Failed writes and non-Harbor tasks remain unaffected.",
+    "Run focused Go tests and native Aide smoke, then record CI before merge."
+  ],
+  "scope": [
+    "internal/server/terminal_bench_completion_ledger.go",
+    "internal/server/terminal_bench_completion_ledger_test.go"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用最新 main 和原生 AIDE 测试，并授权自主修复、推送和跟踪 CI。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现完成自检缺少修改后测试提示。",
+      "evidence": [
+        "合成回归测试在基线 6ac369c2 失败，见 #1360。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在已验证 Harbor 写入账本中补充有条件的测试建议。",
+      "evidence": [
+        "保留现有审批、安全限制与任务范围。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加修改后测试和独立边界样例提示。",
+      "evidence": [
+        "仅作用于具有有效 Harbor 写入回执的完成自检。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "已通过针对完成账本的 Go 测试。",
+      "evidence": [
+        "go test ./internal/server -run ^TestBenchCompletion -count=1 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录行为变更及验证范围。",
+      "evidence": [
+        "本任务记录包含变更说明。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对改动范围。",
+      "evidence": [
+        "仅修改完成账本、回归测试和任务记录。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the completion ledger guidance and its regression test.",
+  "handoff": "Native Aide validation and CI remain pending."
+}
