@@ -1,0 +1,95 @@
+{
+  "id": "bench-read-after-shell-error-20261225",
+  "request": "修复 Terminal Bench 在命令审批拒绝或执行报错后重复读取相同文件的问题，保留实时内容核验",
+  "baseline": "dee79c7af256f6e2983d9944f840bd5374aa55e8",
+  "initial_status": "Clean isolated clone of dee79c7a",
+  "acceptance": [
+    "Recognized denied and failed shell receipts revalidate full reads against the live file bridge",
+    "Changed files, unavailable verification, unknown receipts and range retries permit fresh reads",
+    "Focused and extended Go tests, build, vet, documentation checks and native bridge smoke pass"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_failed_shell_read_test.go",
+    "internal/server/terminal_bench_shell_error_read_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-read-after-shell-error-20261225.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Baseline regression failed, then focused and read regressions, build, vet and documentation checks passed.",
+      "Native macOS ARM64 candidate c44d002f completed gpt-6-luna max exact-response smoke with zero tools. Live bridge receipt behavior is covered by the HTTP integration test."
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户明确要求使用原生 AIDE 测试并自主修复、推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 native Aide candidate c44d002f at HTTPS 127.0.0.1:18314",
+    "confirmed_native_url": "https://127.0.0.1:18314",
+    "native_endpoint_confirmation": "用户明确授权使用原生 AIDE 候选验证。",
+    "native_health": {
+      "fingerprint": "a4420730d663ad9522eb4a6c5e472a62cf95a578732fbf6ef2568ccf29feafa6",
+      "url": "https://127.0.0.1:18314",
+      "instanceId": "2026-12-25T13:50:17.881532Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核查重复读取回放。",
+      "evidence": [
+        "基线合成回归失败，截图见 #1369。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "完整读取在已知拒绝或失败回执后重新核验快照。",
+      "evidence": [
+        "未知回执与分段保持原有行为，审批权限不变。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "识别三类明确错误回执并要求实时核验。",
+      "evidence": [
+        "核验失败或文件变化时允许重新读取。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向及扩展测试通过。",
+      "evidence": [
+        "基线失败后，Go 定向、读取回归、构建和 vet 均通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 读取说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md 记录边界。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对范围和差异。",
+      "evidence": [
+        "诊断材料留在仓库外，git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送、跟踪 CI 并合并。",
+  "rollback": "Revert the scoped read-receipt change and its tests.",
+  "handoff": "Build the merged native AIDE and continue the benchmark with resource limits."
+}
