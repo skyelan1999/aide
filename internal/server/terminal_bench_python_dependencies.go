@@ -82,9 +82,17 @@ func terminalBenchPythonImportPaths(parent, content string) map[string]bool {
 			}
 		}
 	}
+	// An absolute import can resolve from a project directory below the
+	// trial root, including src layouts. Collect module names first so direct
+	// package roots take priority over more speculative ancestor candidates.
+	var absoluteModules []string
+	modulesSeen := map[string]bool{}
 	absolute := func(module string) {
-		add(path.Dir(parent), module)
-		add(root, module)
+		if len(absoluteModules) < 64 && len(module) <= 256 &&
+			terminalBenchPythonModule.MatchString(module) && !modulesSeen[module] {
+			modulesSeen[module] = true
+			absoluteModules = append(absoluteModules, module)
+		}
 	}
 	for _, match := range terminalBenchPythonImport.FindAllStringSubmatch(content, 32) {
 		for _, part := range strings.SplitN(match[1], ",", 33) {
@@ -125,6 +133,37 @@ func terminalBenchPythonImportPaths(parent, content string) map[string]bool {
 					add(base, name+"."+fields[0])
 				}
 			}
+		}
+	}
+	// A package name appearing in the entry's ancestors identifies a
+	// plausible import root, without inspecting or executing Python. Other
+	// ancestor roots support sibling packages. These remain candidates only.
+	var ancestors []string
+	for dir := path.Dir(parent); len(ancestors) < 16 &&
+		(dir == root || strings.HasPrefix(dir, root+"/")); dir = path.Dir(dir) {
+		ancestors = append(ancestors, dir)
+		if dir == root {
+			break
+		}
+	}
+	for _, module := range absoluteModules {
+		first := strings.SplitN(module, ".", 2)[0]
+		for _, dir := range ancestors {
+			if dir != root && path.Base(dir) == first {
+				add(path.Dir(dir), module)
+			}
+		}
+	}
+	for _, module := range absoluteModules {
+		add(path.Dir(parent), module)
+		add(root, module)
+	}
+	for _, dir := range ancestors {
+		if dir == path.Dir(parent) || dir == root {
+			continue
+		}
+		for _, module := range absoluteModules {
+			add(dir, module)
 		}
 	}
 	return result
