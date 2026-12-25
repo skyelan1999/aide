@@ -764,6 +764,11 @@ history:
 		case "read_file", "write_file":
 			p, err := benchPath(args.Path)
 			if err != nil {
+				// A rejected read cannot modify the trial. It contributes no
+				// evidence and must not erase earlier valid source receipts.
+				if u.Tool == "read_file" {
+					continue
+				}
 				break history
 			}
 			if modifiedPaths[p] {

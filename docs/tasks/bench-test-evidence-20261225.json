@@ -1,0 +1,83 @@
+{
+  "id": "bench-test-evidence-20261225",
+  "request": "核查并修复 Harbor 测试命令审核的已读取依赖证据选择，使用原生 AIDE 验证",
+  "baseline": "423a006f3391821913b4988916c170581a4a8011",
+  "initial_status": "Clean isolated clone of 423a006f",
+  "acceptance": [
+    "Rejected read paths preserve earlier valid evidence",
+    "Observed Vitest script and test dependencies receive bounded ordering for unfiltered test commands",
+    "Historical evidence still requires revalidation and independent approval"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_test_review.go",
+    "internal/server/terminal_bench_test_review_test.go",
+    "docs/tasks/bench-test-evidence-20261225.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求保持 main 最新并使用原生 AIDE 验证，授权自主修复、推送和跟踪 CI。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "根据拒绝记录核查历史证据丢失。",
+      "evidence": [
+        "合成回归测试在基线失败，截图见 #1365。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "跳过无效读取并对已观察的 Vitest 测试候选排序。",
+      "evidence": [
+        "不改变审核策略和历史证据重新核对要求。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现有界的默认测试依赖排序。",
+      "evidence": [
+        "仅依据已观察的脚本与源码选择候选。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归通过。",
+      "evidence": [
+        "使用本地试次快照离线重放，假定重核对成功时可见相关源码；真实审核仍需重新核对。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录行为与验证限制。",
+      "evidence": [
+        "本任务记录包含变更范围。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对变更范围。",
+      "evidence": [
+        "独立诊断文件已移出候选源码树。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the invalid-read handling and default Vitest evidence ordering.",
+  "handoff": ""
+}
