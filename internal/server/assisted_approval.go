@@ -1128,6 +1128,25 @@ history:
 		dependencies := terminalBenchTestReviewDependencies(command, sources)
 		for i := range items {
 			item := &items[i]
+			// Package-manager tests can run pretest and posttest scripts too.
+			// Keep the verified root manifest ahead of large imported sources
+			// so the reviewer can inspect the actual script definitions.
+			if item.path == "/app/package.json" && item.rangeMode == "" &&
+				(item.use.Tool == "read_file" || item.use.Tool == "write_file") {
+				header, content, valid := strings.Cut(item.data, "\n")
+				prefix := "Harbor file "
+				if item.use.Tool == "write_file" {
+					prefix = "Harbor file verified "
+				}
+				if valid && len(content) <= 32<<10 &&
+					header == prefix+item.path+" SHA256 "+approvalFingerprint(content) {
+					item.priority = -10
+					if verify != nil {
+						item.historical = true
+					}
+					continue
+				}
+			}
 			depth, ok := dependencies[item.path]
 			if !ok {
 				continue
