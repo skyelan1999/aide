@@ -1,0 +1,83 @@
+{
+  "id": "bench-package-evidence-20261225",
+  "request": "修复 Harbor 测试审核中根清单正文被依赖证据挤出的问题，验证原生 AIDE。",
+  "baseline": "72bea55454e8a73e826c7c15cb02a6ac289f00af",
+  "initial_status": "Clean isolated clone of 72bea554",
+  "acceptance": [
+    "Verified root package script remains visible under byte pressure",
+    "Unverified manifests are omitted and independent approval remains required",
+    "Regression tests and native bridge smoke pass"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_test_review_test.go",
+    "docs/tasks/bench-package-evidence-20261225.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 验证，并授权自主修复、推送和跟踪 CI。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核查测试审核缺少脚本正文的记录。",
+      "evidence": [
+        "合成回归在基线失败，截图见 #1367。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "将已核对的根清单放在测试依赖之前。",
+      "evidence": [
+        "只调整证据顺序，独立审核和实时复核保持不变。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "为测试命令优先提供经核对的根清单正文。",
+      "evidence": [
+        "超出大小限制或哈希不匹配的内容不享受优先级。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归及扩展测试通过。",
+      "evidence": [
+        "基线失败，修复后通过。扩展 Go 测试、编译、vet 和文档检查通过。",
+        "本地快照离线重放六次，假定实时重核对成功时均包含清单正文。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录行为和验证边界。",
+      "evidence": [
+        "本任务记录说明变更范围。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "移除本地诊断文件并核对差异。",
+      "evidence": [
+        "诊断与原始试次证据保留在仓库外。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the package manifest evidence priority change.",
+  "handoff": ""
+}

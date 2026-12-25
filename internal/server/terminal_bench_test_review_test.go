@@ -170,3 +170,30 @@ func TestBenchReviewInvalidReadDoesNotDiscardEarlierSources(t *testing.T) {
 		t.Fatal("invalid path was included as evidence")
 	}
 }
+
+func TestBenchReviewPrioritizesPackageScriptUnderBytePressure(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true}
+	manifest := `{"scripts":{"test":"vitest run","pretest":"node setup.js"},"description":"` + strings.Repeat("m", 1500) + `"}`
+	task.ToolUses = append(task.ToolUses, benchDependencyRead("/app/package.json", manifest))
+	var imports strings.Builder
+	for i := 0; i < 10; i++ {
+		fmt.Fprintf(&imports, "import './module%d';\n", i)
+		body := fmt.Sprintf("export const value%d = 1;\n/*%s*/", i, strings.Repeat("x", 6900))
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(fmt.Sprintf("/app/tests/module%d.ts", i), body))
+	}
+	task.ToolUses = append(task.ToolUses, benchDependencyRead("/app/tests/feature.test.ts", imports.String()))
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "run_shell", Args: `{"command":"touch /app/marker"}`, Result: "exit code: 0\n"})
+	evidence := terminalBenchReviewEvidence(task, "npm test -- tests/feature.test.ts", func(ToolUse) bool { return true })
+	if !strings.Contains(evidence, manifest) {
+		t.Fatal("the verified package script was displaced by test dependencies")
+	}
+	if len(evidence) > terminalBenchReviewEvidenceMaxBytes {
+		t.Fatal("evidence exceeded byte limit")
+	}
+	evidence = terminalBenchReviewEvidence(task, "npm test -- tests/feature.test.ts", func(use ToolUse) bool {
+		return !strings.Contains(use.Args, "package.json")
+	})
+	if strings.Contains(evidence, manifest) {
+		t.Fatal("an unverified package script was included")
+	}
+}
