@@ -1,0 +1,87 @@
+{
+  "id": "pp-staged-save-20261225",
+  "request": "修复 PP 主保存超出桥接单请求限制，支持分块保存与版本冲突保护",
+  "baseline": "9dc344ce6071a072fbe2cacc49d92f690be0fe68",
+  "initial_status": "Aide tracked tree clean at start; PP had an existing local commit ahead of origin. Existing work preserved.",
+  "acceptance": [
+    "保存和自动保存通过有界分块传输，不触发桥接单请求大小限制",
+    "保存前后校验文件版本，冲突时保留草稿和外部版本",
+    "在日用原生 Aide 用项目副本验证双方案完整回读",
+    "pp365 内容摘要与远端版本分别校验，连续保存正确更新版本"
+  ],
+  "scope": [
+    "PP 工作台保存与自动保存",
+    "Aide 工作台分块提交能力及协议",
+    "本地与模拟 pp365 的版本冲突回归"
+  ],
+  "native_aide_validation": {
+    "status": "passed",
+    "evidence": [
+      "日用原生工作台使用项目副本验证手动保存、自动保存及外部修改冲突",
+      "多方案节点与文档回读一致；原项目及其备份的 SHA-256 未变化",
+      "本地安装 PP 0.5.11；真实 pp365 写入未执行，协议由本地 TLS 测试服务覆盖"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "sha256:175fa8c05adfdc052db6ff2508b6357f6a5d51e1acf25d3862657e4c22a78bae"
+  },
+  "stages": {
+    "requirements": {
+      "status": "passed",
+      "summary": "定位单条桥请求上限与磁盘容器分片之间的差异",
+      "evidence": [
+        "PP 保存路径与宿主请求上限"
+      ]
+    },
+    "design": {
+      "status": "passed",
+      "summary": "分块暂存后校验提交，分别处理文件摘要和远端版本",
+      "evidence": [
+        "工作台协议及设计文档"
+      ]
+    },
+    "implementation": {
+      "status": "passed",
+      "summary": "PP 保存与自动保存使用宿主分块提交；支持旧宿主的小文件回退",
+      "evidence": [
+        "plugin_file_document.go",
+        "plugin_pp365_stream.go",
+        "src/planning-ui.js"
+      ]
+    },
+    "verification": {
+      "status": "passed",
+      "summary": "原生项目副本保存与冲突保护通过，模拟 pp365 流式写入与冲突测试通过",
+      "evidence": [
+        "Go 定向测试、build、vet",
+        "TypeScript 类型检查与构建",
+        "PP Node 测试及日用基准"
+      ]
+    },
+    "documentation": {
+      "status": "passed",
+      "summary": "更新工作台协议和 PP 保存说明",
+      "evidence": [
+        "docs/plugin-protocol.md",
+        "PP docs/DESIGN.md"
+      ]
+    },
+    "cleanup": {
+      "status": "passed",
+      "summary": "清理本轮创建的测试副本，保留原项目与备份",
+      "evidence": [
+        "原文件 SHA-256 校验一致"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "按用户授权合并主程序，插件发布由所属仓库单独执行",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户已要求合并推送，发布插件并更新市场；Aide 主程序仅合并推送。",
+  "rollback": "保留原项目及备份。可恢复日用 Aide 的此前镜像和本地插件升级备份，或撤销本次源码改动前先核对工作区。",
+  "handoff": "日用 Aide 已更新，PP 0.5.11 已本地安装。真实 pp365 服务写入未验证；插件发布由所属仓库记录。"
+}

@@ -25,15 +25,16 @@ type pluginDocumentSelection struct {
 	KnowledgeWorkspace string `json:"knowledgeWorkspace,omitempty"`
 }
 type pluginDocumentBinding struct {
-	Selection       pluginDocumentSelection
-	Identity        string
-	Editable        bool
-	Missing         bool
-	FileAccess      bool
-	Stage           *pluginDocumentStage
-	Snapshot        string
-	SnapshotVersion string
-	RemoteRevision  string
+	Selection              pluginDocumentSelection
+	Identity               string
+	Editable               bool
+	Missing                bool
+	FileAccess             bool
+	Stage                  *pluginDocumentStage
+	Snapshot               string
+	SnapshotVersion        string
+	RemoteRevision         string
+	RemoteReferenceVersion string
 }
 
 var pluginFileExtension = regexp.MustCompile(`^\.[a-z0-9][a-z0-9_+.-]{0,23}$`)

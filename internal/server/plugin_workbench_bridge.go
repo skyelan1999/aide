@@ -187,7 +187,7 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]any{"requestId": req.RequestID, "status": "result", "result": result})
 		return
 	}
-	if strings.HasPrefix(req.Method, "document.") {
+	if strings.HasPrefix(req.Method, "document.") || req.Method == "file.save.staged" {
 		a.mu.Unlock()
 		a.callPluginDocument(w, r, req)
 		return

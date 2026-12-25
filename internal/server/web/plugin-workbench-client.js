@@ -54,7 +54,7 @@
         } return connecting; }
         async function request(method, body) { await connect(); if (closed || !port)
             throw Error('Bridge closed'); if (pending.size)
-            throw Error('A call is already pending'); const requestId = 'r_' + (++next); return new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(requestId); reject(Error('Reply timeout; outcome uncertain, do not automatically retry')); }, 320000); pending.set(requestId, { resolve, reject, timer }); try {
+            throw Error('A call is already pending'); const requestId = 'r_' + (++next); return new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(requestId); reject(Error('Reply timeout; outcome uncertain, do not automatically retry')); }, method === 'file.save.staged' ? 86400000 : 320000); pending.set(requestId, { resolve, reject, timer }); try {
             port.postMessage({ protocol: 1, requestId, method, ...body });
         }
         catch (e) {
@@ -82,6 +82,7 @@
             setWorkbenchLabel: (label) => request('workbench.label', { arguments: { label } }),
             setDocumentDirty: (dirty) => request('document.dirty', { arguments: { dirty: dirty === true } }),
             abortDocumentSave: () => request('document.save.abort', { arguments: {} }),
+            commitStagedFile: () => request('file.save.staged', { arguments: {} }),
             beginDocumentSave: (size, version) => request('document.save.begin', { arguments: { size, version } }),
             writeDocumentChunk: (offset, bytes) => { if (!(bytes instanceof Uint8Array) || bytes.byteLength > 524288)
                 throw Error('Expected Uint8Array of at most 512KiB'); let binary = ''; for (let i = 0; i < bytes.length; i += 8192)

@@ -623,3 +623,17 @@ HTTPS 图片需在预览中点击后加载。应用到工作台不会自动保�
 更新已有文件前，应先通过 `api.sources({operation:'stage', ...})` 读取同一来源和路径。
 宿主会记录读取版本，在用户审批写入时重新校验来源权限与文件版本。发生冲突时应重新读取并生成提案。
 省略来源时使用当前工作区。提案生成后，插件应等待宿主的实际写入回执。
+
+### PP 工作台的分块保存
+
+声明 `workbench.fileAccess` 的 ProfessionalProject 工作台可在握手时获得
+`file.staged-save`。先用 `files.select` 的 `bind`、`mode:save` 绑定
+明确的可写 .pp 文件及其版本，再依次调用 `document.save.begin`、
+`document.save.chunk`、`document.save.request` 和 `file.save.staged`。
+每块使用字节偏移和 Base64，最多 512 KiB。最后一步只接受已绑定的
+可写 .pp 文件，提交前校验原版本。工作区文件通过暂存后替换，
+pp365 引用通过带版本条件的流式请求写入。失败时可调用
+`document.save.abort` 清理暂存；提交结果不明确时应重新读取核对。
+该能力与宿主提供的通用文档保存确认按钮分开，且不授予模型工具写入权限。
+成功时 `version` 为文件内容的 SHA-256。pp365 保存还返回
+`referenceVersion`，供工作台比较后续远端版本，两者不可混用。

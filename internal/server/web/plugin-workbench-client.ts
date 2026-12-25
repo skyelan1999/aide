@@ -13,7 +13,7 @@ interface Window {
   }
   window.addEventListener('message',receive);
   function connect(): Promise<any>{if(closed)return Promise.reject(Error('Client closed'));if(port)return Promise.resolve({protocol:1,tools:tools.slice(),capabilities:capabilities.slice()});if(!connecting){connecting=new Promise((resolve,reject)=>{settle={resolve,reject,timer:setTimeout(()=>revoke('Host bridge unavailable'),10000)};});window.parent.postMessage({type:'aide.workbench.ready',protocol:1,requestIds:'monotonic'},'*');}return connecting;}
-  async function request(method: string,body: any): Promise<any>{await connect();if(closed||!port)throw Error('Bridge closed');if(pending.size)throw Error('A call is already pending');const requestId='r_'+(++next);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Error('Reply timeout; outcome uncertain, do not automatically retry'));},320000);pending.set(requestId,{resolve,reject,timer});try{port.postMessage({protocol:1,requestId,method,...body});}catch(e){pending.delete(requestId);clearTimeout(timer);reject(e);}});}
+  async function request(method: string,body: any): Promise<any>{await connect();if(closed||!port)throw Error('Bridge closed');if(pending.size)throw Error('A call is already pending');const requestId='r_'+(++next);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Error('Reply timeout; outcome uncertain, do not automatically retry'));},method==='file.save.staged'?86400000:320000);pending.set(requestId,{resolve,reject,timer});try{port.postMessage({protocol:1,requestId,method,...body});}catch(e){pending.delete(requestId);clearTimeout(timer);reject(e);}});}
   return {connect,
    openMarkdown:(args: {title: string; markdown: string; path?: string; documents?: {path: string; title: string; markdown: string}[]})=>request('markdown.open',{arguments:args}),
    replyMarkdown:(args: {sessionId: string; applyId: string; ok: boolean; error?: string})=>request('markdown.reply',{arguments:args}),
@@ -34,6 +34,7 @@ interface Window {
    setWorkbenchLabel:(label: string)=>request('workbench.label',{arguments:{label}}),
    setDocumentDirty:(dirty: boolean)=>request('document.dirty',{arguments:{dirty:dirty===true}}),
    abortDocumentSave:()=>request('document.save.abort',{arguments:{}}),
+   commitStagedFile:()=>request('file.save.staged',{arguments:{}}),
    beginDocumentSave:(size: number,version: any)=>request('document.save.begin',{arguments:{size,version}}),
    writeDocumentChunk:(offset: number,bytes: Uint8Array)=>{if(!(bytes instanceof Uint8Array)||bytes.byteLength>524288)throw Error('Expected Uint8Array of at most 512KiB');let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return request('document.save.chunk',{arguments:{offset,data:btoa(binary)}});},
    requestDocumentSave:()=>request('document.save.request',{arguments:{}}),

@@ -108,6 +108,16 @@ func pluginAssetPath(main, asset string) (string, error) {
 // the authenticated parent exposes commit only through its trusted Save click.
 func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req workbenchBridgeRequest) {
 	id, key := r.PathValue("id"), r.PathValue("instance")
+	// PP's manual-save capability already permits direct writes. Its staged
+	// equivalent is restricted to an explicitly selected, writable PP file.
+	manualStaged := req.Method == "file.save.staged"
+	if manualStaged {
+		if id != "professional-project" || len(req.Arguments) != 0 {
+			fail(w, 403, errors.New("staged manual save not permitted"))
+			return
+		}
+		req.Method = "document.save.commit"
+	}
 	var args pluginDocumentArguments
 	raw, _ := json.Marshal(req.Arguments)
 	if e := json.Unmarshal(raw, &args); e != nil {
@@ -119,6 +129,11 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 	if e != nil || b.Document == nil {
 		a.mu.Unlock()
 		fail(w, 403, errors.New("no selected document capability"))
+		return
+	}
+	if manualStaged && (!b.Document.FileAccess || !b.Document.Editable || !strings.EqualFold(path.Ext(b.Document.Selection.Path), ".pp")) {
+		a.mu.Unlock()
+		fail(w, 403, errors.New("staged manual save requires a writable selected PP file"))
 		return
 	}
 	if b.Busy || b.Seen[req.RequestID] || len(b.Seen) >= 128 {
@@ -436,6 +451,9 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 			result["path"] = s.Path
 			result["source"] = pluginDocumentSourceID(s)
 			result["version"] = version
+			if d.RemoteReferenceVersion != "" {
+				result["referenceVersion"] = d.RemoteReferenceVersion
+			}
 			if e != nil {
 				result["warning"] = e.Error()
 				e = nil
