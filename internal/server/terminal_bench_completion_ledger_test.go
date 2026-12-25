@@ -56,3 +56,25 @@ func TestBenchCompletionFileLedgerBoundaries(t *testing.T) {
 		t.Fatalf("invalid bounded ledger: %s", ledger)
 	}
 }
+
+func TestBenchCompletionReviewRequestsPostWriteValidation(t *testing.T) {
+	path := "/app/module.py"
+	use := ToolUse{Tool: "write_file", Args: mustJSON(map[string]any{"path": path}),
+		Result: "Harbor file verified " + path + " SHA256 " + strings.Repeat("a", 64)}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{use}}
+	ledger := terminalBenchCompletionFileLedger(task)
+	for _, want := range []string{"最后一次修改后", "适用的测试", "边界样例"} {
+		if !strings.Contains(ledger, want) {
+			t.Errorf("post-write validation guidance missing %q", want)
+		}
+	}
+	task.TerminalBenchBridgeRequired = false
+	if terminalBenchCompletionFileLedger(task) != "" {
+		t.Fatal("Harbor guidance must remain scoped to Harbor tasks")
+	}
+	task.TerminalBenchBridgeRequired = true
+	task.ToolUses[0].Result = "write failed"
+	if terminalBenchCompletionFileLedger(task) != "" {
+		t.Fatal("failed writes must not produce validation guidance")
+	}
+}
