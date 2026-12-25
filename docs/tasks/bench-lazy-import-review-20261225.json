@@ -14,8 +14,11 @@
     "docs/tasks/bench-lazy-import-review-20261225.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
+    "status": "pass",
+    "evidence": [
+      "Focused Go tests cover verified, overwritten, unverified, non-Harbor and non-script writes.",
+      "Native macOS ARM64 candidate completed a gpt-6-luna max Codex Bridge smoke conversation with the exact response and zero tools. The smoke does not exercise the new guidance."
+    ],
     "isolated_used": true,
     "isolated_authorization": "用户要求保持 main 最新并使用原生 AIDE 测试，授权自主修复、推送和跟踪 CI。",
     "isolated_authorized_actions": [
@@ -25,7 +28,14 @@
     "isolated_actions_used": [
       "isolated-aide-validation"
     ],
-    "runtime_identity": ""
+    "runtime_identity": "macOS ARM64 native Aide candidate 5cceb9a3c5c1574d8f9f2493353cbd482b67d222 at HTTPS 127.0.0.1:18306",
+    "confirmed_native_url": "https://127.0.0.1:18306",
+    "native_endpoint_confirmation": "用户已明确授权原生 AIDE 候选构建与验收。",
+    "native_health": {
+      "fingerprint": "a171760a3f3f6e3a6e898a40b147ebdcf735e6e86ec838e9ab000c0685c5db6b",
+      "url": "https://127.0.0.1:18306",
+      "instanceId": "2026-12-25T06:11:50.097449Z"
+    }
   },
   "stages": {
     "requirements": {
