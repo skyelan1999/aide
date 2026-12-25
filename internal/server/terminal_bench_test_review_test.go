@@ -103,3 +103,70 @@ func TestBenchTestReviewPrioritizesConfigImports(t *testing.T) {
 		}
 	}
 }
+
+func TestBenchReviewPrioritizesObservedDefaultVitestSources(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true}
+	for i := 0; i < 20; i++ {
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(fmt.Sprintf("/app/aaa/%d.ts", i), strings.Repeat("x", 1500)))
+	}
+	files := []struct{ path, body string }{
+		{"/app/package.json", `{"scripts":{"test":"vitest run"}}`},
+		{"/app/vite.config.ts", "export default { test: {} };"},
+		{"/app/tests/example.test.ts", "import { value } from '../src/example';\ntest('value', () => value);"},
+		{"/app/src/example.ts", "import { inner } from './inner';\nexport const value = inner;"},
+		{"/app/src/inner.ts", "export const inner = 1;"},
+	}
+	for _, f := range files {
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(f.path, f.body))
+	}
+	evidence := terminalBenchReviewEvidence(task, "npm test -- --no-file-parallelism --no-cache", func(ToolUse) bool { return true })
+	for _, f := range files {
+		if !strings.Contains(evidence, f.body) {
+			t.Errorf("default test source missing: %s", f.path)
+		}
+	}
+	if len(evidence) > terminalBenchReviewEvidenceMaxBytes {
+		t.Fatal("evidence exceeded byte limit")
+	}
+}
+
+func TestBenchDefaultVitestCandidatesRequireObservedScript(t *testing.T) {
+	sources := map[string]string{
+		"/app/package.json":                   `{"scripts":{"test":"vitest run"}}`,
+		"/app/tests/example.test.ts":          "import { value } from '../src/value';",
+		"/app/src/value.ts":                   "export const value = 1;",
+		"/app/node_modules/pkg/other.test.ts": "unrelated",
+	}
+	got := terminalBenchTestReviewDependencies("npm test", sources)
+	if _, ok := got["/app/tests/example.test.ts"]; !ok {
+		t.Fatal("observed default test was not selected")
+	}
+	if _, ok := got["/app/src/value.ts"]; !ok {
+		t.Fatal("observed test dependency was not selected")
+	}
+	if _, ok := got["/app/node_modules/pkg/other.test.ts"]; ok {
+		t.Fatal("dependency package test was selected")
+	}
+	for _, script := range []string{`{"scripts":{"test":"node custom.js"}}`, `{"scripts":{"test":"vitest run && other"}}`, `{}`} {
+		sources["/app/package.json"] = script
+		if _, ok := terminalBenchTestReviewDependencies("npm test", sources)["/app/tests/example.test.ts"]; ok {
+			t.Fatalf("unverified default discovery for %s", script)
+		}
+	}
+}
+
+func TestBenchReviewInvalidReadDoesNotDiscardEarlierSources(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead("/app/package.json", `{"scripts":{"test":"vitest run"}}`),
+		benchDependencyRead("/app/tests/example.test.ts", "import { value } from '../src/value';"),
+		benchDependencyRead("/app/src/value.ts", "export const value = 1;"),
+		{Tool: "read_file", Args: `{"path":"/usr/local/lib/tool.js"}`, Result: "read rejected"},
+	}}
+	evidence := terminalBenchReviewEvidence(task, "npm test", func(ToolUse) bool { return true })
+	if !strings.Contains(evidence, "export const value = 1;") {
+		t.Fatal("a rejected read discarded previously observed source")
+	}
+	if strings.Contains(evidence, "/usr/local/lib/tool.js") {
+		t.Fatal("invalid path was included as evidence")
+	}
+}

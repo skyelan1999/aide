@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"path"
 	"sort"
 	"strings"
@@ -67,6 +68,56 @@ func terminalBenchTestReviewEntries(command string) []string {
 	return entries
 }
 
+// For an unfiltered package test command, observed test files are useful
+// review candidates when the observed script invokes Vitest. This does not
+// establish that any file will run or authorize the command.
+func terminalBenchDefaultVitestEntries(command string, sources map[string]string) []string {
+	commands, joins, ok := shellcmd.LiteralCommands(command)
+	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) == 0 {
+		return nil
+	}
+	switch path.Base(commands[0][0]) {
+	case "npm", "pnpm", "yarn":
+	default:
+		return nil
+	}
+	args, ok := terminalBenchTestReviewArguments(command)
+	if !ok {
+		return nil
+	}
+	for _, arg := range args {
+		switch arg {
+		case "--", "--no-cache", "--no-file-parallelism", "--run":
+		default:
+			return nil
+		}
+	}
+	var pkg struct {
+		Scripts map[string]string `json:"scripts"`
+	}
+	if json.Unmarshal([]byte(sources["/app/package.json"]), &pkg) != nil {
+		return nil
+	}
+	scripts, joins, ok := shellcmd.LiteralCommands(pkg.Scripts["test"])
+	if !ok || len(scripts) != 1 || len(joins) != 0 ||
+		(len(scripts[0]) != 1 && len(scripts[0]) != 2) || scripts[0][0] != "vitest" ||
+		(len(scripts[0]) == 2 && scripts[0][1] != "run") {
+		return nil
+	}
+	var entries []string
+	for p := range sources {
+		if benchPathRoot(p) == "/app" && !strings.Contains(p, "/node_modules/") &&
+			terminalBenchTestFileName.MatchString(path.Base(p)) {
+			entries = append(entries, p)
+		}
+	}
+	sort.Strings(entries)
+	if len(entries) > 4 {
+		entries = entries[:4]
+	}
+	return entries
+}
+
 // Follow only literal relative imports in previously observed source. The
 // result changes evidence ordering only. The caller still revalidates historical
 // receipts, and the independent reviewer decides whether execution is allowed.
@@ -76,7 +127,11 @@ func terminalBenchTestReviewDependencies(command string, sources map[string]stri
 		return found
 	}
 	var frontier []string
-	for _, p := range terminalBenchTestReviewEntries(command) {
+	entries := terminalBenchTestReviewEntries(command)
+	if len(entries) == 0 {
+		entries = terminalBenchDefaultVitestEntries(command, sources)
+	}
+	for _, p := range entries {
 		if _, ok := sources[p]; ok {
 			found[p] = 0
 			frontier = append(frontier, p)
