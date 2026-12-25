@@ -401,3 +401,32 @@ func TestPluginWorkspaceCacheKeyIsDurableAndScoped(t *testing.T) {
 		t.Fatal("non-workspace source exposes workspace key")
 	}
 }
+
+func TestPluginSourceExplicitLargeFileBudget(t *testing.T) {
+	a := testApp(t)
+	data := bytes.Repeat([]byte("p"), (8<<20)+12345)
+	if err := os.WriteFile(filepath.Join(a.workspace.Name(), "large.pp"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	areas := a.pluginSourceAreasLocked()
+	a.mu.Unlock()
+	stage := func(limit int64) (any, error) {
+		var total int64
+		return a.pluginSourceRequest(context.Background(), areas, t.TempDir(), &total, map[string]bool{}, pluginSourceRequest{
+			Operation: "stage", Source: "workspace", Path: "large.pp", Slot: "path", MaxBytes: limit,
+		})
+	}
+	if _, err := stage(0); err == nil {
+		t.Fatal("default per-file budget should remain bounded")
+	}
+	result, err := stage(64 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := result.(map[string]any)
+	got, err := os.ReadFile(filepath.Join(value["workspace"].(string), value["path"].(string)))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatal("large snapshot mismatch", err)
+	}
+}

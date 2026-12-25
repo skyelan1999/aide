@@ -63,7 +63,7 @@ func (a *App) workbenchFileSourceCurrent(source string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, ok := a.findSource(strings.TrimPrefix(source, "source:"))
-	return ok && s.Enabled && (strings.TrimSpace(s.Config.Path) != "" || s.ID == contextSource && s.Builtin) && (s.Type == "local" || s.Type == "skill" || s.Type == "sftp" || s.Type == "workspace-sftp")
+	return ok && s.Enabled && (strings.TrimSpace(s.Config.Path) != "" || s.Type == "pp365" || s.ID == contextSource && s.Builtin) && (s.Type == "local" || s.Type == "skill" || s.Type == "sftp" || s.Type == "workspace-sftp" || s.Type == "pp365")
 }
 
 func pluginDocumentTargetSafePath(fs *transferFS, name string, missing bool) error {
@@ -142,7 +142,14 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 	}
 	b.Busy = true
 	b.Seen[req.RequestID] = true
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	timeout := 90 * time.Second
+	if strings.HasPrefix(args.Source, "source:") {
+        src, ok := a.findSource(strings.TrimPrefix(args.Source, "source:"))
+        if ok && src.Type == "pp365" {
+			timeout = 24 * time.Hour
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	b.Cancel = cancel
 	a.mu.Unlock()
 	defer func() {
@@ -177,14 +184,24 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 		rows := []map[string]any{{"id": "workspace", "name": "工作区", "type": "workspace"}}
 		a.mu.Lock()
 		for _, s := range a.sourceRegistry.Sources {
-			if s.Enabled && (strings.TrimSpace(s.Config.Path) != "" || s.ID == contextSource && s.Builtin) && (s.Type == "local" || s.Type == "skill" || s.Type == "sftp" || s.Type == "workspace-sftp") {
+			if s.Enabled && (strings.TrimSpace(s.Config.Path) != "" || s.Type == "pp365" || s.ID == contextSource && s.Builtin) && (s.Type == "local" || s.Type == "skill" || s.Type == "sftp" || s.Type == "workspace-sftp" || s.Type == "pp365") {
 				rows = append(rows, map[string]any{"id": "source:" + s.ID, "name": s.Name, "type": s.Type})
 			}
 		}
 		a.mu.Unlock()
 		visible := []map[string]any{}
 		for _, row := range rows {
-			s, _ := workbenchFileSelection(row["id"].(string), "file.pr")
+			name := "file.pr"
+			if row["type"] == "pp365" {
+				a.mu.Lock()
+				src, ok := a.findSource(strings.TrimPrefix(row["id"].(string), "source:"))
+				a.mu.Unlock()
+				if !ok {
+					continue
+				}
+				name = src.Config.PPFile
+			}
+			s, _ := workbenchFileSelection(row["id"].(string), name)
 			if _, e := a.pluginDocumentIdentity(s, false); e != nil {
 				continue
 			}
@@ -207,7 +224,14 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 			return
 		}
 		if s.Path == "." {
-			s.Path = "source.pr"
+			a.mu.Lock()
+			src, ok := a.findSource(s.Source)
+			a.mu.Unlock()
+			if ok && src.Type == "pp365" {
+				s.Path = src.Config.PPFile
+			} else {
+				s.Path = "source.pr"
+			}
 		}
 		identity, e := a.pluginDocumentIdentity(s, false)
 		if e != nil {
@@ -229,6 +253,74 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 				return errors.New("file source configuration changed")
 			}
 			return nil
+		}
+		a.mu.Lock()
+		remote, remoteOK := a.findSource(s.Source)
+		a.mu.Unlock()
+		if remoteOK && remote.Type == "pp365" {
+			if args.Action == "browse" {
+				if args.Path != "." {
+					fail(w, 400, errors.New("pp365 仅包含一个文件"))
+					return
+				}
+				entries := []map[string]any{}
+				if args.Query == "" || strings.Contains(strings.ToLower(remote.Config.PPFile), strings.ToLower(args.Query)) {
+					entries = append(entries, map[string]any{"name": remote.Config.PPFile, "path": remote.Config.PPFile, "directory": false, "size": 0})
+				}
+				result = map[string]any{"entries": entries, "total": len(entries), "offset": 0, "nextOffset": len(entries), "hasMore": false, "source": args.Source, "path": "."}
+			} else {
+				if args.Path != remote.Config.PPFile || (args.Mode != "open" && args.Mode != "save") || !workbenchFileAccessMatches(access, args.Path) {
+					fail(w, 400, errors.New("invalid pp365 selection"))
+					return
+				}
+				_, we := a.pluginDocumentIdentity(s, true)
+				if args.Mode == "save" && we != nil {
+					fail(w, 403, we)
+					return
+				}
+				snapshot, version, revision, size, e := a.stagePP365Document(ctx, remote, args.Path)
+				if e != nil {
+					fail(w, 400, e)
+					return
+				}
+				keep := false
+				defer func() {
+					if !keep {
+						_ = os.Remove(snapshot)
+					}
+				}()
+				if args.Action == "bind" && ((args.Mode == "save" && args.Version == nil) || (args.Version != nil && *args.Version != version)) {
+					fail(w, 409, errors.New("pp365 文件已变化"))
+					return
+				}
+				if e = current(); e != nil {
+					fail(w, 409, e)
+					return
+				}
+				if args.Action == "bind" {
+					a.mu.Lock()
+					live, err := a.workbenchBridgeLocked(id, key, true)
+					if err == nil && live == b {
+						disposePluginDocument(b.Document)
+						b.Document = &pluginDocumentBinding{Selection: s, Identity: identity, Editable: we == nil, FileAccess: true, Snapshot: snapshot, SnapshotVersion: version, RemoteRevision: revision}
+						keep = true
+					} else if err == nil {
+						err = errors.New("file scope changed")
+					}
+					a.mu.Unlock()
+					if err != nil {
+						fail(w, 409, err)
+						return
+					}
+				}
+				result = map[string]any{"path": args.Path, "source": args.Source, "editable": we == nil, "exists": true, "size": size, "version": version, "chunkSize": pluginDocumentChunk}
+			}
+			if e = current(); e != nil {
+				fail(w, 409, e)
+				return
+			}
+			jsonOut(w, 200, map[string]any{"requestId": req.RequestID, "status": "result", "result": result})
+			return
 		}
 		a.filesMu.Lock()
 		defer a.filesMu.Unlock()

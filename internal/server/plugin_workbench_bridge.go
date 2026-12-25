@@ -331,6 +331,11 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Proposal payloads have already been recorded for explicit approval.
+	// Do not send their file contents back through the bounded UI response.
+	if len(task.Files) > 0 || len(task.Commands) > 0 {
+		raw = workbenchProposalResponse(raw)
+	}
 	encoded, err := json.Marshal(raw)
 	if err != nil || len(encoded) > 2<<20 {
 		fail(w, 400, errors.New("tool result exceeds bridge limit"))
@@ -365,6 +370,38 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 		a.broadcastSessionsChanged(s.ID)
 	}
 	jsonOut(w, 200, response)
+}
+
+// workbenchProposalResponse removes the payload from a recorded proposal.
+func workbenchProposalResponse(raw any) any {
+	switch v := raw.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, value := range v {
+			if k == "proposal" {
+				if p, ok := value.(map[string]any); ok {
+					meta := map[string]any{}
+					for _, field := range []string{"type", "path", "source"} {
+						if x, exists := p[field]; exists {
+							meta[field] = x
+						}
+					}
+					out[k] = meta
+				}
+				continue
+			}
+			out[k] = workbenchProposalResponse(value)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, value := range v {
+			out[i] = workbenchProposalResponse(value)
+		}
+		return out
+	default:
+		return raw
+	}
 }
 
 // Renew only an idle, still-valid capability. Rotation invalidates the old key

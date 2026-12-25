@@ -394,8 +394,14 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 		if remaining > 64<<20-*total {
 			remaining = 64<<20 - *total
 		}
-		if remaining > 8<<20 {
-			remaining = 8 << 20
+		// Retain the default per-file budget. A caller may explicitly request
+		// a larger budget, still bounded by the 64 MiB snapshot total.
+		fileLimit := int64(8 << 20)
+		if in.MaxBytes > fileLimit {
+			fileLimit = maxBytes
+		}
+		if remaining > fileLimit {
+			remaining = fileLimit
 		}
 		if remaining <= 0 {
 			return errors.New("来源快照超过字节预算")

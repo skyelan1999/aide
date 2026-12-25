@@ -16,14 +16,14 @@ import (
 func bridgeFixture(t *testing.T) (*App, string) {
 	a := workbenchFixture(t)
 	dir := filepath.Join(a.pluginsPath, "workbench-fixture")
-	code := `module.exports={apply(ctx){const add=(name,handler,resources=[])=>ctx.tool({name,description:name,parameters:{type:'object',properties:{},additionalProperties:true},scheduling:{resources},handler});add('bridge_echo',args=>({value:args.value}));add('bridge_write',(args,api)=>api.proposeWrite(args.path,args.content),[{root:'workspace',argument:'path',access:'write'}]);add('bridge_stage_write',async(args,api)=>{await api.sources({operation:'stage',source:'workspace',path:args.path,slot:'path'});return api.proposeWrite(args.path,args.content);},[{root:'workspace',argument:'path',access:'write'}]);add('bridge_badwrite',(args,api)=>api.proposeWrite(args.path,args.content));add('bridge_wait',async args=>{require('fs').writeFileSync(args.marker,'started');await new Promise(resolve=>setTimeout(resolve,10000));return {finished:true};});}};`
+	code := `module.exports={apply(ctx){const add=(name,handler,resources=[])=>ctx.tool({name,description:name,parameters:{type:'object',properties:{},additionalProperties:true},scheduling:{resources},handler});add('bridge_echo',args=>({value:args.value}));add('bridge_write',(args,api)=>api.proposeWrite(args.path,args.content),[{root:'workspace',argument:'path',access:'write'}]);add('bridge_stage_write',async(args,api)=>{await api.sources({operation:'stage',source:'workspace',path:args.path,slot:'path'});return api.proposeWrite(args.path,args.content);},[{root:'workspace',argument:'path',access:'write'}]);add('bridge_badwrite',(args,api)=>api.proposeWrite(args.path,args.content));add('bridge_largewrite',(args,api)=>api.proposeWrite(args.path,'x'.repeat(3*1024*1024)),[{root:'workspace',argument:'path',access:'write'}]);add('bridge_wait',async args=>{require('fs').writeFileSync(args.marker,'started');await new Promise(resolve=>setTimeout(resolve,10000));return {finished:true};});}};`
 	if e := os.WriteFile(filepath.Join(dir, "index.js"), []byte(code), 0644); e != nil {
 		t.Fatal(e)
 	}
 	for i := range a.pluginRegistry.Plugins {
 		p := &a.pluginRegistry.Plugins[i]
 		if p.ID == "workbench-fixture" {
-			p.Workbench.Tools = []string{"bridge_echo", "bridge_write", "bridge_stage_write", "bridge_wait", "bridge_badwrite"}
+			p.Workbench.Tools = []string{"bridge_echo", "bridge_write", "bridge_stage_write", "bridge_wait", "bridge_badwrite", "bridge_largewrite"}
 		}
 	}
 	a.runPluginHost(context.Background())
@@ -393,5 +393,28 @@ func TestPluginWorkbenchDetachFinishesOneCallButCannotEscapeRevocation(t *testin
 				t.Fatal("revoked call accepted", w.Body.String())
 			}
 		})
+	}
+}
+
+func TestPluginWorkbenchLargeProposalResponse(t *testing.T) {
+	a, key := bridgeFixture(t)
+	w := bridgeCall(a, key, "large_proposal", "bridge_largewrite", map[string]any{"path": "large.pp"})
+	requireStatus(t, w, 200)
+	var out struct {
+		Status   string `json:"status"`
+		Proposal string `json:"proposalId"`
+		Session  string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Status != "proposal_pending" || out.Proposal == "" || out.Session == "" {
+		t.Fatalf("invalid response: %s %v", w.Body.String(), err)
+	}
+	if w.Body.Len() > 4096 {
+		t.Fatalf("proposal payload leaked into response: %d", w.Body.Len())
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	session := a.sessionLocked(out.Session)
+	if session == nil || len(session.Runs) != 1 || len(session.Runs[0].Files) != 1 || len(session.Runs[0].Files[0].Content) != 3<<20 {
+		t.Fatal("large proposal content was not retained for approval")
 	}
 }

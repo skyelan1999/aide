@@ -29,6 +29,10 @@ type pluginDocumentStage struct {
 }
 
 func disposePluginDocument(d *pluginDocumentBinding) {
+	if d != nil && d.Snapshot != "" {
+		_ = os.Remove(d.Snapshot)
+		d.Snapshot = ""
+	}
 	if d != nil && d.Stage != nil {
 		_ = os.Remove(d.Stage.Path)
 		d.Stage = nil
@@ -124,7 +128,11 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 	}
 	b.Busy = true
 	b.Seen[req.RequestID] = true
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	timeout := 2 * time.Minute
+	if req.Method == "document.save.commit" && b.Document.Snapshot != "" {
+		timeout = 24 * time.Hour
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	b.Cancel = cancel
 	d := b.Document
 	s := d.Selection
@@ -177,36 +185,46 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 	switch req.Method {
 	case "document.info", "document.read", "document.package.info", "document.package.read":
 		packageAsset := strings.HasPrefix(req.Method, "document.package.")
-		target, err := pluginAssetPath(s.Path, args.Asset)
-		var fs *transferFS
-		if packageAsset {
-			if !strings.HasPrefix(args.Asset, "assets/") {
-				e = errors.New("plugin resources must be in assets/")
+		var f transferFile
+		var err error
+		if d.Snapshot != "" && !packageAsset && args.Asset == "" {
+			f, err = os.Open(d.Snapshot)
+		} else {
+			target, err := pluginAssetPath(s.Path, args.Asset)
+			var fs *transferFS
+			if packageAsset {
+				if !strings.HasPrefix(args.Asset, "assets/") {
+					e = errors.New("plugin resources must be in assets/")
+					break
+				}
+				target, err = pluginAssetPath("entry", args.Asset)
+				if err == nil {
+					a.mu.Lock()
+					dir := filepath.Join(a.pluginsPath, id)
+					a.mu.Unlock()
+					var root *os.Root
+					root, err = os.OpenRoot(dir)
+					if err == nil {
+						fs = &transferFS{root: root}
+					}
+				}
+			} else if err == nil {
+				fs, err = a.pluginDocumentFS(ctx, s, false)
+			}
+			if err != nil {
+				e = err
 				break
 			}
-			target, err = pluginAssetPath("entry", args.Asset)
-			if err == nil {
-				a.mu.Lock()
-				dir := filepath.Join(a.pluginsPath, id)
-				a.mu.Unlock()
-				var root *os.Root
-				root, err = os.OpenRoot(dir)
-				if err == nil {
-					fs = &transferFS{root: root}
-				}
+			defer fs.Close()
+			if e = pluginDocumentSafePath(fs, target); e != nil {
+				break
 			}
-		} else if err == nil {
-			fs, err = a.pluginDocumentFS(ctx, s, false)
+			f, err = fs.Open(target, os.O_RDONLY)
+			if err != nil {
+				e = err
+				break
+			}
 		}
-		if err != nil {
-			e = err
-			break
-		}
-		defer fs.Close()
-		if e = pluginDocumentSafePath(fs, target); e != nil {
-			break
-		}
-		f, err := fs.Open(target, os.O_RDONLY)
 		if err != nil {
 			e = err
 			break
@@ -224,7 +242,11 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 		result = map[string]any{"path": s.Path, "source": pluginDocumentSourceID(s), "asset": args.Asset, "size": info.Size(), "editable": d.Editable && args.Asset == "", "chunkSize": pluginDocumentChunk}
 		if strings.HasSuffix(req.Method, ".info") && !args.MetadataOnly {
 			var version string
-			version, e = pluginDocumentDigest(ctx, f)
+			if d.Snapshot != "" && args.Asset == "" {
+				version = d.SnapshotVersion
+			} else {
+				version, e = pluginDocumentDigest(ctx, f)
+			}
 			if e == nil {
 				result["version"] = version
 			}
@@ -366,7 +388,10 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 		a.mu.Unlock()
 	case "document.save.abort":
 		a.mu.Lock()
-		disposePluginDocument(d)
+		if d.Stage != nil {
+			_ = os.Remove(d.Stage.Path)
+			d.Stage = nil
+		}
 		a.mu.Unlock()
 		result["discarded"] = true
 	case "document.save.commit":
@@ -382,25 +407,29 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 			break
 		}
 		var version string
-		version, e = a.commitPluginDocument(ctx, s, stage, func() error { return admission(true) }, func() error {
-			live, err := a.workbenchBridgeLocked(id, key, true)
-			if err != nil {
-				return err
-			}
-			if live != b {
-				return errors.New("document instance revoked")
-			}
-			if s.Source != "" {
-				actual, err := a.pluginDocumentIdentityLocked(s)
+		if d.Snapshot != "" {
+			version, e = a.commitPP365Document(ctx, s, stage, d, func() error { return admission(true) })
+		} else {
+			version, e = a.commitPluginDocument(ctx, s, stage, func() error { return admission(true) }, func() error {
+				live, err := a.workbenchBridgeLocked(id, key, true)
 				if err != nil {
 					return err
 				}
-				if actual != identity {
-					return errors.New("reference configuration changed")
+				if live != b {
+					return errors.New("document instance revoked")
 				}
-			}
-			return ctx.Err()
-		})
+				if s.Source != "" {
+					actual, err := a.pluginDocumentIdentityLocked(s)
+					if err != nil {
+						return err
+					}
+					if actual != identity {
+						return errors.New("reference configuration changed")
+					}
+				}
+				return ctx.Err()
+			})
+		}
 		var post *markdownPostWriteError
 		if e == nil || errors.As(e, &post) {
 			result["saved"] = true
@@ -413,7 +442,10 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 			}
 			a.mu.Lock()
 			d.Missing = false
-			disposePluginDocument(d)
+			if d.Stage != nil {
+				_ = os.Remove(d.Stage.Path)
+				d.Stage = nil
+			}
 			a.mu.Unlock()
 		}
 	default:
@@ -587,6 +619,16 @@ func (a *App) commitPluginDocument(ctx context.Context, s pluginDocumentSelectio
 // Called only while App.mu is already held. Used to pin scope at publication;
 // full capability validation also runs immediately before this lock.
 func (a *App) pluginDocumentIdentityLocked(s pluginDocumentSelection) (string, error) {
+	if s.Source != "" {
+		if src, ok := a.findSource(s.Source); ok && src.Type == "pp365" {
+			grant := a.sourceCredentialEntryLocked(src.ID).PP365
+			if grant == nil || !grant.CanWrite || grant.URL != src.Config.URL || !src.Enabled || !src.RW || src.Config.PPFile != s.Path {
+				return "", errors.New("pp365 来源不可写")
+			}
+			return markdownSourceIdentity(src), nil
+		}
+	}
+
 	if s.Source != "" {
 		src, ok := a.findSource(s.Source)
 		if !ok || !src.Enabled || !src.RW {

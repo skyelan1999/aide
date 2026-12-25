@@ -25,12 +25,15 @@ type pluginDocumentSelection struct {
 	KnowledgeWorkspace string `json:"knowledgeWorkspace,omitempty"`
 }
 type pluginDocumentBinding struct {
-	Selection  pluginDocumentSelection
-	Identity   string
-	Editable   bool
-	Missing    bool
-	FileAccess bool
-	Stage      *pluginDocumentStage
+	Selection       pluginDocumentSelection
+	Identity        string
+	Editable        bool
+	Missing         bool
+	FileAccess      bool
+	Stage           *pluginDocumentStage
+	Snapshot        string
+	SnapshotVersion string
+	RemoteRevision  string
 }
 
 var pluginFileExtension = regexp.MustCompile(`^\.[a-z0-9][a-z0-9_+.-]{0,23}$`)
@@ -72,6 +75,26 @@ func (a *App) pluginDocumentIdentity(s pluginDocumentSelection, write bool) (str
 	}
 	if s.Origin != "" || s.KnowledgeWorkspace != "" {
 		return "", errors.New("knowledge snapshots use the native read-only viewer")
+	}
+	if s.Source != "" {
+		a.mu.Lock()
+		src, ok := a.findSource(s.Source)
+		a.mu.Unlock()
+		if ok && src.Type == "pp365" {
+			if write {
+				a.mu.Lock()
+				grant := a.sourceCredentialEntryLocked(src.ID).PP365
+				allowed := grant != nil && grant.CanWrite && grant.URL == src.Config.URL
+				a.mu.Unlock()
+				if !allowed {
+					return "", errors.New("pp365 来源不可写")
+				}
+			}
+			if !src.Enabled || src.Config.PPFile != s.Path || (write && !src.RW) {
+				return "", errors.New("pp365 来源不可用")
+			}
+			return markdownSourceIdentity(src), nil
+		}
 	}
 	if s.Source != "" {
 		return a.transferBinding(s.Source, write)
