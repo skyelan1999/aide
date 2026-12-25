@@ -78,3 +78,37 @@ func TestBenchCompletionReviewRequestsPostWriteValidation(t *testing.T) {
 		t.Fatal("failed writes must not produce validation guidance")
 	}
 }
+
+func TestBenchCompletionReviewChecksLazyImports(t *testing.T) {
+	makeWrite := func(path, content string, verified bool) ToolUse {
+		result := "write failed"
+		if verified {
+			result = "Harbor file verified " + path + " SHA256 " + approvalFingerprint(content)
+		}
+		return ToolUse{Tool: "write_file", Args: mustJSON(map[string]any{"path": path, "content": content}), Result: result}
+	}
+	lazy := makeWrite("/app/component.tsx", "const load = () => import('./panel');", true)
+	static := makeWrite("/app/component.tsx", "import { panel } from './panel';", true)
+	bad := lazy
+	bad.Result = "Harbor file verified /app/component.tsx SHA256 " + strings.Repeat("0", 64)
+	for _, tc := range []struct {
+		name   string
+		bridge bool
+		uses   []ToolUse
+		want   bool
+	}{
+		{"verified lazy import", true, []ToolUse{lazy}, true},
+		{"static import only", true, []ToolUse{static}, false},
+		{"unverified content", true, []ToolUse{bad}, false},
+		{"overwritten import", true, []ToolUse{lazy, static}, false},
+		{"non Harbor task", false, []ToolUse{lazy}, false},
+		{"non JavaScript file", true, []ToolUse{makeWrite("/app/notes.txt", "import('./panel')", true)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.Contains(terminalBenchCompletionFileLedger(&Task{TerminalBenchBridgeRequired: tc.bridge, ToolUses: tc.uses}), "动态导入")
+			if got != tc.want {
+				t.Fatalf("lazy-import guidance = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
