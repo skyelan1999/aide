@@ -118,3 +118,37 @@ func TestPathMetadataIncludesOnlyAllowedWorkspaceRoots(t *testing.T) {
 		t.Fatal("accepted paths outside workspace roots")
 	}
 }
+
+func TestNextMetadataIsBoundToExactCLI(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(root, "app", ".next")); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	paths := []string{"/app/node_modules/next/dist/bin/next", "/app/.next"}
+	got, err := inspectPaths(fd, paths, nil)
+	if err != nil || len(got) != 2 || got[1].Type != "symlink" {
+		t.Fatalf("metadata=%+v err=%v", got, err)
+	}
+	got, err = inspectPaths(fd, paths, []string{"/app/.next"})
+	if err != nil || got[1].Type != "unavailable" {
+		t.Fatalf("blocked metadata=%+v err=%v", got, err)
+	}
+	for _, invalid := range [][]string{
+		{"/app/.next"}, {"/app/other/next", "/app/.next"},
+		{"/app/node_modules/next/dist/bin/next", "/app/.next/config"},
+		{"/app/node_modules/next/dist/bin/next", "/app/.env"},
+		{"/app/node_modules/next/dist/bin/next", "/app/.next/../.env"},
+	} {
+		if _, err := inspectPaths(fd, invalid, nil); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+}

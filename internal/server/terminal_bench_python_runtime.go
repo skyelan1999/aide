@@ -9,7 +9,8 @@ import (
 	"aide/internal/shellcmd"
 )
 
-var terminalBenchPythonName = regexp.MustCompile(`^python3(?:\.[0-9]{1,2})?$`)
+// An unversioned alias is only a candidate. The bridge must resolve it to a verified versioned Python 3 ELF.
+var terminalBenchPythonName = regexp.MustCompile(`^python(3(\.[0-9]{1,2})?)?$`)
 var terminalBenchPythonExportName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func terminalBenchPythonExecutable(executable string) bool {
@@ -131,6 +132,10 @@ func terminalBenchPythonReviewWords(words []string) (string, string, int, bool) 
 	// well as the existing bytecode-only option. Other flags remain ineligible.
 	if len(words) >= 4 && words[1] == "-I" && words[2] == "-S" && words[3] == "-B" {
 		i = 4
+	} else if len(words) >= 3 && words[1] == "-I" && words[2] == "-B" {
+		// Isolated mode still loads system site configuration. Collect the
+		// same static evidence for review without changing execution.
+		i = 3
 	} else if words[i] == "-B" {
 		i++
 	}

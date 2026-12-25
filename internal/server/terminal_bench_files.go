@@ -19,7 +19,7 @@ const terminalBenchFileReadTimeout = 260
 // A benchmark file never becomes a workspace Change pending application.
 // Only the self-contained before/after image goes through the ordinary reviewer.
 type benchFileSnapshot struct {
-	Exists, Regular               bool
+	Exists, Regular, WriteDenied  bool
 	LinkCount                     uint64
 	PathGuard                     string
 	Version, Hash, Content, Error string
@@ -567,6 +567,9 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	}
 	if err != nil {
 		return "", err
+	}
+	if op == "write_file" && before.WriteDenied {
+		return "", errors.New("Harbor 目标文件或父目录当前不可写，未提交审核且未修改。请继续处理任务授权的可写路径，避免重复写入或绕过权限")
 	}
 	expectedSnapshot := continuationSnapshot
 	if replaySnapshot != "" {

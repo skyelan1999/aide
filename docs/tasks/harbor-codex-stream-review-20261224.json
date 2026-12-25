@@ -1,0 +1,100 @@
+{
+  "id": "harbor-codex-stream-review-20261224",
+  "request": "修复 Codex Bridge 原生工具事件被拒绝后的模型流式响应安全续接",
+  "baseline": "1876063f53c58ec23ade9f46eebdc2ca9a41392c",
+  "initial_status": "基于 1876063f 的独立工作树，保留原工作区改动。",
+  "acceptance": [
+    "拒绝原生 Codex 工具事件后，允许一次明确使用 AIDE 工具的安全纠正。",
+    "保留部分正文，未完成调用不执行，持续失败时停止。",
+    "纠正不改变 AIDE 工具审批与执行边界。"
+  ],
+  "scope": [
+    "internal/server 工具循环与流式回归测试",
+    "docs/architecture/model-led-agent.md 和任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS ARM64 原生候选使用 gpt-6-luna max 完成精确回复，零工具调用。",
+      "工作树源码指纹对应本轮原生健康回执。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户明确授权本轮原生 AIDE 隔离构建、验证与自主修复。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "本机 macOS ARM64 工作树原生候选，HTTPS 127.0.0.1:18301。",
+    "confirmed_native_url": "https://127.0.0.1:18301",
+    "native_endpoint_confirmation": "用户授权本轮本机隔离原生候选验证，服务仅绑定回环地址。",
+    "native_health": {
+      "fingerprint": "88143c259d0a3799a20ca9c9f19e63b9e58acb98737a10ec86a2b34cb4b3d555",
+      "url": "https://127.0.0.1:18301",
+      "instanceId": "2026-12-24T22:23:08.683888Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次因桥接拒绝而暂停，已建立截图复现。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1353"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对明确的原生工具拒绝错误进行一次纠正，保留审批。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "保存部分输出并请求完整 AIDE 工具调用，拒绝片段不执行。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/provider_codex_native_recovery_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "针对性基线失败，修复后 Harbor 与流式回归通过。Linux 文件桥回归、后端构建和 vet 通过。",
+      "evidence": [
+        "go build -p 2 ./internal/...",
+        "go vet -p 2 ./internal/server",
+        "go test -p 2 ./internal/server -run ^Test(Bench|TerminalBench|ToolLoop.*CodexNativeTool) -count=1",
+        "Linux ARM64 文件桥 TestPythonRuntime 通过",
+        "原生 gpt-6-luna max 精确回复，零工具调用",
+        "仓库快速检查通过，离线启动测试使用隔离的磁盘容量夹具。",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录桥接拒绝后的续接边界。",
+      "evidence": [
+        "docs/architecture/model-led-agent.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已移除临时依赖链接与本机候选进程，保留本地验证记录。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "回退本次提交可恢复原有流式错误处理。",
+  "handoff": "原生冒烟和 CI 结果以本轮实际记录为准，完整基准结果另行验证。"
+}

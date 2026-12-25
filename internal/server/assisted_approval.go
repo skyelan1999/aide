@@ -591,6 +591,7 @@ func terminalBenchExecutableNames(command string) []string {
 		}
 	}
 	for _, words := range commands {
+		words = terminalBenchEvidenceCommandWords(words)
 		if len(words) == 0 {
 			continue
 		}
@@ -1141,6 +1142,41 @@ history:
 			} else {
 				item.priority = -2 + depth
 			}
+		}
+	}
+	// Next builds also load project configuration and application sources
+	// implicitly. Give a bounded set of observed files priority, and require
+	// a live receipt check before including their contents in the review.
+	if terminalBenchNextBuild(command) && verify != nil {
+		type candidate struct{ index, priority int }
+		var candidates []candidate
+		for i, item := range items {
+			priority, ok := terminalBenchNextBuildFilePriority(item.path)
+			if !ok || item.rangeMode != "" || (item.use.Tool != "read_file" && item.use.Tool != "write_file") {
+				continue
+			}
+			header, content, ok := strings.Cut(item.data, "\n")
+			prefix := "Harbor file "
+			if item.use.Tool == "write_file" {
+				prefix = "Harbor file verified "
+			}
+			if !ok || len(content) > 32<<10 || header != prefix+item.path+" SHA256 "+approvalFingerprint(content) {
+				continue
+			}
+			candidates = append(candidates, candidate{i, priority})
+		}
+		sort.SliceStable(candidates, func(i, j int) bool {
+			if candidates[i].priority != candidates[j].priority {
+				return candidates[i].priority < candidates[j].priority
+			}
+			return items[candidates[i].index].path < items[candidates[j].index].path
+		})
+		if len(candidates) > terminalBenchReviewEvidenceMaxItems {
+			candidates = candidates[:terminalBenchReviewEvidenceMaxItems]
+		}
+		for _, c := range candidates {
+			items[c.index].priority = c.priority
+			items[c.index].historical = true
 		}
 	}
 	// Put the exact entrypoint first, then dependencies requested by the most

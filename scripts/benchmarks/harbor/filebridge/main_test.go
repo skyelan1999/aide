@@ -284,3 +284,50 @@ func TestFileBridgeReviewFacts(t *testing.T) {
 		t.Fatal("accepted a multi-link file")
 	}
 }
+
+func TestFileWriteAccessReceipt(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permission checks require an unprivileged user")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "source.txt")
+	if err := os.WriteFile(file, []byte("source"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	read := func(path string) snapshot {
+		t.Helper()
+		s, err := operate(fd, request{Op: "read", Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if read("/app/source.txt").WriteDenied || read("/app/new.txt").WriteDenied {
+		t.Fatal("writable file or directory reported denied")
+	}
+	if err := os.Chmod(file, 0444); err != nil {
+		t.Fatal(err)
+	}
+	if !read("/app/source.txt").WriteDenied {
+		t.Fatal("read-only file was not reported")
+	}
+	if err := os.Chmod(file, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0755)
+	if !read("/app/source.txt").WriteDenied || !read("/app/new.txt").WriteDenied {
+		t.Fatal("read-only parent was not reported for existing and new files")
+	}
+}

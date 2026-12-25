@@ -62,6 +62,24 @@ func terminalBenchDiagnosticPrefix(command string) [][]string {
 	return prefix
 }
 
+// These exact assignments only disable optional Node behavior. Unknown
+// assignments can change command resolution or startup and must remain opaque.
+// This helper selects evidence candidates only and never authorizes execution.
+func terminalBenchEvidenceCommandWords(words []string) []string {
+	for len(words) > 0 {
+		switch words[0] {
+		case "NODE_DISABLE_COMPILE_CACHE=1", "NEXT_TELEMETRY_DISABLED=1":
+			words = words[1:]
+		default:
+			if strings.Contains(words[0], "=") {
+				return nil
+			}
+			return words
+		}
+	}
+	return nil
+}
+
 // terminalBenchReviewPaths extracts path-shaped literal arguments from a
 // simple command in the trial's default working directory. These are candidates
 // only, without knowledge of the command's behavior or implicit outputs.
@@ -96,8 +114,8 @@ func terminalBenchReviewPaths(command string) []string {
 		}
 		return paths
 	}
-	words := commands[0]
-	if strings.Contains(words[0], "=") {
+	words := terminalBenchEvidenceCommandWords(commands[0])
+	if len(words) < 2 {
 		return nil
 	}
 	switch path.Base(words[0]) {
@@ -207,6 +225,12 @@ func terminalBenchReviewPathsWithDiagnostics(task *Task, command string) []strin
 		}
 	}
 	if task == nil || !task.TerminalBenchBridgeRequired || len(paths) >= 16 {
+		return paths
+	}
+	// Next's default build directory is implicit. This is a metadata-only
+	// candidate, and the bridge accepts it only alongside the exact CLI path.
+	if terminalBenchNextBuild(command) {
+		paths = append(paths, "/app/.next")
 		return paths
 	}
 	_, entry, ok := terminalBenchPythonReviewTarget(command)

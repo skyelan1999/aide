@@ -51,6 +51,7 @@ type snapshot struct {
 	Regular        bool   `json:"Regular,omitempty"`
 	LinkCount      uint64 `json:"LinkCount,omitempty"`
 	PathGuard      string `json:"PathGuard,omitempty"`
+	WriteDenied    bool   `json:"WriteDenied,omitempty"`
 	Image          []byte `json:"Image,omitempty"`
 	Exists         bool
 	Version        string
@@ -378,6 +379,22 @@ func validSkillRead(r request) bool {
 	return child != "" && !strings.HasPrefix(child, ".")
 }
 
+// A replacement needs write access to both the file (when present) and its
+// parent directory. Report only definite permission failures. The actual write
+// still performs its own checks because permissions may change after a read.
+func fileWriteDenied(dir int, name string, exists bool) bool {
+	denied := func(err error) bool {
+		return errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EROFS)
+	}
+	if err := unix.Faccessat(dir, ".", unix.W_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
+		return denied(err)
+	}
+	if exists {
+		return denied(unix.Faccessat(dir, name, unix.W_OK, unix.AT_EACCESS|unix.AT_SYMLINK_NOFOLLOW))
+	}
+	return false
+}
+
 func operate(root int, r request) (snapshot, error) {
 	skillRead := validSkillRead(r)
 	if r.SkillsRoot != "" && !skillRead {
@@ -409,8 +426,12 @@ func operate(root int, r request) (snapshot, error) {
 		return readRangeAt(dir, name, r)
 	}
 	before, err := readAt(dir, name)
-	if err != nil || r.Op == "read" {
+	if err != nil {
 		return before, err
+	}
+	if r.Op == "read" {
+		before.WriteDenied = fileWriteDenied(dir, name, before.Exists)
+		return before, nil
 	}
 	if r.Op != "write" || r.Version != before.Version {
 		return snapshot{}, errors.New("version mismatch; read_file again")
