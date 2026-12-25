@@ -71,25 +71,36 @@ func TestBenchFailedShellReadUsesLiveBridge(t *testing.T) {
 	if err != nil || !strings.HasSuffix(result, "\noriginal") {
 		t.Fatalf("initial read=%q err=%v", result, err)
 	}
-	task.ToolUses = append(task.ToolUses,
-		ToolUse{Tool: "read_file", Args: `{"path":"/app/source.py"}`, Result: result},
-		ToolUse{Tool: "run_shell", Args: `{"command":"false"}`, Result: "exit code: 1"},
-	)
-	before := reads.Load()
-	if _, err := a.terminalBenchFile(context.Background(), task, "read_file", args); err == nil || !strings.Contains(err.Error(), "重复读取已抑制") {
-		t.Fatalf("unchanged read should be suppressed: %v", err)
-	}
-	if reads.Load() != before+1 {
-		t.Fatal("unchanged receipt was not verified once")
-	}
-	unavailable.Store(true)
-	result, err = a.terminalBenchFile(context.Background(), task, "read_file", args)
-	if err != nil || !strings.HasSuffix(result, "\noriginal") {
-		t.Fatalf("unavailable verification must allow a fresh read: %q, %v", result, err)
-	}
-	changed.Store(true)
-	result, err = a.terminalBenchFile(context.Background(), task, "read_file", args)
-	if err != nil || !strings.HasSuffix(result, "\nupdated") {
-		t.Fatalf("changed file must be read again: %q, %v", result, err)
+	for _, receipt := range []string{
+		"exit code: 1",
+		assistedShellDenied + "missing evidence",
+		"Harbor 已拒绝相同操作，未再次送审。",
+		"⚠ 命令执行失败（exit code: 1）\n--- 原始输出 ---\nfailed",
+	} {
+		t.Run(strings.SplitN(receipt, "\n", 2)[0], func(t *testing.T) {
+			changed.Store(false)
+			unavailable.Store(false)
+			task.ToolUses = []ToolUse{
+				{Tool: "read_file", Args: `{"path":"/app/source.py"}`, Result: result},
+				{Tool: "run_shell", Args: `{"command":"false"}`, Result: receipt},
+			}
+			before := reads.Load()
+			if _, err := a.terminalBenchFile(context.Background(), task, "read_file", args); err == nil || !strings.Contains(err.Error(), "重复读取已抑制") {
+				t.Fatalf("unchanged read should be suppressed: %v", err)
+			}
+			if reads.Load() != before+1 {
+				t.Fatal("unchanged receipt was not verified once")
+			}
+			unavailable.Store(true)
+			fresh, err := a.terminalBenchFile(context.Background(), task, "read_file", args)
+			if err != nil || !strings.HasSuffix(fresh, "\noriginal") {
+				t.Fatalf("unavailable verification must allow a fresh read: %q, %v", fresh, err)
+			}
+			changed.Store(true)
+			fresh, err = a.terminalBenchFile(context.Background(), task, "read_file", args)
+			if err != nil || !strings.HasSuffix(fresh, "\nupdated") {
+				t.Fatalf("changed file must be read again: %q, %v", fresh, err)
+			}
+		})
 	}
 }
