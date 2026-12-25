@@ -259,7 +259,10 @@ func TestPluginDocumentLargeOffsetRange(t *testing.T) {
 }
 func TestPluginDocumentSFTPAtomicSave(t *testing.T) {
 	a, _ := fileHandlerFixture(t)
-	remote := t.TempDir()
+	remote, e := filepath.EvalSymlinks(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
 	bin, e := os.Executable()
 	if e != nil {
 		t.Fatal(e)
