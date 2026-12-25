@@ -16,16 +16,29 @@
     "docs/tasks/bench-read-after-shell-error-20261225.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
+    "status": "pass",
+    "evidence": [
+      "Baseline regression failed, then focused and read regressions, build, vet and documentation checks passed.",
+      "Native macOS ARM64 candidate c44d002f completed gpt-6-luna max exact-response smoke with zero tools. Live bridge receipt behavior is covered by the HTTP integration test."
+    ],
+    "isolated_used": true,
     "isolated_authorization": "用户明确要求使用原生 AIDE 测试并自主修复、推送。",
     "isolated_authorized_actions": [
       "isolated-aide-build",
       "isolated-aide-validation"
     ],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 native Aide candidate c44d002f at HTTPS 127.0.0.1:18314",
+    "confirmed_native_url": "https://127.0.0.1:18314",
+    "native_endpoint_confirmation": "用户明确授权使用原生 AIDE 候选验证。",
+    "native_health": {
+      "fingerprint": "a4420730d663ad9522eb4a6c5e472a62cf95a578732fbf6ef2568ccf29feafa6",
+      "url": "https://127.0.0.1:18314",
+      "instanceId": "2026-12-25T13:50:17.881532Z"
+    }
   },
   "stages": {
     "requirements": {
