@@ -1,0 +1,82 @@
+{
+  "id": "bench-lazy-import-review-20261225",
+  "request": "修复 Harbor 任务完成前动态导入验证提示，增加回归测试并使用隔离原生 AIDE 验证",
+  "baseline": "e9206b3e4a05d10ee41e88f9fd5247ce047bd2ed",
+  "initial_status": "Clean isolated clone of e9206b3e",
+  "acceptance": [
+    "Only verified JavaScript or TypeScript writes with dynamic imports trigger lazy-load review guidance",
+    "Overwritten, unverified and non-Harbor writes do not trigger the guidance",
+    "Focused tests and a native bridge smoke run succeed"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_completion_ledger.go",
+    "internal/server/terminal_bench_completion_ledger_test.go",
+    "docs/tasks/bench-lazy-import-review-20261225.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求保持 main 最新并使用原生 AIDE 测试，授权自主修复、推送和跟踪 CI。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "根据实际失败记录确认动态导入需要检查首屏依赖。",
+      "evidence": [
+        "基线合成回归测试失败，截图见 #1363。实际前端失败原因仍需生产构建验证。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "基于已核对写入内容提供有条件的通用完成自检建议。",
+      "evidence": [
+        "原生试次记录包含构建产物与浏览器验证失败。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "根据已核对的前端写入内容增加动态导入自检建议。",
+      "evidence": [
+        "仅在内容哈希与写入回执匹配时触发，重写后更新判断。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "独立回归测试在基线失败，修复后通过。",
+      "evidence": [
+        "定向 Go 测试、go build ./internal/...、go vet ./internal/server 均通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "任务记录说明行为和验证范围。",
+      "evidence": [
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对变更范围和差异。",
+      "evidence": [
+        "git diff --check 通过，未修改用户工作区。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the conditional lazy-import review guidance and its regression test.",
+  "handoff": ""
+}
