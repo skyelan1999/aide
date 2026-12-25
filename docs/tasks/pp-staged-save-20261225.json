@@ -15,7 +15,7 @@
     "本地与模拟 pp365 的版本冲突回归"
   ],
   "native_aide_validation": {
-    "status": "passed",
+    "status": "pass",
     "evidence": [
       "日用原生工作台使用项目副本验证手动保存、自动保存及外部修改冲突",
       "多方案节点与文档回读一致；原项目及其备份的 SHA-256 未变化",
@@ -25,7 +25,12 @@
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "sha256:175fa8c05adfdc052db6ff2508b6357f6a5d51e1acf25d3862657e4c22a78bae"
+    "runtime_identity": "sha256:175fa8c05adfdc052db6ff2508b6357f6a5d51e1acf25d3862657e4c22a78bae",
+    "native_health": {
+      "fingerprint": "34c59472595b1b34de852cd6f80c9c989373bbae527e92c6e3048c9ea791da32",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-25T02:24:25.375887004Z"
+    }
   },
   "stages": {
     "requirements": {
