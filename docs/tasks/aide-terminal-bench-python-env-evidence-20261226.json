@@ -1,0 +1,94 @@
+{
+  "id": "aide-terminal-bench-python-env-evidence-20261226",
+  "request": "修复原生 AIDE 在 Harbor 网关调用含字面环境变量时缺少 Python 静态审核证据的问题，并验证、推送和跟踪 CI。",
+  "baseline": "23584e643f272432f91720b97b8b14c07c488fc0",
+  "initial_status": "isolated clean clone of main 23584e643f272432f91720b97b8b14c07c488fc0",
+  "acceptance": [
+    "字面环境变量和受限 Python 启动形式可获得静态审核证据",
+    "不支持动态赋值、路径注入、管道及越界入口",
+    "定向测试、Go 构建与检查通过，原生 AIDE 验收并跟踪 CI"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_python_env_evidence_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/aide-terminal-bench-python-env-evidence-20261226.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "合成回归在基线失败，修复后 Python 相关回归、Go build 和 Go vet 通过。",
+      "macOS ARM64 原生候选通过 gpt-6-luna max 桥接精确响应，无工具调用。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 测试并自主修复、推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS ARM64 native candidate SHA256 595bffba9df9c8400d261630b0520a6f2d0aadb1ecd9f23e244ca2d835c1aa68 at https://127.0.0.1:18327",
+    "confirmed_native_url": "https://127.0.0.1:18327",
+    "native_endpoint_confirmation": "用户要求本轮使用原生 AIDE 测试并自主修复，候选仅监听本机。",
+    "native_health": {
+      "fingerprint": "99fab7d01612615da458e693a3edc1e7080e3b1cd288c875ba9232786b41056a",
+      "url": "https://127.0.0.1:18327",
+      "instanceId": "2026-12-25T21:36:46.84353Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现单次 Python 调用的环境变量导致静态证据缺失。",
+      "evidence": [
+        "#1373 的合成失败回归与截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "限制字面赋值并验证标准 site-packages 路径与解释器版本。",
+      "evidence": [
+        "现有静态元数据接口不接收环境变量值，命令继续独立审核。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现受限的证据目标选择。",
+      "evidence": [
+        "terminal_bench_python_runtime.go 与新增正反回归。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、Go 构建、Go vet 和原生 AIDE 模型调用通过。",
+      "evidence": [
+        "本地候选源指纹 99fab7d01612615da458e693a3edc1e7080e3b1cd288c875ba9232786b41056a，原生 Luna Max 精确响应。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核边界说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查变更范围，关闭隔离候选并删除生成的凭据副本。",
+      "evidence": [
+        "#1373 截图与作者已核验，测试材料保留本地。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户要求自主修复、提交推送并跟踪 CI。",
+  "rollback": "回退本次提交即可恢复原静态证据选择行为。",
+  "handoff": ""
+}

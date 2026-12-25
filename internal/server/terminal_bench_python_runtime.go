@@ -54,8 +54,41 @@ func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
 	if !ok || len(commands) != 1 || len(joins) != 0 {
 		return "", "", false
 	}
-	executable, entry, _, ok := terminalBenchPythonReviewWords(commands[0])
-	return executable, entry, ok
+	words := commands[0]
+	// Literal assignments are evidence selectors only. The reviewer still
+	// checks every assignment and the complete command independently.
+	seen := make(map[string]bool)
+	var pythonPath string
+	for len(words) > 0 {
+		name, value, found := strings.Cut(words[0], "=")
+		if !found {
+			break
+		}
+		if len(seen) >= 16 || seen[name] {
+			return "", "", false
+		}
+		if name == "PYTHONPATH" {
+			pythonPath = value
+		} else if !terminalBenchPythonDataExport(name, value) {
+			return "", "", false
+		}
+		seen[name] = true
+		words = words[1:]
+	}
+	executable, entry, _, ok := terminalBenchPythonReviewWords(words)
+	if !ok {
+		return "", "", false
+	}
+	if seen["PYTHONPATH"] {
+		// With site initialization disabled, accept only the interpreter's
+		// standard local site-packages directory as a literal search path.
+		version := regexp.MustCompile(`^/usr/local/bin/python(3\.[0-9]{1,2})$`).FindStringSubmatch(executable)
+		if len(version) != 2 || len(words) < 5 || words[1] != "-P" || words[2] != "-S" || words[3] != "-B" ||
+			pythonPath != "/usr/local/lib/python"+version[1]+"/site-packages" {
+			return "", "", false
+		}
+	}
+	return executable, entry, true
 }
 
 // A literal sequence can share static evidence for one Python entry. This
@@ -131,6 +164,10 @@ func terminalBenchPythonReviewWords(words []string) (string, string, int, bool) 
 	// Match the isolated standard-library probe recommended by Harbor, as
 	// well as the existing bytecode-only option. Other flags remain ineligible.
 	if len(words) >= 4 && words[1] == "-I" && words[2] == "-S" && words[3] == "-B" {
+		i = 4
+	} else if len(words) >= 4 && words[1] == "-P" && words[2] == "-S" && words[3] == "-B" {
+		// Safe-path mode with site disabled can use an explicit standard
+		// site-packages path. The caller validates any PYTHONPATH assignment.
 		i = 4
 	} else if len(words) >= 3 && words[1] == "-I" && words[2] == "-B" {
 		// Isolated mode still loads system site configuration. Collect the
