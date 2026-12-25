@@ -125,6 +125,7 @@ func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection
 	d.Snapshot = stage.Path
 	d.SnapshotVersion = digest
 	d.RemoteRevision = revision.ID
+	d.RemoteReferenceVersion = c.binding + "." + revision.ID
 	d.Stage = nil
 	a.mu.Unlock()
 	if old != stage.Path {
