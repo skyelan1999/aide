@@ -14,8 +14,11 @@
     "docs/tasks/bench-package-evidence-20261225.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
+    "status": "pass",
+    "evidence": [
+      "Baseline regression failed, then focused and extended Go tests, build, vet and documentation checks passed.",
+      "Native macOS ARM64 candidate completed a gpt-6-luna max Codex Bridge exact-response smoke with zero tools. The smoke does not exercise the review change."
+    ],
     "isolated_used": true,
     "isolated_authorization": "用户要求使用原生 AIDE 验证，并授权自主修复、推送和跟踪 CI。",
     "isolated_authorized_actions": [
@@ -25,7 +28,14 @@
     "isolated_actions_used": [
       "isolated-aide-validation"
     ],
-    "runtime_identity": ""
+    "runtime_identity": "macOS ARM64 native Aide candidate be72124cf9c922e8672a5a98020c7bf125041e1c at HTTPS 127.0.0.1:18310",
+    "confirmed_native_url": "https://127.0.0.1:18310",
+    "native_endpoint_confirmation": "用户已明确授权原生 AIDE 候选构建与验收。",
+    "native_health": {
+      "fingerprint": "b4430a5376bb60e6705cf0eaa621330f17e86728caafcf0b1a2cde5da19d11f5",
+      "url": "https://127.0.0.1:18310",
+      "instanceId": "2026-12-25T10:08:19.951695Z"
+    }
   },
   "stages": {
     "requirements": {
