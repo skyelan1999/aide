@@ -13,8 +13,11 @@
     "internal/server/terminal_bench_completion_ledger_test.go"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
+    "status": "pass",
+    "evidence": [
+      "Focused Go tests passed for the completion ledger, including the new post-write guidance and scope checks.",
+      "A macOS ARM64 native Aide candidate built from 1b1f4a46 completed a gpt-6-luna max Codex Bridge conversation with the exact expected reply and no tool calls. The ledger behavior was checked by Go tests."
+    ],
     "isolated_used": true,
     "isolated_authorization": "用户要求使用最新 main 和原生 AIDE 测试，并授权自主修复、推送和跟踪 CI。",
     "isolated_authorized_actions": [
@@ -25,7 +28,14 @@
       "isolated-aide-build",
       "isolated-aide-validation"
     ],
-    "runtime_identity": ""
+    "runtime_identity": "macOS ARM64 native Aide candidate 1b1f4a46049c348e631e955e7b96c3d0af487081 at HTTPS 127.0.0.1:18304",
+    "confirmed_native_url": "https://127.0.0.1:18304",
+    "native_endpoint_confirmation": "用户明确要求使用本机原生 AIDE 验收，已授权本次独立候选构建和测试。",
+    "native_health": {
+      "fingerprint": "995a747853bab17295398ce9860b94b5f2d32efecaed847124bf460d8961c3ff",
+      "url": "https://127.0.0.1:18304",
+      "instanceId": "2026-12-25T03:23:26.224954Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -78,5 +88,5 @@
   },
   "release_authorization": "",
   "rollback": "Revert the completion ledger guidance and its regression test.",
-  "handoff": "Native Aide validation and CI remain pending."
+  "handoff": "Native candidate smoke and focused ledger tests passed. Awaiting CI and merge."
 }
