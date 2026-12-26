@@ -54,6 +54,8 @@ def main():
         assert viewer.strip() == 'aide-windows-terminal-viewer=1', 'Native graphics launcher contract missing'
         maintenance = subprocess.check_output([str(binary), '--maintenance-contract'], text=True, timeout=10)
         assert maintenance.strip() == 'aide-maintenance=2', 'Native maintenance contract missing'
+        source_update = subprocess.check_output([str(binary), '--source-update-contract'], text=True, timeout=10)
+        assert source_update.strip() == 'aide-source-update=1', 'Native source update contract missing'
         for source in (False, True):
             root = folder / ('source fixture' if source else 'release fixture')
             root.mkdir()

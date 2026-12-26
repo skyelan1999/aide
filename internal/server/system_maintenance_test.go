@@ -88,3 +88,26 @@ func TestSystemMaintenanceCleanAndVerifyCapabilities(t *testing.T) {
 	host(2, true)
 	requireStatus(t, post("clean"), http.StatusAccepted)
 }
+
+func TestSystemMaintenanceSourceUpdateRequiresGitCapability(t *testing.T) {
+	a := testApp(t)
+	dir := a.localMountDir()
+	host := func(source, git bool) {
+		t.Helper()
+		if err := localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{
+			"updated": time.Now().Unix(), "maintenanceProtocol": 2,
+			"sourceAvailable": source, "gitUpdateAvailable": git,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post := func() *httptest.ResponseRecorder {
+		return request(a, http.MethodPost, "/api/system-maintenance", map[string]any{"action": "source-update"})
+	}
+	for _, capability := range [][2]bool{{false, false}, {true, false}, {false, true}} {
+		host(capability[0], capability[1])
+		requireStatus(t, post(), http.StatusConflict)
+	}
+	host(true, true)
+	requireStatus(t, post(), http.StatusAccepted)
+}

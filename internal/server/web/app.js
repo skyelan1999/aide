@@ -9566,9 +9566,10 @@ function renderSystemMaintenance() {
         ['clean-cache', '清理构建缓存', '清除默认 Docker 构建器中未使用的缓存，其他项目共享的缓存也会清除。'],
         ['clean', '清理并重新构建 Aide', '清理本安装的 Docker 环境后重新构建并启动。运行中的任务与通话会中断。仅适用于源码安装。'],
         ['verify', '检查 Aide 环境', '检查 Docker、配置和运行状态。源码安装还会检查 Git 和 Buildx。'],
+        ['source-update', '拉取最新并重新编译', '更新当前 Git 跟踪分支，优先使用 GitHub，连接失败时尝试 Gitee 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
     ];
     let selected = '', submitted = 0, timer, disposed = false, busy = false, started = false, refreshing = false, submitting = false;
-    let sourceAvailable = false;
+    let sourceAvailable = false, gitUpdateAvailable = false;
     const buttons = [];
     const checks = el('div', 'maintenance-checks');
     const checkNames = [['version', '版本'], ['docker', 'Docker'], ['compose', 'Compose'], ['configuration', '配置'], ['git', 'Git'], ['buildx', 'Buildx'], ['runtime', '运行状态']];
@@ -9582,8 +9583,15 @@ function renderSystemMaintenance() {
             }
         }
     }
-    function enable(ready) { buttons.forEach(({ button, sourceOnly }) => { button.disabled = !ready || busy || (sourceOnly && !sourceAvailable); }); }
+    function enable(ready) {
+        buttons.forEach(({ button, row, sourceOnly, gitOnly }) => {
+            row.hidden = gitOnly && !gitUpdateAvailable;
+            button.disabled = !ready || busy || (sourceOnly && !sourceAvailable) || (gitOnly && !gitUpdateAvailable);
+        });
+    }
     function finishedText(result) {
+        if (result?.action === 'source-update' && result.message)
+            return result.message;
         if (result?.action === 'verify') {
             if (result.state === 'done')
                 return '环境检查通过。';
@@ -9605,6 +9613,7 @@ function renderSystemMaintenance() {
                 return;
             const result = data.result;
             sourceAvailable = data.sourceAvailable === true;
+            gitUpdateAvailable = data.gitUpdateAvailable === true;
             showChecks(result);
             if (selected && result?.id !== selected && Date.now() - submitted > 190000) {
                 selected = '';
@@ -9616,20 +9625,22 @@ function renderSystemMaintenance() {
             if (selected && result?.id === selected) {
                 busy = result.state === 'confirming' || result.state === 'running';
                 status.textContent = t(result.state === 'confirming' ? '请在本机窗口确认维护操作。' :
-                    result.state === 'running' ? '本机正在执行维护操作…' : finishedText(result));
+                    result.state === 'running' ? (result.action === 'source-update' && result.message ? result.message : '本机正在执行维护操作…') : finishedText(result));
                 if (!busy)
                     selected = '';
             }
             else if (!selected) {
                 busy = (result?.state === 'confirming' || result?.state === 'running') && Date.now() / 1000 - result.updated < 1800;
                 status.textContent = t(!data.hostReady ? '本机维护服务未连接，请使用新版启动器重新启动 Aide。' :
-                    busy ? '本机有维护操作等待处理。' : ['error', 'cancelled', 'done'].includes(result?.state) ? finishedText(result) : '本机维护服务已连接。');
+                    busy ? (result?.action === 'source-update' && result.message ? result.message : '本机有维护操作等待处理。') :
+                        ['error', 'cancelled', 'done'].includes(result?.state) ? finishedText(result) : '本机维护服务已连接。');
             }
             enable(data.hostReady);
         }
         catch (_) {
             if (disposed)
                 return;
+            gitUpdateAvailable = false;
             enable(false);
             status.textContent = t('连接已断开。停止或清理服务时连接会中断，请查看本机维护日志。');
         }
@@ -9646,7 +9657,8 @@ function renderSystemMaintenance() {
         const button = el('button', 'quiet', t('执行'));
         button.type = 'button';
         button.disabled = true;
-        buttons.push({ button, sourceOnly: id === 'clean' });
+        row.hidden = id === 'source-update';
+        buttons.push({ button, row, sourceOnly: id === 'clean', gitOnly: id === 'source-update' });
         button.onclick = action(async () => {
             busy = true;
             submitting = true;
