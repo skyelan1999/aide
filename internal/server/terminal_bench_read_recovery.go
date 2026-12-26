@@ -15,15 +15,19 @@ func terminalBenchShouldRecoverRead(task *Task, call ToolCall, result string, re
 	if task == nil || !task.TerminalBenchBridgeRequired || repeats != 3 || !suppressedBenchRead(call, result) {
 		return false
 	}
-	// Match the exact requested path and a complete, verified file receipt.
-	// Partial reads may need another range and must remain available.
+	// Match the exact requested path and a complete receipt. A finished byte
+	// continuation can recover its verified original range as well.
 	var args map[string]any
 	if json.Unmarshal([]byte(call.Function.Arguments), &args) != nil {
 		return false
 	}
 	ranges, err := terminalBenchReadRanges("read_file", args)
-	if err != nil || len(ranges) != 0 {
+	if err != nil {
 		return false
+	}
+	if len(ranges) != 0 {
+		_, _, _, ok := terminalBenchCompletedSuppressedRange(call, result)
+		return ok
 	}
 	name, _ := args["path"].(string)
 	path, err := benchPath(name)
