@@ -5,6 +5,7 @@
 #include "../native/windows-launcher/installation.hpp"
 #include "../native/windows-launcher/build_proxy.hpp"
 #include "../native/windows-launcher/build_sources.hpp"
+#include "../native/windows-launcher/release_sources.hpp"
 #include <iostream>
 int main(int argc,char** argv){
  try{
@@ -19,6 +20,17 @@ int main(int argc,char** argv){
   if(argc==2&&std::string(argv[1])=="receipt"){std::string input((std::istreambuf_iterator<char>(std::cin)),{});std::cout<<aide_image::receipt(input);return 0;}
   if(argc==3&&std::string(argv[1])=="source-inputs"){auto manifest=nlohmann::json::parse(std::cin);std::cout<<nlohmann::json(aide_source::inputs(argv[2],manifest));return 0;}
   if(argc==4&&std::string(argv[1])=="same-install")return aide_installation::owns(argv[2],argv[3])?0:1;
+  if(argc==2&&std::string(argv[1])=="release-sources"){
+   auto input=nlohmann::json::parse(std::cin);
+   nlohmann::json calls=nlohmann::json::array();
+   auto selected=aide_releases::latest([&](const std::string& url){
+    const auto* source=url==aide_releases::githubApi?"github":"gitee";
+    calls.push_back(source);
+    return input.at(source);
+   },input.at("arch").get<std::string>());
+   std::cout<<nlohmann::json{{"tag",selected.tag},{"url",selected.url},{"digest",selected.hash},{"calls",calls}};
+   return 0;
+  }
   if(argc==2&&std::string(argv[1])=="build-proxy"){
    auto input=nlohmann::json::parse(std::cin);auto s=input.value("system",nlohmann::json::object());
    aide_build_proxy::System system{s.value("enabled",false),s.value("server",""),s.value("bypass",""),s.value("pac","")};

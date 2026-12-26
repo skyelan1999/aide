@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// ===== 市场清单抓取、比对与目录接口（自 plugin_market.go 拆出，内容与顺序不变）=====
+// Official catalogs and bundles must remain bound to a single reviewed commit.
 
 func (a *App) marketClient() *http.Client {
 	base := a.pluginUpdateClient
@@ -24,12 +24,16 @@ func (a *App) marketClient() *http.Client {
 		base = newPluginUpdateClient()
 	}
 	c := *base
+	if a.pluginUpdateClient == nil {
+		// The caller bounds the operation. Use a progress timeout for large ZIPs.
+		c.Timeout = 0
+	}
 	if a.pluginUpdateClient == nil && os.Getenv(marketUseEnvProxy) == "1" {
 		c.Transport = officialMarketTransport{direct: c.Transport, proxied: officialMarketProxyTransport, proxy: http.ProxyFromEnvironment}
 	}
 	prior := base.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if !officialMarketRequest(req.URL) {
+		if len(via) != 1 || !marketFileRedirect(via[0].URL, req.URL) {
 			return errors.New("市场下载不能离开官方目录主机")
 		}
 		if prior != nil {
@@ -78,6 +82,20 @@ func marketGitMainRef(raw []byte) (string, error) {
 	return "", errors.New(invalid)
 }
 
+func marketMirrorRevision(ctx context.Context, client *http.Client) (string, error) {
+	var branch struct {
+		Commit struct{ SHA string }
+	}
+	ref, err := pluginFetch(ctx, client, marketGiteeRef, 1<<20)
+	if err != nil {
+		return "", err
+	}
+	if json.Unmarshal(ref, &branch) != nil || !marketRevision.MatchString(branch.Commit.SHA) {
+		return "", errors.New("国内市场快照无效")
+	}
+	return branch.Commit.SHA, nil
+}
+
 func marketDiscoverRevision(ctx context.Context, client *http.Client) (string, error) {
 	ref, err := pluginFetch(ctx, client, marketRESTRef, 1<<20)
 	if err != nil {
@@ -105,6 +123,64 @@ func marketDiscoverRevision(ctx context.Context, client *http.Client) (string, e
 	return head.Object.SHA, nil
 }
 
+func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marketSnapshot) (marketSnapshot, error) {
+	// Reserve time for the second source even under the tool's 15s deadline.
+	primary, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	rev, err := marketDiscoverRevision(primary, client)
+	read := func(c context.Context, base, revision string) (marketSnapshot, error) {
+		var snapshot marketSnapshot
+		snapshot.Revision = revision
+		snapshot.Source = "github.com"
+		if base == marketGiteeRaw {
+			snapshot.Source = "gitee.com"
+		}
+		b, err := pluginFetch(c, client, base+revision+"/catalog.json", 2<<20)
+		if err == nil {
+			err = json.Unmarshal(b, &snapshot.Catalog)
+		}
+		if err == nil {
+			err = validateMarket(snapshot)
+		}
+		return snapshot, err
+	}
+	if err == nil {
+		var snapshot marketSnapshot
+		snapshot, err = read(primary, marketRaw, rev)
+		if err == nil {
+			snapshot.GitHubConfirmed = true
+			return snapshot, nil
+		}
+	}
+	cancel()
+	if ctx.Err() != nil {
+		return marketSnapshot{}, ctx.Err()
+	}
+	// Do not resolve the mirror's moving branch when GitHub already supplied
+	// a commit. If GitHub is unreachable, a different SHA cannot prove freshness.
+	confirmed := rev != ""
+	if !confirmed {
+		var mirrorErr error
+		rev, mirrorErr = marketMirrorRevision(ctx, client)
+		if mirrorErr != nil {
+			return marketSnapshot{}, err
+		}
+		if cached.GitHubConfirmed || cached.Source == "github.com" {
+			if cached.Revision != rev {
+				return marketSnapshot{}, errors.New("无法确认 GitHub 最新提交，Gitee 版本与已验证目录不同，保留原目录")
+			}
+			confirmed = true
+		}
+	}
+	snapshot, mirrorErr := read(ctx, marketGiteeRaw, rev)
+	if mirrorErr != nil {
+		// Keep the upstream validation diagnostic when both sources fail.
+		return marketSnapshot{}, err
+	}
+	snapshot.GitHubConfirmed = confirmed
+	return snapshot, nil
+}
+
 func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, bool, error) {
 	a.marketMu.Lock()
 	defer a.marketMu.Unlock()
@@ -130,23 +206,11 @@ func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, boo
 	if !refresh && cached.RefreshError == "" && cached.Fetched > 0 && age >= 0 && age < 600 {
 		return cached, false, nil
 	}
-	// Browsing must not wait for GitHub: render a validated snapshot first.
+	// Browsing must not wait for the network: render a validated snapshot first.
 	if !refresh && cached.Revision != "" {
 		return cached, true, nil
 	}
-	client := a.marketClient()
-	revision, err := marketDiscoverRevision(ctx, client)
-	var fresh marketSnapshot
-	if err == nil {
-		fresh.Revision = revision
-		raw, err = pluginFetch(ctx, client, marketRaw+fresh.Revision+"/catalog.json", 2<<20)
-		if err == nil {
-			err = json.Unmarshal(raw, &fresh.Catalog)
-		}
-		if err == nil {
-			err = validateMarket(fresh)
-		}
-	}
+	fresh, err := fetchOfficialCatalog(ctx, a.marketClient(), cached)
 	if err != nil {
 		if cached.Revision != "" {
 			// Keep a validated catalog available, but do not hide why it could
@@ -308,5 +372,5 @@ func (a *App) marketCatalogAPI(w http.ResponseWriter, r *http.Request) {
 	if snapshot.RefreshError != "" {
 		retryAfter = max(int64(0), 60-(time.Now().Unix()-snapshot.Checked))
 	}
-	jsonOut(w, 200, map[string]any{"plugins": entries, "revision": snapshot.Revision, "sourceCommit": snapshot.Catalog.SourceCommit, "stale": stale, "fetched": snapshot.Fetched, "checked": snapshot.Checked, "refreshError": snapshot.RefreshError, "retryAfter": retryAfter, "repository": "https://github.com/" + marketRepository, "workspace": ws, "workspaceRevision": revision})
+	jsonOut(w, 200, map[string]any{"plugins": entries, "catalogSource": snapshot.Source, "revision": snapshot.Revision, "sourceCommit": snapshot.Catalog.SourceCommit, "stale": stale, "fetched": snapshot.Fetched, "checked": snapshot.Checked, "refreshError": snapshot.RefreshError, "retryAfter": retryAfter, "repository": "https://github.com/" + marketRepository, "workspace": ws, "workspaceRevision": revision})
 }

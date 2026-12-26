@@ -1,0 +1,112 @@
+{
+  "id": "china-download-failover-20261226",
+  "request": "把CodexBridge也同步到Gitee，和前两个仓库一样，然后把aide的编译、插件市场和软件更新都加上国内源，支持自动切换，公共的库哪个快用哪个，我们自己做的优先选用我们的，30s内网络异常切换备份源。软件更新先只接 Gitee 发行页和 GitHub。空闲时允许重建并验证日用原生 Aide。 用户更正「gitee应该是备份线路，他同步多少得有一会」。 后续要求「提交合并到main，然后推送」。",
+  "baseline": "bc43b1d2b6138d15283dd721942d58df45d8acda",
+  "initial_status": "",
+  "acceptance": [
+    "核对 GitHub 与 Gitee 中官方 CodexBridge 的分支标签、单向镜像与协作限制。",
+    "公共依赖自动测速，Aide 自有内容以 GitHub 为主，Gitee 只在主源异常时作为备份，30 秒内切换，避免镜像延迟使版本回退。",
+    "用断网、超时、异常响应、版本不符和成功案例验证市场、编译与升级，保留离线和显式配置。"
+  ],
+  "scope": [
+    "scripts/",
+    "internal/server/",
+    "Dockerfile",
+    "docs/",
+    "native/windows-launcher/"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "调整主备顺序前的日用基线为 0.1.19.0 RC6，348 个会话、36 个插件。",
+      "调整后重建前共 348 个会话，17 个待审批的会话中的运行数也已检查，无运行或排队任务。",
+      "bash build.command 退出 0。单个 AideDesktop 进程，日用容器 healthy，/healthz status=ok，按需检查的 integrity=pending，单独校验服务二进制 SHA-256 通过。",
+      "两次 GET /api/plugin-market?refresh=1 均为 catalogSource=github.com、revision=b38a3c9b69151708eb684b58b49ed816ce582c46、29 个插件、无过期回退。校验 Codex Bridge 市场包 0.4.3 共 41405 字节，SHA-256 为 11b0769c9f34f8df2815aa63fa9412a5498127a2ae55129b29343d8d831918f7。",
+      "GET /api/updates 返回 20 个版本，当前版本与最新版本为 0.1.19.0 RC6，发行页和最新附件指向 GitHub。未执行软件升级或变更插件。重建前后均为 348 个会话、36 个插件，插件 ID、版本和启用状态的摘要前缀为 eb3c8831271bbd84。",
+      "合入上游变更后，重建前再次核对 348 个会话及 17 个待审批会话的运行数，均无运行或排队任务。",
+      "基于 bbcb5e7a 的日用原生重建退出 0。健康检查和二进制摘要校验通过。两次刷新市场和检查软件更新均命中 GitHub，目录提交、29 个条目、Codex Bridge 包摘要、20 个发行版本与前次结果相同。348 个会话和 36 个插件，插件状态摘要仍为 eb3c8831271bbd84。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS 日用 Aide 0.1.19.0 RC6，源码构建 bbcb5e7af7205f3d0d0ad87bc1041bd7b6f973bd-dirty.fa67ca93748ff40e4015fcefd74713d3911dea0b0309fe213e9597e348f87660，镜像 sha256:32ae976bde25f36ff3f9d4deca119f6e5d41a645b15f418f0b2f77042f04c7e6",
+    "native_health": {
+      "fingerprint": "64c8279a9d677c428ed0b3dd93695008e0bf6eb8e17882f9bb7eee06b369b8e8",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T12:39:46.557732512Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对 GitHub 与 Gitee 中官方 CodexBridge 的分支标签、单向镜像与协作限制。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "internal/server/market_fetch.go",
+        "internal/server/updates_install.go"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "公共依赖自动测速，Aide 自有内容以 GitHub 为主，Gitee 只在主源异常时作为备份，30 秒内切换，避免镜像延迟使版本回退。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "internal/server/market_fetch.go",
+        "internal/server/updates_install.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "公共依赖保持测速。官方市场、Codex Bridge 和软件更新优先 GitHub，失败后仅按相同版本、提交和摘要从 Gitee 重试。",
+      "evidence": [
+        "scripts/build-network.py, scripts/launcher.py, scripts/build-codex-host.py, Dockerfile",
+        "internal/server/market_fetch.go, internal/server/market_install.go, internal/server/release_sources.go, internal/server/updates_install.go",
+        "scripts/latest-release-runtime.py, scripts/aide.sh, scripts/prebuilt-image.sh, native/windows-launcher/release_sources.hpp"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "GitHub 主源、Gitee 备用、镜像滞后保护、自动化回归和日用服务接口联调通过。",
+      "evidence": [
+        "两站 CodexBridge 20 个分支、12 个标签一致，main=3473449d871e4ee4e9e0482b431b6ae1dbae06ea。Gitee 空缓存下载的 SHA256 为 ef1c7c95e6e802e8a4b1d6424a5dfe82713c13a467791f07e20e889ea9600e38。",
+        "市场 b38a3c9b69151708eb684b58b49ed816ce582c46 两站一致。TestPluginMarketExternalCatalogMetadata 通过，另逐个验证 Gitee 37 个公开 ZIP 的大小和 SHA-256。1 条私有元数据未下载。",
+        "两套 npm 公共源空缓存 ci 通过。华为云 WebView2 包通过 SHA-256 校验，两个架构的公开 Sherpa 备用文件与仓库摘要一致。",
+        "Gitee 记录 Pull 来源 skyelan1999/aide-pkg-CodexBridge，2026-12-26 19:57:16 完成。GitHub push 订阅 active，ping HTTP 200。重新比对了全部 32 个分支和标签引用。本次未创建测试提交。",
+        "Gitee 关闭评论、Fork、在线编辑、Issue、Pull Request 和 Wiki 等入口，保留仓库同步。管理员自身的 Git 写权限未被强制撤销。",
+        "使用同一 Go 市场客户端单独请求 Gitee，目录由 gitee.com 提供，codex-bridge 0.4.3（41405 字节）及 terminal 1.8.14（1328858 字节）的长度、SHA-256、清单 ID 与版本一致。没有修改市场发布版本。",
+        "空缓存实测 Codex Bridge 首次下载由 codeload.github.com 提供，提交 3473449d871e4ee4e9e0482b431b6ae1dbae06ea，SHA-256 与 Gitee 同一提交及 docker/codex-host-source.json 一致。启动器在线读取 RC6 时只请求 GitHub API。",
+        "本地 HTTP 服务模拟 GitHub 返回 1 字节后停滞，使用正式配置于 25.030 秒切到 Gitee，同一提交的 ZIP 通过验证。镜像分支与已确认的目录不同时保留已有目录，首次加载仍可用 Gitee。",
+        "Go 1.26 构建 ./internal/... 和 go vet ./internal/server 通过。Python / 启动器 150 项测试，148 项通过、2 项条件跳过。包括 Windows 选源的可移植 C++ 测试，未做 Windows 实机验收。",
+        "go test -mod=vendor -count=1 -run 'Market|PluginUpdateURL|OfficialPlugin|Update|ReleaseSources|SourceIdle|CodexHost|PluginUpgrade|PluginRouting|TestOnlineInstall|TestSourceModeSkipsABUpgrade|TestManualSwitchAgentCommand|TestReleaseVersionOrdering' ./internal/server 共 92 项通过，9 项按条件跳过。python3 -B scripts/agent-route.py verify quick --task china-download-failover-20261226 共 367 条命令通过。",
+        "20:28 再次读取两端 main，CodexBridge 3473449d871e、aide-pkg-shop b38a3c9b6915、aide bbcb5e7af720 均一致。",
+        "提交前将功能分支快进至 bbcb5e7af7205f3d0d0ad87bc1041bd7b6f973bd。新增的 6 个上游提交涉及 16 份文件，与本次 34 份文件没有重叠。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "安装文档和启动器说明已注明 GitHub 主源、Gitee 备用、镜像滞后时的处理、公共依赖测速与 Git 镜像不含发行附件。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "docs/installation.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已移除本任务临时文件，保留用户数据与项目验证记录。",
+      "evidence": [
+        "移除本任务的临时 Go 编译缓存、验证脚本、测试下载包和临时日志，保留 .agent-state 验证回执。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次提交、合并和推送源代码，未要求创建版本标签或发布安装包。",
+      "evidence": [
+        "仅日用源码构建。当前 Gitee 发行列表为空，不创建发行附件。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "如需回退，撤销本次合并并重新构建。Gitee 镜像设置独立管理。",
+  "handoff": "日用原生 Aide 已纳入最新主线并重建，通过插件市场、下载和软件更新接口检查。Codex Bridge 已启用 GitHub → Gitee Pull 镜像，未额外制造上游提交。未发布新版本。"
+}

@@ -17,11 +17,14 @@
  }
  void buildWithMainlandFallback(Args arguments,const std::string& file,const json& values,const char* message){
   aide_build_sources::Values supplied;for(auto item=values.begin();item!=values.end();++item)if(!item.value().is_null())supplied[item.key()]=item.value().is_string()?item.value().get<std::string>():item.value().dump();
+  aide_build_sources::Values switched;
   auto result=d(arguments,7200000);
   for(int attempt=0;result.code&&attempt<3;++attempt){
    auto fallback=aide_build_sources::fallback(result.out+"\n"+result.err,read(root/fs::u8path(file)),supplied);
+   for(const auto& item:switched)fallback.erase(item.first);
    if(fallback.empty())break;
-   say("Base image pull failed; retrying the same tags/digests through the mainland DaoCloud Docker Hub mirror (once per base)...");
+   switched.insert(fallback.begin(),fallback.end());
+   say("Base image pull failed; retrying the same tags/digests on the alternate official-image source (once per base)...");
    for(const auto& item:fallback){supplied[item.first]=item.second;arguments.insert(arguments.end()-1,{L"--build-arg",wide(item.first+"="+item.second)});}
    result=d(arguments,7200000);
   }

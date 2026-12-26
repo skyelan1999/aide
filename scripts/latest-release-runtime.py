@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import http.client
+import urllib.parse
 import hashlib
 import json
 import os
@@ -17,16 +19,109 @@ import zipfile
 from pathlib import Path
 
 API = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=100"
-DOWNLOAD = re.compile(r"https://github\.com/skyelan1999/aide/releases/download/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+\.zip)\Z")
+GITEE_API = "https://gitee.com/api/v5/repos/skyelan/aide/releases?per_page=100"
+GITEE_DOWNLOAD = "https://gitee.com/skyelan/aide/releases/download/"
+GITHUB_DOWNLOAD = "https://github.com/skyelan1999/aide/releases/download/"
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(?:-RC[0-9]+)?\Z")
 IMAGE = re.compile(r"aide-[A-Za-z0-9._-]+-linux-(amd64|arm64)-image\.tar\.gz\Z")
 MAX_PACKAGE = 2 * 1024**3
 MAX_IMAGE = 2 * 1024**3
 
 
-def request(url: str, timeout: int = 30):
-    req = urllib.request.Request(url, headers={"User-Agent": "aide-startup-updater", "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(req, timeout=timeout)
+class OfficialRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        original = urllib.parse.urlsplit(req.full_url)
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or not (
+                (target.netloc == original.netloc and target.path == original.path) or
+                (original.netloc == "github.com" and target.netloc in
+                 ("release-assets.githubusercontent.com", "objects.githubusercontent.com"))):
+            raise ValueError("Refusing redirect outside the official Release sources")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def request(url: str, timeout: int = 15):
+    accept = "application/json" if url in (API, GITEE_API) else "application/octet-stream"
+    req = urllib.request.Request(url, headers={"User-Agent": "aide-startup-updater", "Accept": accept})
+    return urllib.request.build_opener(OfficialRedirect()).open(req, timeout=timeout)
+
+
+def release_index(endpoint):
+    try:
+        with request(endpoint, timeout=7) as r:
+            raw = r.read(8 * 1024**2 + 1)
+        if len(raw) <= 8 * 1024**2:
+            result = json.loads(raw)
+            if isinstance(result, list):
+                return result
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    return []
+
+
+def latest_full(arch):
+    def version(tag):
+        base, _, rc = tag[1:].partition("-RC")
+        return (*map(int, base.split(".")), not rc, int(rc or 0))
+
+    # The mirror is not a competing publication channel. Once GitHub pins a
+    # package, only the same filename and SHA-256 may be used on either host.
+    for endpoint, root in ((API, GITHUB_DOWNLOAD), (GITEE_API, GITEE_DOWNLOAD)):
+        candidates = {}
+        releases = release_index(endpoint)
+        for item in releases:
+            if not isinstance(item, dict) or item.get("draft"):
+                continue
+            tag = item.get("tag_name")
+            if not isinstance(tag, str) or not TAG.fullmatch(tag) or len(tag) > 80:
+                continue
+            if not item.get("published_at") and not (root == GITEE_DOWNLOAD and item.get("created_at")):
+                continue
+            name = f"aide-{tag}-full-linux-{arch}.zip"
+            url = f"{root}{tag}/{name}"
+            assets = item.get("assets")
+            if not isinstance(assets, list):
+                continue
+            matches = [a for a in assets if isinstance(a, dict) and a.get("name") == name]
+            if len(matches) != 1 or matches[0].get("browser_download_url") != url:
+                continue
+            digest = matches[0].get("digest") or ""
+            if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                continue
+            candidates[tag] = (name, digest[7:], url)
+        if candidates:
+            tag = max(candidates, key=version)
+            name, digest, url = candidates[tag]
+            urls = [url]
+            if root == GITHUB_DOWNLOAD:
+                urls.append(f"{GITEE_DOWNLOAD}{tag}/{name}")
+            return tag, name, digest, urls
+    raise ValueError(f"No verified official full Release for linux/{arch}")
+
+
+def download_package(urls, package, expected):
+    partial = package.with_suffix(package.suffix + ".partial")
+    for url in urls:
+        partial.unlink(missing_ok=True)
+        try:
+            with request(url) as r, partial.open("xb") as out:
+                total = 0
+                while True:
+                    block = r.read(1024 * 1024)
+                    if not block:
+                        break
+                    total += len(block)
+                    if total > MAX_PACKAGE:
+                        raise ValueError("Release package exceeds 2 GiB")
+                    out.write(block)
+            if sha256(partial) != expected:
+                raise ValueError("Official Release SHA256 mismatch")
+            os.replace(partial, package)
+            return
+        except (OSError, ValueError, http.client.HTTPException):
+            partial.unlink(missing_ok=True)
+            if url == urls[-1]:
+                raise
 
 
 def sha256(path: Path) -> str:
@@ -65,26 +160,7 @@ def prepare(args):
     arch = args.platform.removeprefix("linux/")
     if args.platform not in ("linux/amd64", "linux/arm64"):
         raise ValueError("Unsupported Docker platform")
-    with request(API) as r:
-        releases = json.load(r)
-    candidates = []
-    for release in releases if isinstance(releases, list) else []:
-        candidate_tag = release.get("tag_name", "")
-        if not TAG.fullmatch(candidate_tag) or release.get("draft") or not release.get("published_at"):
-            continue
-        candidate_assets = [a for a in release.get("assets", []) if a.get("name") == f"aide-{candidate_tag}-full-linux-{arch}.zip"]
-        if len(candidate_assets) == 1:
-            candidates.append((release, candidate_assets[0]))
-    if not candidates:
-        raise ValueError(f"No published full package is available for {args.platform}")
-    release, asset = max(candidates, key=lambda pair: pair[0]["published_at"])
-    tag = release["tag_name"]
-    name = asset["name"]
-    match = DOWNLOAD.fullmatch(asset.get("browser_download_url", ""))
-    digest = asset.get("digest", "")
-    if not match or match.group(1) != tag or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise ValueError("Latest Release asset URL or SHA256 metadata is invalid")
-    expected = digest.split(":", 1)[1]
+    tag, name, expected, urls = latest_full(arch)
     current = inspect(args.docker, args.target)
     state_path = Path(args.state)
     try:
@@ -99,26 +175,8 @@ def prepare(args):
     cache.mkdir(parents=True, exist_ok=True)
     package = cache / name
     if not package.exists() or sha256(package) != expected:
-        partial = package.with_suffix(package.suffix + ".partial")
-        partial.unlink(missing_ok=True)
         print(f"Downloading official Aide runtime {tag} ({args.platform})", file=sys.stderr)
-        try:
-            with request(asset["browser_download_url"], timeout=120) as r, partial.open("wb") as out:
-                total = 0
-                while True:
-                    block = r.read(1024 * 1024)
-                    if not block:
-                        break
-                    total += len(block)
-                    if total > MAX_PACKAGE:
-                        raise ValueError("Release package exceeds 2 GiB")
-                    out.write(block)
-            if sha256(partial) != expected:
-                raise ValueError("Official Release SHA256 mismatch")
-            os.replace(partial, package)
-        except Exception:
-            partial.unlink(missing_ok=True)
-            raise
+        download_package(urls, package, expected)
 
     with zipfile.ZipFile(package) as zf:
         safe_zip(zf)
@@ -232,7 +290,7 @@ def main():
     args = p.parse_args()
     try:
         args.func(args)
-    except (OSError, ValueError, RuntimeError, urllib.error.URLError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, RuntimeError, http.client.HTTPException, urllib.error.URLError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
         print(f"Latest Release runtime unavailable: {exc}", file=sys.stderr)
         return 1
     return 0

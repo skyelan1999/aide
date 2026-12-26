@@ -59,12 +59,22 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		}
 	}
 	cacheHasRoom := count < 64 && used+p.Bytes <= 256<<20
-	b, err := pluginFetch(ctx, a.marketClient(), marketRaw+s.Revision+"/"+p.Package, maxPluginBundle)
+	client := a.marketClient()
+	var b []byte
+	for _, base := range []string{marketRaw, marketGiteeRaw} {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		b, err = pluginFetch(ctx, client, base+s.Revision+"/"+p.Package, maxPluginBundle)
+		if err == nil && !matches(b) {
+			err = errors.New("官方插件包摘要或大小不匹配，未安装")
+		}
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return nil, err
-	}
-	if !matches(b) {
-		return nil, errors.New("官方插件包摘要或大小不匹配，未安装")
 	}
 	if err := validateMarketPackage(b, p); err != nil {
 		return nil, err

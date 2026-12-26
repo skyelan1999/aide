@@ -49,8 +49,8 @@ for arg do
   esac
 done
 # Do not switch a private repository or mix alternate/private namespaces.
-case "$index" in
-  https://pypi.org/simple*|https://mirrors.aliyun.com/pypi/simple*|https://mirrors.tuna.tsinghua.edu.cn/pypi/*|https://pypi.tuna.tsinghua.edu.cn/simple*|https://mirrors.huaweicloud.com/repository/pypi/simple*) ;;
+case "${index%/}" in
+  https://pypi.org/simple|https://mirrors.aliyun.com/pypi/simple|https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple|https://pypi.tuna.tsinghua.edu.cn/simple|https://mirrors.huaweicloud.com/repository/pypi/simple) ;;
   *) offline=1 ;;
 esac
 [ -z "${PIP_EXTRA_INDEX_URL:-}" ] || offline=1
@@ -69,6 +69,7 @@ run_install() {
   done
   PIP_INDEX_URL=$index "$@"
 }
+primary=$index
 attempt=1
 while :; do
   if run_install "$@" >"$log" 2>&1; then cat "$log"; exit 0; else result=$?; fi
@@ -78,12 +79,13 @@ while :; do
     exit "$result"
   fi
   if [ "${AIDE_CN_SOURCE_FALLBACK:-1}" != 0 ] && [ "$offline" = 0 ] && \
-     grep -Eiq 'timeout|timed out|connection (reset|refused|broken|aborted)|connectionerror|newconnectionerror|name or service not known|temporary failure|network is unreachable|remote end closed|incomplete read|incompleteread|protocolerror|403|429|502|503|504' "$log"; then
-    case "$index" in
-      https://mirrors.tuna.tsinghua.edu.cn/*|https://pypi.tuna.tsinghua.edu.cn/*) index=https://mirrors.huaweicloud.com/repository/pypi/simple/ ;;
+     grep -Eiq 'timeout|timed out|connection (reset|refused|broken|aborted)|connectionerror|newconnectionerror|name or service not known|temporary failure|network is unreachable|remote end closed|incomplete read|incompleteread|protocolerror|could not fetch URL|SSLError|proxyerror|403|429|502|503|504' "$log"; then
+    case "$attempt:$primary" in
+      1:https://mirrors.tuna.tsinghua.edu.cn/*|1:https://pypi.tuna.tsinghua.edu.cn/*) index=https://pypi.org/simple/ ;;
+      2:*) index=https://mirrors.huaweicloud.com/repository/pypi/simple/ ;;
       *) index=https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/ ;;
     esac
-    echo "[Aide] Python download failed; matching mainland PyPI index ($attempt/2)." >&2
+    echo "[Aide] Python download failed; switching public PyPI index ($attempt/2)." >&2
   fi
   echo "[Aide] Python dependency download/install failed; retrying the complete install ($attempt/3)." >&2
   attempt=$((attempt + 1))

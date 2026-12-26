@@ -27,7 +27,7 @@ RUN sh /usr/local/lib/aide/install-office-preview.sh
 ARG PIP_INDEX_URL=https://pypi.org/simple/
 ARG AIDE_PRIVATE_PIP=0
 RUN --mount=type=secret,id=aide_pip_index \
-    sh /usr/local/lib/aide/pip-install-retry.sh pip install --retries 5 --timeout 60 \
+    sh /usr/local/lib/aide/pip-install-retry.sh pip install --retries 0 --timeout 15 --disable-pip-version-check \
       python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 ezdxf==1.4.4 pypdf[crypto]==6.19.0 \
     && groupadd -g 1000 aide \
     && useradd -m -u 1000 -g aide aide \
@@ -115,7 +115,7 @@ ARG AIDE_PRIVATE_PIP=0
 RUN --mount=type=secret,id=aide_pip_index \
     if [ "${AIDE_RUN_TESTS}" = "1" ]; then \
       mkdir -p /workspace && \
-      sh /usr/local/lib/aide/pip-install-retry.sh pip install --retries 5 --timeout 60 \
+      sh /usr/local/lib/aide/pip-install-retry.sh pip install --retries 0 --timeout 15 --disable-pip-version-check \
         python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 ezdxf==1.4.4 pypdf[crypto]==6.19.0; \
     fi
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -194,7 +194,7 @@ RUN --mount=type=cache,target=/root/.cache/pip --mount=type=secret,id=aide_pip_i
         python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 ezdxf==1.4.4 pypdf[crypto]==6.19.0; \
     else \
       echo "[runtime] 在线模式：安装 Python 依赖"; \
-      sh /usr/local/lib/aide/pip-install-retry.sh pip install --retries 5 --timeout 60 \
+      sh /usr/local/lib/aide/pip-install-retry.sh pip install --retries 0 --timeout 15 --disable-pip-version-check \
         python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 ezdxf==1.4.4 pypdf[crypto]==6.19.0; \
     fi
 
@@ -206,7 +206,7 @@ RUN --mount=type=cache,target=/root/.cache/pip --mount=type=secret,id=aide_pip_i
 ARG SHERPA_VERSION=1.13.8
 ARG SHERPA_OFFLINE=0
 COPY docker/sherpa /sherpa-pkg
-COPY scripts/verify-sherpa-archive.py /usr/local/lib/aide/verify-sherpa-archive.py
+COPY scripts/verify-sherpa-archive.py scripts/build-network.py /usr/local/lib/aide/
 RUN set -ux; \
     arch="$(uname -m)"; \
     if [ "$arch" = "aarch64" ]; then sarch="aarch64"; spackage="shared-cpu"; else sarch="x64"; spackage="shared"; fi; \
@@ -219,16 +219,14 @@ RUN set -ux; \
       else echo "[runtime] WARN: docker/sherpa/ 中未找到离线包，跳过 sherpa"; fi; \
     else \
       echo "[runtime] sherpa 在线模式：下载 v${SHERPA_VERSION} (${sarch})"; \
-      if curl -fSL --retry 5 --retry-all-errors --retry-delay 2 \
-        --connect-timeout 10 --speed-limit 10240 --speed-time 60 \
-        -o pkg.tar.bz2 \
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-linux-${sarch}-${spackage}.tar.bz2"; then \
+      if python3 /usr/local/lib/aide/build-network.py sherpa \
+          "sherpa-onnx-v${SHERPA_VERSION}-linux-${sarch}-${spackage}.tar.bz2" /sherpa-pkg/archive-digests.json pkg.tar.bz2; then \
         sherpa_ok=1; \
-      else echo "[runtime] WARN: sherpa 下载失败（网络不可达），跳过离线TTS，应用仍正常运行"; fi; \
+      elif [ "$?" -eq 2 ]; then echo "[runtime] WARN: sherpa 下载失败（网络不可达），跳过离线TTS，应用仍正常运行"; \
+      else echo "[runtime] sherpa 校验失败"; exit 1; fi; \
     fi; \
     if [ "$sherpa_ok" = "1" ]; then \
       python3 /usr/local/lib/aide/verify-sherpa-archive.py pkg.tar.bz2 "sherpa-onnx-v${SHERPA_VERSION}-linux-${sarch}-${spackage}.tar.bz2" /sherpa-pkg/archive-digests.json || exit 1; \
-      apt-get update -qq 2>/dev/null && apt-get install -y -qq bzip2 >/dev/null 2>&1 || true; \
       mkdir -p /sherpa-x; \
       if tar xjf pkg.tar.bz2 -C /sherpa-x 2>/dev/null; then \
         sherpa_dir="$(find /sherpa-x -maxdepth 1 -type d -name 'sherpa-onnx-*' 2>/dev/null | head -1)"; \

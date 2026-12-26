@@ -23,12 +23,14 @@ inline Values fallback(const std::string& output,const std::string& dockerfile,c
   if(supplied!=arguments.end())ref=supplied->second;
   else {std::smatch match;if(std::regex_search(dockerfile,match,std::regex(std::string("(^|\\n)ARG ")+key+"=([^\\r\\n ]+)")))ref=match[2];}
   if(ref.empty())continue;
-  std::string canonical=ref;
+  const std::string mirror="docker.m.daocloud.io/library/";
+  const bool domestic=ref.rfind(mirror,0)==0;
+  std::string canonical=domestic?ref.substr(mirror.size()):ref;
   for(auto prefix:{"docker.io/library/","docker.io/","library/"})if(canonical.rfind(prefix,0)==0){canonical=canonical.substr(std::string(prefix).size());break;}
   // Only public official images. Local/custom/private registries stay untouched.
   if(!std::regex_match(canonical,std::regex("(python|node|golang)(:[A-Za-z0-9_.-]+)?(@sha256:[a-f0-9]{64})?")))continue;
   if(errors.find(ref)==errors.npos&&errors.find(canonical)==errors.npos)continue;
-  result[key]="docker.m.daocloud.io/library/"+canonical;
+  result[key]=domestic?canonical:mirror+canonical;
  }
  return result;
 }

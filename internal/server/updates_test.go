@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -128,16 +129,29 @@ func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetName := "aide-" + tag + "-update-linux-" + strings.TrimPrefix(platform, "linux/") + ".zip"
-	assetURL := "https://github.com/asset.zip"
+	assetURL := githubReleaseRoot + "/download/" + tag + "/" + assetName
+	var primaryAttempts, mirrorAttempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/releases" {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"name":%q,"html_url":%q,"assets":[{"name":%q,"browser_download_url":%q}]}]`, tag, tag, "https://github.com/skyelan1999/aide/releases/tag/"+tag, assetName, assetURL)
+		if r.URL.Path == "/api/v5/repos/skyelan/aide/releases" {
+			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"assets":[{"name":%q,"browser_download_url":%q}]}]`, tag, assetName, giteeReleaseRoot+"/download/"+tag+"/"+assetName)
 			return
 		}
-		if r.URL.Path == "/asset.zip" {
-			w.Header().Set("Content-Length", fmt.Sprint(bundle.Len()))
+		if "https://gitee.com"+r.URL.Path == giteeReleaseRoot+"/download/"+tag+"/"+assetName {
+			mirrorAttempts.Add(1)
+			if primaryAttempts.Load() != 1 {
+				t.Error("mirror requested before upstream failure")
+			}
 			_, _ = w.Write(bundle.Bytes())
+			return
+		}
+		if r.URL.Path == "/repos/skyelan1999/aide/releases" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"name":%q,"html_url":%q,"assets":[{"name":%q,"browser_download_url":%q,"digest":"sha256:%x"}]}]`, tag, tag, "https://github.com/skyelan1999/aide/releases/tag/"+tag, assetName, assetURL, sha256.Sum256(bundle.Bytes()))
+			return
+		}
+		if "https://github.com"+r.URL.Path == assetURL {
+			primaryAttempts.Add(1)
+			_, _ = w.Write([]byte("corrupt GitHub attachment"))
 			return
 		}
 		http.NotFound(w, r)
@@ -145,7 +159,6 @@ func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
 	defer server.Close()
 	a := testApp(t)
 	a.buildRuntimeMode = "release-image"
-	a.updateAPIBase = server.URL + "/releases?per_page=20"
 	a.updateHTTPClient = &http.Client{Transport: rewriteUpdateTransport{base: server.URL, transport: server.Client().Transport}}
 	response := request(a, http.MethodPost, "/api/updates/online", map[string]string{"tag": tag})
 	requireStatus(t, response, http.StatusAccepted)
@@ -171,6 +184,9 @@ func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
 		if time.Now().Add(20 * time.Millisecond).After(deadline) {
 			t.Fatal("online install did not complete")
 		}
+	}
+	if mirrorAttempts.Load() != 1 {
+		t.Fatal("expected a single mirror fallback for the same verified asset")
 	}
 	if !completed {
 		t.Fatal("online install did not complete before timeout")

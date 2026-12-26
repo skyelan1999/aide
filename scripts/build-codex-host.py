@@ -16,7 +16,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.error
 import urllib.request
 
@@ -88,47 +87,46 @@ def verified_copy(source, destination, digest):
 def download_source(lock, destination):
     repository = 'skyelan1999/aide-pkg-CodexBridge'
     commit = lock['commit']
-    candidates = [
-        'https://codeload.github.com/%s/tar.gz/%s' % (repository, commit),
-        'https://github.com/%s/archive/%s.tar.gz' % (repository, commit),
-    ]
-    total_attempts = 0
-    last_error = None
-    for candidate_index, url in enumerate(candidates):
-        attempts = 3 if candidate_index == 0 else 1
-        for attempt in range(attempts):
-            total_attempts += 1
-            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.source-', suffix='.tar.gz', delete=False) as out:
-                temporary = pathlib.Path(out.name)
-            try:
-                with urllib.request.urlopen(url, timeout=20) as response, temporary.open('wb') as out:
+    candidates = ['https://codeload.github.com/%s/tar.gz/%s' % (repository, commit)]
+    if os.environ.get('AIDE_CN_SOURCE_FALLBACK') != '0':
+        candidates.append('https://gitee.com/skyelan/aide-pkg-CodexBridge/repository/archive/%s.tar.gz' % commit)
+    candidates.append('https://github.com/%s/archive/%s.tar.gz' % (repository, commit))
+    for attempt, url in enumerate(candidates, 1):
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.source-', suffix='.tar.gz', delete=False) as out:
+            temporary = pathlib.Path(out.name)
+        try:
+            # The public Gitee archive endpoint sometimes returns an HTML page
+            # to urllib. Prefer the CLI when available, with no user curl config.
+            if url.startswith('https://gitee.com/') and shutil.which('curl'):
+                subprocess.run(['curl', '-q', '--fail', '--silent', '--show-error', '--location',
+                                '--proto', '=https', '--proto-redir', '=https',
+                                '--max-filesize', str(MAX_SOURCE), '--connect-timeout', '8',
+                                '--max-time', '24', '--output', str(temporary), url],
+                               check=True, timeout=26)
+            else:
+                with urllib.request.urlopen(url, timeout=15) as response, temporary.open('wb') as out:
                     size = 0
                     while True:
-                        chunk = response.read(1 << 20)
+                        chunk = response.read(1 << 16)
                         if not chunk:
                             break
                         size += len(chunk)
                         if size > MAX_SOURCE:
                             raise ValueError('Source archive too large')
                         out.write(chunk)
-                checked_archive(temporary, lock['sha256'])
-                os.replace(temporary, destination)
-                return destination
-            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as failure:
-                if isinstance(failure, urllib.error.HTTPError):
-                    last_error = RuntimeError('Codex Bridge source download rejected (HTTP %d)' % failure.code)
-                    if failure.code not in (408, 429, 500, 502, 503, 504):
-                        break
-                else:
-                    last_error = RuntimeError('Codex Bridge source connection failed: %s' % failure)
-                if attempt + 1 < attempts:
-                    print('Codex Bridge source: temporary connection failure; retry %d/%d' % (attempt + 2, attempts), file=sys.stderr, flush=True)
-                    time.sleep(0.5 * (attempt + 1))
-            finally:
-                temporary.unlink(missing_ok=True)
-        if candidate_index == 0:
-            print('Codex Bridge source: trying official GitHub archive endpoint after codeload failure.', file=sys.stderr, flush=True)
-    raise RuntimeError('Cannot download pinned Codex Bridge source after %d attempts (%s); check host network or provide --archive. Existing service was not changed.' % (total_attempts, last_error)) from last_error
+            checked_archive(temporary, lock['sha256'])
+            print('Codex Bridge source verified from ' + url.split('/')[2], file=sys.stderr, flush=True)
+            os.replace(temporary, destination)
+            return destination
+        except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as failure:
+            if attempt == len(candidates):
+                if isinstance(failure, ValueError):
+                    raise
+                detail = 'HTTP %d' % failure.code if isinstance(failure, urllib.error.HTTPError) else type(failure).__name__
+                raise RuntimeError('Cannot download pinned Codex Bridge source after %d attempts (%s); check network or provide --archive.' % (attempt, detail)) from failure
+            print('Codex Bridge source unavailable or unverifiable; trying next official source.', file=sys.stderr, flush=True)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def prepare_source(lock, archive=None, cache_dir=None, bundle_dir=None):
