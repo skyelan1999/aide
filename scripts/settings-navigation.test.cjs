@@ -18,11 +18,12 @@ test('all settings remain reachable exactly once in eight ordered groups',()=>{
  assert.equal(model.groups.find(group=>group.id==='system').pages.find(page=>page.id==='interface-tests').sectionId,'accessibility');
  assert.equal(model.groups.find(group=>group.id==='general').pages.some(page=>page.id==='interface-tests'),false);
  assert.deepEqual(model.groups.find(group=>group.id==='ai').pages.map(page=>page.id),['model-profiles','network-saver','execution-policy','permissions','agent-management','computer-control']);
- assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['stats','ttft-stats','tpot-stats','active-usage','network-usage','storage-usage','conversation-insights']);
+ assert.deepEqual(model.groups.find(group=>group.id==='data-analysis').pages.map(page=>page.id),['stats','ttft-stats','tpot-stats','active-usage','resource-monitor','network-usage','storage-usage','conversation-insights']);
  assert.equal(model.groups.find(group=>group.id==='system').pages.some(page=>page.id==='stats'),false);
  assert.equal(navigation.resolve(model,'stats','').id,'stats');
  assert.deepEqual(navigation.search(model,'使用时长').map(item=>item.page.id),['active-usage']);
  assert.deepEqual(navigation.search(model,'会话分析').map(item=>item.page.id),['conversation-insights']);
+ for (const key of ['资源监控','硬盘 IO','硬盘 I/O','CPU']) assert.ok(navigation.search(model,key).some(item=>item.page.id==='resource-monitor'));
  assert.deepEqual(navigation.search(model,'TTFT').map(item=>item.page.id),['ttft-stats']);
  assert.deepEqual(navigation.search(model,'TPOT').map(item=>item.page.id),['tpot-stats']);
 });
