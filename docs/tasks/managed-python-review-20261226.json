@@ -1,0 +1,101 @@
+{
+  "id": "managed-python-review-20261226",
+  "request": "补齐原生 AIDE Terminal-Bench 辅助审批中受管 Python 解释器只读元数据，保留授权边界",
+  "baseline": "ed27cdb02112e2ed76c48eff5abce4d9e0c9e72a",
+  "initial_status": "",
+  "acceptance": [
+    "只在明确的隔离参数和规范版本路径下收集受管 CPython 文件及父目录事实。",
+    "禁止通过 PATH 扩大查询，阻断目录越界、符号链接和挂载。保留独立审核。",
+    "验证原生请求与 Linux 文件检查程序，执行回归与 CI。"
+  ],
+  "scope": [
+    "internal/server 辅助审批中显式可执行文件元数据",
+    "scripts/benchmarks/harbor 适配器和 Linux 检查程序及相关回归与说明",
+    "本任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "隔离的原生 AIDE 经 Codex Bridge 运行 gpt-6-luna max，读入两个合成文件。独立审核请求同时包含入口、直接依赖和实测解释器摘要。",
+      "断网容器实测 ELF 摘要和六级父目录与本地核对一致，受限挂载被拒绝。审核通过后仅执行一次合成脚本，输出标记匹配。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求保持 main 最新，原生编译、使用辅助审批和 Codex Bridge 测试 AIDE，修复后重新启动并推送。仅对本轮构建和合成测试使用隔离实例。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "Native macOS arm64 AIDE candidate on 127.0.0.1:18353, SHA-256 f5fce8c6b1d13436de605d81cdd704eede9e1508e3b77377818bec1cc0ea7f33",
+    "confirmed_native_url": "https://127.0.0.1:18353",
+    "native_endpoint_confirmation": "用户要求通过原生 AIDE 和 Codex Bridge 进行辅助审批测试。已授权的本机合成验证服务仅监听回环地址，端口由测试环境分配。",
+    "native_health": {
+      "fingerprint": "cc51abfd9dce29ac5df8117ca26e8e3d004755a0967b2508f8b0009a065a2440",
+      "url": "https://127.0.0.1:18353",
+      "instanceId": "2026-12-26T12:11:25.061311Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现并核对 GitHub 账号及截图。服务端、适配器与 Linux 检查程序在基线分别缺少候选或拒绝请求。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1388",
+        "基线 ed27cdb0 上三个独立合成回归失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "共用现有字面脚本解析条件，限显式规范路径。版本一致，拒绝链接和挂载越界，保持原有审核。",
+      "evidence": [
+        "internal/server/terminal_bench_python_dependencies.go",
+        "scripts/benchmarks/harbor/filebridge/executable_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "服务端仅为匹配的单条脚本命令采集候选。适配器与文件检查程序复核路径，不增加搜索目录、包源码或命令权限。",
+      "evidence": [
+        "internal/server/assisted_approval.go",
+        "scripts/benchmarks/harbor/aide_terminal_bench.py",
+        "scripts/benchmarks/harbor/filebridge/executable_metadata.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "原生会话、Go 服务器回归和竞态检测、Linux 检查程序、Python 适配器均通过。",
+      "evidence": [
+        "go test -mod=vendor ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "go vet -mod=vendor ./internal/server",
+        "go test -race -mod=vendor ./internal/server -run ^TestBench(ManagedPython|Executable|Python)",
+        "Linux arm64 断网容器执行完整 filebridge 单元测试，17 项通过。",
+        "AIDE_OFFLINE_DOCKER=1 python3 -m unittest -v test_bridge test_image_provenance，35 项通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录限定路径、版本、参数及静态证据限制。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "合成验证实例已停止，凭据副本已清除，临时容器随测试结束删除。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户要求自行修复、推送，等待 CI 通过后合入 main。",
+  "rollback": "如需回退，在独立分支还原本次提交后经 CI 合入，重新生成原生服务和文件检查程序。",
+  "handoff": "本次只处理审核时的解释器元数据。正式评分单独由 Harbor 验证。"
+}

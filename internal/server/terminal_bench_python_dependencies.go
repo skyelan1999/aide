@@ -171,31 +171,37 @@ func terminalBenchPythonImportPaths(parent, content string) map[string]bool {
 	return result
 }
 
-// A managed CPython path is a hint for sorting source files only. Keep it
-// separate from executable provenance, metadata requests and path refresh.
+// Recognize a single managed CPython command for source ordering and a
+// read-only executable inspection. This does not enable runtime/package
+// inspection or imply that the interpreter is trusted.
 var terminalBenchManagedCPython = regexp.MustCompile(`^/opt/uv/python/cpython-(3\.[0-9]{1,2})(?:\.[0-9]{1,3})?-linux-(?:x86_64|aarch64)-(?:gnu|musl)/bin/python(3\.[0-9]{1,2})$`)
 
 func terminalBenchPythonSourceEntry(command string) (string, bool) {
 	if _, entry, ok := terminalBenchPythonReviewTarget(command); ok {
 		return entry, true
 	}
+	_, entry, ok := terminalBenchManagedPythonScript(command)
+	return entry, ok
+}
+
+func terminalBenchManagedPythonScript(command string) (string, string, bool) {
 	if !strings.Contains(command, "/opt/uv/python/") {
-		return "", false
+		return "", "", false
 	}
 	commands, joins, ok := shellcmd.LiteralCommands(command)
 	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) < 5 || len(commands[0]) > 32 {
-		return "", false
+		return "", "", false
 	}
 	w := commands[0]
 	version := terminalBenchManagedCPython.FindStringSubmatch(w[0])
 	if version == nil || version[1] != version[2] || w[1] != "-I" || w[2] != "-S" || w[3] != "-B" {
-		return "", false
+		return "", "", false
 	}
 	entry, err := benchPath(w[4])
 	if err != nil || entry != w[4] || !strings.HasPrefix(entry, "/app/") || path.Ext(entry) != ".py" {
-		return "", false
+		return "", "", false
 	}
-	return entry, true
+	return w[0], entry, true
 }
 
 // Traverse only source files already present in the review history. The

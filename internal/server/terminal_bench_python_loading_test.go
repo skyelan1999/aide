@@ -50,7 +50,7 @@ func TestBenchPythonDirectBeforeTransitive(t *testing.T) {
 	}
 }
 
-func TestBenchManagedPythonOnlyAffectsSourceOrdering(t *testing.T) {
+func TestBenchManagedPythonSourceDoesNotExpandRuntimeInspection(t *testing.T) {
 	const exe = "/opt/uv/python/cpython-3.12.8-linux-aarch64-gnu/bin/python3.12"
 	const cmd = exe + " -I -S -B /app/check.py"
 	if entry, ok := terminalBenchPythonSourceEntry(cmd); !ok || entry != "/app/check.py" {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,32 @@ func TestBenchExecutableNamesAreLiteralAndScoped(t *testing.T) {
 	} {
 		if got := terminalBenchExecutableNames(tc.command); !reflect.DeepEqual(got, tc.names) {
 			t.Errorf("%q: got %v want %v", tc.command, got, tc.names)
+		}
+	}
+}
+
+func TestBenchManagedPythonExecutableReview(t *testing.T) {
+	const exe = "/opt/uv/python/cpython-3.12.8-linux-aarch64-gnu/bin/python3.12"
+	const script = " -I -S -B /app/check.py"
+	for _, candidate := range []string{exe, "/opt/uv/python/cpython-3.12-linux-x86_64-musl/bin/python3.12"} {
+		cmd := candidate + script + " --verbose"
+		if got := terminalBenchExecutableNames(cmd); !reflect.DeepEqual(got, []string{candidate}) {
+			t.Errorf("managed CPython metadata missing: expected the exact interpreter, got %q", got)
+		}
+		if terminalBenchPythonMetadataRequest(cmd) != nil {
+			t.Error("executable metadata must not expand system package inspection")
+		}
+	}
+	for _, cmd := range []string{
+		exe + " -c pass", exe + " /app/check.py", exe + script + " && true",
+		exe + " -I -S -B /app/../app/x.py", exe + script + " $(pwd)",
+		"env " + exe + script, "echo " + exe, "setpriv -- " + exe + script,
+		exe + "1" + script, "/app" + exe + script, exe + "/../../other" + script,
+	} {
+		for _, name := range terminalBenchExecutableNames(cmd) {
+			if strings.HasPrefix(name, "/opt/") {
+				t.Errorf("unexpected managed metadata for %q", cmd)
+			}
 		}
 	}
 }

@@ -248,3 +248,87 @@ func TestExecutableCandidateSkipsOnlyAbsentAllowedDirectories(t *testing.T) {
 	t.Setenv("PATH", "/tmp/uninspected:/usr/bin")
 	check(nil, false)
 }
+
+func TestManagedPythonExecutableIsExplicitAndScoped(t *testing.T) {
+	const exe = "/opt/uv/python/cpython-3.12.8-linux-aarch64-gnu/bin/python3.12"
+	root := t.TempDir()
+	p := filepath.Join(root, exe)
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	elf := []byte{0x7f, 'E', 'L', 'F'}
+	if err := os.WriteFile(p, elf, 0755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := inspectExecutables(fd, []string{exe}, nil)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("explicit managed CPython metadata unavailable: %v", err)
+	}
+	m := got[0]
+	if m.Error != "" || m.Path != exe || m.Resolved != exe || m.Format != "ELF" || !m.Regular ||
+		m.SHA256 != fmt.Sprintf("%x", sha256.Sum256(elf)) || len(m.Parents) != 6 || m.Parents[5].Path != "/" {
+		t.Fatalf("incomplete managed interpreter facts: %+v", m)
+	}
+	t.Setenv("PATH", filepath.Dir(exe))
+	if m := inspectExecutable(fd, "python3.12", nil); m.Regular || m.PathCertain {
+		t.Fatal("expanded PATH search")
+	}
+	if m := inspectExecutable(fd, exe, []string{"/opt/uv"}); m.Regular || m.Error == "" {
+		t.Fatal("accepted blocked mount")
+	}
+	for _, bad := range []string{exe + "1", exe + "/./", exe + "\n", "/tmp" + exe, filepath.Dir(exe) + "/python3",
+		"/opt/uv/python/cpython-3.12-linux-x86_64-gnu/bin/python3.11",
+		"/opt/uv/python/../python/cpython-3.12-linux-x86_64-gnu/bin/python3.12"} {
+		if _, err := inspectExecutables(fd, []string{bad}, nil); err == nil {
+			t.Errorf("unexpected inspection of %q", bad)
+		}
+	}
+	if err := os.Link(p, p+".hard"); err != nil {
+		t.Fatal(err)
+	}
+	if m := inspectExecutable(fd, exe, nil); m.Regular || m.SHA256 != "" || m.Error == "" {
+		t.Fatal("accepted hard link")
+	}
+	if err := os.Remove(p + ".hard"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if m := inspectExecutable(fd, exe, nil); m.Error == "" || m.Regular || m.SHA256 != "" {
+		t.Fatal("accepted non-executable managed file")
+	}
+	if err := os.MkdirAll(filepath.Join(root, "usr/bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(p, filepath.Join(root, "usr/bin/python3.12")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, "usr/bin/python3.12"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/usr/bin/python3.12", p); err != nil {
+		t.Fatal(err)
+	}
+	if m := inspectExecutable(fd, exe, nil); m.Error == "" || m.Regular || len(m.Links) != 0 {
+		t.Fatal("followed symlink")
+	}
+
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Dir(p)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/usr/bin", filepath.Dir(p)); err != nil {
+		t.Fatal(err)
+	}
+	if m := inspectExecutable(fd, exe, nil); m.Error == "" || m.Regular || m.SHA256 != "" {
+		t.Fatal("followed parent link")
+	}
+}

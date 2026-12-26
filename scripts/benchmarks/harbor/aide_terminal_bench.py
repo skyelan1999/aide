@@ -38,7 +38,10 @@ def _python_metadata_candidate(executable: str) -> bool:
 
 
 def _toolchain_executable(name: str) -> bool:
-    """Accept only explicit bin paths in known user toolchain directories."""
+    """Only explicit managed CPython or known user toolchain bin paths."""
+    if re.fullmatch(r"/opt/uv/python/cpython-(3\.[0-9]{1,2})(?:\.[0-9]{1,3})?-linux-"
+                    r"(?:x86_64|aarch64)-(?:gnu|musl)/bin/python\1", name):
+        return True
     p = PurePosixPath(name)
     if not p.is_absolute() or str(p) != name or len(name) > 1024:
         return False
