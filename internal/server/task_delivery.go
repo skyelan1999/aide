@@ -185,7 +185,7 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 			ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
 			valid = false
 			if requestsProjectFile(prompt) {
-				valid = ext == "pp" && info.Size() <= maxProjectFileBytes && validProjectFileReader(f, info.Size())
+				valid = ext == "pp" && validProjectFileReader(f, info.Size())
 			} else {
 				for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
 					if requested == ext {
@@ -222,7 +222,7 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 		// ordinary approval flow before checking for the final artifact. Its
 		// extension does not need to match the requested output format.
 		if !f.Applied {
-			if requestsProjectFile(prompt) && (!strings.EqualFold(filepath.Ext(f.Path), ".pp") || !validProjectFile([]byte(f.Content))) {
+			if requestsProjectFile(prompt) && (!strings.EqualFold(filepath.Ext(f.Path), ".pp") || !f.validProjectProposal()) {
 				continue
 			}
 			d.State = "pending_approval"
@@ -338,6 +338,10 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 		if !proposalMatchesDeliveryFormat(task, d.Kind, f.Path) {
 			d.State = "pending_execution"
 			d.Reason = "前置文件已保存；目标制品尚未生成或核验，需要继续实际执行与验收"
+			continue
+		}
+		if f.verifiedProject() {
+			d.Artifacts = append(d.Artifacts, proposalDisplayPath(f))
 			continue
 		}
 		b, err := a.readAppliedProposalLocked(task, f)

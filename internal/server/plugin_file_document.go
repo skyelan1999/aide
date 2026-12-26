@@ -22,6 +22,7 @@ const pluginDocumentChunk = 512 << 10
 // Stage fields and the binding's Stage pointer are guarded by App.mu. Stages
 // contain no open descriptors. Each bounded call opens/closes its own file.
 type pluginDocumentStage struct {
+	ExpectedSHA256 string
 	Path           string
 	Size, Received int64
 	Version        string
@@ -144,7 +145,7 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 	b.Busy = true
 	b.Seen[req.RequestID] = true
 	timeout := 2 * time.Minute
-	if req.Method == "document.save.commit" && b.Document.Snapshot != "" {
+	if req.Method == "document.save.commit" && (b.Document.Snapshot != "" || manualStaged) {
 		timeout = 24 * time.Hour
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -575,6 +576,9 @@ func (a *App) commitPluginDocument(ctx context.Context, s pluginDocumentSelectio
 		return "", e
 	}
 	next := hex.EncodeToString(h.Sum(nil))
+	if stage.ExpectedSHA256 != "" && stage.ExpectedSHA256 != next {
+		return "", errors.New("PP 提案与暂存内容不一致，已保留原文件")
+	}
 	verified, verifyErr := pluginDocumentVersion(ctx, fs, temp)
 	if verifyErr != nil || verified != next {
 		return "", errors.New("staged file verification failed; original preserved")

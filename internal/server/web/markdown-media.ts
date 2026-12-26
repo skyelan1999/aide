@@ -48,7 +48,7 @@ interface Window {
     };
     const saveAsset = async (blob: Blob, name: string): Promise<string> => {
       if (!valid()) throw new Error(t('文档位置已变化，请重新打开'));
-      const leaf = name.replace(/[\\/\x00-\x1f]/g, '_').slice(-160) || 'attachment';
+      const leaf = name.replace(/[\\/\x00-\x1f?#%:]/g, '_').slice(-160) || 'attachment';
       const relative = spec.path.split('/').pop().replace(/\.(md|markdown)$/i, '') + '.assets/' + crypto.randomUUID().slice(0,12) + '-' + leaf;
       const dir = spec.path.includes('/') ? spec.path.slice(0,spec.path.lastIndexOf('/')+1) : '';
       await options.upload(dir + relative, blob, spec); return relative;
@@ -57,9 +57,15 @@ interface Window {
       const refs: string[] = [];
       for (const file of files) {
         if (/\.drawio$/i.test(file.name)) {
-          const xml = await file.text();
-          const svg = await diagram(xml, t);
-          const ref = await saveAsset(svg, file.name + '.svg'); refs.push(`![${label(file.name)}](${url(ref)})`);
+          const original = await saveAsset(file, file.name);
+          try {
+            const svg = await diagram(await file.text(), t);
+            const preview = await saveAsset(svg, file.name + '.svg');
+            refs.push(`![${label(file.name)}](${url(preview)})\n\n[${label(file.name)}](${url(original)})`);
+          } catch {
+            // The original remains available even if the diagram cannot render.
+            refs.push(`[${label(file.name)}](${url(original)})`);
+          }
         } else {
           const name=file.name || ('pasted-image-'+Date.now()+'.png');
           const ref = await saveAsset(file, name);

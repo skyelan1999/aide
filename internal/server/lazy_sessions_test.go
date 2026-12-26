@@ -379,3 +379,20 @@ func TestLazySessionPassiveStatusDoesNotLoadOldHistories(t *testing.T) {
 		t.Fatal("passive polling eagerly loaded old history")
 	}
 }
+
+func TestLazySessionKnowledgeHistoryKeepsDeferredBodies(t *testing.T) {
+	a, id, _, _ := lazyHistoryFixture(t)
+	g := knowledgeGraph{Workspace: knowledgeID(a.wsID(), "scope", "", "."), Nodes: []knowledgeNode{{ID: "session-test", Kind: "session", Session: id}}}
+	if err := a.recordKnowledgeTime(g, false, a.wsRevision); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.sessions[id].historyDeferred {
+		t.Fatal("passive snapshot hydrated an old conversation")
+	}
+	snapshot := captureKnowledgeAIConclusions(g, a.sessions, a.wsID())
+	if !snapshot.Partial || len(snapshot.Records) > 0 {
+		t.Fatal("unread conversation was presented as complete")
+	}
+}

@@ -36,7 +36,7 @@ func projectProposalFingerprint(files []Change) ([sha256.Size]byte, bool) {
 	h := sha256.New()
 	found := false
 	for _, f := range files {
-		if f.Applied || !strings.EqualFold(filepath.Ext(f.Path), ".pp") || !validProjectFile([]byte(f.Content)) {
+		if f.Applied || !strings.EqualFold(filepath.Ext(f.Path), ".pp") || !f.validProjectProposal() {
 			continue
 		}
 		found = true

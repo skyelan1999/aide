@@ -16,6 +16,15 @@ import (
 
 // ===== 插件工具调用与结果归一化（自 plugins.go 拆出，内容与顺序不变）=====
 
+// A PP tool can stream both an input snapshot and a complete replacement.
+// Python execution still has its own, shorter computation deadline.
+func pluginToolTimeout(id string) time.Duration {
+	if id == "professional-project" {
+		return 30*time.Minute + 10*time.Second
+	}
+	return 310 * time.Second
+}
+
 // callPluginTool 调用启用插件的可执行工具。
 // 协议 v1.2：声明 daemon:true 的插件走常驻 DaemonManager（IPC），其余保持 v1.1 短命进程（向后兼容）。
 func (a *App) callPluginTool(pluginID, toolName string, args map[string]any) (any, error) {
@@ -206,7 +215,7 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 		outFile = filepath.Join(filepath.Dir(a.executionEnvironment.root), "call-"+newID()+".json")
 	}
 	defer os.Remove(outFile)
-	ctx, cancel := context.WithTimeout(parent, 310*time.Second)
+	ctx, cancel := context.WithTimeout(parent, pluginToolTimeout(pluginID))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "-e", pluginHostJS, "call-stdin", scope, outFile)
 	if a.executionEnvironment != nil {
@@ -276,7 +285,23 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 	if !result.OK {
 		return nil, &pluginCallFailure{message: result.Error, diagnostic: result.Diagnostic}
 	}
-	return pluginResourceResult(footprint, workspace, result.Result, nil)
+	raw, err := pluginResourceResult(footprint, workspace, result.Result, nil)
+	if err == nil && pluginID == "professional-project" {
+		dir := filepath.Dir(sourceSocket)
+		if toolName == "pp_status" {
+			if m, ok := raw.(map[string]any); ok {
+				if meta, ok := m["projectDraft"].(map[string]any); ok {
+					err = a.receiveProjectDraft(parent, dir, meta)
+					if err == nil {
+						raw = map[string]any{"received": meta["size"]}
+					}
+				}
+			}
+		} else {
+			err = a.bindProjectResult(parent, dir, toolName, raw)
+		}
+	}
+	return raw, err
 }
 
 // A plugin may describe a proposed edit, but only Aide can confirm that the

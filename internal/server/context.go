@@ -288,6 +288,21 @@ func (a *App) modelWindow(modelID string) int {
 // 图片作为多模态附件返回；发送时不按模型视觉能力预先拦截。
 // （不在此加锁，避免与已持锁的 retryTask 死锁）。
 func (a *App) attachmentContext(atts []Attachment) (string, []MessageImage, map[string]Change, error) {
+	return a.attachmentContextWithSources(atts, func(id string) (Source, bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.attachmentSourceLocked(id)
+	})
+}
+
+func (a *App) attachmentSourceLocked(id string) (Source, bool) {
+	src, ok := a.findSource(id)
+	return src, ok && src.Enabled && sourceAIVisible(src, a.wsID())
+}
+
+// Retry and resume already hold a.mu. Looking up a source through the regular
+// entry point there would block the entire workspace on the same mutex.
+func (a *App) attachmentContextWithSources(atts []Attachment, lookup func(string) (Source, bool)) (string, []MessageImage, map[string]Change, error) {
 	var contextText strings.Builder
 	var images []MessageImage
 	versions := map[string]Change{}
@@ -318,8 +333,16 @@ func (a *App) attachmentContext(atts []Attachment) (string, []MessageImage, map[
 		return nil
 	}
 	for _, att := range atts {
-		if att.Root == "source" && !a.sourceAIAllowed(att.Source) || att.Root == "context" && !a.sourceAIAllowed(contextSource) {
-			return "", nil, nil, errors.New("该引用来源对当前工作区 AI 不可见，请先开启可见性或移除附件")
+		var source Source
+		if att.Root == "source" || att.Root == "context" {
+			id := att.Source
+			if att.Root == "context" {
+				id = contextSource
+			}
+			var allowed bool
+			if source, allowed = lookup(id); !allowed {
+				return "", nil, nil, errors.New("该引用来源对当前工作区 AI 不可见，请先开启可见性或移除附件")
+			}
 		}
 		if att.Directory {
 			body, err := a.directoryAttachmentContext(att)
@@ -332,6 +355,18 @@ func (a *App) attachmentContext(atts []Attachment) (string, []MessageImage, map[
 			continue
 		}
 		ext := strings.ToLower(path.Ext(att.Path))
+		// PP is a container, even when its outer envelope is JSON. A reference
+		// gives the model no write baseline. Only the actual tool read can do so.
+		if ext == ".pp" {
+			body, err := a.projectAttachmentReference(att, source)
+			if err != nil {
+				return "", nil, nil, err
+			}
+			if err = addText(att.Root, att.Path, body); err != nil {
+				return "", nil, nil, err
+			}
+			continue
+		}
 		if mt, ok := qwenMediaAttachmentTypes[ext]; ok {
 			media, err := a.readLocalMedia(att, mt)
 			if err != nil {
@@ -405,13 +440,7 @@ func (a *App) attachmentContext(atts []Attachment) (string, []MessageImage, map[
 		var b []byte
 		var err error
 		if att.Root == "source" {
-			a.mu.Lock()
-			src, ok := a.findSource(att.Source)
-			a.mu.Unlock()
-			if !ok || !src.Enabled {
-				return "", nil, nil, errors.New("来源不存在或已停用")
-			}
-			b, err = a.readSourceText(src, att.Path)
+			b, err = a.readSourceText(source, att.Path)
 		} else if (att.Root == "workspace" || att.Root == "") && a.workspaceMode() == "ssh" {
 			b, err = a.readWorkspaceText(att.Path)
 		} else {
@@ -441,4 +470,40 @@ func (a *App) attachmentContext(atts []Attachment) (string, []MessageImage, map[
 		}
 	}
 	return contextText.String(), images, versions, nil
+}
+
+func (a *App) projectAttachmentReference(att Attachment, src Source) (string, error) {
+	if safePath(att.Path) != nil || path.Clean(att.Path) != att.Path {
+		return "", errors.New("PP 附件路径无效")
+	}
+	source := "workspace"
+	switch att.Root {
+	case "", "workspace":
+		if a.workspaceMode() == "ssh" {
+			if !a.workspaceStatExists(att.Path) {
+				return "", errors.New("PP 附件不存在")
+			}
+		} else {
+			root, err := a.root("workspace")
+			if err != nil {
+				return "", err
+			}
+			stat, err := root.Stat(att.Path)
+			if err != nil || !stat.Mode().IsRegular() {
+				return "", errors.New("PP 附件不是可用的项目文件")
+			}
+		}
+	case "source", "context":
+		if src.Type == "pp365" && src.Config.PPFile != att.Path {
+			return "", errors.New("PP 附件来源或文件路径不可用")
+		}
+		source = "source:" + att.Source
+		if att.Root == "context" {
+			source = "context"
+		}
+	default:
+		return "", errors.New("请从工作区或可见引用附加 PP 项目")
+	}
+	args, _ := json.Marshal(map[string]string{"fileSource": source, "path": att.Path})
+	return "ProfessionalProject 项目附件（仅引用，未读取正文）。用 pp_open " + string(args) + "，查任务可加 scheduleOnly=true，查方案或其他字段用 inspect.pointer 分页。修改用 pp_update 传相同路径和来源，保存需 savePath 和审批。不要用 read_file 读取容器全文。", nil
 }

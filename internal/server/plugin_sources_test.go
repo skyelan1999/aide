@@ -4,8 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -428,5 +430,42 @@ func TestPluginSourceExplicitLargeFileBudget(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(value["workspace"].(string), value["path"].(string)))
 	if err != nil || !bytes.Equal(got, data) {
 		t.Fatal("large snapshot mismatch", err)
+	}
+}
+
+func TestPluginSourceStreamedFileSnapshot(t *testing.T) {
+	a := testApp(t)
+	data := bytes.Repeat([]byte("streamed-attachment"), (9<<20)/18+1)
+	if err := os.WriteFile(filepath.Join(a.workspace.Name(), "large.pp"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	areas := a.pluginSourceAreasLocked()
+	a.mu.Unlock()
+	var total int64
+	used := map[string]bool{}
+	dir := t.TempDir()
+	call := func(p string) (any, error) {
+		return a.pluginSourceRequest(context.Background(), areas, dir, &total, used, pluginSourceRequest{
+			Operation: "stageFile", Source: "workspace", Path: p, Slot: "path",
+		})
+	}
+	v, err := call("large.pp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := v.(map[string]any)
+	data2, err := os.ReadFile(filepath.Join(snapshot["workspace"].(string), snapshot["path"].(string)))
+	if err != nil || !bytes.Equal(data, data2) {
+		t.Fatal("snapshot mismatch", err)
+	}
+	if snapshot["sha256"] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+		t.Fatal("snapshot digest mismatch")
+	}
+	if _, err = call("../outside"); err == nil {
+		t.Fatal("traversal accepted")
+	}
+	if _, err = call("large.pp"); err == nil {
+		t.Fatal("reused slot accepted")
 	}
 }

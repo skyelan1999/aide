@@ -102,6 +102,7 @@ func (a *App) denySessionFilesLocked(s *Session, task *Task, receipt ApprovalRev
 	}
 	task.Status, task.CanResume = "failed", false
 	task.Error = "当前会话已自动拒绝，文件未应用"
+	a.discardProjectProposals(task)
 	a.recordSessionDenialLocked(s, task, s.ApprovalMode, receipt, index)
 }
 

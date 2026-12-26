@@ -54,7 +54,7 @@
         } return connecting; }
         async function request(method, body) { await connect(); if (closed || !port)
             throw Error('Bridge closed'); if (pending.size)
-            throw Error('A call is already pending'); const requestId = 'r_' + (++next); return new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(requestId); reject(Error('Reply timeout; outcome uncertain, do not automatically retry')); }, method === 'file.save.staged' ? 86400000 : 320000); pending.set(requestId, { resolve, reject, timer }); try {
+            throw Error('A call is already pending'); const requestId = 'r_' + (++next); return new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(requestId); reject(Error('Reply timeout; outcome uncertain, do not automatically retry')); }, method === 'file.save.staged' || (method === 'files.select' && body.arguments?.source?.startsWith('source:')) ? 86400000 : method === 'tool.call' && body.tool?.startsWith('pp_') ? 1820000 : 320000); pending.set(requestId, { resolve, reject, timer }); try {
             port.postMessage({ protocol: 1, requestId, method, ...body });
         }
         catch (e) {
@@ -62,8 +62,32 @@
             clearTimeout(timer);
             reject(e);
         } }); }
+        async function markdownRequest(method, args) {
+            const json = JSON.stringify(args);
+            if (new TextEncoder().encode(json).length <= 180000)
+                return request(method, { arguments: args });
+            const { result: { id } } = await request('markdown.stage', { arguments: { action: 'begin' } });
+            try {
+                for (let offset = 0; offset < json.length;) {
+                    const part = json.slice(offset, offset + 24000);
+                    const r = await request('markdown.stage', { arguments: { action: 'chunk', id, offset, text: part } });
+                    offset += part.length;
+                    if (r.result.offset !== offset)
+                        throw Error('Markdown transfer offset mismatch');
+                }
+                return await request(method, { arguments: { stageId: id } });
+            }
+            finally {
+                try {
+                    await request('markdown.stage', { arguments: { action: 'abort', id } });
+                }
+                catch { }
+            }
+        }
         return { connect,
-            openMarkdown: (args) => request('markdown.open', { arguments: args }),
+            openMarkdown: (args) => markdownRequest('markdown.open', args),
+            renderMarkdown: (markdown) => markdownRequest('markdown.render', { markdown }),
+            replyMarkdownAsset: (args) => request('markdown.asset.reply', { arguments: args }),
             replyMarkdown: (args) => request('markdown.reply', { arguments: args }),
             openWindow: (args) => request('window.open', { arguments: args }),
             speech: (args) => request('speech.local', { arguments: args }),

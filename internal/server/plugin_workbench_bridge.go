@@ -242,7 +242,7 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 			baseContext = context.WithoutCancel(baseContext)
 		}
 	}
-	ctx, cancel := context.WithTimeout(baseContext, 310*time.Second)
+	ctx, cancel := context.WithTimeout(baseContext, pluginToolTimeout(id))
 	b.Cancel = cancel
 	task := &Task{ID: newID(), Status: "running", Created: time.Now().UTC().Format(time.RFC3339Nano), Prompt: "Plugin workbench tool: " + req.Tool, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(), WorkspaceRemotePath: a.wsConfig.Workspace.Path, Attachments: req.Attachments, AutoReview: false}
 	scope, workspace, epoch := a.pluginsPath, a.pluginWorkspaceLocked(), a.wsRevision
@@ -293,18 +293,27 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	a.filesMu.Lock()
-	_, _, versions, err := a.attachmentContext(req.Attachments)
-	a.filesMu.Unlock()
-	if err != nil {
-		fail(w, 400, err)
-		return
+	// A remote approval can hold filesMu through an entire upload and
+	// readback. Status, license and read-only tool calls without attachments
+	// must not queue behind it. The actual writers still serialize below.
+	var versions map[string]Change
+	if len(req.Attachments) != 0 {
+		a.filesMu.Lock()
+		_, _, versions, err = a.attachmentContext(req.Attachments)
+		a.filesMu.Unlock()
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
 	}
 	// Bind proposals to the bytes the host actually staged during this call,
 	// just as the chat tool path does. A workbench call has its own task and
 	// cannot rely on a previous call's read snapshot.
 	stageReads := &pluginStageReceipts{}
 	pluginCtx := context.WithValue(ctx, pluginStageReceiptKey{}, stageReads)
+	if id == "professional-project" && req.Tool == "pp_status" {
+		pluginCtx = context.WithValue(pluginCtx, projectDraftKey{}, b)
+	}
 	raw, err := a.callPluginToolContext(pluginCtx, id, req.Tool, req.Arguments)
 	if err != nil {
 		fail(w, 400, err)
@@ -314,8 +323,11 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("call cancelled; verify external effects before retry"))
 		return
 	}
-	a.filesMu.Lock()
-	defer a.filesMu.Unlock()
+	text, proposals := normalizePluginResult(raw)
+	if len(proposals) != 0 {
+		a.filesMu.Lock()
+		defer a.filesMu.Unlock()
+	}
 	a.mu.Lock()
 	_, err = a.workbenchBridgeLocked(id, key, true)
 	a.mu.Unlock()
@@ -323,7 +335,6 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, err)
 		return
 	}
-	text, proposals := normalizePluginResult(raw)
 	versions = stageReads.withVersions(versions)
 	for _, prop := range proposals {
 		if _, err = a.recordToolProposal(task, versions, prop); err != nil {

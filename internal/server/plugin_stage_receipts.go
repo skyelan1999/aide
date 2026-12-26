@@ -12,6 +12,7 @@ type pluginStageReceiptKey struct{}
 type pluginStageReceipts struct {
 	mu       sync.Mutex
 	versions map[string]Change
+	projects map[string]projectReadReceipt
 }
 
 func (r *pluginStageReceipts) remember(source, p string, b []byte) {

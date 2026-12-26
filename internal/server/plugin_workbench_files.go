@@ -143,9 +143,13 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 	b.Busy = true
 	b.Seen[req.RequestID] = true
 	timeout := 90 * time.Second
+	if id == "professional-project" && args.Action == "bind" && strings.EqualFold(path.Ext(args.Path), ".pp") {
+		// Binding hashes the full selected file, including embedded assets.
+		timeout = pluginToolTimeout(id)
+	}
 	if strings.HasPrefix(args.Source, "source:") {
-        src, ok := a.findSource(strings.TrimPrefix(args.Source, "source:"))
-        if ok && src.Type == "pp365" {
+		src, ok := a.findSource(strings.TrimPrefix(args.Source, "source:"))
+		if ok && src.Type == "pp365" {
 			timeout = 24 * time.Hour
 		}
 	}
@@ -278,7 +282,8 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 					fail(w, 403, we)
 					return
 				}
-				snapshot, version, revision, size, e := a.stagePP365Document(ctx, remote, args.Path)
+				snapshot, version, referenceVersion, size, e := a.stagePP365Document(ctx, remote, args.Path)
+				_, revision, _ := strings.Cut(referenceVersion, ".")
 				if e != nil {
 					fail(w, 400, e)
 					return
@@ -302,7 +307,7 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 					live, err := a.workbenchBridgeLocked(id, key, true)
 					if err == nil && live == b {
 						disposePluginDocument(b.Document)
-						b.Document = &pluginDocumentBinding{Selection: s, Identity: identity, Editable: we == nil, FileAccess: true, Snapshot: snapshot, SnapshotVersion: version, RemoteRevision: revision}
+						b.Document = &pluginDocumentBinding{Selection: s, Identity: identity, Editable: we == nil, FileAccess: true, Snapshot: snapshot, SnapshotVersion: version, RemoteRevision: revision, RemoteReferenceVersion: referenceVersion}
 						keep = true
 					} else if err == nil {
 						err = errors.New("file scope changed")
