@@ -1,0 +1,96 @@
+{
+  "id": "harbor-range-after-shell-errors-20261226",
+  "request": "修复 Harbor 在 Shell 拒绝或执行失败后重复读取相同字节范围的问题，使用原生 AIDE 验证。",
+  "baseline": "cf5e49e24a7083bef14760bfd215429056dc860e",
+  "initial_status": "基于 cf5e49e2 建立独立工作树，保留日用工作区既有修改。集成前已确认 main 的后续变更未涉及本次文件。",
+  "acceptance": [
+    "已知拒绝、执行错误和非零退出之后重新核验已有范围。",
+    "版本一致时继续下一字节段或抑制已完成范围的重复读取。",
+    "文件变化、核验不可用和未知回执保留安全重读及重启边界。",
+    "通过合成回归、后端构建和原生 AIDE 验证。"
+  ],
+  "scope": [
+    "internal/server 的 Harbor 读取回执选择与回归测试",
+    "docs/architecture/harness-integration.md 与本任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Native macOS AIDE with gpt-6-luna max executed a synthetic Harbor read_file, an intentionally failing shell command, and the same range request. The native tool receipt continued at byte 4 after live revalidation.",
+      "The native instance was built from the integrated source. The isolated bridge used synthetic data only."
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权本轮原生 AIDE 构建、辅助通过与基准验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 isolated native AIDE, HTTPS 127.0.0.1:18345, binary SHA-256 b93dd39524c73522bd8fc8ea77312feb8bce682f3b293dae46fe5f551e45ab1c",
+    "confirmed_native_url": "https://127.0.0.1:18345",
+    "native_endpoint_confirmation": "用户授权本轮隔离原生 AIDE 构建和验证，实例仅监听本机。",
+    "native_health": {
+      "fingerprint": "3f99cc9e38dc5810b8ce4cba29209e258241606f1f5c1024aa8ec91c11baea95",
+      "url": "https://127.0.0.1:18345",
+      "instanceId": "2026-12-26T08:18:59.25473Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "以合成用例复现失败命令后相同字节范围重新交付。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1377",
+        "TestBenchRangeAfterFailedShellRevalidates 在基线失败"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "已知 Shell 回执跨越后使用已有实时快照校验，保留未知回执和变更边界。",
+      "evidence": [
+        "internal/server/terminal_bench_files.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "对已知拒绝和非零退出的范围重读复用实时验证，保留成功命令的续读行为。",
+      "evidence": [
+        "internal/server/terminal_bench_range_shell_error_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归、后端构建及静态检查通过。完整本地 quick 有一项因实际磁盘空间不足失败，需由 CI 验证。",
+      "evidence": [
+        "go test -p 2 ./internal/server -run \"^Test(Bench|TerminalBench)\" -count=1 -timeout 20m 通过。",
+        "go build ./internal/...、go vet ./internal/server、文档检查和 git diff --check 通过。",
+        "quick 367 项中 366 项通过，offline bundle 的 10 GiB 磁盘保护检查失败。仅在测试环境模拟磁盘容量时该组 15 项通过，生产保护保持不变。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 分段读取和错误回执说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止独立原生候选实例并移除复制的凭据，保留本地验证证据。",
+      "evidence": [
+        "候选二进制归档已核对 SHA-256。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、以 skyelan1999 提交推送并在 CI 通过后合并。测试材料和报告保留本地。",
+  "rollback": "回退本次提交即可恢复原有读取行为。",
+  "handoff": "合并后以最新 main 原生 AIDE 跟进基准试次。"
+}
