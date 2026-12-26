@@ -1,0 +1,97 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestPluginLicenseBridgeLocalOnly(t *testing.T) {
+	config := func(endpoint string) []byte {
+		raw, _ := json.Marshal(localLicenseBridge{Schema: 1, Protocol: 1, Managed: 1, Version: "fixture", Endpoint: endpoint, Token: strings.Repeat("s", 64)})
+		return raw
+	}
+	const endpoint = "http://127.0.0.1:49223"
+	for _, bad := range []string{"https://127.0.0.1:1234", "http://example.org:9999", "http://host.docker.internal:1", "http://user@127.0.0.1:1", endpoint + "/paths", endpoint + "?arg=1", endpoint + "#part", "http://127.0.0.1:0"} {
+		if _, e := parseLicenseBridge(config(bad), true); e == nil {
+			t.Fatal("nonlocal descriptor accepted")
+		}
+	}
+	local, e := parseLicenseBridge(config(endpoint), false)
+	if e != nil || local.Endpoint != endpoint {
+		t.Fatal("local endpoint rejected")
+	}
+	container, e := parseLicenseBridge(config(endpoint), true)
+	if e != nil || container.Endpoint != "http://host.docker.internal:49223" {
+		t.Fatal("container mapping")
+	}
+	if local.post(context.Background(), "call", nil, nil) == nil {
+		t.Fatal("arbitrary service call allowed")
+	}
+}
+func TestPluginLicenseScope(t *testing.T) {
+	for _, id := range []string{"other", "professional-project", "compare", "pp-leadership", "pp-customer"} {
+		candidate := PluginManifest{ID: id, Version: "test", ManagedLicenseCore: true}
+		files := map[string][]byte{"manifest.json": []byte(`{"managedLicenseCore":true}`)}
+		if e := preparePluginLicense(context.Background(), &candidate, files, nil, false); e != nil || candidate.ManagedLicenseCore {
+			t.Fatal("source plugin linked to commercial runtime")
+		}
+	}
+}
+func TestPluginLicensePreflight(t *testing.T) {
+	const product = "professional-project"
+	digest := strings.Repeat("b", 64)
+	token := strings.Repeat("t", 64)
+	calls := 0
+	// Scripted transport peer only. No Aide instance, OS credentials or
+	// customer permits are used.
+	rpc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("missing auth")
+		}
+		calls++
+		switch r.URL.Path {
+		case "/v1/license/prepare":
+			if r.URL.Query().Get("sha256") != digest || r.URL.Query().Get("product") != product {
+				t.Error("unbound artifact")
+			}
+			switch r.URL.Query().Get("version") {
+			case "missing":
+				w.WriteHeader(404)
+				w.Write([]byte(`{"error":"UPDATE_MISSING"}`))
+			case "wrong":
+				w.Write([]byte(`{"ok":true,"result":{"product":"compare","prepared":true,"version":"wrong"}}`))
+			default:
+				w.Write([]byte(`{"ok":true,"result":{"product":"professional-project","prepared":true,"version":"1.2.0"}}`))
+			}
+		case "/v1/license/status":
+			w.Write([]byte(`{"ok":true,"result":{"product":"professional-project","state":"ACTIVE","licenseId":"private","deviceName":"private","binding":"private","validity":{"kind":"fixed","expiresAt":123}}}`))
+		default:
+			t.Error("unexpected path")
+		}
+	}))
+	defer rpc.Close()
+	b := localLicenseBridge{Endpoint: rpc.URL, Managed: 1, Token: token}
+	ctx := context.Background()
+	if e := b.prepare(ctx, product, "missing", digest, false); !errors.Is(e, errDeliveryMissing) {
+		t.Fatal("missing delivery not blocked")
+	}
+	if e := b.prepare(ctx, product, "wrong", digest, false); e == nil {
+		t.Fatal("wrong product")
+	}
+	if e := b.prepare(ctx, product, "1.2.0", digest, false); e != nil {
+		t.Fatal(e)
+	}
+	var row licenseRow
+	if e := b.post(ctx, "status", map[string]string{"product": product}, &row); e != nil {
+		t.Fatal(e)
+	}
+	raw, _ := json.Marshal(row)
+	if strings.Contains(string(raw), "private") || row.State != "ACTIVE" || row.Validity.ExpiresAt != 123 || calls != 4 {
+		t.Fatal("unexpected license projection")
+	}
+}

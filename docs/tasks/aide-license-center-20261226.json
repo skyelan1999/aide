@@ -1,0 +1,109 @@
+{
+  "id": "aide-license-center-20261226",
+  "request": "集成原生 Aide 授权中心及组件管理，插件升级在有效授权内无需再次激活，日用原生 Aide 实测。",
+  "baseline": "3bbd775d5103be1c7dd13b9e854a557fcc068435",
+  "initial_status": "",
+  "acceptance": [
+    "Aide 安装和管理原生授权服务，保留设备与许可",
+    "在插件面板统一查看四款插件并管理离线授权",
+    "市场升级预检签名和授权，失败保留现有版本",
+    "日用 Aide 实测有效期内升级、核验业务读取和许可状态"
+  ],
+  "scope": [
+    "scripts",
+    "internal/server",
+    "docs/tasks",
+    "外部商业运行时与发行工具",
+    "internal/server/web",
+    "docs/plugin-usage.md",
+    "docs/plugin-protocol.md"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "在日用 Aide 的「插件 → 授权中心 → ProfessionalProject → 检查更新」完成市场升级。正式插件 0.5.12 → 0.5.13，加密核心 0.5.10 → 0.5.13。通过本机签名依赖预检，未重新导入或签发许可。",
+      "升级前后通过插件接口核验原设备和原许可的摘要一致。重启日用应用后，授权中心显示已连接及 PP 已激活，核验核心成功。",
+      "日用 Aide 已安装的 PP 工作程序处理 100 条模拟任务。node scripts/benchmark-daily.cjs --runs 1 最终运行，创建 3109 ms，计算 1432 ms，保存 1009 ms。未写入用户项目。",
+      "通过本机接口验证缺少确认的撤销、未知产品请求均被拒绝。移开新生成的 PP 缓存后可从签名离线包恢复。PPLeaderShip、PPCustomer 及 Compare 仅检查状态，有效和过期状态均保留。",
+      "一次授权组件冷启动超时触发恢复。改为独立就绪检查后，./build.command 重新构建日用版本并自动加载成功。codesign --verify --deep --strict 通过，应用资源解压后与运行中的组件以及预设 SHA256 一致。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64 | ~/Applications/Aide.app | 0.1.19.0 RC6 | desktop SHA256 f93f6dc7b1062fc0… | https://localhost:9999 | PP 0.5.13 | managed 0.4.0 SHA256 5cf2d969e725ff4411f9c201252312a32f48aa892eb940d765fe830a1ada983e",
+    "launcher_incident": "按应用名称定位时，系统误开指向已不存在目录的旧缓存启动器。旧入口已退出并移出应用注册。没有启动第二套服务。功能验收使用日用应用绝对路径。",
+    "native_health": {
+      "fingerprint": "8d5cdaac2efe1a39462856f122ee90823d069b232319e68eb28aae10e65f642d",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T04:57:57.838150173Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "在本机集中管理商业插件的离线许可及兼容升级",
+      "evidence": [
+        "internal/server/plugin_license_center.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "本机服务验证签名及设备授权。按插件 ZIP 摘要预检，安装清单随插件事务原子切换。",
+      "evidence": [
+        "internal/server/plugin_license_center.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在日用 macOS Apple Silicon 桌面内置受摘要约束的运行时。授权中心管理四个产品。商业插件安装升级前核验发行签名和设备许可，安装目录决定生效配对。",
+      "evidence": [
+        "scripts/license_component.py",
+        "internal/server/plugin_license_center.go",
+        "internal/server/plugin_upgrade_apply.go",
+        "internal/server/plugins_install.go",
+        "internal/server/web/plugin-market.ts",
+        "私有授权组件的发行工具与运行时"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用 Aide 市场升级、保留原授权、重启、恢复与 PP 模拟项目验证通过。其余三款仅核验原授权状态。",
+      "evidence": [
+        "参见 native_aide_validation.evidence。市场使用真实插件 ZIP 及本机签名依赖。未发布或在线拉取新依赖。",
+        "Aide go test -mod=vendor ./internal/server -run Test(PluginUpgrade|MarketInstall|PluginLicense|PluginCommerce) -count=1、go build -mod=vendor ./internal/... 及 go vet -mod=vendor ./internal/server 通过。",
+        "npm run build:ts、npm run typecheck、node scripts/test_i18n_coverage.cjs、node --test scripts/plugin-market.test.cjs、python3 -m unittest scripts/test_license_component_control.py 均通过。",
+        "授权组件在规范化临时路径下执行 go test -count=1 -mod=vendor ./... 及 go vet 通过。包含签名、产品、授权状态与回滚用例。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充授权中心操作、配对协议、离线恢复和发行方签名流程。",
+      "evidence": [
+        "docs/plugin-usage.md",
+        "docs/plugin-protocol.md",
+        "私有授权组件的 README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工程改动和启动项，清理本次生成的私有工具与重复制品，保留日用授权数据及回退配置。",
+      "evidence": [
+        "核对两仓库 git status。已逐字节核对并移除临时目录内五份重复构建文件。",
+        "进程列表仅有日用 AideDesktop 和新托管的授权组件。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户要求本机集成、日用原生实测及源码合并推送，本次未要求发布版本。",
+      "evidence": [
+        "本机日用构建及验收记录见 native_aide_validation。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "保持本机授权存储不变，使用原插件备份及原生服务配置恢复。",
+  "handoff": "当前交付为本机 macOS arm64。商业发行需提供固定摘要运行时，并在市场升级前交付按最终 ZIP 摘要匹配的发行方签名依赖。未进行远端分发或其他平台验收。"
+}

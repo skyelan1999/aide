@@ -84,6 +84,9 @@ type PluginManifest struct {
 	PackageSHA256  string           `json:"packageSHA256,omitempty"`
 	UpdatedAt      string           `json:"updatedAt,omitempty"`
 	UpgradeBackup  string           `json:"upgradeBackup,omitempty"`
+
+	// Written by the host only after the native component verifies the paired core.
+	ManagedLicenseCore bool `json:"managedLicenseCore,omitempty"`
 }
 
 type pluginRegistry struct {

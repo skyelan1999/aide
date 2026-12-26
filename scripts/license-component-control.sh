@@ -1,7 +1,11 @@
 #!/bin/sh
-# Reopen an already installed PP user service using its own trusted installation.
+# Install the desktop-pinned service or reuse a legacy user installation.
 set -eu
 [ "$(uname -s)" = Darwin ] || exit 0
+managed="$(dirname -- "$0")/license_component.py"
+if [ "${1:-start}" = start ] && [ -f "$managed" ]; then
+  python3 "$managed" || echo 'Aide 将尝试沿用已有的授权服务。' >&2
+fi
 service=com.skyelan.aide.pp-offline-license
 plist="$HOME/Library/LaunchAgents/$service.plist"
 [ -f "$plist" ] || exit 0

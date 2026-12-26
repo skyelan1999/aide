@@ -2,6 +2,8 @@
 """Build the native Mac desktop host, or open an already compiled installation."""
 import argparse
 import hashlib
+import gzip
+import runpy
 import json
 import os
 from pathlib import Path
@@ -127,7 +129,11 @@ def compile_app(root):
     capture_sources = [SOURCE / 'native/macos-desktop/modifier_gesture.swift', SOURCE / 'native/macos-desktop/app_capture.swift',
                        SOURCE / 'native/macos-desktop/computer_control_scheduler.swift', SOURCE / 'native/macos-desktop/computer_virtual_pointer.swift']
     sources.extend([biometric_source, computer_control_source, *capture_sources])
+    component = SOURCE / 'scripts/license_component.py'
+    runtime = runpy.run_path(str(component))['payload']() if component.is_file() else None
     digest = hashlib.sha256()
+    if runtime:
+        digest.update(runtime)
     for source in sources:
         digest.update(source.read_bytes())
     digest.update((str(root) + version + os.uname().machine).encode())
@@ -144,6 +150,9 @@ def compile_app(root):
             resources = staging / 'Contents/Resources'
             macos.mkdir(parents=True)
             resources.mkdir()
+            if runtime:
+                arch = os.uname().machine
+                (resources / ('pp-core-darwin-' + arch + '.gz')).write_bytes(gzip.compress(runtime, mtime=0))
             executable = macos / 'AideDesktop'
             subprocess.run(common + ['-O', '-target', os.uname().machine + '-apple-macos14.0',
                                       str(sources[0]), str(biometric_source), str(computer_control_source), *map(str, capture_sources), '-o', str(executable)], check=True)

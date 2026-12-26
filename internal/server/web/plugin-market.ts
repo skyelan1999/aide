@@ -153,6 +153,9 @@ interface Window {
    for(const[k,v]of [[t('版本'),p.version],[t('最低 Aide 版本'),p.minAideVersion],[t('运行依赖'),(p.dependencies||[]).join('；')||t('使用 Aide 内置运行环境')],[t('适用平台'),p.platforms.join(' / ')],[t('许可证'),p.license],[t('权限说明'),p.permissions],[t(p.distribution==='private'?'交付方式':'SHA-256'),p.distribution==='private'?t('私有交付 · 安装包不公开'):p.sha256]])facts.append(node('dt','',k),node('dd','',v));modal.append(facts,node('p','market-trust',p.trustNotice));
    if(p.readme){const d=node('details','market-readme');d.append(node('summary','',t('使用说明')),node('pre','',p.readme));modal.append(d);}
    modal.append(node('p','muted',p.changelog));
+   if (['professional-project','pp-customer','pp-leadership','compare'].includes(p.id)) {
+    modal.append(node('p','market-trust',t('使用 Aide 托管服务时，安装前会自动核验匹配的加密核心。已有有效授权可直接用于兼容更新，首次使用可在授权中心激活。')));
+   }
    if(!p.compatible)modal.append(node('p','task-error',t(p.incompatibility)));if(p.compatibilityMode==='source-capabilities')modal.append(node('p','muted',t('当前源码构建已满足插件能力要求；正式发行版仍遵守最低版本要求。')));if(p.installedVersion)modal.append(node('p','muted',t('已安装版本')+' '+p.installedVersion+' · '+t('更新保留设置、启用状态及数据；同版本内容变化不自动覆盖。')));
    if(p.distribution==='private'){
     const commerce=p.commerce||{},notice=node('p','market-status'),actions=node('div','dialog-actions');notice.setAttribute('role','status');
@@ -181,6 +184,144 @@ interface Window {
    download.onclick=async()=>{if(busy||blocked())return;busy=true;download.disabled=true;notice.textContent=t('正在下载并校验…');try{const query=new URLSearchParams({revision:reviewed.revision,version:p.version,sha256:p.sha256});const response=await raw('/plugin-market/'+encodeURIComponent(p.id)+'/download?'+query);if(!response.ok){const d=await response.json();throw Error(d.error||t('下载失败'));}const bytes=await response.arrayBuffer();if(bytes.byteLength!==p.bytes)throw Error(t('下载不完整'));const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');if(digest!==p.sha256)throw Error(t('下载校验失败'));if(blocked())throw Error(t('工作台已锁定'));const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),a=node('a');a.href=url;a.download='aide-pkg-'+p.id+'-v'+p.version+'.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice.textContent=t('校验通过，已开始下载');}catch(e: any){notice.textContent=e.message;}finally{busy=false;download.disabled=false;}};
    actions.append(download,install);modal.append(notice,actions);document.body.append(modal);modal.addEventListener('close',()=>{modal.remove();focus?.focus();},{once:true});modal.showModal();
   }
+  const licenseEntry = document.getElementById('plugin-license-center');
+  licenseEntry?.addEventListener('click', () => {
+   if (blocked() || busy) return;
+   if (dialog?.open) dialog.close();
+   const modal = node('dialog','market-dialog license-center');
+   dialog = modal;
+   const heading = node('div','market-detail-head'), title = node('h2','',t('授权中心'));
+   title.id = 'license-center-title';
+   modal.setAttribute('aria-labelledby',title.id);
+   const close = node('button','icon-button','×');
+   close.setAttribute('aria-label',t('关闭对话框'));
+   close.onclick = () => modal.close();
+   heading.append(title,close);
+   const service = node('div','license-service'), summary = node('span'), refresh = node('button','',t('重新检测'));
+   const note = node('div','license-note'), list = node('div','license-list');
+   note.setAttribute('role','status');
+   service.append(summary,refresh);
+   modal.append(heading, service, note, list);
+   const labels: Record<string,string> = {
+    'professional-project':'ProfessionalProject', 'pp-leadership':'PPLeaderShip', 'pp-customer':'PPCustomer', 'compare':'Compare'
+   };
+   const states: Record<string,string> = {
+    ACTIVE:t('已激活'), UNACTIVATED:t('待激活'), EXPIRED:t('已过期'), OFFLINE:t('服务未连接'),
+    NOT_YET_VALID:t('尚未生效'), CORE_NOT_INSTALLED:t('待安装核心'), INVALID_PRODUCT:t('产品无效'),
+    UPDATE_UNAVAILABLE:t('核心不可用'), BUILD_NOT_LICENSED:t('待匹配核心'), DEVICE_MISMATCH:t('设备不匹配'),
+    DEVICE_UNAVAILABLE:t('设备存储不可用'), CLOCK_ROLLBACK:t('请检查系统时间'), LICENSE_DOWNGRADE:t('授权版本过旧')
+   };
+   let pending = false;
+   const current = () => modal.open && !blocked();
+   async function run(task: () => Promise<void>): Promise<void> {
+    if (pending || !current()) return;
+    pending = true;
+    refresh.disabled = true;
+    list.inert = true;
+    note.textContent = t('正在核验本机授权…');
+    try { await task(); }
+    catch (e: any) { if (current()) note.textContent = e.message || t('授权操作失败'); }
+    finally { pending = false; refresh.disabled = false; list.inert = false; }
+   }
+   function post(action:string, product:string, props:Record<string,unknown> = {}): Promise<any> {
+    return api('/plugin-license/center',{method:'POST',body:JSON.stringify({action,product,...props})});
+   }
+   function row(p:any,connected:boolean):HTMLElement {
+    const item = node('details','license-item'), head = node('summary'), body = node('div','license-body');
+    const name = node('div','license-name'), versions = [];
+    name.append(node('strong','',labels[p.product] || p.product));
+    versions.push(p.installed ? t('插件 {0}',p.installed) : t('未安装'));
+    if (p.coreVersion) versions.push(t('核心 {0}',p.coreVersion));
+    name.append(node('small','',versions.join('  ·  ')));
+    const status = node('div','license-state');
+    status.dataset.active = String(p.state==='ACTIVE');
+    status.append(node('strong','',states[p.state] || t('请重新检测')));
+    if (p.validity?.expiresAt) status.append(node('small','',t('到期 {0}',new Date(p.validity.expiresAt*1000).toLocaleDateString())));
+    else if (p.validity?.kind==='perpetual') status.append(node('small','',t('长期有效')));
+    head.append(name,status);
+    item.append(head,body);
+    const controls = node('div','license-actions');
+    body.append(controls);
+    function action(text:string, handler:()=>void, enabled=true):any {
+     const button = node('button','',text);
+     button.type='button'; button.disabled=!enabled; button.onclick=handler;
+     controls.append(button);
+     return button;
+    }
+    action(p.installed?t('检查更新'):t('前往安装'),()=>void run(async()=>{
+     note.textContent=t('正在读取官方目录…');
+     await load(true);
+     if (!current()) return;
+     const entry=snapshot?.plugins.find((v:any)=>v.id===p.product);
+     if (!entry) throw Error(t('暂时无法获取插件信息'));
+     if (p.installed&&!entry.updateAvailable&&!entry.newerInstalled) {note.textContent=t('当前已是最新版本');return;}
+     modal.close();
+     details(entry);
+    }));
+    const picker = node('input');
+    picker.type='file';picker.accept='.plicense,.pplicense';picker.hidden=true;
+    picker.onchange=()=>{
+     const file=picker.files?.[0];picker.value='';
+     if (!file) return;
+     void run(async()=>{
+      if (!/\.(?:plicense|pplicense)$/i.test(file.name)||!file.size||file.size>2097152) throw Error(t('请选用有效的 .plicense 授权文件'));
+      const permitText=await file.text();
+      if (!current()) return;
+      const result=await post('import',p.product,{permitText});
+      await read(result.products?.includes(p.product)?t('授权文件已导入，请核对产品状态。'):t('已导入的授权文件未包含所选产品。'));
+     });
+    };
+    body.append(picker);
+    action(t('导入授权文件'),()=>picker.click(),connected);
+    const request=node('div','license-confirm'), device=node('input'), save=node('button','',t('下载申请文件'));
+    device.placeholder=t('设备名称'); device.setAttribute('aria-label',device.placeholder);device.maxLength=60;
+    request.hidden=true;request.append(device,save);body.append(request);
+    action(t('导出设备申请'),()=>{request.hidden=!request.hidden;if(!request.hidden)device.focus();},connected);
+    save.onclick=()=>void run(async()=>{
+     const name=device.value.trim();
+     if(!name) throw Error(t('请填写设备名称'));
+     const result=await post('request',p.product,{name});
+     if(!current())return;
+     const url=URL.createObjectURL(new Blob([JSON.stringify(result.request)],{type:'application/octet-stream'}));
+     const link=node('a');link.href=url;link.download=p.product+'.prequest';body.append(link);link.click();link.remove();
+     setTimeout(()=>URL.revokeObjectURL(url),60000);
+     note.textContent=t('请将设备申请交给发行方，收到授权文件后在这里导入。');
+    });
+    if (p.managed || p.state==='UPDATE_UNAVAILABLE') action(t('核验核心'),()=>void run(async()=>{
+     await post('repair',p.product);
+     await read(t('已核验加密核心。'));
+    }),connected);
+    if (p.validity) {
+     const remove=node('div','license-confirm'), confirm=node('button','license-danger',t('确认撤销')), cancel=node('button','',t('取消'));
+     remove.hidden=true;
+     remove.append(node('span','',t('只撤销此插件在本机的授权。再次使用需重新导入授权文件。')),cancel,confirm);
+     body.append(remove);
+     action(t('撤销本机授权'),()=>{remove.hidden=false;cancel.focus();},connected).classList.add('license-danger');
+     cancel.onclick=()=>{remove.hidden=true;};
+     confirm.onclick=()=>void run(async()=>{await post('deactivate',p.product,{confirm:true});await read(t('本机授权已撤销。'));});
+    }
+    return item;
+   }
+   async function read(message=''):Promise<void> {
+    const data=await api('/plugin-license/center');
+    if(!current())return;
+    summary.textContent=data.connected?(data.managed?t('Aide 托管服务 · 已连接 {0}',data.version):t('已连接旧版服务，请更新 Aide')):t('本机授权服务未连接');
+    service.dataset.connected=String(data.connected);
+    note.textContent=message||(data.connected?t('在授权有效期内，兼容更新会自动沿用本机授权。'):t('请重新打开 Aide，再点「重新检测」。'));
+    const expanded=list.querySelector('details[open]')?.dataset.product;
+    list.replaceChildren();
+    for (const p of data.products){
+     const item=row(p,data.connected&&p.state!=='OFFLINE');
+     item.dataset.product=p.product;
+     if (p.product===expanded) item.setAttribute('open','');
+     list.append(item);
+    }
+   }
+   refresh.onclick=()=>void run(()=>read());
+   document.body.append(modal);
+   modal.addEventListener('close',()=>{modal.remove();if(dialog===modal){dialog=null;licenseEntry.focus();}},{once:true});
+   modal.showModal();void run(()=>read());
+  });
   window.AidePluginMarket.close=()=>dialog?.close();
   window.AidePluginMarket.open=async()=>{if(blocked()){if(mode==='skill'&&panel!.dataset.marketView==='installed'){void loadSystemSkills();renderSkillReferences();}return;}await refreshInstalled();if(mode==='skill'){if(panel!.dataset.marketView==='market')await searchSkills(false);else{await loadSystemSkills(true);await loadSkillReferences(true);}}else await load(false,true);};
   window.AidePluginMarket.refresh=()=>{if(mode==='skill')return panel!.dataset.marketView==='market'?searchSkills(true):Promise.all([loadSystemSkills(true),loadSkillReferences(true)]).then(()=>undefined);return panel!.dataset.marketView==='market'?load(true):refreshInstalled();};
