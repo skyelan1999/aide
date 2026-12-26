@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -86,8 +87,17 @@ func executableName(s string) bool {
 		strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-") == ""
 }
 
+// Match only explicit, version-consistent CPython binaries. Keep these out
+// of PATH search and ordinary symlink target resolution.
+var managedCPythonPath = regexp.MustCompile(`^/opt/uv/python/cpython-(3\.[0-9]{1,2})(?:\.[0-9]{1,3})?-linux-(?:x86_64|aarch64)-(?:gnu|musl)/bin/python(3\.[0-9]{1,2})$`)
+
+func managedCPythonExecutable(name string) bool {
+	v := managedCPythonPath.FindStringSubmatch(name)
+	return v != nil && v[1] == v[2]
+}
+
 func executableRequestValid(s string) bool {
-	return executableName(s) || executableToolchainTarget(s) || (path.IsAbs(s) && executableBinDir(path.Dir(s)) &&
+	return executableName(s) || executableToolchainTarget(s) || managedCPythonExecutable(s) || (path.IsAbs(s) && executableBinDir(path.Dir(s)) &&
 		executableTarget(s) && executableName(path.Base(s)))
 }
 
@@ -158,6 +168,7 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 		result.Error = "invalid executable name"
 		return result
 	}
+	managed := managedCPythonExecutable(name)
 	p, certain := executableCandidate(root, name, blocked)
 	result.Path, result.PathCertain = p, certain
 	if p == "" {
@@ -167,7 +178,8 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 	seen := map[string]bool{}
 	parents := map[string]bool{}
 	for i := 0; i < 8; i++ {
-		if !executableTarget(p) || executableBlocked(p, blocked) || seen[p] {
+		inScope := executableTarget(p) || (managed && p == name)
+		if !inScope || executableBlocked(p, blocked) || seen[p] {
 			result.Error = "target outside inspected directories or symlink cycle"
 			return result
 		}
@@ -212,6 +224,11 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 			result.Error = "executable metadata unavailable"
 			return result
 		}
+		if managed && st.Mode&unix.S_IFMT == unix.S_IFLNK {
+			unix.Close(dir)
+			result.Error = "managed interpreter symlink"
+			return result
+		}
 		if st.Mode&unix.S_IFMT == unix.S_IFLNK {
 			buf := make([]byte, 1024)
 			n, linkErr := unix.Readlinkat(dir, path.Base(p), buf)
@@ -245,6 +262,11 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 		if err = unix.Fstat(identity, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
 			unix.Close(identity)
 			result.Error = "target is not a regular file"
+			return result
+		}
+		if managed && (st.Nlink != 1 || st.Mode&07000 != 0 || st.Mode&0111 == 0) {
+			unix.Close(identity)
+			result.Error = "unsafe managed interpreter file"
 			return result
 		}
 		result.Resolved, result.Mode, result.UID, result.GID = p, fmt.Sprintf("%04o", st.Mode&07777), st.Uid, st.Gid
@@ -295,7 +317,7 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 			// Only exact, scoped toolchain ELF files are eligible for a
 			// digest. No file bytes are returned to the caller. The digest
 			// can be compared with the immutable trial image by the broker.
-			if executableToolchainTarget(p) && st.Size > 0 && st.Size <= 256<<20 {
+			if (managed || executableToolchainTarget(p)) && st.Size > 0 && st.Size <= 256<<20 {
 				h := sha256.New()
 				buf := make([]byte, 256<<10)
 				for offset := int64(0); offset < st.Size; {
