@@ -28,8 +28,8 @@ func TestBenchPythonSiblingReferencesPrioritizeObservedDependencies(t *testing.T
 		"/app/pkg/report.py": "value = 1\n",
 		"/app/pkg/other.py":  "value = 2\n",
 	}
-	deps := terminalBenchPythonEvidencePaths("/app/pkg/check.py", sources)
-	if !deps["/app/pkg/report.py"] || deps["/app/pkg/other.py"] {
+	deps := terminalBenchPythonEvidenceDepths("/app/pkg/check.py", sources)
+	if deps["/app/pkg/report.py"] != 1 || deps["/app/pkg/other.py"] != 0 {
 		t.Fatalf("unexpected Python dependencies: %+v", deps)
 	}
 }

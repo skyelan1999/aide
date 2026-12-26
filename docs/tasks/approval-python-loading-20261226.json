@@ -1,0 +1,104 @@
+{
+  "id": "approval-python-loading-20261226",
+  "request": "修复原生 AIDE 的 Terminal-Bench Python 入口依赖审批证据，保持独立安全审核和路径边界",
+  "baseline": "f54fa8a19dc6c89d2b69d0758f8adbef3f50e066",
+  "initial_status": "",
+  "acceptance": [
+    "大量读取后保留已核验的直接依赖，按导入深度排序。",
+    "仅用严格匹配的解释器路径选择已有源码。保留历史回执验证、元数据和命令审批限制。",
+    "原生 AIDE 验收、仓库检查及 CI。",
+    "脚本和内联两条路径都将规范系统别名送到静态检查程序，拒绝不合规路径和版本。"
+  ],
+  "scope": [
+    "internal/server Python 审批证据排序与回归",
+    "执行策略说明与本任务记录",
+    "scripts/benchmarks/harbor 解释器别名静态检查及回归"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生 gpt-6-luna max 合成会话的独立审核请求中，入口和直接依赖先于无关文件，最后的文件有截断标记。缺少解释器来源时审核仍拒绝执行。",
+      "断网容器与实际适配器完成静态检查，解析到系统 Python 3.13。独立审核批准后，原生会话执行合成打印检查，退出码为 0。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权本轮原生 AIDE 构建、辅助审批与基准验证，并要求自主修复后推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "Native macOS arm64 AIDE candidate on 127.0.0.1:18349, SHA-256 1e29927abe9dee16d63533d13a0efdd2a9a3d48fc1f4d0a24fd9c50f66c5efd5",
+    "confirmed_native_url": "https://127.0.0.1:18349",
+    "native_endpoint_confirmation": "用户授权本轮原生 AIDE 构建和验证。合成验收服务仅在本机监听。",
+    "native_health": {
+      "fingerprint": "657a808c15537945d6b7d07f19395a364702c9b893f4cec7461f1b75b2385185",
+      "url": "https://127.0.0.1:18349",
+      "instanceId": "2026-12-26T11:37:18.64634Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "在 main 复现已核验 Python 直接依赖正文被挤出的两种情况。GitHub 和 SSH 账号均已核对为 skyelan1999。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1385",
+        "TestBenchPythonManagedSourceReview 和 TestBenchPythonDirectBeforeTransitive 基线失败。",
+        "https://github.com/skyelan1999/aide/issues/1386",
+        "适配器在基线拒绝三个规范别名的脚本和内联检查，共六个子测试。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "解释器路径仅用于候选源码排序。直接导入优先于间接依赖，保持原重验和预算。",
+      "evidence": [
+        "internal/server/terminal_bench_python_dependencies.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "对版本匹配的 uv 解释器脚本单独选择已有源码，按导入深度排序，直接依赖过大时保留显式标记的前缀。两类静态元数据请求共用规范系统别名检查。",
+      "evidence": [
+        "internal/server/terminal_bench_python_dependencies.go",
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_python_loading_test.go",
+        "scripts/benchmarks/harbor/aide_terminal_bench.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "源码优先级、别名转交与拒绝路径验证通过。",
+      "evidence": [
+        "go build ./internal/... 和 go vet ./internal/server 通过。",
+        "原生服务器 Bench 和 TerminalBench 定向测试通过，Python 相关竞态检测通过。",
+        "Linux 文件检查程序的 Python 静态检查与别名测试通过。",
+        "适配器 30 项测试通过，包含断网容器测试。",
+        "短路径临时目录下仓库 quick 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明选择条件、截断和原有执行边界。",
+      "evidence": [
+        "docs/architecture/execution-policy.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "合成验收会话已结束，测试容器和专用原生服务已停止，清除本次验收的凭据副本。",
+      "evidence": [
+        "正式试次继续在原服务运行。合成验收记录只保留在本机。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、以 skyelan1999 提交推送并在 CI 通过后合并。测试材料保留本地。",
+  "rollback": "回退本次 PR 恢复原证据顺序。",
+  "handoff": "跟踪 PR 及主分支检查，合并后重建最新原生程序，正式试次单独核验。"
+}
