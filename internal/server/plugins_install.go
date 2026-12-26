@@ -333,6 +333,11 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		manifest.PackageSHA256 = receipt.SHA256
 		manifest.UpdateURL = marketUpdatePrefix + manifest.ID
 	}
+	_, marketInstall := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt)
+	if err = preparePluginLicense(r.Context(), &manifest, packageFiles, raw, marketInstall); err != nil {
+		fail(w, 409, err)
+		return
+	}
 	manifest.Enabled = true
 	manifest.InstalledAt = time.Now().UTC().Format(time.RFC3339Nano)
 	if err := writeInstalledPluginManifest(stage, manifest, packageFiles); err != nil {

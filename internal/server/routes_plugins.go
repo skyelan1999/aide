@@ -11,6 +11,8 @@ func (a *App) registerPluginRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/plugin-routing", a.pluginRoutingAPI)
 	mux.HandleFunc("GET /api/plugin-routing/search", a.pluginRoutingSearch)
 	mux.HandleFunc("GET /api/plugin-market", a.marketCatalogAPI)
+	mux.HandleFunc("GET /api/plugin-license/center", a.pluginLicenseCenter)
+	mux.HandleFunc("POST /api/plugin-license/center", a.pluginLicenseCenter)
 	mux.HandleFunc("POST /api/plugin-license/device", a.pluginLicenseDeviceAPI)
 	mux.HandleFunc("POST /api/plugin-market/{id}/install", a.marketInstall)
 	mux.HandleFunc("GET /api/plugin-market/{id}/download", a.marketDownload)

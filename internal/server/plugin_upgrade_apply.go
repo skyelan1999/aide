@@ -382,6 +382,11 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("升级包版本低于当前版本，未执行替换"))
 		return
 	}
+	_, marketInstall := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt)
+	if err = preparePluginLicense(ctx, &manifest, files, raw, marketInstall || !hasLocalBundle && source == marketUpdatePrefix+id); err != nil {
+		fail(w, 409, err)
+		return
+	}
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
 	release, err := a.pluginResources.acquire(ctx, pluginFootprint{exclusive: true})
@@ -412,7 +417,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("工作区或插件已变化，请刷新后重试"))
 		return
 	}
-	if old.PackageSHA256 == sum && old.UpdateURL == source {
+	if old.PackageSHA256 == sum && old.UpdateURL == source && old.ManagedLicenseCore == manifest.ManagedLicenseCore {
 		jsonOut(w, 200, map[string]any{"id": id, "version": old.Version, "unchanged": true})
 		return
 	}

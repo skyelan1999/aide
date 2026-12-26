@@ -160,6 +160,12 @@ Office 原生生成使用格式对应的结构：DOCX 为 `content={title,blocks
 
 Python 脚本由 JS handler 通过 `api.runPython('worker.py', args)` 调用。工具包中的 `requirements.txt` 不会自动安装；依赖必须已经存在于所用的 aide 源码开发环境或 Release 镜像中。当前镜像包含 Python 3.12 与固定版本的 `ezdxf`、Office 库和 `pypdf`；增加默认依赖时需同步更新开发/发行镜像依赖和离线 wheels。
 
+### 4.1 原生授权服务
+
+带托管运行时的 macOS Apple 芯片版可为已登记的离线商业插件准备依赖。插件在 ZIP 清单的 `commercial` 字段声明 `offlineLicense` 或 `coreRequired`。宿主计算最终 ZIP 的 SHA-256，在安装和升级事务开始前检查配套的发行方签名包。宿主写入的 `managedLicenseCore` 和 `packageSHA256` 跟随安装目录一起提交、恢复。市场更新可获取与摘要对应的官方依赖，本地 ZIP 使用已备妥的离线依赖。普通开发包不触发这一过程。
+
+`GET /api/plugin-license/center` 返回产品和本机服务状态。写操作使用 `POST /api/plugin-license/center`，仅支持设备申请、许可导入、指定产品的本机撤销和已安装核心核验。锁定时禁止访问，只读模式下禁止写操作。容器只读挂载本机连接目录，界面不接收服务令牌、设备私钥或签发台账。桌面构建只打包摘要已固定的运行时，发行方须在发布新插件前准备与最终 ZIP 对应的签名依赖。
+
 ## 5. 生命周期与 API
 
 | 阶段 | 行为 |
