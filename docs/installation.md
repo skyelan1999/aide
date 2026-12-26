@@ -35,6 +35,10 @@ shasum -a 256 -c SHA256SUMS
 
 ## 源码安装与更新
 
+开发和获取最新源码请优先使用 [GitHub 主仓库](https://github.com/skyelan1999/aide)。GitHub 不可用时可从 [Gitee 镜像](https://gitee.com/skyelan/aide) 克隆，镜像同步可能有延迟。macOS 和 Linux 源码启动器默认分项测速并选择公共依赖源，可用 `AIDE_BUILD_SOURCE=china` 或 `standard` 指定首选。构建自有组件和刷新插件市场优先使用 GitHub，异常时切换到 Gitee。各项依赖的候选源、校验和关闭方式见[下载源说明](architecture/launcher-contract.md#插件市场与软件更新)。
+
+更新优先使用 [GitHub Releases](https://github.com/skyelan1999/aide/releases)，只在需要备用源时访问 [Gitee 发行页](https://gitee.com/skyelan/aide/releases)。Git 仓库同步只包含代码、分支和标签。若 Gitee 没有对应的发布附件，下载完整安装包仍需访问 GitHub。
+
 ```bash
 git clone https://github.com/skyelan1999/aide.git
 cd aide

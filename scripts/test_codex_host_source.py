@@ -30,6 +30,11 @@ class SourceTests(unittest.TestCase):
         self.cache = self.root / 'cache'
         self.statuses = [200]
         self.hits = 0
+        self.urls = []
+        # Exercise the portable, no-curl path with the local fixture server.
+        no_curl = patch.object(source.shutil, 'which', return_value=None)
+        no_curl.start()
+        self.addCleanup(no_curl.stop)
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -51,8 +56,11 @@ class SourceTests(unittest.TestCase):
         self.urlopen = source.urllib.request.urlopen
 
     def local_urlopen(self, url, **kwargs):
+        self.urls.append(url)
+        self.assertLessEqual(kwargs['timeout'], 30)
         self.assertTrue(
-            url.startswith('https://codeload.github.com/skyelan1999/aide-pkg-CodexBridge/tar.gz/')
+            url.startswith('https://gitee.com/skyelan/aide-pkg-CodexBridge/repository/archive/')
+            or url.startswith('https://codeload.github.com/skyelan1999/aide-pkg-CodexBridge/tar.gz/')
             or url.startswith('https://github.com/skyelan1999/aide-pkg-CodexBridge/archive/')
         )
         return self.urlopen(self.http, **kwargs)
@@ -76,33 +84,40 @@ class SourceTests(unittest.TestCase):
 
     def test_transient_http_retries_then_commits_one_verified_archive(self):
         self.statuses = [503, 429, 200]
-        with patch.object(source.time, 'sleep'):
-            self.prepare()
+        self.prepare()
+        self.assertEqual([u.split('/')[2] for u in self.urls], ['codeload.github.com', 'gitee.com', 'github.com'])
         self.assertEqual(self.hits, 3)
         self.assertEqual([p.name for p in self.cache.iterdir()], [self.lock['sha256']+'.tar.gz'])
 
     def test_retry_exhaustion_is_bounded_and_retains_no_partial_archive(self):
-        with patch.object(source.urllib.request, 'urlopen', side_effect=urllib.error.URLError(ConnectionRefusedError())) as fetch, patch.object(source.time, 'sleep'):
-            with self.assertRaisesRegex(RuntimeError, 'after 4 attempts'):
+        with patch.object(source.urllib.request, 'urlopen', side_effect=urllib.error.URLError(ConnectionRefusedError())) as fetch:
+            with self.assertRaisesRegex(RuntimeError, 'after 3 attempts'):
                 source.prepare_source(self.lock, cache_dir=self.cache)
-            self.assertEqual(fetch.call_count, 4)
+            self.assertEqual(fetch.call_count, 3)
         self.assertEqual(list(self.cache.iterdir()), [])
 
-    def test_codeload_rejection_falls_back_to_official_github_archive(self):
+    def test_github_success_never_contacts_gitee(self):
+        self.statuses = [200]
+        self.prepare()
+        self.assertEqual([u.split('/')[2] for u in self.urls], ['codeload.github.com'])
+
+    def test_github_failure_uses_gitee_at_the_same_commit(self):
         self.statuses = [404, 200]
         self.prepare()
         self.assertEqual(self.hits, 2)
+        self.assertEqual([u.split('/')[2] for u in self.urls], ['codeload.github.com', 'gitee.com'])
+        self.assertTrue(all(self.lock['commit'] in u for u in self.urls))
         self.assertEqual([p.name for p in self.cache.iterdir()], [self.lock['sha256']+'.tar.gz'])
 
     def test_permanent_http_and_bad_checksum_are_bounded(self):
-        self.statuses = [404, 404]
+        self.statuses = [404, 404, 404]
         with self.assertRaisesRegex(RuntimeError, 'HTTP 404'):
             self.prepare()
-        self.assertEqual(self.hits, 2)
+        self.assertEqual(self.hits, 3)
         self.data = b'incorrect archive'
         with self.assertRaisesRegex(ValueError, 'checksum'):
             self.prepare()
-        self.assertEqual(self.hits, 3)
+        self.assertEqual(self.hits, 6)
         self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_corrupt_download_cache_is_repaired_only_by_verified_download(self):

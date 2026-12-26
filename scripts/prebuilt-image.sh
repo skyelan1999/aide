@@ -180,7 +180,16 @@ launcher_prebuilt_image() {
     if [[ ! -f "$archive" ]]; then
       command -v curl >/dev/null || { echo 'curl required to download the prebuilt image.' >&2; return 1; }
       echo "Downloading complete prebuilt runtime ($platform), no compilation: $url" >&2
-      curl --fail --location --retry 3 --connect-timeout 30 --continue-at - --output "$archive.partial" "$url" || return 1
+      local source domestic="https://gitee.com/skyelan/aide/releases/download/${url#*/aide/releases/download/}"
+      for source in "$url" "$domestic"; do
+        if curl -q --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 8 --speed-time 16 --speed-limit 1 --continue-at - --output "$archive.partial" "$source"; then
+          if command -v shasum >/dev/null; then actual="$(shasum -a 256 "$archive.partial" | awk '{print $1}')"
+          else actual="$(sha256sum "$archive.partial" | awk '{print $1}')"; fi
+          [[ "$actual" == "$digest" ]] && break
+          rm -f "$archive.partial"
+        fi
+        [[ "$source" != "$domestic" ]] || return 1
+      done
     else
       echo "Using local prebuilt archive: $archive" >&2
     fi

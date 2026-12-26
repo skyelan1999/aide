@@ -221,20 +221,12 @@ func (a *App) runOnlineUpdateDownload(tag, operationID string) {
 		}
 		setProgress("failed", 0, msg)
 	}
-	base := a.updateAPIBase
-	if base == "" {
-		base = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=20"
-	}
-	client := a.updateHTTPClient
-	if client == nil {
-		client = &http.Client{}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
 	if !setProgress("looking-up", 1, "正在读取官方 Release 信息") {
 		return
 	}
-	releases, err := fetchReleases(ctx, client, base)
+	releases, err := a.officialReleases(ctx)
 	if err != nil {
 		failDownload(err)
 		return
@@ -255,40 +247,63 @@ func (a *App) runOnlineUpdateDownload(tag, operationID string) {
 		failDownload(errors.New("所选 Release 没有当前平台的应用内升级包"))
 		return
 	}
-	if !setProgress("downloading", 2, "正在从官方 Release 下载 "+assetName) {
-		return
+	var asset releaseAsset
+	for _, v := range selected.Assets {
+		if v.BrowserDownloadURL == assetURL {
+			asset = v
+			break
+		}
 	}
+	for _, url := range releaseDownloadURLs(asset) {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+			break
+		}
+		if !setProgress("downloading", 2, "正在从官方 Release 下载 "+assetName) {
+			return
+		}
+		err = a.downloadAndStageUpdate(ctx, url, tag, asset.Digest, operationID, setProgress)
+		if err == nil {
+			return
+		}
+		var fatal fatalUpdateError
+		if errors.As(err, &fatal) {
+			break
+		}
+	}
+	failDownload(err)
+}
+
+// Never repeat a failed local write or slot transition against another source.
+type fatalUpdateError struct{ error }
+
+func (a *App) downloadAndStageUpdate(ctx context.Context, assetURL, tag, digest, operationID string, setProgress func(string, int, string) bool) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
 	if err != nil {
-		failDownload(err)
-		return
+		return err
 	}
 	req.Header.Set("User-Agent", "aide-update-installer")
-	resp, err := client.Do(req)
+	resp, err := downloadWithIdleTimeout(a.releaseClient(), req, sourceIdleTimeout)
 	if err != nil {
-		failDownload(err)
-		return
+		return errors.New("无法连接升级包来源或下载超时")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		failDownload(fmt.Errorf("下载服务返回 HTTP %d", resp.StatusCode))
-		return
+		return fmt.Errorf("下载服务返回 HTTP %d", resp.StatusCode)
 	}
 	if resp.ContentLength > updatePackageMaxBytes {
-		failDownload(errors.New("升级包超过 2 GiB"))
-		return
+		return errors.New("升级包超过 2 GiB")
 	}
 	if err := os.MkdirAll(a.updatePackagesPath(), 0700); err != nil {
-		failDownload(errors.New("无法准备升级包目录"))
-		return
+		return fatalUpdateError{errors.New("无法准备升级包目录")}
 	}
 	tmp, err := os.CreateTemp(a.updatePackagesPath(), ".online-*.zip")
 	if err != nil {
-		failDownload(errors.New("无法创建升级包临时文件"))
-		return
+		return fatalUpdateError{errors.New("无法创建升级包临时文件")}
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
+	hasher := sha256.New()
 	var received int64
 	buf := make([]byte, 1<<20)
 	lastPercent := -1
@@ -296,15 +311,14 @@ func (a *App) runOnlineUpdateDownload(tag, operationID string) {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			received += int64(n)
+			_, _ = hasher.Write(buf[:n])
 			if received > updatePackageMaxBytes {
 				_ = tmp.Close()
-				failDownload(errors.New("升级包超过 2 GiB"))
-				return
+				return errors.New("升级包超过 2 GiB")
 			}
 			if _, err = tmp.Write(buf[:n]); err != nil {
 				_ = tmp.Close()
-				failDownload(errors.New("保存下载内容失败"))
-				return
+				return fatalUpdateError{errors.New("保存下载内容失败")}
 			}
 			percent := 0
 			if resp.ContentLength > 0 {
@@ -314,22 +328,30 @@ func (a *App) runOnlineUpdateDownload(tag, operationID string) {
 				}
 			}
 			if percent != lastPercent {
-				setProgress("downloading", percent, fmt.Sprintf("正在下载官方升级包：%.1f / %.1f MiB", float64(received)/(1<<20), float64(maxInt64(resp.ContentLength, 0))/(1<<20)))
+				if !setProgress("downloading", percent, fmt.Sprintf("正在下载官方升级包：%.1f / %.1f MiB", float64(received)/(1<<20), float64(maxInt64(resp.ContentLength, 0))/(1<<20))) {
+					_ = tmp.Close()
+					return fatalUpdateError{context.Canceled}
+				}
 				lastPercent = percent
 			}
 		}
 		if readErr == io.EOF {
+			if resp.ContentLength > 0 && resp.ContentLength != received {
+				_ = tmp.Close()
+				return io.ErrUnexpectedEOF
+			}
 			break
 		}
 		if readErr != nil {
 			_ = tmp.Close()
-			failDownload(readErr)
-			return
+			return errors.New("下载升级包中断")
 		}
 	}
 	if err := tmp.Close(); err != nil {
-		failDownload(errors.New("完成升级包写入失败"))
-		return
+		return fatalUpdateError{errors.New("完成升级包写入失败")}
+	}
+	if digest != "" && digest != "sha256:"+hex.EncodeToString(hasher.Sum(nil)) {
+		return errors.New("发布包 SHA256 与官方摘要不匹配")
 	}
 	setProgress("verifying", 82, "下载完成，正在校验发布包 SHA256 与镜像清单")
 	packagePath := tmpPath
@@ -343,20 +365,18 @@ func (a *App) runOnlineUpdateDownload(tag, operationID string) {
 		}
 	}
 	if err != nil {
-		failDownload(err)
-		return
+		return err
 	}
 	if manifest.ReleaseTag != tag || manifest.Platform != runtimePlatform() {
-		failDownload(errors.New("升级包版本或平台与所选 Release 不匹配"))
-		return
+		return errors.New("升级包版本或平台与所选 Release 不匹配")
 	}
 	if !setProgress("staging", 94, "校验通过，正在写入非活动槽") {
-		return
+		return fatalUpdateError{context.Canceled}
 	}
 	if err := a.stageUpdatePackage(packagePath, manifest, imageHash, operationID); err != nil {
-		failDownload(err)
-		return
+		return fatalUpdateError{err}
 	}
+	return nil
 }
 
 func maxInt64(a, b int64) int64 {

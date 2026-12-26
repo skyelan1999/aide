@@ -39,6 +39,40 @@ class BuildFailure(RuntimeError):
         self.output = output
 
 
+class PullProgress:
+    """Watch only public BuildKit registry steps, not long compiles or extraction."""
+    base = re.compile(r'^#(\d+) (?:\[[^]]+\] )?(load metadata for|FROM) '
+                      r'((?:docker\.io/|docker\.m\.daocloud\.io/)?(?:library/)?'
+                      r'(?:node|golang|python)(?::[\w.-]+)?(?:@sha256:[a-f0-9]{64})?)(?:\s|$)')
+
+    def __init__(self):
+        self.layers = {}
+        self.pending = {}
+        self.fragment = ''
+
+    def feed(self, chunk, now):
+        *lines, self.fragment = (self.fragment + chunk).split('\n')
+        self.fragment = self.fragment[-4096:]
+        for line in lines:
+            m = self.base.match(line)
+            if m:
+                key, kind, ref = m.groups()
+                if kind == 'FROM':
+                    self.layers[key] = ref
+                else:
+                    self.pending[key] = (ref, now)
+                continue
+            step, _, detail = line.partition(' ')
+            key = step.removeprefix('#')
+            if detail.startswith(('DONE', 'CACHED', 'ERROR', 'CANCELED', 'extracting ')):
+                self.pending.pop(key, None)
+            elif key in self.layers and detail.startswith('sha256:') and ' / ' in detail:
+                self.pending[key] = (self.layers[key], now)
+
+    def stalled(self, now):
+        return [ref for ref, last in self.pending.values() if now - last >= 25]
+
+
 def mainland_base_arguments(output, dockerfile, arguments):
     """Map only the failed public official base, keeping its tag/digest intact."""
     if str(arguments.get('AIDE_CN_SOURCE_FALLBACK', '1')) == '0':
@@ -50,10 +84,11 @@ def mainland_base_arguments(output, dockerfile, arguments):
     for key in ('PYTHON_BASE', 'NODE_BASE', 'GO_BASE'):
         default = re.search(r'(?m)^ARG ' + key + r'=([^\r\n ]+)', dockerfile)
         ref = str(arguments[key]) if key in arguments else (default[1] if default else '')
-        canonical = re.sub(r'^(docker\.io/library/|docker\.io/|library/)', '', ref)
+        mirror = 'docker.m.daocloud.io/library/'
+        canonical = re.sub(r'^(docker\.io/library/|docker\.io/|library/)', '', ref.removeprefix(mirror))
         if (re.fullmatch(r'(python|node|golang)(:[A-Za-z0-9_.-]+)?(@sha256:[a-f0-9]{64})?', canonical)
                 and (ref in errors or canonical in errors)):
-            result[key] = 'docker.m.daocloud.io/library/' + canonical
+            result[key] = canonical if ref.startswith(mirror) else mirror + canonical
     return result
 
 
@@ -115,6 +150,7 @@ class Launcher:
     def stream_build(self, args, timeout):
         """Show BuildKit output live, bound diagnostics, and reap on interruption."""
         tail = ''
+        progress = PullProgress()
         started = time.monotonic()
         with subprocess.Popen(args, cwd=self.root, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, start_new_session=True) as process:
@@ -124,6 +160,11 @@ class Launcher:
                     while reader.get_map():
                         if time.monotonic() - started >= timeout:
                             raise subprocess.TimeoutExpired(args, timeout)
+                        stalled = progress.stalled(time.monotonic())
+                        if stalled:
+                            diagnostic = 'ERROR: failed to resolve source metadata for ' + ' '.join(stalled) + ' (25s without progress)'
+                            print(diagnostic, flush=True)
+                            raise BuildFailure(124, tail + '\n' + diagnostic)
                         for key, _ in reader.select(timeout=.25):
                             chunk = os.read(key.fd, 65536)
                             if not chunk:
@@ -131,6 +172,7 @@ class Launcher:
                                 break
                             value = chunk.decode('utf-8', errors='replace')
                             print(value, end='', flush=True)
+                            progress.feed(value, time.monotonic())
                             tail = (tail + value)[-262144:]
                 code = process.wait(timeout=max(.1, timeout - (time.monotonic() - started)))
             except BaseException:
@@ -244,7 +286,12 @@ class Launcher:
         if container is None:
             print('AIDE: 本地暂无可用于探测的 Python 容器，包源按宿主检测预选；实际容器下载仍会校验。', flush=True)
         if mode == 'auto' and str(arguments.get('AIDE_CN_SOURCE_FALLBACK', '1')) == '0':
+            self.npm_fallback = False
             return arguments
+        self.npm_source = selected.get('npm', 'standard')
+        self.npm_fallback = str(arguments.get('AIDE_CN_SOURCE_FALLBACK', '1')) != '0'
+        if selected.get('gnu') in ('standard', 'china') and not arguments.get('AIDE_GNU_SOURCE'):
+            arguments['AIDE_GNU_SOURCE'] = selected['gnu']
         index = str(arguments.get('PIP_INDEX_URL', network.PIP['standard']))
         if str(arguments.get('PIP_OFFLINE', '0')) != '1' and index in network.PUBLIC_PIP:
             if selected['pip'] != 'unavailable':
@@ -461,6 +508,16 @@ class Launcher:
         raise RuntimeError('Docker Desktop did not become ready within 240 seconds. Start it '
                            'manually, then rerun build.command.')
 
+    def npm_sources(self):
+        registries = ['https://registry.npmjs.org', 'https://registry.npmmirror.com']
+        if getattr(self, 'npm_source', 'standard') == 'china':
+            registries.reverse()
+        if not getattr(self, 'npm_fallback', True):
+            registries = registries[:1]
+        # Rewrite only the public host pinned in our lock. Integrity remains enforced by npm ci.
+        return [['--registry=' + url, '--replace-registry-host=registry.npmmirror.com',
+                 '--fetch-retries=0', '--fetch-timeout=20000'] for url in registries]
+
     def compile_typescript(self, node_image=None):
         node = shutil.which('node')
         npm = shutil.which('npm')
@@ -477,7 +534,20 @@ class Launcher:
         print('AIDE: 从 TypeScript 生成运行 JavaScript…', flush=True)
         if host_node_ready:
             if not (self.root / 'node_modules/typescript/package.json').is_file():
-                self.call([npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], timeout=600)
+                cmd = [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund']
+                registry = self.call([npm, 'config', 'get', 'registry'], capture=True, timeout=10)
+                if registry.rstrip('/') not in ('https://registry.npmjs.org', 'https://registry.npmmirror.com') or (self.root / '.npmrc').exists():
+                    self.call(cmd, timeout=600)
+                else:
+                    options = self.npm_sources()
+                    for i, flags in enumerate(options):
+                        try:
+                            self.call(cmd + flags, timeout=25)
+                            break
+                        except (RuntimeError, subprocess.TimeoutExpired):
+                            if i + 1 == len(options):
+                                raise
+                            print('AIDE: npm 下载失败，切换公共源并重新校验锁文件。', flush=True)
             self.call([npm, 'run', 'build:ts'], timeout=600)
             return
 
@@ -501,9 +571,11 @@ class Launcher:
             '-e', 'NPM_CONFIG_USERCONFIG=/dev/null',
             '-e', 'NPM_CONFIG_GLOBALCONFIG=/tmp/aide-empty-global.npmrc',
         ]
+        ci = ' || '.join('npm ci --ignore-scripts --no-audit --no-fund ' + ' '.join(flags)
+                         for flags in self.npm_sources())
         shell_script = (': > /tmp/aide-empty-global.npmrc\n'
                         'if [ ! -f node_modules/typescript/package.json ]; then '
-                        'npm ci --ignore-scripts --no-audit --no-fund; fi\n'
+                        + ci + '; fi\n'
                         'npm run build:ts')
         with tempfile.TemporaryDirectory(prefix='aide-ts-build-') as mask_dir:
             for private_name in ('.env', '.npmrc'):
@@ -603,7 +675,7 @@ class Launcher:
                 raise RuntimeError('Buildx default builder is not available with the docker driver; dedicated builder was not changed')
         else:
             self.ensure_builder()
-        command = ['buildx', 'build', '--builder', builder, '--load', '--pull=false',
+        command = ['buildx', 'build', '--builder', builder, '--load', '--pull=false', '--progress=plain',
                    '--label', 'aide.installation=' + self.scope, '--label', 'aide.build-role=runtime',
                    '--file', build.get('dockerfile', 'Dockerfile'), '--tag', self.image]
         command += pip_secrets
@@ -615,8 +687,10 @@ class Launcher:
         print('AIDE: 准备并校验 Codex Bridge 宿主源码缓存…', flush=True)
         self.call([sys.executable, 'scripts/build-codex-host.py', '--prepare-only',
                    '--cache-dir', str(self.state / 'host-sources'),
-                   '--bundle-dir', str(self.root / 'docker/host-sources')], timeout=180)
+                   '--bundle-dir', str(self.root / 'docker/host-sources')], timeout=180,
+                  env=dict(os.environ, AIDE_CN_SOURCE_FALLBACK=str(arguments.get('AIDE_CN_SOURCE_FALLBACK', '1'))))
         print('AIDE: 开始 Docker 源码构建…', flush=True)
+        switched = set()
         for attempt in range(4):
             try:
                 self.d(*command, '.', timeout=7200)
@@ -624,9 +698,11 @@ class Launcher:
             except BuildFailure as error:
                 fallback = mainland_base_arguments(error.output,
                     (self.root / build.get('dockerfile', 'Dockerfile')).read_text(), arguments)
+                fallback = {k:v for k,v in fallback.items() if k not in switched}
+                switched.update(fallback)
                 if not fallback or attempt == 3:
                     raise
-                print('AIDE: 基础镜像拉取失败，按原版本/摘要匹配 DaoCloud Docker Hub 镜像源（每种基础镜像最多换源一次）…', flush=True)
+                print('AIDE: 基础镜像拉取失败，按原版本/摘要切换 Docker Hub 与 DaoCloud（每种基础镜像最多换源一次）…', flush=True)
                 arguments.update(fallback)
                 for key, value in sorted(fallback.items()):
                     command += ['--build-arg', key + '=' + value]

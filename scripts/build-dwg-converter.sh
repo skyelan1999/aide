@@ -14,38 +14,37 @@ source_mode=${AIDE_GNU_SOURCE:-${AIDE_APT_SOURCE:-standard}}
 mkdir -p "$cache" "$destination/bin" "$destination/source"
 archive="$cache/libredwg-$version.tar.xz"
 download_archive() {
-  retries=$1
-  download_url=$2
-  curl -fSL --retry "$retries" --connect-timeout 15 --max-time 180 \
-    "$download_url" -o "$archive.partial"
+  download_url=$1
+  curl -fSL --proto "=https" --proto-redir "=https" --connect-timeout 8 --speed-limit 1 --speed-time 16 --max-time 180 \
+    "$download_url" -o "$archive.partial" || return $?
+  printf '%s  %s\n' "$digest" "$archive.partial" | sha256sum -c -
 }
 if ! printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >/dev/null 2>&1; then
   if [ "$source_mode" = "china" ]; then
     echo "[Aide] China build source selected; downloading LibreDWG from the TUNA GNU mirror first." >&2
-    if download_archive 3 "$china_url"; then
+    if download_archive "$china_url"; then
       :
     else
       china_result=$?
       if [ "${AIDE_CN_SOURCE_FALLBACK:-1}" != "0" ]; then
         echo '[Aide] TUNA GNU mirror download failed; trying the official GNU source.' >&2
-        download_archive 2 "$url"
+        download_archive "$url"
       else
         exit "$china_result"
       fi
     fi
-  elif download_archive 3 "$url"; then
+  elif download_archive "$url"; then
     :
   else
     result=$?
     case "$result:${AIDE_CN_SOURCE_FALLBACK:-1}:$url" in
-      5:1:https://ftp.gnu.org/gnu/*|6:1:https://ftp.gnu.org/gnu/*|7:1:https://ftp.gnu.org/gnu/*|18:1:https://ftp.gnu.org/gnu/*|22:1:https://ftp.gnu.org/gnu/*|28:1:https://ftp.gnu.org/gnu/*|35:1:https://ftp.gnu.org/gnu/*|52:1:https://ftp.gnu.org/gnu/*|56:1:https://ftp.gnu.org/gnu/*)
+      1:1:https://ftp.gnu.org/gnu/*|5:1:https://ftp.gnu.org/gnu/*|6:1:https://ftp.gnu.org/gnu/*|7:1:https://ftp.gnu.org/gnu/*|18:1:https://ftp.gnu.org/gnu/*|22:1:https://ftp.gnu.org/gnu/*|28:1:https://ftp.gnu.org/gnu/*|35:1:https://ftp.gnu.org/gnu/*|52:1:https://ftp.gnu.org/gnu/*|56:1:https://ftp.gnu.org/gnu/*)
         echo '[Aide] GNU source download failed; matching the same archive in the mainland TUNA GNU mirror.' >&2
-        download_archive 2 "$china_url"
+        download_archive "$china_url"
         ;;
       *) exit "$result" ;;
     esac
   fi
-  printf '%s  %s\n' "$digest" "$archive.partial" | sha256sum -c -
   mv "$archive.partial" "$archive"
 fi
 build=$(mktemp -d /tmp/aide-libredwg-build.XXXXXX)

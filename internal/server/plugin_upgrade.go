@@ -50,7 +50,7 @@ func pluginPublicIP(ip net.IP) bool {
 }
 
 // Local TUN proxies commonly resolve GitHub to RFC2544 Fake-IP addresses.
-// Permit that range only for fixed first-party GitHub names; TLS still checks
+// Permit that range only for fixed official distribution hosts; TLS still checks
 // the original hostname. Literal benchmark/private URLs remain forbidden.
 func pluginResolvedIPAllowed(host string, ip net.IP) bool {
 	if pluginPublicIP(ip) {
@@ -61,7 +61,7 @@ func pluginResolvedIPAllowed(host string, ip net.IP) bool {
 		return false
 	}
 	switch strings.ToLower(host) {
-	case "api.github.com", "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com":
+	case "gitee.com", "raw.giteeusercontent.com", "api.github.com", "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com":
 		return true
 	}
 	return false
@@ -129,7 +129,12 @@ func pluginFetch(ctx context.Context, client *http.Client, raw string, limit int
 	}
 	req.Header.Set("User-Agent", "aide-plugin-upgrade")
 	req.Header.Set("Accept", "application/vnd.github+json, application/zip, application/octet-stream")
-	resp, err := client.Do(req)
+	var resp *http.Response
+	if officialMarketRequest(req.URL) {
+		resp, err = downloadWithIdleTimeout(client, req, sourceIdleTimeout)
+	} else {
+		resp, err = client.Do(req)
+	}
 	if err != nil {
 		return nil, errors.New("插件下载失败，请检查网络和升级地址")
 	}

@@ -63,16 +63,13 @@ type updatePackageManifest struct {
 }
 
 type githubRelease struct {
-	TagName     string `json:"tag_name"`
-	Name        string `json:"name"`
-	HTMLURL     string `json:"html_url"`
-	Body        string `json:"body"`
-	PublishedAt string `json:"published_at"`
-	Draft       bool   `json:"draft"`
-	Assets      []struct {
-		Name               string `json:"name"`
-		BrowserDownloadURL string `json:"browser_download_url"`
-	} `json:"assets"`
+	TagName     string         `json:"tag_name"`
+	Name        string         `json:"name"`
+	HTMLURL     string         `json:"html_url"`
+	Body        string         `json:"body"`
+	PublishedAt string         `json:"published_at"`
+	Draft       bool           `json:"draft"`
+	Assets      []releaseAsset `json:"assets"`
 }
 
 type updateAsset struct {
@@ -108,15 +105,7 @@ func (a *App) requireReleaseUpdateRuntime(w http.ResponseWriter) bool {
 func (a *App) checkUpdates(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	base := a.updateAPIBase
-	if base == "" {
-		base = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=20"
-	}
-	client := a.updateHTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 8 * time.Second}
-	}
-	releases, err := fetchReleases(ctx, client, base)
+	releases, err := a.officialReleases(ctx)
 	if err != nil {
 		fail(w, http.StatusBadGateway, fmt.Errorf("检查更新失败：%w", err))
 		return
@@ -132,23 +121,19 @@ func (a *App) checkUpdates(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, errors.New("官方 Release 列表中没有可识别的版本"))
 		return
 	}
-	if !isGitHubURL(latest.HTMLURL) {
-		fail(w, http.StatusBadGateway, errors.New("Release 页面地址无效"))
-		return
-	}
 	current := a.version
 	_, currentKnown := parseReleaseVersion(current)
 	latestVersion := strings.TrimPrefix(latest.TagName, "v")
 	assets := make([]updateAsset, 0, 3)
 	for _, asset := range latest.Assets {
-		if (!isLauncherAsset(asset.Name, latest.TagName) && !isUpdateBundleAsset(asset.Name, latest.TagName)) || !isGitHubURL(asset.BrowserDownloadURL) {
+		if !isLauncherAsset(asset.Name, latest.TagName) && !isUpdateBundleAsset(asset.Name, latest.TagName) {
 			continue
 		}
 		assets = append(assets, updateAsset{Name: asset.Name, URL: asset.BrowserDownloadURL})
 	}
 	onlineReleases := make([]onlineRelease, 0, len(releases))
 	for _, release := range releases {
-		if release.Draft || !releaseTagPattern.MatchString(release.TagName) || !isGitHubURL(release.HTMLURL) {
+		if release.Draft || !releaseTagPattern.MatchString(release.TagName) {
 			continue
 		}
 		assetName, assetURL := releaseBundleForPlatform(release, runtimePlatform())
@@ -183,7 +168,7 @@ func releaseBundleForPlatform(release githubRelease, platform string) (string, s
 	wanted := []string{"aide-" + release.TagName + "-update-linux-" + arch + ".zip", "aide-" + release.TagName + "-full-linux-" + arch + ".zip"}
 	for _, name := range wanted {
 		for _, asset := range release.Assets {
-			if asset.Name == name && isGitHubURL(asset.BrowserDownloadURL) {
+			if asset.Name == name {
 				return name, asset.BrowserDownloadURL
 			}
 		}
@@ -200,8 +185,12 @@ func fetchReleases(ctx context.Context, client *http.Client, endpoint string) ([
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if endpoint == giteeReleases {
+		req.Header.Set("Accept", "application/json")
+	} else {
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	}
 	req.Header.Set("User-Agent", "aide-update-checker")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -223,11 +212,6 @@ func fetchReleases(ctx context.Context, client *http.Client, endpoint string) ([
 		return nil, errors.New("更新服务响应格式无效")
 	}
 	return releases, nil
-}
-
-func isGitHubURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), "github.com") && u.User == nil
 }
 
 func isLauncherAsset(name, tag string) bool {

@@ -32,6 +32,7 @@
 #include "source_inputs.hpp"
 #include "installation.hpp"
 #include "host_state.hpp"
+#include "release_sources.hpp"
 using json=nlohmann::json;
 namespace fs=std::filesystem;
 using Args=std::vector<std::wstring>;
@@ -332,15 +333,32 @@ public:
   auto m=inspect(expected);if(m.is_null())m=inspect(aide_image::receipt(loaded.out));if(!runtime(m,osarch))throw std::runtime_error("Imported image runtime/platform mismatch; activation refused");return m.value("Id","");
  }
  // Shared native downloader for pinned snapshots and tagged thin packages.
- void downloadFile(const fs::path& destination,const std::string& url,const std::string& expected,uint64_t budget){
+ void downloadFile(const fs::path& destination,const std::string& url,const std::string& expected,uint64_t budget,const std::string& member=""){
+  try {
+   downloadFileOnce(destination,url,expected,budget,member);
+  } catch(const std::exception&) {
+   if(nativeInterrupted() || url.rfind(aide_releases::github,0)!=0)throw;
+   say("GitHub Release unavailable or unverifiable, trying Gitee.");
+   downloadFileOnce(destination,aide_releases::gitee+url.substr(aide_releases::github.size()),expected,budget,member);
+  }
+ }
+ void downloadFileOnce(const fs::path& destination,const std::string& url,const std::string& expected,uint64_t budget,const std::string& member){
   realPath(destination);fs::create_directories(destination.parent_path());auto part=stateRoot/(L"official-download-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
   struct Cleanup{fs::path p;~Cleanup(){std::error_code error;fs::remove(p,error);}}cleanup{part};
   {Handle output(CreateFileW(part.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));if(!output.valid())throw std::runtime_error("Cannot create owned Release download");std::string next=url;bool complete=false;
    for(int redirects=0;redirects<8;redirects++){
     auto response=aide_http::request(next,"GET","","",[&](const char* bytes,size_t count){DWORD written=0;if(!WriteFile(output.h,bytes,DWORD(count),&written,nullptr)||written!=count)throw std::runtime_error("Cannot save native Release download");},budget);
-    if(response.status>=300&&response.status<400&&!response.location.empty()){next=response.location;continue;}if(response.status!=200)throw std::runtime_error("Official Release download was refused");complete=true;break;}
+    if(response.status>=300&&response.status<400&&!response.location.empty()){
+     next=response.location;
+     if(!(url.rfind(aide_releases::github,0)==0 &&
+           (next.rfind("https://release-assets.githubusercontent.com/",0)==0 || next.rfind("https://objects.githubusercontent.com/",0)==0)))
+      throw std::runtime_error("Release redirect left the official download source");
+     continue;
+    }if(response.status!=200)throw std::runtime_error("Official Release download was refused");complete=true;break;}
    if(!complete||!FlushFileBuffers(output.h))throw std::runtime_error("Official Release download did not complete");}
-  if(!expected.empty()&&sha256(part)!=expected)throw std::runtime_error("Release archive SHA256 mismatch");fs::rename(part,destination);
+  if(!expected.empty()&&sha256(part)!=expected)throw std::runtime_error("Release archive SHA256 mismatch");
+  if(!member.empty())aide_host::checksum(read(part,1048576),member);
+  fs::rename(part,destination);
  }
  void offlineImage(){
   std::istringstream in(read(root/L".aide-image"));std::string ref,id,osarch,tag;in>>ref>>id>>osarch>>tag;
@@ -359,7 +377,7 @@ public:
     else{
      if(tag.empty())throw std::runtime_error("Offline archive SHA256SUMS is missing");
      auto metadata=stateRoot/(L"release-sums-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));struct Cleanup{fs::path p;~Cleanup(){std::error_code error;fs::remove(p,error);}}cleanup{metadata};
-     downloadFile(metadata,"https://github.com/skyelan1999/aide/releases/download/"+tag+"/SHA256SUMS","",1048576);expected=aide_host::checksum(read(metadata,1048576),name);
+     downloadFile(metadata,"https://github.com/skyelan1999/aide/releases/download/"+tag+"/SHA256SUMS","",1048576,name);expected=aide_host::checksum(read(metadata,1048576),name);
     }
     if(!fs::exists(archive)){if(tag.empty())throw std::runtime_error("Matching offline image archive is missing");say("Downloading the tagged Release image with native HTTPS...");downloadFile(archive,"https://github.com/skyelan1999/aide/releases/download/"+tag+"/"+name,expected,uint64_t(64)<<30);}
     if(sha256(archive)!=expected)throw std::runtime_error("Offline image SHA256 mismatch");id=loadVerified(archive,id,platform);
@@ -371,13 +389,15 @@ public:
  void releaseImage(const std::string& seed=""){
   auto extraction=inspect(seed.empty()?image:seed);if(image.rfind("sha256:",0)==0)image="aide:local";
   if(!extraction.is_null()&&runtime(extraction,platform)){
-   auto response=aide_http::request("https://api.github.com/repos/skyelan1999/aide/releases?per_page=100","GET","","",{},8*1024*1024);
-   if(response.status!=200)throw std::runtime_error("Cannot check official Release metadata; existing runtime retained");
-   auto releases=parseJson(response.body);json selected;std::string published,tag,url,hash;
-   for(auto& r:releases){if(r.value("draft",false)||!r.contains("published_at")||!r["published_at"].is_string())continue;auto t=r.value("tag_name","");if(!std::regex_match(t,std::regex("v[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+(?:-RC[0-9]+)?")))continue;
-    for(auto& a:r["assets"])if(a.value("name","")=="aide-"+t+"-full-linux-"+platform.substr(6)+".zip"&&r["published_at"].get<std::string>()>published){selected=a;tag=t;published=r["published_at"].get<std::string>();}}
-   if(selected.is_null())throw std::runtime_error("No matching official full Release package");url=selected.value("browser_download_url","");hash=selected.value("digest","");
-   if(url!="https://github.com/skyelan1999/aide/releases/download/"+tag+"/aide-"+tag+"-full-linux-"+platform.substr(6)+".zip"||hash.rfind("sha256:",0)!=0||!digest(hash.substr(7)))throw std::runtime_error("Invalid official Release digest or URL");
+   auto index=[](const std::string& endpoint)->json{
+    try{
+     auto response=aide_http::request(endpoint,"GET","","",{},8*1024*1024);
+     if(response.status==200)return parseJson(response.body);
+    }catch(const std::exception&){if(nativeInterrupted())throw;}
+    return json::array();
+   };
+   auto selected=aide_releases::latest(index,platform.substr(6));
+   auto tag=selected.tag,url=selected.url,hash=selected.hash;
    auto receipt=stateRoot/L"latest-release.json";if(fs::exists(receipt)){auto saved=parseJson(read(receipt));auto cached=inspect(saved.value("imageId",""));if(saved.value("tag","")==tag&&saved.value("digest","")==hash&&runtime(cached,platform)){image=cached.value("Id","");setenvw(L"AIDE_IMAGE",wide(image));say("Using cached verified latest Release: "+tag);return;}}
    auto stage=stateRoot/(L"latest-release-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));fs::create_directory(stage);struct Cleanup{fs::path p;~Cleanup(){std::error_code e;fs::remove_all(p,e);}}cleanup{stage};
    auto zip=stage/L"package.zip",archive=stage/L"image.tar.gz";say("Downloading latest verified full Release: "+tag);downloadFile(zip,url,hash.substr(7),uint64_t(2)<<30);

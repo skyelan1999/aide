@@ -18,9 +18,9 @@ case "${AIDE_APT_SOURCE:-standard}" in
 esac
 attempt=0
 while :; do
-  if (apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+  if (apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=8 -o Acquire::https::Timeout=8 \
         -o APT::Update::Error-Mode=any update && \
-      apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+      apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=8 -o Acquire::https::Timeout=8 \
         install -y --no-install-recommends "$@") >"$log" 2>&1; then
     cat "$log"; exit 0
   else result=$?; fi
@@ -31,7 +31,12 @@ while :; do
   fi
   attempt=$((attempt + 1))
   case "$attempt" in
-    1) mirror=https://mirrors.tuna.tsinghua.edu.cn ;;
+    1)
+      if [ "${AIDE_APT_SOURCE:-standard}" = china ]; then
+        mirror=https://deb.debian.org
+      else
+        mirror=https://mirrors.tuna.tsinghua.edu.cn
+      fi ;;
     2) mirror=https://mirrors.aliyun.com ;;
   esac
   changed=0

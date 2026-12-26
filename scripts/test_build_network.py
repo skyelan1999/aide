@@ -27,13 +27,13 @@ class SelectionTests(unittest.TestCase):
             value['seconds'] = 0.80
         self.assertEqual(set(network.select(slow, slow).values()), {'china'})
 
-    def test_small_latency_jitter_keeps_standard(self):
+    def test_faster_mirror_wins_even_below_one_second(self):
         jitter = copy.deepcopy(self.healthy)
         for value in jitter['standard'].values():
             value['seconds'] = 0.30
         for value in jitter['china'].values():
             value['seconds'] = 0.10
-        self.assertEqual(set(network.select(jitter, jitter).values()), {'standard'})
+        self.assertEqual(set(network.select(jitter, jitter).values()), {'china'})
 
     def test_disabled_fallback_keeps_slow_standard(self):
         slow = copy.deepcopy(self.healthy)

@@ -33,6 +33,9 @@ class SourcePlanTests(unittest.TestCase):
         digest = 'a' * 64
         cases = [
             (FAILURE, {}, {'PYTHON_BASE': 'docker.m.daocloud.io/library/python:3.12-slim-bookworm'}),
+            (FAILURE.replace('docker.io/library/', 'docker.m.daocloud.io/library/'),
+             {'PYTHON_BASE':'docker.m.daocloud.io/library/python:3.12-slim-bookworm'},
+             {'PYTHON_BASE':'python:3.12-slim-bookworm'}),
             (FAILURE, {'AIDE_CN_SOURCE_FALLBACK': '0'}, {}),
             (FAILURE, {'PYTHON_BASE': 'private.example/team/python:3.12'}, {}),
             (FAILURE, {'PYTHON_BASE': 'aide:local-base'}, {}),
@@ -54,6 +57,39 @@ class SourcePlanTests(unittest.TestCase):
                     input=json.dumps(dict(output=output, dockerfile=DEFAULTS, arguments=arguments)),
                     capture_output=True, text=True, check=True)
                 self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_windows_release_index_ignores_stale_mirror_and_unknown_urls(self):
+        def release(root, rc):
+            tag = f'v0.1.19.0-RC{rc}'
+            name = f'aide-{tag}-full-linux-arm64.zip'
+            return dict(tag_name=tag, published_at='2026-11-30', assets=[dict(
+                name=name, digest='sha256:' + 'd'*64,
+                browser_download_url=f'{root}/releases/download/{tag}/{name}')])
+        mirror = release('https://gitee.com/skyelan/aide', 6)
+        upstream = release('https://github.com/skyelan1999/aide', 10)
+        invalid = release('https://example.com/skyelan/aide', 11)
+        newer = release('https://gitee.com/skyelan/aide', 12)
+        for gh, expected in [([upstream], upstream), ([], mirror)]:
+            result = subprocess.run([str(self.binary), 'release-sources'],
+                input=json.dumps(dict(arch='arm64', github=gh, gitee=[mirror, invalid, newer] if gh else [mirror, invalid])),
+                capture_output=True, text=True, check=True)
+            selection = json.loads(result.stdout)
+            self.assertEqual(selection['calls'], ['github'] if gh else ['github', 'gitee'])
+            self.assertEqual(selection['url'], expected['assets'][0]['browser_download_url'])
+
+    def test_source_stalls_do_not_abort_local_work(self):
+        watcher = module.PullProgress()
+        watcher.feed('#7 [internal] load metadata for docker.io/library/py', 0)
+        watcher.feed('thon:3.12-slim-bookworm\n#9 [stage 3/4] RUN go build .\n', 1)
+        self.assertFalse(watcher.stalled(25))
+        self.assertEqual(watcher.stalled(26), ['docker.io/library/python:3.12-slim-bookworm'])
+        watcher.feed('#7 DONE 1.5s\n#8 [stage 1/4] FROM docker.m.daocloud.io/library/node:24\n', 27)
+        watcher.feed('#8 sha256:abcd 1MB / 50MB\n', 32)
+        watcher.feed('#8 sha256:abcd 2MB / 50MB\n', 42)
+        self.assertFalse(watcher.stalled(58))
+        self.assertEqual(watcher.stalled(68), ['docker.m.daocloud.io/library/node:24'])
+        watcher.feed('#8 extracting sha256:abcdef\n#10 [internal] load metadata for private.example/python:3\n', 69)
+        self.assertFalse(watcher.stalled(900))
 
     def test_windows_public_index_rejects_inline_credentials(self):
         for url,allowed in (

@@ -14,11 +14,9 @@ import sys
 import re
 import runpy
 import shlex
-import secrets
 import shutil
 from pathlib import Path
 import subprocess
-import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,12 +36,11 @@ def webview_sdk(build, arch, cache=None):
     """Build-time only, SHA256-pinned official SDK; runtime never downloads SDKs."""
     package = (cache or build) / ('webview2-' + WEBVIEW2_VERSION + '.nupkg')
     if not package.exists():
-        partial = package.with_name(package.name + '.partial-' + secrets.token_hex(6))
-        urllib.request.urlretrieve('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/' +
-            WEBVIEW2_VERSION + '/microsoft.web.webview2.' + WEBVIEW2_VERSION + '.nupkg', partial)
-        if hashlib.sha256(partial.read_bytes()).hexdigest() != WEBVIEW2_SHA256:
-            raise SystemExit('Official WebView2 SDK SHA256 mismatch')
-        partial.replace(package)
+        path = f'microsoft.web.webview2/{WEBVIEW2_VERSION}/microsoft.web.webview2.{WEBVIEW2_VERSION}.nupkg'
+        runpy.run_path(str(ROOT / 'scripts/build-network.py'))['download_pinned']([
+            'https://api.nuget.org/v3-flatcontainer/' + path,
+            'https://repo.huaweicloud.com/artifactory/api/nuget/v3/nuget-remote/' + path,
+        ], package, WEBVIEW2_SHA256, 'zip', 32 * 1024 * 1024)
     if hashlib.sha256(package.read_bytes()).hexdigest() != WEBVIEW2_SHA256:
         raise SystemExit('Cached WebView2 SDK SHA256 mismatch')
     target = build / 'webview2'
@@ -200,11 +197,11 @@ def main():
     archive = (Path('/toolchain') / archive_name) if args.in_container else build / (f'zig-linux-{VERSION}.tar.xz' if compiler_arch == 'x86_64' else archive_name)
     archive.parent.mkdir(parents=True, exist_ok=True)
     if not archive.exists():
-        partial = archive.with_suffix('.partial')
-        urllib.request.urlretrieve(f'https://ziglang.org/download/{VERSION}/{archive_name}', partial)
-        if hashlib.file_digest(partial.open('rb'), 'sha256').hexdigest() != compiler_hash:
-            raise SystemExit('Official Linux compiler archive SHA256 mismatch')
-        partial.replace(archive)
+        runpy.run_path(str(ROOT / 'scripts/build-network.py'))['download_pinned']([
+            f'https://ziglang.org/download/{VERSION}/{archive_name}',
+            'https://fs.liujiacai.net/zigbuilds/' + archive_name,
+            'https://zigmirror.com/' + archive_name,
+        ], archive, compiler_hash, 'gnu')
     if hashlib.file_digest(archive.open('rb'), 'sha256').hexdigest() != compiler_hash:
         raise SystemExit('Cached Linux compiler SHA256 mismatch')
     header = ROOT / 'native/windows-launcher/third_party/json.hpp'

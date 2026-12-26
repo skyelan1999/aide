@@ -20,6 +20,9 @@ type marketInstallReceipt struct {
 	ID     string
 }
 
+const marketGiteeRepository = "skyelan/aide-pkg-shop"
+const marketGiteeRef = "https://gitee.com/api/v5/repos/" + marketGiteeRepository + "/branches/main"
+const marketGiteeRaw = "https://gitee.com/" + marketGiteeRepository + "/raw/"
 const marketRaw = "https://raw.githubusercontent.com/" + marketRepository + "/"
 const marketRESTRef = "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main"
 const marketGitRefPath = "/" + marketRepository + ".git/info/refs"
@@ -81,11 +84,13 @@ func (c marketCatalog) entries() []marketPlugin {
 }
 
 type marketSnapshot struct {
-	Checked      int64         `json:"checked,omitempty"`
-	RefreshError string        `json:"refreshError,omitempty"`
-	Revision     string        `json:"revision"`
-	Fetched      int64         `json:"fetched"`
-	Catalog      marketCatalog `json:"catalog"`
+	GitHubConfirmed bool          `json:"githubConfirmed,omitempty"`
+	Source          string        `json:"source,omitempty"`
+	Checked         int64         `json:"checked,omitempty"`
+	RefreshError    string        `json:"refreshError,omitempty"`
+	Revision        string        `json:"revision"`
+	Fetched         int64         `json:"fetched"`
+	Catalog         marketCatalog `json:"catalog"`
 }
 
 func validateMarket(s marketSnapshot) error {
@@ -263,8 +268,14 @@ func officialMarketRequest(u *url.URL) bool {
 	switch u.Host {
 	case "api.github.com":
 		return u.Path == "/repos/"+marketRepository+"/git/ref/heads/main"
-	case "raw.githubusercontent.com":
+	case "raw.githubusercontent.com", "gitee.com":
 		prefix := "/" + marketRepository + "/"
+		if u.Host == "gitee.com" {
+			if u.Path == "/api/v5/repos/"+marketGiteeRepository+"/branches/main" {
+				return true
+			}
+			prefix = "/" + marketGiteeRepository + "/raw/"
+		}
 		if !strings.HasPrefix(u.Path, prefix) || path.Clean(u.Path) != u.Path {
 			return false
 		}
@@ -275,13 +286,28 @@ func officialMarketRequest(u *url.URL) bool {
 	return false
 }
 
+// Gitee issues a signed redirect for raw files. Never accept the CDN as a
+// starting URL, or allow that redirect to change the pinned revision or file.
+func marketFileRedirect(from, to *url.URL) bool {
+	if !officialMarketRequest(from) || from.Host != "gitee.com" || !strings.HasPrefix(from.Path, "/"+marketGiteeRepository+"/raw/") {
+		return false
+	}
+	if to == nil || to.Scheme != "https" || to.Host != "raw.giteeusercontent.com" || to.User != nil ||
+		to.Fragment != "" || to.RawPath != "" || to.Path != from.Path || len(to.RawQuery) > 1536 {
+		return false
+	}
+	q, err := url.ParseQuery(to.RawQuery)
+	return err == nil && len(q) == 1 && len(q["signature"]) == 1 && q.Get("signature") != ""
+}
+
 type officialMarketTransport struct {
 	direct, proxied http.RoundTripper
 	proxy           func(*http.Request) (*url.URL, error)
 }
 
 func (t officialMarketTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Method != http.MethodGet || !officialMarketRequest(req.URL) {
+	signed := req.Response != nil && req.Response.Request != nil && marketFileRedirect(req.Response.Request.URL, req.URL)
+	if req.Method != http.MethodGet || (!officialMarketRequest(req.URL) && !signed) {
 		return nil, errors.New("官方市场代理请求超出官方 HTTPS 目录")
 	}
 	proxy, err := t.proxy(req)
