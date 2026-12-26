@@ -387,6 +387,30 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
             await broker._dispatch({**base, "runId": "other", "executable": "python3", "path": "/app/run.py"})
         self.assertEqual(broker._run_file_helper.await_count, 1)
 
+    async def test_python_alias_reaches_static_runtime_inspection(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/app/bound"}]), "s", "test-only")
+        broker.bind_run("r")
+        # Only the file helper can establish a versioned Python 3 target.
+        # A rejection there must never fall back to running the interpreter.
+        broker._run_file_helper = AsyncMock(return_value={"Error": "unverified alias"})
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10}
+        for op, args in (("python_runtime_metadata", {"path": "/app/check.py"}),
+                         ("python_inline_runtime_metadata", {"source": "import json"})):
+            for name in ("python", "/usr/bin/python", "/usr/local/bin/python"):
+                with self.subTest(operation=op, alias=name):
+                    req = {**base, **args, "op": op, "executable": name}
+                    result = await broker._dispatch(req)
+                    self.assertEqual(result, {"Error": "unverified alias"})
+                    broker._run_file_helper.assert_awaited_once_with({
+                        "Op": op, "Executable": name, "BlockedRoots": ["/app/bound"],
+                        **{k.title(): v for k, v in args.items()}})
+                    broker._run_file_helper.reset_mock()
+            for bad in ("python2", "python3.", "python3.100", "python3.٣", "./python",
+                        "/app/python", "/usr/local/bin/../bin/python", "/tmp/python"):
+                with self.assertRaises(ValueError):
+                    await broker._dispatch({**base, **args, "op": op, "executable": bad})
+            broker._run_file_helper.assert_not_awaited()
+
     async def test_python_inline_metadata_is_scoped_and_bounded(self):
         broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/app/bound"}]), "s", "test-only")
         broker._run_file_helper = AsyncMock(return_value={"PythonRuntime": {"Entry": "-c"}})

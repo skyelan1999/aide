@@ -977,7 +977,8 @@ history:
 	// Prioritize already observed Python imports for this exact entry. This
 	// changes evidence ordering only; historical receipts still require the
 	// same live revalidation below.
-	if _, entry, ok := terminalBenchPythonReviewTarget(command); ok {
+	var pythonDepths map[string]int
+	if entry, ok := terminalBenchPythonSourceEntry(command); ok {
 		sources := map[string]string{}
 		for _, item := range items {
 			if benchPathRoot(item.path) != "/app" || path.Ext(item.path) != ".py" ||
@@ -1000,10 +1001,12 @@ history:
 				sources[item.path] = content
 			}
 		}
-		dependencies := terminalBenchPythonEvidencePaths(entry, sources)
+		// Keep direct imports ahead of transitive modules even when their
+		// names sort later. Preserve the entry and explicit reviewer requests.
+		pythonDepths = terminalBenchPythonEvidenceDepths(entry, sources)
 		for i := range items {
-			if dependencies[items[i].path] && items[i].priority > 1 {
-				items[i].priority = 1
+			if depth, ok := pythonDepths[items[i].path]; ok && items[i].priority > depth {
+				items[i].priority = depth
 			}
 		}
 	}
@@ -1242,7 +1245,14 @@ history:
 	shown := map[string]bool{}
 	retained := 0
 	partial := ""
+	partialDirectImport := false
 	for _, item := range items {
+		// Fit smaller direct imports and requested evidence first. If a large
+		// direct import did not fit, keep the remaining space for its marked
+		// prefix before spending it on indirect or unrelated files.
+		if partialDirectImport && item.priority > 1 {
+			break
+		}
 		if retained >= terminalBenchReviewEvidenceMaxItems {
 			break
 		}
@@ -1254,6 +1264,7 @@ history:
 			// A large candidate must not displace later, smaller sources.
 			if partial == "" {
 				partial = entry
+				partialDirectImport = pythonDepths[item.path] == 1
 			}
 			continue
 		}

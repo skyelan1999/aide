@@ -32,6 +32,11 @@ PYTHON_PROBE_GUIDANCE = (
 )
 
 
+def _python_metadata_candidate(executable: str) -> bool:
+    """The file helper must still resolve aliases to a versioned Python 3 ELF."""
+    return re.fullmatch(r"(?:/usr/(?:local/)?bin/)?python(?:3(?:\.[0-9]{1,2})?)?", executable) is not None
+
+
 def _toolchain_executable(name: str) -> bool:
     """Accept only explicit bin paths in known user toolchain directories."""
     p = PurePosixPath(name)
@@ -509,11 +514,7 @@ class HarborCommandBroker:
             executable, source = payload.get("executable"), payload.get("source")
             if not isinstance(executable, str) or not isinstance(source, str):
                 raise ValueError("invalid Python inline request")
-            name = PurePosixPath(executable)
-            if (str(name) != executable or
-                    (name.is_absolute() and str(name.parent) not in {"/usr/local/bin", "/usr/bin"}) or
-                    (not name.is_absolute() and len(name.parts) != 1) or
-                    not re.fullmatch(r"python3(?:\.[0-9]{1,2})?", name.name) or
+            if (not _python_metadata_candidate(executable) or
                     not 0 < len(source.encode("utf-8")) <= 8192 or any(c in source for c in "\0\r\n")):
                 raise ValueError("invalid Python inline target")
             try:
@@ -525,11 +526,7 @@ class HarborCommandBroker:
             executable, entry = payload.get("executable"), payload.get("path")
             if not isinstance(executable, str) or not isinstance(entry, str):
                 raise ValueError("invalid Python runtime request")
-            name = PurePosixPath(executable)
-            if (str(name) != executable or
-                    (name.is_absolute() and str(name.parent) not in {"/usr/local/bin", "/usr/bin"}) or
-                    (not name.is_absolute() and len(name.parts) != 1) or
-                    not re.fullmatch(r"python3(?:\.[0-9]{1,2})?", name.name) or
+            if (not _python_metadata_candidate(executable) or
                     not entry.startswith("/app/") or not entry.endswith(".py")):
                 raise ValueError("invalid Python runtime target")
             self._guard_path(entry, "read")
