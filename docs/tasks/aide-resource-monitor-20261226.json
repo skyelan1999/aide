@@ -1,0 +1,102 @@
+{
+  "id": "aide-resource-monitor-20261226",
+  "request": "把aide的超时修复也合并push，不用release 本地未合并的也和一下，然后添加CPU 内存和硬盘io的监控在数据设置分析中",
+  "baseline": "cf5e49e24a7083bef14760bfd215429056dc860e",
+  "initial_status": "M docs/plugin-usage.md\n M internal/server/market_install.go\n M internal/server/plugin_license_center.go\n M internal/server/plugin_license_center_test.go\n M internal/server/plugin_upgrade_apply.go\n?? docs/tasks/pp-market-license-download-20261226.json",
+  "acceptance": [
+    "核对本地尚未集成的修改，保留有用变更且不回退主线。",
+    "合并并推送已验证的托管插件慢速更新修复，不发布 Aide。",
+    "从日用原生 Aide 设置的数据分析进入资源监控，查看本机和运行环境的 CPU、内存和硬盘读写速率，支持暂停及恢复。",
+    "切换页面、隐藏窗口及锁定不继续采集，数据不可用时有明确标记。"
+  ],
+  "scope": [
+    "internal/server/resource_usage*.go",
+    "internal/server/routes_core.go",
+    "native/macos-desktop/main.swift",
+    "internal/server/web/{settings-schema.json,index.html,app.*,i18n.*,usage-analytics.css,resource-monitor.*,locales/en.*}",
+    "scripts/{resource-monitor,settings-navigation,storage-usage-snapshot,usage-analytics}.test.cjs",
+    "docs/",
+    "local Aide history and official GitHub main"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "./build.command installed and started the daily desktop. codesign --verify --deep --strict passed. Authenticated session reads succeeded and the installed ProfessionalProject 0.5.14 remained active.",
+      "Opened 设置 → 数据分析 → 资源监控 in the installed Aide desktop. Watched host CPU and memory update, checked physical capacity in GiB and distinct nonzero read/write rates on the graph.",
+      "Switched to Aide 容器 and confirmed the quota and memory limit matched /api/resource-usage. During pause the display held 50.4% CPU across multiple refresh intervals. Resuming started a fresh baseline then showed 77.7%. Switched back to 本机.",
+      "Two authenticated on-demand /api/resource-usage snapshots from the daily service returned aggregate counters and increasing timestamps. Missing data, lock, visibility and disposal were covered separately by unit tests."
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily ~/Applications/Aide.app macOS arm64 0.1.19.0 RC6 on https://localhost:9999, AideDesktop SHA-256 a8b94f6234d57b00c28fc59e10e2f6ff43dbdeac1f4aae554c577932e3334293",
+    "native_health": {
+      "fingerprint": "4cb6280ed3ebc200f997a18e815c2fb6fa94d014a6ba38095234c5eaa59d7a98",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T08:04:16.355389667Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "通过日用原生 Aide 验收并按用户要求合并推送，排除发行。",
+      "evidence": [
+        "GitHub operator skyelan1999. Daily macOS desktop on localhost:9999."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "沿用数据分析页结构，分开显示 Mac 全机和 Aide 容器读数。仅按需取样，数据只在当前页面短暂保留。",
+      "evidence": [
+        "Mac uses Mach and IOKit. GET /api/resource-usage reads the service cgroup v2 counters. No data migration."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增资源监控、双语说明、趋势图与采样生命周期管理。独立合入插件慢速下载修复。",
+      "evidence": [
+        "internal/server/resource_usage.go, native/macos-desktop/main.swift, internal/server/web/resource-monitor.ts",
+        "Timeout change b71c895f merged via #1378 at 9ba3e7aa."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用原生 Mac 客户端及其服务实测通过。前后端定向回归通过。",
+      "evidence": [
+        "go build -mod=vendor ./internal/... and go vet -mod=vendor ./internal/server",
+        "go test -mod=vendor -count=1 ./internal/server -run 'Test(ResourceUsage|NetworkUsage|StorageUsage|PluginLicense|MarketInstall|PluginUpgrade|SettingsSchema)'",
+        "npm run build:web, npm run check:ts-sources, npm run typecheck",
+        "node --test scripts/{resource-monitor,settings-navigation,usage-analytics,storage-usage-snapshot}.test.cjs (14 passed)",
+        "git diff --check",
+        "python3 scripts/agent-route.py verify quick (367 checks passed), native-check and native-source-check passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充中文和英文使用说明及架构文档，说明统计范围、采样周期和读数边界。",
+      "evidence": [
+        "docs/architecture.md, docs/user-guide.md, docs/en/user-guide.md",
+        "python3 scripts/check_docs.py passed."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对本地历史分支、暂存记录及工作树，保留旧实验与未提交草稿，不重复引入已被整合或替代的代码。",
+      "evidence": [
+        "Compared 49 older branch tips with main using merge-tree, PR history and changed paths. The recent staged-save and PP delivery changes are represented in #1362 and #1249.",
+        "Reviewed source and generated web asset changes. No additional Aide installation or service."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户要求只合并推送，不发布 Aide。",
+      "evidence": [
+        "No release or tag requested."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "单独还原资源监控合并提交并重建日用客户端。采样没有持久化数据需要回滚。",
+  "handoff": "在设置 → 数据分析 → 资源监控使用。本机仅在具备原生采样能力的 Mac 客户端提供。其他客户端只展示容器范围，缺少计数器时显示不可用。本轮未在其他桌面系统实机验收。"
+}

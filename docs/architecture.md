@@ -69,6 +69,7 @@ OpenAI 官方端点（`api.openai.com`）在手动和自动模型选择下均自
 | `environment_guide.go` | 系统文档自动挂载与环境引导 |
 | `plugins.go` / `plugin_host.js` / `management.go` | 插件登记、加载、schema 和 handler；在线替换见[插件协议](plugin-protocol.md#在线升级与恢复) |
 | `web/settings-init.ts`（生成 `settings-init.js`） | 同步首帧外观、`aide.ui`、系统外观响应与跨标签同步 |
+| `resource_usage.go` / `web/resource-monitor.ts` / `native/macos-desktop/main.swift` | 设置页按需读取容器 cgroup v2 或 macOS Mach、IOKit 汇总计数。仅在前台页面计算短期趋势，不持久化采样。 |
 | `web/settings-schema.json` / `app.ts`（生成 `app.js`） | 设置导航、控件与应用交互；SSE 流式渲染（rAF 批量、live 文本/光标/工具行、会话快照去重）；排队/插话/暂停（运行时输入框旁固定显示暂停控制，发送键保留停止操作） |
 | `web/themes/**` / `style.css` / `macos.css` | 颜色变量、既有样式与新版表现层 |
 

@@ -13,6 +13,7 @@ class Element {
     this.tagName = tagName;
     this.children = [];
     this.listeners = {};
+    this.classList = {add: cls => { this.className += ' ' + cls; }};
     this.style = { setProperty() {} };
     this.isConnected = true;
     this.value = '';
@@ -38,12 +39,12 @@ test('storage snapshot remains visible throughout live progress and failed resca
   });
   vm.runInContext(source, context);
   context.document = { createElement: tag => new Element(tag) };
-  const old = { generatedAt: '2026-11-30T08:00:00Z', data: { files: 1, logicalBytes: 44 }, workspace: { files: 2, logicalBytes: 88 } };
-  const newer = { ...old, generatedAt: '2026-11-30T08:01:00Z', workspace: { files: 4, logicalBytes: 512 } };
+  const old = { generatedAt: '2026-11-30T08:00:00Z', data: { files: 1, logicalBytes: 44 }, version: 3, worktrees: { files: 2, logicalBytes: 88 }, workspace: { logicalBytes: 9999 } };
+  const newer = { ...old, generatedAt: '2026-11-30T08:01:00Z', worktrees: { files: 4, logicalBytes: 512 } };
   const responses = [
     { snapshot: old, scan: { state: 'idle' } },
     { snapshot: old, scan: { state: 'running', phase: 'aide-data', files: 17, logicalBytes: 40 } },
-    { snapshot: old, scan: { state: 'running', phase: 'current-workspace', files: 35, logicalBytes: 59, completedData: { files: 8, logicalBytes: 47 } } },
+    { snapshot: old, scan: { state: 'running', phase: 'worktrees', files: 35, logicalBytes: 59, completedData: { files: 8, logicalBytes: 47 } } },
     { snapshot: old, scan: { state: 'failed' } },
     { snapshot: newer, scan: { state: 'idle' } },
   ];
@@ -56,8 +57,11 @@ test('storage snapshot remains visible throughout live progress and failed resca
     },
     t: (template, ...args) => template.replace(/\{(\d+)\}/g, (_, index) => args[index]),
   });
-  const button = panel.children[0].children[0];
   await tick();
+  const find = (e, cls) => e.className?.split(' ').includes(cls) ? e : e.children.map(child => find(child, cls)).find(Boolean);
+  const button = find(panel, 'storage-rescan');
+  assert.equal(find(panel, 'storage-total-value')?.textContent, '132 B', 'total excludes workspace files');
+  assert.equal(find(panel, 'storage-device-bar')?.children.length, 4);
   assert.deepEqual(calls, ['GET']);
   assert.match(panel.textContent, /上次扫描完成于/);
   assert.match(panel.textContent, /88 B/);
@@ -79,7 +83,8 @@ test('storage snapshot remains visible throughout live progress and failed resca
   assert.match(panel.textContent, /88 B/);
   button.click();
   await tick();
-  assert.equal(button.disabled, false);
+  assert.equal(find(panel, 'storage-rescan').disabled, false, 'new snapshot has its own usable rescan button');
   assert.match(panel.textContent, /512 B/);
+  assert.equal(find(panel, 'storage-total-value')?.textContent, '556 B');
   assert.doesNotMatch(panel.textContent, /88 B/);
 });

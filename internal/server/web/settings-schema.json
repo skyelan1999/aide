@@ -489,6 +489,12 @@
       "controls": [{ "id": "active-usage", "type": "active-usage", "label": "使用时长" }]
     },
     {
+      "id": "resource-monitor",
+      "title": "资源监控",
+      "description": "查看最近 60 秒的 CPU、内存和硬盘 I/O 变化。",
+      "controls": [{ "id": "resource-monitor", "type": "resource-monitor", "label": "CPU、内存和硬盘 IO" }]
+    },
+    {
       "id": "network-usage",
       "title": "流量消耗分析",
       "description": "按日查看 Aide 服务实际上传与下载的网络字节，不使用 Token 估算。",
@@ -704,12 +710,13 @@
     {
       "id": "data-analysis",
       "title": "数据分析",
-      "description": "模型消耗与时延、使用时长、网络流量、存储占用与会话趋势",
+      "description": "模型消耗与时延、使用时长、资源监控、网络流量、存储占用与会话趋势",
       "pages": [
         "stats",
         "ttft-stats",
         "tpot-stats",
         "active-usage",
+        "resource-monitor",
         "network-usage",
         "storage-usage",
         "conversation-insights"

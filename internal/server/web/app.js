@@ -9550,6 +9550,10 @@ const controlRenderers = { keybindings: () => { const onCleanup = (unsub) => set
     "knowledge-embedding-policy": renderKnowledgeEmbeddingPolicy,
     "skill-library": renderSkillLibrarySettings,
     "capabilities": () => window.aideCapabilities.render({ api, t, blocked: () => lockScreen.locked || !state.token, active: () => settingsPanel.active === 'accessibility' && settingsPanel.activeChild === 'interface-tests' && $('settings-sheet').classList.contains('open') }),
+    'resource-monitor': () => window.AideResourceMonitor.render({
+        api, t, blocked: () => lockScreen.locked || !state.token || !$('settings-sheet').classList.contains('open'),
+        onCleanup: unsub => settingsPanel.refreshers.push({ apply: () => { }, unsub })
+    }),
     "markdown-history": renderMarkdownHistoryControl,
     'workbench-background': () => window.AideBackground.renderSettings({ t }), checkbox: renderCheckboxControl, 'managed-worktrees': renderManagedWorktrees, 'harness-config': renderHarnessConfig, 'workspace-policy': () => renderConfigDocument('/execution-policy/workspace', '当前工作区执行策略覆盖', 'overrides', 'effectivePolicy', true), 'execution-policy': renderExecutionPolicy, 'kv-cache': renderKVCacheControl, language: renderLanguageControl, 'about-project': renderAboutProject, 'software-updates': renderSoftwareUpdates, 'system-maintenance': renderSystemMaintenance, segmented: renderSegmentedControl, 'profiles-manager': renderProfilesManager, 'token-stats': renderTokenStats, 'latency-stats': renderLatencyStats, 'active-usage': () => window.AideUsageAnalytics.renderActive({ t }), 'network-usage': () => window.AideUsageAnalytics.renderNetwork({ api, t }), 'storage-usage': () => window.AideUsageAnalytics.renderStorage({ api, t }), 'conversation-insights': () => window.AideConversationInsights.render({ api, t }), 'sessions-manage': renderSessionsManage, 'permission-manager': renderPermissionManager, number: renderNumberControl, 'system-logs': renderSystemLogsControl, 'virtual-avatars': () => window.renderVirtualAvatarSettings() };
 function renderSystemMaintenance() {

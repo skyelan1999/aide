@@ -44,11 +44,11 @@ assert.match(app, /'storage-usage': \(\) => window\.AideUsageAnalytics\.renderSt
 assert.match(source, /const data = await api\('\/network-usage'\)/);
 assert.match(source, /const result = await api\('\/storage-usage'\)/);
 assert.doesNotMatch(source, /await api\('\/api\//);
-assert.match(source, /storageShareStrip\(disks, 'storage-disk-strip'/);
-assert.match(source, /data\.workspaceAudit\?\.reason === 'ssh-source'/);
-assert.match(source, /--share-color/);
+assert.match(source, /storage-device-bar/);
+assert.equal(analytics.selectStorageDisks({workspace: {logicalBytes: 20}, workspaceAudit: {reason: 'ssh-source'}}).length, 1);
+assert.match(source, /storage-device-segment is-/);
 assert.doesNotMatch(source, /response\.json\(\)/);
-console.log('usage analytics: PASS (byte formatting, UTC ranges, multi-disk colors, SSH exclusion, API paths)');
+console.log('usage analytics: PASS (byte formatting, UTC ranges, device storage categories, SSH exclusion, API paths)');
 const saved = new Map();
 const storage = {
   get length() { return saved.size; },

@@ -3,11 +3,78 @@ import AppKit
 import AVFoundation
 import CryptoKit
 import Foundation
+import IOKit
 import Security
 import WebKit
 import ApplicationServices
 import Network
 import ScreenCaptureKit
+
+// Aggregate counters only. No processes, paths, volume names or hardware IDs
+// leave the desktop. The settings page calculates rates between observations.
+private enum DesktopResources {
+    static func snapshot() -> [String: Double] {
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        var sample = ["atMs": ProcessInfo.processInfo.systemUptime * 1000,
+                      "cpuCores": Double(ProcessInfo.processInfo.activeProcessorCount),
+                      "memoryTotal": Double(ProcessInfo.processInfo.physicalMemory)]
+        var cpu = host_cpu_load_info_data_t()
+        var cpuCount = mach_msg_type_number_t(MemoryLayout.size(ofValue: cpu) / MemoryLayout<integer_t>.size)
+        let cpuStatus = withUnsafeMutablePointer(to: &cpu) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(cpuCount)) {
+                host_statistics(host, HOST_CPU_LOAD_INFO, $0, &cpuCount)
+            }
+        }
+        if cpuStatus == KERN_SUCCESS {
+            let (user, system, idle, nice) = cpu.cpu_ticks
+            let busy = Double(user) + Double(system) + Double(nice)
+            sample["cpuBusy"] = busy
+            sample["cpuTotal"] = busy + Double(idle)
+        }
+        var vm = vm_statistics64_data_t()
+        var vmCount = mach_msg_type_number_t(MemoryLayout.size(ofValue: vm) / MemoryLayout<integer_t>.size)
+        let vmStatus = withUnsafeMutablePointer(to: &vm) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(vmCount)) {
+                host_statistics64(host, HOST_VM_INFO64, $0, &vmCount)
+            }
+        }
+        if vmStatus == KERN_SUCCESS {
+            // Anonymous, wired and compressed resident pages, less purgeable pages.
+            let pages = Double(vm.internal_page_count) + Double(vm.wire_count)
+                + Double(vm.compressor_page_count) - Double(vm.purgeable_count)
+            sample["memoryUsed"] = max(0, pages) * Double(vm_kernel_page_size)
+        }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOBlockStorageDriver"), &iterator) == KERN_SUCCESS else { return sample }
+        defer { IOObjectRelease(iterator) }
+        var read = 0.0, written = 0.0, disks = 0
+        while true {
+            let driver = IOIteratorNext(iterator)
+            if driver == 0 { break }
+            defer { IOObjectRelease(driver) }
+            // Exclude mounted disk images to avoid counting physical I/O twice.
+            var parent: io_registry_entry_t = 0
+            guard IORegistryEntryGetParentEntry(driver, kIOServicePlane, &parent) == KERN_SUCCESS else { continue }
+            defer { IOObjectRelease(parent) }
+            let transport = IORegistryEntryCreateCFProperty(parent, "Protocol Characteristics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any]
+            if transport?["Physical Interconnect"] as? String == "Virtual Interface" ||
+                transport?["Physical Interconnect Location"] as? String == "File" { continue }
+            guard let stats = IORegistryEntryCreateCFProperty(driver, "Statistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+                  let r = stats["Bytes (Read)"] as? NSNumber,
+                  let w = stats["Bytes (Write)"] as? NSNumber else { continue }
+            read += r.doubleValue
+            written += w.doubleValue
+            disks += 1
+        }
+        if disks > 0 {
+            sample["readBytes"] = read
+            sample["writeBytes"] = written
+            sample["diskCount"] = Double(disks)
+        }
+        return sample
+    }
+}
 
 struct DesktopSpeechTranscript {
     private var finalized: [Double: String] = [:]
@@ -231,6 +298,7 @@ struct DesktopViewerFrames {
 
 final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
+    private var readingResources = false
     private struct ViewerReservation {
         weak var opener: NSWindow?
         let hidden: Bool
@@ -493,6 +561,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
             controller.addScriptMessageHandler(self, contentWorld: .page, name: "aideBiometrics")
             controller.addScriptMessageHandler(self, contentWorld: .page, name: "aideLocalSpeech")
             controller.addScriptMessageHandler(self, contentWorld: .page, name: "aideAppCapture")
+            controller.addScriptMessageHandler(self, contentWorld: .page, name: "aideResourceUsage")
             controller.addScriptMessageHandler(self, contentWorld: .page, name: "aideWorkbenchWindow")
             controller.addUserScript(WKUserScript(source: """
             if (window === top) Object.defineProperty(window, "AideNativeWorkbenchWindow", {value:Object.freeze({
@@ -864,6 +933,27 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         func reject(_ error: BiometricFailure, name: String = "NotAllowedError") {
             replyHandler(["error": ["name": name, "message": error.message]], nil)
+        }
+        if message.name == "aideResourceUsage" {
+            guard let origin = origin, message.frameInfo.isMainFrame, message.body as? String == "sample",
+                  DesktopPolicy.media(message.frameInfo.securityOrigin, expected: origin),
+                  let web = message.webView, let source = web.url, source.path == "/",
+                  DesktopPolicy.local(source, origin: origin), web === activeWeb,
+                  web.window?.isVisible == true, !readingResources else {
+                replyHandler(nil, "Resource sampling unavailable"); return
+            }
+            readingResources = true
+            DispatchQueue.global(qos: .utility).async {
+                let sample = DesktopResources.snapshot()
+                DispatchQueue.main.async {
+                    self.readingResources = false
+                    guard web === self.activeWeb, web.url == source, web.window?.isVisible == true else {
+                        replyHandler(nil, "Inactive workbench"); return
+                    }
+                    replyHandler(sample, nil)
+                }
+            }
+            return
         }
         if message.name == "aideWorkbenchWindow" {
             guard let origin = origin, message.frameInfo.isMainFrame,
