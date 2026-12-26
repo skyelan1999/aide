@@ -1,0 +1,97 @@
+{
+  "id": "pp-bundled-core-1227",
+  "request": "pp、ppc、ppl的加密业务核心都随插件一起发布，做好防护，把本机核心不可用的问题也一并修复，然后在日用原生aide里实测从市场安装和更新，确保授权有效期内不需要重新授权",
+  "baseline": "f203f17aef668d52d9a1c967ed99c9974f6f00bf",
+  "initial_status": "",
+  "acceptance": [
+    "完整安装包的签名和客户端摘要须在安装或升级前由原生授权服务核验，失败保留旧版。",
+    "日用原生 Aide 通过市场安装和更新，已激活产品的原到期时间不变。",
+    "macOS 更新应用后不能继续使用已删除的授权服务文件。"
+  ],
+  "scope": [
+    "插件安装、升级和市场目录",
+    "授权服务激活和校验",
+    "原生回归、文档及跨版本兼容"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "在日用原生 Aide 的市场接口从旧版升级三款插件，再分别卸载，移走本次新增的核心缓存后从市场重新安装。每次核对插件文件、客户端和完整包摘要、授权类型与有效期。",
+      "用工作台桥调用项目创建、草稿校验、组合分析。错配的客户端与核心被拒绝，原安装和授权状态未变。",
+      "再次构建日用 Aide，按产品移走已验证的更新缓存，通过授权中心修复，逐一验证恢复内容摘要及业务调用。",
+      "同一日用工作区存在并行的系统维护页面改动。本任务只提交插件和授权相关改动，源码检查针对提交范围，实测使用同一台日用服务。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64 daily Aide 0.1.19.0 RC6 / sha256:8d7d5bafd6d4553b4366ce25a002630580d3e4a840407e407de5c7206d0a007f",
+    "native_health": {
+      "fingerprint": "e811ce4902220d66e80bfe750a83fac5decd7ac60dd7998912ccda939bae66a5",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T17:38:58.26723209Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "新增商业客户端与签名加密核心的配对安装。",
+      "evidence": [
+        "internal/server/plugin_bundled_core.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "内层客户端摘要绑定签名，外层 ZIP 摘要标识市场版本。macOS 按文件身份切换空闲服务。",
+      "evidence": [
+        "internal/server/plugin_bundled_core.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "仅支持的插件可以使用完整包。保持其他插件的包大小限制。",
+      "evidence": [
+        "internal/server/plugin_bundled_core.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "市场升级、重装、恢复、错配拦截及工作台业务验证通过。",
+      "evidence": [
+        "internal/server/plugin_bundled_core_test.go",
+        "scripts/test_license_component_control.py",
+        "go test ./internal/server -run TestPluginLicense",
+        "node --test scripts/plugin-market.test.cjs scripts/plugin-upgrade.test.cjs",
+        "npm run typecheck",
+        "bash build.command"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录完整包协议与授权服务切换条件。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留本地原版本备份，签发和授权材料未纳入提交。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅交付 Aide 源码。三个插件完整包已发布至官方市场。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide-pkg-shop/pull/103"
+      ]
+    }
+  },
+  "release_authorization": "不发布 Aide 新版本。",
+  "rollback": "使用原插件备份回退。回退到缺少完整包支持的宿主前，先恢复兼容插件并保留原授权状态。",
+  "handoff": "新设备需先更新 Aide 并构建，首次授权继续使用设备申请和授权文件。只在当前 macOS 日用机执行了真实业务验证。"
+}

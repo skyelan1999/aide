@@ -291,7 +291,9 @@ func (a *App) pluginLicenseCenter(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, errors.New("请从插件市场安装或升级到托管版"))
 			return
 		}
-		e = b.prepare(r.Context(), p.ID, p.Version, p.PackageSHA256, true)
+		ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout(p.ID, 0))
+		defer cancel()
+		e = a.repairPluginCore(ctx, b, p)
 	default:
 		fail(w, 400, errors.New("不支持的授权操作"))
 		return
@@ -306,6 +308,9 @@ func (a *App) pluginLicenseCenter(w http.ResponseWriter, r *http.Request) {
 // Offline caches are checked first. Only a content-addressed publisher asset
 // may be fetched. No device data is sent in the download request.
 func (b localLicenseBridge) prepare(ctx context.Context, id, version, digest string, online bool) error {
+	return b.prepareDelivery(ctx, id, version, digest, online, nil)
+}
+func (b localLicenseBridge) prepareDelivery(ctx context.Context, id, version, digest string, online bool, delivery io.Reader) error {
 	if b.Managed != 1 {
 		return errors.New("请先更新 Aide 的本机授权组件")
 	}
@@ -326,8 +331,8 @@ func (b localLicenseBridge) prepare(ctx context.Context, id, version, digest str
 		}
 		return nil
 	}
-	err := check(nil)
-	if !online || !errors.Is(err, errDeliveryMissing) {
+	err := check(delivery)
+	if delivery != nil || !online || !errors.Is(err, errDeliveryMissing) {
 		return err
 	}
 	client := newPluginUpdateClient()
@@ -371,6 +376,7 @@ func preparePluginLicense(ctx context.Context, m *PluginManifest, files map[stri
 	// Ignore host-only fields supplied by a ZIP. Development plugins never need
 	// a commercial runtime, even if they have the same ID.
 	m.ManagedLicenseCore = false
+	m.BundleSHA256 = ""
 	if !licensedProduct(m.ID) {
 		return nil
 	}

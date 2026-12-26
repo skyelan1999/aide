@@ -34,7 +34,7 @@ func pluginUpdateSource(p PluginManifest) string {
 func (a *App) pluginPackageDigestLocked(id string) string {
 	for _, p := range a.pluginRegistry.Plugins {
 		if p.ID == id {
-			return p.PackageSHA256
+			return p.archiveDigest()
 		}
 	}
 	return ""
@@ -313,7 +313,7 @@ func (a *App) recoverPluginUpgrades() error {
 		for i, p := range a.pluginRegistry.Plugins {
 			if p.ID == journal.ID {
 				index = i
-				committed = p.PackageSHA256 == journal.Digest && journal.Digest != ""
+				committed = p.archiveDigest() == journal.Digest && journal.Digest != ""
 				break
 			}
 		}

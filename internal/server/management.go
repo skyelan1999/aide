@@ -380,7 +380,7 @@ func (a *App) executeManagementTool(ctx context.Context, call ToolCall, task *Ta
 			clean := map[string]any{}
 			for k, v := range in.Manifest {
 				switch k {
-				case "settings", "enabled", "installedAt", "packageSHA256", "updateURL":
+				case "settings", "enabled", "installedAt", "packageSHA256", "bundleSHA256", "managedLicenseCore", "updateURL":
 					continue
 				}
 				clean[k] = v

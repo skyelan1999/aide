@@ -12866,8 +12866,8 @@ $('plugin-upload-form').onsubmit = action(async (event) => {
     }
     const isBundle = file.name.toLowerCase().endsWith('.zip');
     if (isBundle) {
-        if (file.size > 24 * 1024 * 1024) {
-            toast(t("插件 ZIP 包超过 24 MiB 限制"));
+        if (file.size > 96 * 1024 * 1024) {
+            toast(t("插件 ZIP 包超过 96 MiB 限制"));
             return;
         }
         const body = new FormData();

@@ -723,7 +723,10 @@ func (a *App) executePluginRouting(ctx context.Context, task *Task, query, insta
 			installErr = "受限代理不能自动增加插件权限"
 		} else {
 			var p marketPlugin
-			for _, entry := range snapshot.Catalog.Plugins {
+			for _, entry := range snapshot.Catalog.entries() {
+				if entry.Distribution == "private" {
+					continue
+				}
 				if entry.ID == installID {
 					p = entry
 				}

@@ -123,15 +123,20 @@ def configuration(root, program, previous):
     for key, value in pairs:
         if key in ('--compare-workspace', '--compare-reference'):
             command.extend((key, value))
+    # A desktop upgrade swaps the entire .app. A process mapped to the removed
+    # copy can still answer health checks but macOS may deny it access to iCloud
+    # manifests. Detect replacement even when the path and pinned hash match.
+    executable = program.stat()
     return {'Label': LABEL, 'ProgramArguments': command, 'RunAtLoad': True,
             'KeepAlive': True, 'ThrottleInterval': 5, 'ProcessType': 'Background',
             'WorkingDirectory': str(BASE), 'Umask': 0o077,
-            'EnvironmentVariables': {'AIDE_COMPONENT_SHA256': RUNTIMES[program.name]},
+            'EnvironmentVariables': {'AIDE_COMPONENT_SHA256': RUNTIMES[program.name],
+                                     'AIDE_COMPONENT_FILE_ID': f'{executable.st_dev}:{executable.st_ino}'},
             'StandardErrorPath': str(BASE / 'service-error.log'),
             'StandardOutPath': str(BASE / 'service.log')}
 
 
-def healthy(base=BASE):
+def healthy(base=BASE, *, require_idle=False):
     try:
         bridge = json.loads((base / 'bridge/connection.json').read_bytes())
         endpoint = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})', bridge.get('endpoint', ''))
@@ -143,8 +148,14 @@ def healthy(base=BASE):
                          {'Authorization': 'Bearer ' + bridge['token'], 'Content-Type': 'application/json'})
             res = conn.getresponse()
             reply = json.loads(res.read(8192))
-            return (res.status == 200 and reply.get('ok') is True and
-                    reply.get('result', {}).get('managedProtocol') == 1)
+            result = reply.get('result', {})
+            if res.status != 200 or reply.get('ok') is not True or result.get('managedProtocol') != 1:
+                return False
+            if not require_idle:
+                return True
+            queues = result.get('business')
+            return (isinstance(queues, dict) and bool(queues) and
+                    all(q.get('running') == 0 and q.get('waiting') == 0 for q in queues.values()))
         finally:
             conn.close()
     except (OSError, ValueError, TypeError, AttributeError, http.client.HTTPException):
@@ -183,10 +194,17 @@ def activate_mac(root, program):
     spec = configuration(root, program, prior)
     service = domain + '/' + LABEL
     registered = launch('print', service)
-    if prior == spec and registered and (BASE / 'bridge/connection.json').is_file():
-        # A busy service may decline a status check while it is processing
-        # licensed work. launchd handles recovery without killing live calls.
-        return
+    if registered and (BASE / 'bridge/connection.json').is_file():
+        if prior == spec:
+            return
+        # Older clients did not expose queue counters. Keep their existing
+        # upgrade path, but wait for this runtime's calls before rebinding it.
+        if prior.get('EnvironmentVariables', {}).get('AIDE_COMPONENT_SHA256') == RUNTIMES[program.name]:
+            deadline = time.monotonic() + 60
+            while not healthy(BASE, require_idle=True):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Cannot confirm license service is idle, keeping the current process')
+                time.sleep(.3)
     if old and prior != spec:
         atomic(BASE / 'previous-service.plist', old, 0o600)
     if registered:

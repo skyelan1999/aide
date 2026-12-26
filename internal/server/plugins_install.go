@@ -260,9 +260,9 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, guardErr)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxPluginBundle)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBundledPlugin+(128<<10))
 	if err := r.ParseMultipartForm(2 << 20); err != nil {
-		fail(w, 400, fmt.Errorf("插件包上传失败或超过 24 MiB: %w", err))
+		fail(w, 400, fmt.Errorf("插件包上传失败或超过 96 MiB: %w", err))
 		return
 	}
 	if r.MultipartForm != nil {
@@ -274,12 +274,13 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxPluginBundle+1))
-	if err != nil || len(raw) > maxPluginBundle {
-		fail(w, 400, errors.New("插件 ZIP 包超过 24 MiB"))
+	raw, err := io.ReadAll(io.LimitReader(f, maxBundledPlugin+1))
+	if err != nil || len(raw) > maxBundledPlugin {
+		fail(w, 400, errors.New("插件 ZIP 包超过 96 MiB"))
 		return
 	}
-	manifest, packageFiles, err := parsePluginBundle(raw)
+	pkg, err := parseInstallArchive(raw)
+	manifest, packageFiles := pkg.manifest, pkg.files
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -334,7 +335,7 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		manifest.UpdateURL = marketUpdatePrefix + manifest.ID
 	}
 	_, marketInstall := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt)
-	if err = preparePluginLicense(r.Context(), &manifest, packageFiles, raw, marketInstall); err != nil {
+	if err = pkg.prepare(r.Context(), &manifest, marketInstall, archiveHash(raw)); err != nil {
 		fail(w, 409, err)
 		return
 	}

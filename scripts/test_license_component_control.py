@@ -1,6 +1,8 @@
 import hashlib
 import importlib.util
+import json
 import os
+import plistlib
 import runpy
 import sys
 from unittest.mock import patch
@@ -117,6 +119,76 @@ class BundledLicenseTests(unittest.TestCase):
             self.assertEqual(volume['source'], str(linux.base_dir() / 'bridge'))
             self.assertTrue(volume['read_only'])
             self.assertEqual(volume['target'], '/run/pp-license')
+
+
+class MacLicenseRebindTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.helper = self.root / 'Aide.app/Contents/Helpers/pp-core-darwin-arm64'
+        self.helper.parent.mkdir(parents=True)
+        self.helper.write_bytes(b'synthetic helper')
+        self.base = self.root / 'service'
+        self.plist = self.root / 'service.plist'
+        for name, value in [('BASE', self.base), ('PLIST', self.plist)]:
+            replace = patch.object(client, name, value)
+            replace.start()
+            self.addCleanup(replace.stop)
+        (self.base / 'bridge').mkdir(parents=True)
+        (self.base / 'bridge/connection.json').write_text(json.dumps({
+            'endpoint': 'http://127.0.0.1:1234', 'managedProtocol': 1, 'token': 'fixture'}))
+        self.prior = client.configuration(self.root, self.helper, {})
+        self.plist.write_bytes(plistlib.dumps(self.prior))
+        self.launch = patch.object(client, 'launch')
+        self.ctl = self.launch.start()
+        self.addCleanup(self.launch.stop)
+
+    def test_same_file_keeps_service_replaced_file_rebinds_once(self):
+        with patch.object(client, 'healthy') as probe:
+            client.activate_mac(self.root, self.helper)
+            probe.assert_not_called()
+            self.assertEqual([c.args[0] for c in self.ctl.call_args_list], ['print'])
+            self.ctl.reset_mock()
+            replacement = self.root / 'replacement'
+            replacement.write_bytes(self.helper.read_bytes())
+            replacement.replace(self.helper)
+            self.ctl.side_effect = [True, True, False, True]
+            probe.side_effect = [False, True, True]
+            with patch.object(client.time, 'sleep'):
+                client.activate_mac(self.root, self.helper)
+            self.assertEqual([c.args[0] for c in self.ctl.call_args_list],
+                             ['print', 'bootout', 'print', 'bootstrap'])
+            self.assertEqual([c.kwargs.get('require_idle') for c in probe.call_args_list],
+                             [True, True, None])
+            current = plistlib.loads(self.plist.read_bytes())
+            self.assertEqual(current['ProgramArguments'], self.prior['ProgramArguments'])
+            self.assertNotEqual(current['EnvironmentVariables']['AIDE_COMPONENT_FILE_ID'],
+                                self.prior['EnvironmentVariables']['AIDE_COMPONENT_FILE_ID'])
+            self.assertEqual(current, client.configuration(self.root, self.helper, current))
+            self.assertEqual(plistlib.loads((self.base / 'previous-service.plist').read_bytes()), self.prior)
+
+    def test_busy_service_keeps_legacy_registration_until_idle(self):
+        del self.prior['EnvironmentVariables']['AIDE_COMPONENT_FILE_ID']
+        self.plist.write_bytes(plistlib.dumps(self.prior))
+        with patch.object(client, 'healthy', return_value=False), \
+                patch.object(client.time, 'monotonic', side_effect=[0, 61]):
+            with self.assertRaisesRegex(RuntimeError, 'idle'):
+                client.activate_mac(self.root, self.helper)
+        self.assertEqual([c.args[0] for c in self.ctl.call_args_list], ['print'])
+        self.assertEqual(plistlib.loads(self.plist.read_bytes()), self.prior)
+
+    def test_idle_probe_checks_all_running_and_waiting_calls(self):
+        idle = {'running': 0, 'waiting': 0}
+        with patch.object(client.http.client, 'HTTPConnection') as connect:
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            for other, expected in [(idle, True), ({'running': 1, 'waiting': 0}, False),
+                                    ({'running': 0, 'waiting': 1}, False), ({}, False)]:
+                result = {'managedProtocol': 1, 'business': {'one': idle, 'two': other}}
+                response.read.return_value = json.dumps({'ok': True, 'result': result}).encode()
+                self.assertTrue(client.healthy(self.base))
+                self.assertEqual(client.healthy(self.base, require_idle=True), expected)
 
 
 class LicenseServiceTests(unittest.TestCase):
