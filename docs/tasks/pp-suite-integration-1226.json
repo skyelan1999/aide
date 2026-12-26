@@ -25,7 +25,7 @@
     "isolated_actions_used": [],
     "runtime_identity": "Daily macOS Aide.app · local service on port 9999",
     "native_health": {
-      "fingerprint": "8702e775471ef3a9d0305cccd4d7ad7fc95899b0c31de0c509e15a901ff25663",
+      "fingerprint": "416e1b91f75f2dbced7c51054dd9311dd2fa7b5ad84835247f26f485776d6c34",
       "url": "https://127.0.0.1:9999",
       "instanceId": "2026-12-26T13:24:15.094293678Z"
     }
@@ -59,13 +59,14 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "宿主回归、内置组件核验、原生界面与真实模型通过。公网并发大文件仍可能返回 503，未在 Windows 和 Linux 真机验收。",
+      "summary": "宿主回归、内置组件核验、原生界面与真实模型通过。公网并发大文件仍可能返回 503，未在 Windows 和 Linux 真机验收。 补齐英文提示后执行翻译覆盖及 TypeScript 检查，未重新打包桌面端。",
       "evidence": [
         "go test ./internal/server -run TestPlugin(Source|ToolTimeout|Checkout|DocumentStream)",
         "go vet ./internal/server",
         "npm run build:web",
         "npm run typecheck",
-        "组件六平台 verify-all"
+        "组件六平台 verify-all",
+        "node scripts/test_i18n_coverage.cjs"
       ]
     },
     "documentation": {
