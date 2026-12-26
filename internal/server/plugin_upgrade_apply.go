@@ -171,12 +171,13 @@ func (a *App) syncPluginUpdateSource(w http.ResponseWriter, r *http.Request) {
 		if client == nil {
 			client = newPluginUpdateClient()
 		}
-		raw, err := pluginFetch(ctx, client, source, maxPluginBundle)
+		raw, err := pluginFetch(ctx, client, source, pluginDownloadLimit(id))
 		if err != nil {
 			fail(w, 502, err)
 			return
 		}
-		manifest, _, err := parsePluginBundle(raw)
+		pkg, err := parseInstallArchive(raw)
+		manifest := pkg.manifest
 		if err != nil {
 			fail(w, 400, err)
 			return
@@ -349,7 +350,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		raw, err = pluginFetch(downloadCtx, client, source, maxPluginBundle)
+		raw, err = pluginFetch(downloadCtx, client, source, pluginDownloadLimit(id))
 	}
 	if err != nil {
 		fail(w, 502, err)

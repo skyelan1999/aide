@@ -291,7 +291,9 @@ func (a *App) pluginLicenseCenter(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, errors.New("请从插件市场安装或升级到托管版"))
 			return
 		}
-		e = b.prepare(r.Context(), p.ID, p.Version, p.PackageSHA256, true)
+		ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout(p.ID, 0))
+		defer cancel()
+		e = a.repairPluginCore(ctx, b, p)
 	default:
 		fail(w, 400, errors.New("不支持的授权操作"))
 		return

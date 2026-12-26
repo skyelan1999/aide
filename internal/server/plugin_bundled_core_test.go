@@ -98,3 +98,43 @@ func TestPluginLicenseEmbeddedNoFallback(t *testing.T) {
 		t.Fatal("invalid delivery must fail without fallback")
 	}
 }
+
+func TestPluginLicenseBundleRepair(t *testing.T) {
+	a := testApp(t)
+	client := testDeliveryZip(t, []byte("manifest.json"), []byte(`{"id":"pp-customer","name":"Client","main":"index.js","version":"1.0.2","commercial":{"offlineLicense":true,"coreRequired":true}}`), []byte("index.js"), []byte("module.exports={}"))
+	raw := testDeliveryZip(t, []byte("client.zip"), client, []byte("core.ppupdate"), []byte("fixture"))
+	p := PluginManifest{ID: "pp-customer", Version: "1.0.2", ManagedLicenseCore: true, PackageSHA256: archiveHash(client), BundleSHA256: archiveHash(raw)}
+	root, err := a.marketRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err = skillCacheWrite(root, p.BundleSHA256+".zip", raw); err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		if len(data) == 0 {
+			fmt.Fprint(w, `{"ok":false,"error":"UPDATE_MISSING"}`)
+			return
+		}
+		sent++
+		if string(data) != "fixture" || r.URL.Query().Get("sha256") != archiveHash(client) {
+			t.Error("unexpected repair payload")
+		}
+		fmt.Fprint(w, `{"ok":true,"result":{"prepared":true,"product":"pp-customer","version":"1.0.2"}}`)
+	}))
+	defer peer.Close()
+	b := localLicenseBridge{Endpoint: peer.URL, Managed: 1}
+	if err = a.repairPluginCore(context.Background(), b, p); err != nil || sent != 1 {
+		t.Fatal("failed to repair exact cached package", err)
+	}
+	p.PackageSHA256 = strings.Repeat("b", 64)
+	if err = a.repairPluginCore(context.Background(), b, p); err != errCoreBundle || sent != 1 {
+		t.Fatal("repaired with wrong client", err)
+	}
+	if pluginDownloadLimit("other") != maxPluginBundle || pluginDownloadLimit(p.ID) != maxBundledPlugin {
+		t.Fatal("download limits changed")
+	}
+}

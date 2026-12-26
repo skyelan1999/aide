@@ -168,3 +168,63 @@ func (a pluginArchive) prepare(ctx context.Context, m *PluginManifest, online bo
 	m.BundleSHA256 = outer
 	return nil
 }
+
+// Repair may restore the installed version, but can never upgrade it. A
+// previous version can still be repaired from the verified market cache.
+func (a *App) repairPluginCore(ctx context.Context, b localLicenseBridge, p PluginManifest) error {
+	if p.BundleSHA256 == "" {
+		return b.prepare(ctx, p.ID, p.Version, p.PackageSHA256, true)
+	}
+	if !supportsCoreBundle(p.ID) || !marketSHA.MatchString(p.BundleSHA256) || !marketSHA.MatchString(p.PackageSHA256) {
+		return errCoreBundle
+	}
+	if err := b.prepare(ctx, p.ID, p.Version, p.PackageSHA256, false); !errors.Is(err, errDeliveryMissing) {
+		return err
+	}
+	var raw []byte
+	if root, err := a.marketRoot(); err == nil {
+		raw, _ = skillReadCache(root, p.BundleSHA256+".zip", maxBundledPlugin)
+		root.Close()
+	}
+	if archiveHash(raw) != p.BundleSHA256 {
+		snapshot, _, err := a.loadMarket(ctx, false)
+		if err != nil {
+			return err
+		}
+		match := func(s marketSnapshot) (marketPlugin, bool) {
+			for _, entry := range s.Catalog.entries() {
+				if entry.ID == p.ID && entry.Version == p.Version && entry.BundledPackage != nil && entry.SHA256 == p.BundleSHA256 && entry.clientSHA256 == p.PackageSHA256 {
+					return entry, true
+				}
+			}
+			return marketPlugin{}, false
+		}
+		entry, ok := match(snapshot)
+		if !ok {
+			snapshot, _, err = a.loadMarket(ctx, true)
+			if err != nil {
+				return err
+			}
+			entry, ok = match(snapshot)
+		}
+		if !ok {
+			return errors.New("未找到与已安装版本匹配的完整包，请从市场升级或重新导入原版完整 ZIP")
+		}
+		raw, err = a.marketPackage(ctx, snapshot, entry)
+		if err != nil {
+			return err
+		}
+	}
+	pkg, err := parseInstallArchive(raw)
+	if err != nil || pkg.core == nil || pkg.manifest.ID != p.ID || pkg.manifest.Version != p.Version || archiveHash(pkg.client) != p.PackageSHA256 {
+		return errCoreBundle
+	}
+	return b.prepareDelivery(ctx, p.ID, p.Version, p.PackageSHA256, false, bytes.NewReader(pkg.core))
+}
+
+func pluginDownloadLimit(id string) int64 {
+	if supportsCoreBundle(id) {
+		return maxBundledPlugin
+	}
+	return maxPluginBundle
+}
