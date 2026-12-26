@@ -1,0 +1,97 @@
+{
+  "id": "bench-verification-invariants-20261227",
+  "request": "改进 Terminal-Bench 原生 AIDE 的交付验证指导，覆盖并发交错与持久化恢复等通用约束，并添加回归测试。",
+  "baseline": "f203f17aef668d52d9a1c967ed99c9974f6f00bf",
+  "initial_status": "基于当前 main 建立独立工作树，保留日用工作区既有修改。原生试次完成后验证器发现并发顺序相关失败，已有顺序及部分并发自测通过。",
+  "acceptance": [
+    "为涉及并发或持久化的任务提示按原始规范独立验证交错、顺序与恢复。",
+    "顺序测试通过不能被表述为并发验证通过，保留原有权限和评分边界。",
+    "增加上下文回归，执行原生服务及相关 Go 测试。"
+  ],
+  "scope": [
+    "internal/server 的 Terminal-Bench 验证指导及上下文回归",
+    "Harbor 集成说明和本任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS arm64 原生候选完成 gpt-6-luna max 实际会话，零工具调用；上下文回归验证 Harbor 提示。",
+      "原生候选使用隔离数据，结束后停止服务并删除复制的凭据。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求以最新 main 的原生 AIDE 和 Codex Bridge 完成测试，授权本机隔离构建与辅助审批。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 c980bbc75ba1da855f28aa45bc5b69cb7bd2474ce51d71eade76486cd01f5bfb",
+    "confirmed_native_url": "https://127.0.0.1:18361",
+    "native_endpoint_confirmation": "用户授权本轮本机隔离原生 AIDE 构建及 Codex Bridge 测试，端点只监听回环地址。",
+    "native_health": {
+      "fingerprint": "2e333567344cc37984715f1df2536e8201314e36cd13ed8803f416af66449074",
+      "url": "https://127.0.0.1:18361",
+      "instanceId": "2026-12-26T16:32:36.163154Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对原生试次的验证失败和已有自测证据，发现交错顺序覆盖不足。",
+      "evidence": [
+        "本地保留逐次诊断；未将题目材料纳入提交。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅在原题涉及并发或持久化时提示按规范核验交错与恢复。",
+      "evidence": [
+        "internal/server/context_preview.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充 Harbor 交付验证指导和上下文回归，权限与评分逻辑保持不变。",
+      "evidence": [
+        "internal/server/context_preview.go",
+        "internal/server/terminal_bench_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "后端构建、静态检查、相关回归、竞态测试与原生候选会话通过。",
+      "evidence": [
+        "go build -p 2 ./internal/...",
+        "go vet -p 2 ./internal/server",
+        "go test -p 2 ./internal/server -run '^Test(Bench|TerminalBench)' -count=1 -timeout 20m",
+        "go test -race -p 2 ./internal/server -run '^TestBenchAutoReviewContextMatchesInlineWriteFlow$' -count=1 -timeout 10m",
+        "macOS 原生候选实际 gpt-6-luna max 会话通过；实际任务评分仍需合并后重测。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 集成说明及任务记录。",
+      "evidence": [
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离候选服务已停止，复制的凭据已移除。",
+      "evidence": [
+        "仅保留本地脱敏验证记录。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待提交和 CI，通过后按用户授权合并。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、以 skyelan1999 提交推送并在 CI 通过后合并。测试材料和报告保留本地。",
+  "rollback": "回退本次提交即可恢复原有验证指导。",
+  "handoff": ""
+}
