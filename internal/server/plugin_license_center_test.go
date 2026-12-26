@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPluginLicenseBridgeLocalOnly(t *testing.T) {
@@ -93,5 +96,75 @@ func TestPluginLicensePreflight(t *testing.T) {
 	raw, _ := json.Marshal(row)
 	if strings.Contains(string(raw), "private") || row.State != "ACTIVE" || row.Validity.ExpiresAt != 123 || calls != 4 {
 		t.Fatal("unexpected license projection")
+	}
+}
+
+type licenseDeliveryTransport func(*http.Request) (*http.Response, error)
+
+func (f licenseDeliveryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestPluginLicenseDownloadBeforePrepare(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TEMP", dir)
+	rejected := errors.New("verifier rejected delivery")
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		length int64
+		verify bool
+		want   error
+	}{
+		{"complete", 200, "signed", 6, true, nil},
+		{"chunked", 200, "signed", -1, true, nil},
+		{"rejected", 200, "signed", 6, true, rejected},
+		{"empty", 200, "", -1, false, errDeliveryMissing},
+		{"too large", 200, "signed", maxLicenseDelivery + 1, false, errDeliveryMissing},
+		{"truncated", 200, "signed", 7, false, errDeliveryMissing},
+		{"partial response", 206, "signed", 6, false, errDeliveryMissing},
+		{"missing", 404, "error", 5, false, errDeliveryMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.NewReader(tc.body)
+			client := &http.Client{Transport: licenseDeliveryTransport(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(src), ContentLength: tc.length}, nil
+			})}
+			called := false
+			err := fetchLicenseDelivery(context.Background(), client, strings.Repeat("a", 64), func(body io.Reader) error {
+				called = true
+				if src.Len() != 0 {
+					t.Fatal("local verifier started before remote body was complete")
+				}
+				data, err := io.ReadAll(body)
+				if err != nil || string(data) != tc.body {
+					t.Fatal("changed verifier input")
+				}
+				if tc.want == rejected {
+					return rejected
+				}
+				return nil
+			})
+			if called != tc.verify || !errors.Is(err, tc.want) {
+				t.Fatalf("verify=%t err=%v", called, err)
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+				t.Fatal("delivery temporary file left behind")
+			}
+		})
+	}
+}
+
+func TestPluginLicenseDownloadBudget(t *testing.T) {
+	for _, base := range []time.Duration{2 * time.Minute, 5 * time.Minute} {
+		if pluginInstallTimeout("professional-project", base) < base+licenseDownloadTimeout+licenseLocalClient.Timeout {
+			t.Fatal("network and local verification share a deadline")
+		}
+		if pluginInstallTimeout("other", base) != base {
+			t.Fatal("ordinary plugin budget changed")
+		}
 	}
 }

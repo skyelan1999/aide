@@ -190,7 +190,7 @@ func (a *App) marketInstall(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout(r.PathValue("id"), 2*time.Minute))
 	defer cancel()
 	a.mu.Lock()
 	ws, rev, scope := a.wsID(), a.wsRevision, a.pluginsPath

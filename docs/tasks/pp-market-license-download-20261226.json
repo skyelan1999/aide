@@ -1,0 +1,103 @@
+{
+  "id": "pp-market-license-download-20261226",
+  "request": "PP 0.5.14 日用原生 Aide 从市场升级实测。解决公网下载签名核心较慢导致的本机授权服务未连接误报，不发布 Aide。",
+  "baseline": "cf5e49e24a7083bef14760bfd215429056dc860e",
+  "initial_status": "",
+  "acceptance": [
+    "On the daily macOS Aide, update PP through the official market without importing another permit or preloading a delivery.",
+    "Verify the original signed grant, product, binding and dates through PP and the managed center. Exercise the installed worker.",
+    "No Aide release. Retain the old plugin on download or verification failure."
+  ],
+  "scope": [
+    "internal/server/plugin_license_center.go",
+    "internal/server/plugin_license_center_test.go",
+    "internal/server/market_install.go",
+    "internal/server/plugin_upgrade_apply.go",
+    "docs/plugin-usage.md",
+    "docs/tasks/pp-market-license-download-20261226.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Daily native Aide on macOS arm64 before upgrade: managed service connected, original PP client and core 0.5.13 active. No 0.5.14 entry in the offline distribution or managed cache. Official market offered 0.5.14.",
+      "Used Plugins > License Center > ProfessionalProject > Check for updates > Update. An online delivery took over six minutes. Its hash matched the publisher receipt before the matching client replaced the old plugin. No offline package, permit import or new activation was used.",
+      "The native license center then showed active PP client and core 0.5.14. Verify core returned success. Workbench status confirmed unchanged signed entitlement identity, device binding and validity. The market reported installed 0.5.14 with no update available.",
+      "The installed licensed worker created, calculated and serialized a 100-task synthetic project on both versions. No user project was saved or modified."
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily ~/Applications/Aide.app, macOS arm64, 0.1.19.0 RC6, https://localhost:9999, managed service 0.4.0, desktop SHA-256 f93f6dc7b1062fc0a013ed10013679d5cddf4bb4b5df52fe44c7978b9f26ab17",
+    "native_health": {
+      "fingerprint": "4e590421d750ee3b07cee39ab2967f61ea20eaaac5414a560aa94061e34eb158",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T05:41:05.478911469Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Reuse the current device grant for a compatible market update.",
+      "evidence": [
+        "Daily Aide showed PP 0.5.13 active and 0.5.14 available. The original attempt timed out during the online transfer. The local service remained connected and the old plugin and grant were unchanged."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Separate the public asset download from local verification. Retain the trusted URL policy, size boundary, service verification and existing activation checks.",
+      "evidence": [
+        "Keep the existing cache-first path. Stage each online delivery in a private temporary file with deferred cleanup, never directly in the trusted cache."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Use bounded file staging before calling the local service, with separate download time for licensed installs and upgrades.",
+      "evidence": [
+        "internal/server/plugin_license_center.go",
+        "internal/server/market_install.go",
+        "internal/server/plugin_upgrade_apply.go",
+        "internal/server/plugin_license_center_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Passed focused server tests, build, vet, desktop code signing and native online upgrade.",
+      "evidence": [
+        "go test -mod=vendor -count=1 ./internal/server -run Test(PluginLicense|MarketInstall|PluginUpgrade|PluginCommerce)",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "./build.command",
+        "codesign --verify --deep --strict ~/Applications/Aide.app",
+        "Daily native Aide on macOS arm64 before upgrade: managed service connected, original PP client and core 0.5.13 active. No 0.5.14 entry in the offline distribution or managed cache. Official market offered 0.5.14.",
+        "Used Plugins > License Center > ProfessionalProject > Check for updates > Update. An online delivery took over six minutes. Its hash matched the publisher receipt before the matching client replaced the old plugin. No offline package, permit import or new activation was used.",
+        "The native license center then showed active PP client and core 0.5.14. Verify core returned success. Workbench status confirmed unchanged signed entitlement identity, device binding and validity. The market reported installed 0.5.14 with no update available.",
+        "The installed licensed worker created, calculated and serialized a 100-task synthetic project on both versions. No user project was saved or modified."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Describe offline-first handling, failure behavior and online retries in the license center guide.",
+      "evidence": [
+        "docs/plugin-usage.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "The download temporary file was cleared and the managed verified cache was retained.",
+      "evidence": [
+        "No temporary delivery file remained after the native update. No separate Aide instance or offline seed was used."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Aide release excluded by request.",
+      "evidence": [
+        "Only PP 0.5.14 and its managed delivery were published."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert only the market delivery changes and rebuild the daily app to return to the previous host behavior. Preserve managed caches and signed grants.",
+  "handoff": "The daily host includes the local timeout fix. This task does not publish Aide. Network timeouts are still possible on other host builds."
+}
