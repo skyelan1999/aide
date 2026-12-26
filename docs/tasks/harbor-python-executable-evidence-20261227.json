@@ -1,0 +1,101 @@
+{
+  "id": "harbor-python-executable-evidence-20261227",
+  "request": "修复 Terminal-Bench 原生 AIDE 在合法字面数据环境变量前缀下调用 Python 入口时缺少解释器及父目录元数据的问题，保留独立审核和路径隔离，验证后合并。",
+  "baseline": "4f3cfd4b496101843dd8f371f3b232317bc423fb",
+  "initial_status": "基线已快进至最新 main 4f3cfd4b。此前合成失败复现于 7639e0a7。主工作区用户改动保持原样。",
+  "acceptance": [
+    "合法字面数据变量前缀和受限 Python 路径调用可取得解释器及父目录元数据。",
+    "启动环境改写、路径越界和不确定 shell 语法不扩大证据范围。",
+    "采集仅为只读证据，原有独立审核与桥接边界不变。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_python_executable_evidence_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-python-executable-evidence-20261227.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生候选完成 gpt-6-luna max 实际会话，零工具调用。",
+      "合成回归覆盖元数据选择和拒绝路径。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用最新 main 原生 AIDE，在本机修复后重新启动并完成 Terminal-Bench，已确认本轮 Codex Bridge 和辅助审批。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 d2b00815ae8c1332574e99990667b5b7d84c9ef252e5a2cb343e097ee388799d",
+    "confirmed_native_url": "https://127.0.0.1:18366",
+    "native_endpoint_confirmation": "用户授权本轮本机原生 AIDE 构建和 Codex Bridge 测试，端点仅监听回环地址。",
+    "native_health": {
+      "fingerprint": "bda1e73a1f738f82c295c4b86c650655f9924c3d6e506329244a57f0343d1773",
+      "url": "https://127.0.0.1:18366",
+      "instanceId": "2026-12-26T18:22:42.801105Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认字面数据变量前缀导致解释器元数据缺失。",
+      "evidence": [
+        "#1397，基线合成回归失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已有受限 Python 入口识别，采集只读解释器元数据。",
+      "evidence": [
+        "不改变命令批准、路径访问或桥接权限。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "对受限字面 Python 调用选取解释器及父目录元数据。",
+      "evidence": [
+        "新增合法前缀、启动环境改写和越界路径回归。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、全部 Bench 回归、竞态、构建、vet 和文档检查通过。",
+      "evidence": [
+        "基线 TestBenchPythonAssignedExecutableMetadata 失败，修复后通过。",
+        "go build ./internal/...；go vet ./internal/server；Bench 回归与定向 race 通过。",
+        "macOS 原生候选 gpt-6-luna max 实际会话完成，零工具调用。",
+        "文档检查 617 个文件、3399 个本地链接通过。",
+        "快进至 4f3cfd4b 后重新构建、检查和原生会话验证通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 解释器元数据范围说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离候选已停止，复制的凭据已清除。",
+      "evidence": [
+        "保留测试结果和原生验收收据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 合并后跟踪 CI，不执行版本发行。",
+      "evidence": [
+        "用户授权自主推送及绿灯合并。",
+        "Issue #1397 由 skyelan99-png 提交并核验附件，代码由 skyelan1999 提交。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次改动。",
+  "handoff": "合并后以最新原生 AIDE 独立重测。"
+}

@@ -512,6 +512,12 @@ func terminalBenchExecutableNames(command string) []string {
 	if exe, _, ok := terminalBenchManagedPythonScript(command); ok {
 		return []string{exe}
 	}
+	// Literal data assignments may precede a scoped Python entry. Collect
+	// the same executable and parent metadata as for an unprefixed call.
+	// This only selects evidence for the independent reviewer.
+	if exe, _, ok := terminalBenchPythonReviewTarget(command); ok {
+		return []string{exe}
+	}
 	commands, _, ok := shellcmd.LiteralCommands(command)
 	if !ok {
 		// An unsupported suffix must not hide metadata for an earlier,
