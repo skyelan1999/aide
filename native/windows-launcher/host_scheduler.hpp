@@ -74,7 +74,7 @@ inline int nativeWorkerLoop(Launcher& app,const std::string& role,const std::str
  nativeTaskStatus(role,"stopped");return 0;
 }
 inline bool nativeMaintenanceAction(const std::string& action) {
- return action=="stop"||action=="docker-clean"||action=="clean-cache"||action=="clean"||action=="verify";
+ return action=="stop"||action=="docker-clean"||action=="clean-cache"||action=="clean"||action=="verify"||action=="source-update";
 }
 inline void nativeMaintenanceResult(const fs::path& dir,const std::string& id,const std::string& action,const std::string& state,const std::string& message) {
  auto stamp=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -123,6 +123,33 @@ inline DWORD nativeMaintenanceClean(const fs::path& root,const fs::path& log) {
   throw std::runtime_error("Cannot determine clean rebuild result");
  return code;
 }
+// Use an immutable, verified helper copy. The build replaces the installed
+// helper while this worker must remain alive to record the final result.
+inline DWORD nativeMaintenanceSourceUpdate(const fs::path& root,const std::string& id,const fs::path& log) {
+ auto helper=root/L".aide-data/local-mounts"/wide("aide-local-mounts-windows-"+std::string(embedded_host_arch)+".exe");
+ realPath(helper);
+ if(!fs::is_regular_file(helper)||sha256(helper)!=embedded_local_mounts_sha256)
+  throw std::runtime_error("Native source update helper does not match the launcher");
+ auto copied=run(helper,{L"-mode",L"bridge-copy",L"-root",root.wstring()});
+ if(copied.code)throw std::runtime_error("Cannot copy the source update helper");
+ auto binary=fs::absolute(fs::u8path(trim(copied.out)));realPath(binary);
+ if(binary.parent_path().lexically_normal()!=(root/L".aide-data/local-mounts/bridge-binaries").lexically_normal()||
+    binary.extension()!=L".exe"||utf8(binary.stem().wstring())!=embedded_local_mounts_sha256||
+    sha256(binary)!=embedded_local_mounts_sha256)
+  throw std::runtime_error("Invalid immutable source update helper");
+ SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
+ Handle output(CreateFileW(log.c_str(),FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,&sa,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr));
+ Handle input(CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr));
+ if(!output.valid()||!input.valid())throw std::runtime_error("Cannot open source update log");
+ auto cmd=quote(binary.wstring())+L" -mode source-update-run -root "+quote(root.wstring())+L" -maintenance-id "+quote(wide(id));
+ Startup si(input.h,output.h,output.h);PROCESS_INFORMATION pi{};
+ if(!CreateProcessW(binary.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,root.c_str(),&si.info.StartupInfo,&pi))
+  throw std::runtime_error("Cannot launch source update helper");
+ Handle process(pi.hProcess),thread(pi.hThread);DWORD code=1;
+ if(WaitForSingleObject(process.h,INFINITE)!=WAIT_OBJECT_0||!GetExitCodeProcess(process.h,&code))
+  throw std::runtime_error("Cannot determine source update result");
+ return code;
+}
 inline void nativeDispatchMaintenance(const fs::path& root) {
  // The supervisor is outside the bounded helper job. Its worker survives a
  // requested stop and records the outcome after that job has closed.
@@ -158,20 +185,32 @@ inline int nativeMaintenanceWorker(const fs::path& root,const std::string& id,co
  if(action=="clean"&&!(fs::exists(root/L".git")||(fs::is_regular_file(root/L"go.mod")&&fs::is_regular_file(root/L"Dockerfile")))) {
   nativeMaintenanceResult(dir,id,action,"error","Clean requires a source installation");return 1;
  }
+ if(action=="source-update"&&!(fs::exists(root/L".git")&&fs::is_regular_file(root/L"go.mod")&&fs::is_regular_file(root/L"Dockerfile"))) {
+  nativeMaintenanceResult(dir,id,action,"error","Source update requires a Git checkout");return 1;
+ }
  const wchar_t* message=action=="stop"?L"Stop Aide? Running tasks and calls will stop. Data and images are retained.":
   action=="docker-clean"?L"Remove this Aide installation's Docker environment? Aide will stop. Workspaces and persistent data are retained.":
   action=="clean"?L"Clean and rebuild Aide? The Docker environment will be removed first. Running tasks and calls will stop. Workspaces and persistent data are retained. The build may take a long time.":
+  action=="source-update"?L"Pull the current Git branch and build Aide? A successful build restarts the service and interrupts running tasks and calls. Uncommitted changes are preserved.":
   L"Clear unused cache in the default Docker builder? Other projects share this cache. Containers, images and volumes are retained.";
  if(action!="verify"&&MessageBoxW(nullptr,message,L"Aide maintenance",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
   nativeMaintenanceResult(dir,id,action,"cancelled","Operation cancelled");return 0;
  }
- if(action!="clean-cache"&&action!="verify") {
+ if(action!="clean-cache"&&action!="verify"&&action!="source-update") {
   try {
    auto quit=run(module(),{L"desktop-stop",L"--root",root.wstring(),L"--no-browser"},120000);
    if(quit.code){nativeMaintenanceResult(dir,id,action,"cancelled","Desktop did not confirm quit");return 1;}
   }catch(const std::exception&){nativeMaintenanceResult(dir,id,action,"cancelled","Desktop did not confirm quit");return 1;}
  }
  nativeMaintenanceResult(dir,id,action,"running","");
+ if(action=="source-update") {
+  try {
+   // The helper reports detailed progress and its final result itself.
+   return nativeMaintenanceSourceUpdate(root,id,root/L".aide-data/native/maintenance-worker.log")?1:0;
+  }catch(const std::exception&) {
+   nativeMaintenanceResult(dir,id,action,"error","Cannot start the native source update helper");return 1;
+  }
+ }
  auto operation=action=="docker-clean"?L"docker_clean":wide(action);
  try {
   auto result=[&] {

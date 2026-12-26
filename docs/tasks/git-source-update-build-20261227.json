@@ -1,0 +1,117 @@
+{
+  "id": "git-source-update-build-20261227",
+  "request": "在设置系统运行维护增加仅 Git 管理的源码安装可用的拉取最新并原生构建，GitHub 失败自动切换备份站，Release 不提供。",
+  "baseline": "f203f17aef668d52d9a1c967ed99c9974f6f00bf",
+  "initial_status": "基线 f203f17a；当前 fix/pp-bundled-core-1227 分支存在其他授权组件工作，保留其全部改动。",
+  "acceptance": [
+    "仅实际 Git 工作树提供拉取和编译入口；Release 与非 Git 源码包不显示且拒绝调用。",
+    "使用当前分支跟踪的上游，优先 GitHub，网络失败时切换官方 Gitee 备份，禁止覆盖本地改动。",
+    "按 macOS、Linux、Windows 调用对应原生 build 入口，展示操作状态并保留失败原因。",
+    "覆盖干净更新、失败回退、分叉与脏工作树、发布包限制及设置界面测试。"
+  ],
+  "scope": [
+    "cmd/aide-local-mounts/main.go",
+    "cmd/aide-local-mounts/maintenance.go",
+    "cmd/aide-local-mounts/source_update.go",
+    "cmd/aide-local-mounts/source_update_test.go",
+    "internal/server/system_maintenance.go",
+    "internal/server/system_maintenance_test.go",
+    "internal/server/web/app.ts",
+    "internal/server/web/app.js",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "internal/server/web/settings-layout.css",
+    "native/windows-launcher/host_scheduler.hpp",
+    "native/windows-launcher/main.cpp",
+    "scripts/system-maintenance.test.cjs",
+    "scripts/test_windows_launcher_compile.py",
+    "docs/architecture/launcher-contract.md",
+    "docs/tasks/git-source-update-build-20261227.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "用户明确授权空闲时原生构建和重启；构建前确认 0 个运行/排队任务。",
+      "bash build.command 退出 0；日用服务恢复健康，镜像源码指纹与当前源码一致，365 个会话及 36 个插件的数量/摘要保持不变。",
+      "日用原生 Aide：设置 → 系统 → 运行维护显示已启用的「拉取最新并重新编译」及 GitHub/Gitee 说明。此前在同功能版本点击确认入口后取消，界面显示操作已取消；未对真实工作树执行拉取。",
+      "Windows CI 首次发现启动器辅助函数作用域错误，已修复；修复后再次按授权在空闲时完成 macOS 日用构建和重启，服务健康且会话与插件摘要保持不变。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64, Aide 0.1.19.0 RC6, image aide.srcsha=6b597340ec52469951574ec9f0612b51950d63876324ed4ef886d211810d9b75",
+    "native_health": {
+      "fingerprint": "a40f196f15baf266b92c915c8f39caa4a8b4604200e37550bb3b4d1cd34d67e2",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T18:02:10.248603304Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确 Git 管理源码限定、平台原生构建与 GitHub/Gitee 回退，保留工作树数据。",
+      "evidence": [
+        "用户当前需求与运行维护现有流程"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用本机维护确认和平台 build 入口；只允许当前跟踪分支快进，Release 隐藏并拒绝请求。",
+      "evidence": [
+        "cmd/aide-local-mounts/source_update.go",
+        "internal/server/system_maintenance.go",
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "完成宿主更新、API、设置界面、语言资源和 Windows 原生调度；官方源失败切换 Gitee，保留本地提交和文件。",
+      "evidence": [
+        "git diff --check",
+        "源代码及平台路由测试见 verification"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "macOS 日用原生构建和设置页验收通过。真实远程主分支只读查询成功；本地 Git 夹具验证回退、快进、分叉、脏工作树和构建失败。Windows/Linux 真机原生构建尚未执行。",
+      "evidence": [
+        "go test -mod=vendor -count=1 ./cmd/aide-local-mounts -run Test(SourceUpdate|Maintenance) PASS",
+        "go test -mod=vendor -count=1 ./internal/server -run ^TestSystemMaintenance PASS",
+        "go build -mod=vendor ./internal/... 与 go vet -mod=vendor ./internal/server ./cmd/aide-local-mounts PASS",
+        "GOOS=windows GOARCH=amd64 go build ./cmd/aide-local-mounts PASS；Windows C++ 真机未运行",
+        "npm run typecheck、node scripts/system-maintenance.test.cjs PASS",
+        "agent-route verify quick：367 项 PASS，收据 .agent-state/quick.json",
+        "GitHub/Gitee ls-remote main 均返回 f8bcc24eb3fe",
+        "macOS 原生构建、服务指纹与设置界面核验见 native_aide_validation",
+        "Windows CI 首次编译失败，已修复辅助函数调用；等待修复后的跨平台 CI 复验。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充 Git 源码更新、备份延迟、保护策略、构建入口及失败处理。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "python3 scripts/check_docs.py PASS"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对变更范围与 Git 状态，保留其他工作和运行数据。",
+      "evidence": [
+        "git diff --check PASS",
+        "未清理用户数据，构建脚本按现有规则完成本安装旧镜像与缓存回收"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户已授权本次合并与推送；正式发行、标签和安装包发布不在本次范围内。",
+      "evidence": [
+        "待通过合并请求的必需检查后合并 main；正式发行未执行。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤销本次维护入口与更新执行器；不会重置工作树或删除用户数据。已经执行的 Git 快进可按记录的旧提交手动恢复。",
+  "handoff": "日用 macOS 已运行并验证入口；完整更新未对真实工作树触发。Windows/Linux 真机需分别验收。已获用户授权合并并推送，合并请求须通过必需检查。"
+}

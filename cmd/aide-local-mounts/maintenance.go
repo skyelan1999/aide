@@ -36,6 +36,23 @@ func maintenanceProtocol(ctx context.Context) int {
 	return 2
 }
 
+func maintenanceSourceUpdateSupported(ctx context.Context, root string) bool {
+	if !maintenanceGitAvailable(root) {
+		return false
+	}
+	if runtime.GOOS != "windows" {
+		return true
+	}
+	launcher := nativeWindowsLauncher()
+	if launcher == "" {
+		return false
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := command(probe, launcher, "--source-update-contract")
+	return err == nil && strings.TrimSpace(string(out)) == "aide-source-update=1"
+}
+
 func maintenanceSourceAvailable(root string) bool {
 	exists := func(name string, regular bool) bool {
 		info, err := os.Stat(filepath.Join(root, name))
@@ -54,6 +71,8 @@ func maintenanceMessage(action string) (string, bool) {
 		return "清理 Docker 构建缓存？默认构建器由其他项目共享，未使用的构建缓存也会被清除。容器、镜像和卷会保留。", true
 	case "clean":
 		return "清理并重新构建 Aide？本安装的 Docker 环境会先被清理，运行中的任务和通话将中断。工作区和持久数据会保留。构建可能需要较长时间。", true
+	case "source-update":
+		return "拉取当前 Git 分支并原生构建 Aide？构建成功后将重启服务，运行中的任务和通话会中断。未提交的改动会保留。", true
 	case "verify":
 		return "", true
 	}
@@ -204,6 +223,10 @@ func runMaintenance(root, docker, id, action string) {
 		_ = maintenanceResult(dir, id, action, "error", "清理并重新构建仅适用于源码安装")
 		return
 	}
+	if action == "source-update" && !maintenanceGitAvailable(root) {
+		_ = maintenanceResult(dir, id, action, "error", "仅 Git 管理的源码安装支持此操作")
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	approved := true
@@ -217,6 +240,12 @@ func runMaintenance(root, docker, id, action string) {
 	}
 	if !approved {
 		_ = maintenanceResult(dir, id, action, "cancelled", "操作已取消")
+		return
+	}
+	if action == "source-update" {
+		// Fetch first. The native build script owns the graceful desktop and
+		// service restart after a successful build, just as for a manual build.
+		_ = executeSourceUpdate(root, docker, id)
 		return
 	}
 	// Ask the native desktop to preserve any unsaved work before stopping.

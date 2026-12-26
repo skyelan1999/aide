@@ -19,10 +19,12 @@ func (a *App) systemMaintenance(w http.ResponseWriter, r *http.Request) {
 	age := time.Now().Unix() - int64(updated)
 	ready := updated != 0 && age >= 0 && age < 12 && host["maintenanceProtocol"] == float64(2)
 	sourceAvailable, _ := host["sourceAvailable"].(bool)
+	gitUpdateAvailable, _ := host["gitUpdateAvailable"].(bool)
+	gitUpdateAvailable = ready && sourceAvailable && gitUpdateAvailable
 	result := readMountObject(filepath.Join(dir, "maintenance-result.json"))
 	reply := readMountObject(filepath.Join(dir, "maintenance-response.json"))
 	if r.Method == http.MethodGet {
-		jsonOut(w, 200, map[string]any{"hostReady": ready, "sourceAvailable": sourceAvailable, "response": reply, "result": result})
+		jsonOut(w, 200, map[string]any{"hostReady": ready, "sourceAvailable": sourceAvailable, "gitUpdateAvailable": gitUpdateAvailable, "response": reply, "result": result})
 		return
 	}
 	var input struct{ Action string }
@@ -31,7 +33,7 @@ func (a *App) systemMaintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Action {
-	case "stop", "docker-clean", "clean-cache", "clean", "verify":
+	case "stop", "docker-clean", "clean-cache", "clean", "verify", "source-update":
 	default:
 		fail(w, 400, errors.New("未知维护操作"))
 		return
@@ -42,6 +44,10 @@ func (a *App) systemMaintenance(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Action == "clean" && !sourceAvailable {
 		fail(w, 409, errors.New("清理并重新构建仅适用于源码安装"))
+		return
+	}
+	if input.Action == "source-update" && !gitUpdateAvailable {
+		fail(w, 409, errors.New("拉取并构建仅适用于 Git 管理的源码安装，且需要新版维护服务"))
 		return
 	}
 	request := readMountObject(filepath.Join(dir, "maintenance-request.json"))

@@ -399,6 +399,14 @@ func main() {
 		runMaintenance(abs, *docker, *maintenanceIDFlag, *maintenanceAction)
 		return
 	}
+	if *mode == "source-update-run" {
+		// The Windows native worker has already obtained local confirmation.
+		if err := executeSourceUpdate(abs, *docker, *maintenanceIDFlag); err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *mode == "stop" {
 		if err = stopHelper(dir, 115*time.Second); err != nil {
 			log.Fatal(err)
@@ -445,10 +453,12 @@ func main() {
 	}
 	protocol := maintenanceProtocol(ctx)
 	sourceAvailable := maintenanceSourceAvailable(abs)
+	gitUpdateAvailable := maintenanceSourceUpdateSupported(ctx, abs)
 	hostHeartbeat := func() {
 		_ = localmounts.Write(filepath.Join(dir, "host.json"), map[string]any{
 			"updated": time.Now().Unix(), "os": runtime.GOOS,
 			"maintenanceProtocol": protocol, "sourceAvailable": sourceAvailable,
+			"gitUpdateAvailable": gitUpdateAvailable,
 		})
 	}
 	last := ""

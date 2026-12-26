@@ -19,7 +19,7 @@ class Element {
   setAttribute() {}
 }
 const settingsPanel = {refreshers: []}, timers = new Map(), calls = [];
-let nextTimer = 0, response = {hostReady: true, sourceAvailable: true}, fail = false;
+let nextTimer = 0, response = {hostReady: true, sourceAvailable: true, gitUpdateAvailable: true}, fail = false;
 const context = vm.createContext({
   settingsPanel, JSON, Date,
   el: (tag, cls, text) => new Element(tag, cls, text),
@@ -44,12 +44,14 @@ async function tick() {
 }
 (async () => {
   const wrap = vm.runInContext('renderSystemMaintenance()', context);
-  const buttons = wrap.children.slice(0, 5).map(row => row.children[1]);
-  const status = wrap.children[5], checks = wrap.children[6];
+  const rows = wrap.children.slice(0, 6);
+  const buttons = rows.map(row => row.children[1]);
+  const status = wrap.children[6], checks = wrap.children[7];
   assert.ok(buttons.every(b => b.disabled));
   await flush();
   assert.equal(calls.length, 1, 'navigation must start the connection check immediately');
   assert.ok(buttons.every(b => !b.disabled));
+  assert.equal(rows[5].hidden, false);
   assert.match(status.textContent, /已连接/);
   settingsPanel.refreshers[0].apply();
   assert.equal(calls.length, 1, 'reapplying must not duplicate the request');
@@ -60,7 +62,7 @@ async function tick() {
   response = {hostReady: true, sourceAvailable: true, result: {id: 'test-request', state: 'confirming'}};
   await tick();
   assert.match(status.textContent, /确认/);
-  response = {hostReady: true, sourceAvailable: true, result: {id: 'test-request', state: 'cancelled'}};
+  response = {hostReady: true, sourceAvailable: true, gitUpdateAvailable: true, result: {id: 'test-request', state: 'cancelled'}};
   await tick();
   assert.match(status.textContent, /取消/);
   assert.ok(buttons.every(b => !b.disabled));
@@ -77,10 +79,29 @@ async function tick() {
   assert.equal(buttons[4].disabled, false);
   response = {hostReady: true, sourceAvailable: true};
   await tick();
+  assert.equal(rows[5].hidden, true, 'source archives without Git must hide the update');
+  assert.equal(buttons[5].disabled, true);
   await buttons[3].onclick();
   assert.deepEqual(JSON.parse(calls.at(-1).options.body), {action: 'clean'});
   response = {hostReady: true, sourceAvailable: true, result: {id: 'test-request', action: 'clean', state: 'cancelled'}};
   await tick();
+
+  response = {hostReady: true, sourceAvailable: false, gitUpdateAvailable: false};
+  await tick();
+  assert.equal(rows[5].hidden, true, 'release packages must hide the update');
+  response = {hostReady: true, sourceAvailable: true, gitUpdateAvailable: true};
+  await tick();
+  assert.equal(rows[5].hidden, false);
+  await buttons[5].onclick();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), {action: 'source-update'});
+  response = {hostReady: true, sourceAvailable: true, gitUpdateAvailable: true, result: {
+    id: 'test-request', action: 'source-update', state: 'running', message: '主源连接失败，正在从 Gitee 备份拉取。'
+  }};
+  await tick();
+  assert.match(status.textContent, /Gitee/);
+  response.result = {id: 'test-request', action: 'source-update', state: 'error', message: '工作树有已跟踪的未提交改动'};
+  await tick();
+  assert.match(status.textContent, /未提交/);
 
   fail = true;
   await tick();
@@ -89,7 +110,7 @@ async function tick() {
   response = {hostReady: false};
   await tick();
   assert.match(status.textContent, /未连接/);
-  response = {hostReady: true, sourceAvailable: true};
+  response = {hostReady: true, sourceAvailable: true, gitUpdateAvailable: true};
   await tick();
   assert.ok(buttons.every(b => !b.disabled));
   settingsPanel.refreshers[0].unsub();
