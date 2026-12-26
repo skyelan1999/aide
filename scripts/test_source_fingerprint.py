@@ -51,7 +51,7 @@ class SourceFingerprintTests(unittest.TestCase):
     def test_desktop_host_inputs_change_shared_source_identity(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for name in ['cmd', 'internal', 'vendor', 'scripts/office', 'docker/wheels', 'docker/sherpa', 'legal/third_party', 'native/macos-desktop']:
+            for name in ['cmd', 'internal', 'vendor', 'scripts/office', 'docker/wheels', 'docker/sherpa', 'legal/third_party', 'native/macos-desktop', 'scripts/components']:
                 (root/name).mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT/'scripts/aide.sh', root/'scripts/aide.sh')
             for name in ['go.mod', 'go.sum', 'Dockerfile', 'compose.yaml', '.dockerignore', 'version.md',
@@ -65,7 +65,8 @@ class SourceFingerprintTests(unittest.TestCase):
             self.assertNotEqual(previous, current, 'scripts/version.sh')
             previous = current
             for name in ['native/macos-desktop/main.swift', 'native/macos-desktop/biometrics.swift', 'native/macos-desktop/computer_control_scheduler.swift', 'native/macos-desktop/computer_virtual_pointer.swift', 'native/macos-desktop/modifier_gesture.swift', 'native/macos-desktop/app_capture.swift', 'desktop.command', 'scripts/build-macos-desktop.py',
-                         'scripts/desktop-session.py', 'scripts/render-computer-bridge-icon.swift']:
+                         'scripts/desktop-session.py', 'scripts/render-computer-bridge-icon.swift',
+                         'scripts/components/pp-core-linux-amd64', 'scripts/components/NOTICE.txt', 'scripts/license_linux.py']:
                 (root/name).write_text('fixture')
                 current = fingerprint()
                 self.assertNotEqual(previous, current, name)

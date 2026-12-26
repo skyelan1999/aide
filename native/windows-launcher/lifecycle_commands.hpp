@@ -70,7 +70,8 @@
   auto created=d({L"create",L"--network",L"none",L"--entrypoint",L"/bin/true",wide(hostRef)});required(created,"Cannot extract compiled native host");auto cid=trim(created.out);if(!digest(cid))throw std::runtime_error("Invalid extraction container identity");
   auto dir=stateRoot/L"compiled";privateDirectory(dir);auto temporary=dir/(L"extract-"+std::to_wstring(GetCurrentProcessId())+L".exe");realPath(temporary);
   try{required(d({L"cp",wide(cid+":/out/aide-launcher.exe"),temporary.wstring()}),"Cannot copy compiled native host");required(d({L"rm",wide(cid)}),"Cannot remove owned extraction container");}catch(...){d({L"rm",wide(cid)});fs::remove(temporary);throw;}
-  auto bytes=read(temporary,16*1024*1024);if(bytes.size()<64||bytes.substr(0,2)!="MZ")throw std::runtime_error("Compiled native host is not a PE executable");auto hash=sha256(temporary);auto destination=dir/wide("launcher-"+hash+".exe");realPath(destination);if(fs::exists(destination)){if(sha256(destination)!=hash)throw std::runtime_error("Compiled host cache mismatch");fs::remove(temporary);}else fs::rename(temporary,destination);
+  auto licenseSize=reinterpret_cast<uintptr_t>(aide_license_runtime_end)-reinterpret_cast<uintptr_t>(aide_license_runtime_begin);
+  auto bytes=read(temporary,16*1024*1024+licenseSize);if(bytes.size()<64||bytes.substr(0,2)!="MZ")throw std::runtime_error("Compiled native host is not a PE executable");auto hash=sha256(temporary);auto destination=dir/wide("launcher-"+hash+".exe");realPath(destination);if(fs::exists(destination)){if(sha256(destination)!=hash)throw std::runtime_error("Compiled host cache mismatch");fs::remove(temporary);}else fs::rename(temporary,destination);
   say("Checking that the previous desktop has exited before activation...");
   required(run(destination,{L"desktop-stop",L"--root",root.wstring()},95000),"Previous Aide desktop did not confirm exit; previous launcher remains active");
   nativePrepareBuiltActivation(*this);

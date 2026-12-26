@@ -2,6 +2,7 @@
 """Exercise the PE gate used by both packaging and candidate validation."""
 import importlib.util
 import os
+import runpy
 from pathlib import Path
 import shutil
 import struct
@@ -38,7 +39,9 @@ class NativeDistributionTests(unittest.TestCase):
     def test_matching_architectures(self):
         for arch in ('amd64', 'arm64'):
             candidate.validate_windows_launcher_architecture(pe(arch), arch)
-            self.assert_asset_gate(pe(arch), arch, True)
+            payload = runpy.run_path(str(ROOT / 'scripts/license_component.py'))['payload']('windows', arch)
+            self.assert_asset_gate(pe(arch), arch, False)
+            self.assert_asset_gate(pe(arch) + payload, arch, True)
 
     def test_wrong_architectures(self):
         for binary, target in [('amd64', 'arm64'), ('arm64', 'amd64')]:

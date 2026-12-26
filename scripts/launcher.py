@@ -561,6 +561,7 @@ class Launcher:
             print(json.dumps({'action': 'build', 'builder': builder, 'image': self.image,
                               'steps': ['compile TypeScript sources', 'compile current source and embedded host components', 'verify image identity', 'confirm existing desktop has quit', 'activate and start']}, indent=2))
             return
+        self.call([sys.executable, 'scripts/license_component.py', 'verify'])
         self.ensure_macos_toolchain()
         self.ensure_docker_engine()
         print('AIDE: 检查 Docker 和可用磁盘空间…', flush=True)

@@ -21,6 +21,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from native_aide_gate import ACTION, BUILD_ACTION, check_or_exit
+import license_component
 
 
 def run(args, **kwargs):
@@ -139,7 +140,8 @@ FULL_PACKAGE_STARTUP_FILES = (
     'scripts/resource-guard.sh', 'scripts/prebuilt-image.sh',
     'scripts/local-mounts-control.sh', 'scripts/message-lan-control.sh',
     'scripts/watch-port.sh', 'scripts/update-agent.sh', 'scripts/codex-host-control.cjs',
-    'scripts/launcher.py',
+    'scripts/launcher.py', 'scripts/license_component.py', 'scripts/license_linux.py',
+    'scripts/license-component-control.sh', 'scripts/components/NOTICE.txt',
 )
 
 
@@ -153,9 +155,20 @@ def validate_full_package(path, tag, arch, image_id):
             if prefix + '/' + required not in names:
                 raise ValueError('Missing full-package startup file: ' + required)
         binary = prefix + '/aide-launcher.exe'
-        if bundle.getinfo(binary).file_size > 16 * 1024 * 1024:
+        client = license_component.payload('windows', arch)
+        if bundle.getinfo(binary).file_size > 16 * 1024 * 1024 + len(client):
             raise ValueError('Windows launcher exceeds package size limit')
-        validate_windows_launcher_architecture(bundle.read(binary), arch)
+        data = bundle.read(binary)
+        validate_windows_launcher_architecture(data, arch)
+        if client not in data:
+            raise ValueError('Missing embedded Windows license runtime')
+        for platform_name in ('darwin', 'linux'):
+            target = prefix + '/scripts/components/' + license_component.runtime_name(platform_name, arch)
+            expected = license_component.payload(platform_name, arch)
+            if (target not in names or bundle.getinfo(target).file_size != len(expected)
+                    or not (bundle.getinfo(target).external_attr >> 16) & 0o100
+                    or bundle.read(target) != expected):
+                raise ValueError('Missing or invalid license runtime for ' + platform_name)
         for name in names:
             parts = PurePosixPath(name).parts
             if not parts or parts[0] != prefix or '..' in parts or name.startswith('/'):

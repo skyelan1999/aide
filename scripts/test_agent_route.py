@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +17,19 @@ CONFIG = json.loads((route.ROOT / 'docs/agent/router.json').read_text())
 
 
 class RouteTests(unittest.TestCase):
+    def test_bundled_license_requests_include_checkout_and_native_acceptance(self):
+        for text in ('加密授权组件默认编译到 Aide', '那个授权组建的', 'PP 插件授权中心',
+                     'win 和 linux 的适配', 'Windows ARM64 license runtime', 'pp-core', 'license_component.py'):
+            with self.subTest(text=text):
+                self.assertEqual(route.select_skills(text, CONFIG)[0]['id'], 'runtime-release')
+        result = subprocess.run([sys.executable, str(route.ROOT / 'scripts/agent-route.py'),
+                                 'prompt', 'codex', '--request', '加密授权组件'],
+                                check=True, text=True, capture_output=True)
+        for required in ('scripts/license_component.py verify-all', 'Git 检出必须自带',
+                         'Contents/Helpers', 'Windows 启动器内嵌 PE', 'Linux 用户会话', '授权中心 → 重新检测'):
+            self.assertIn(required, result.stdout)
+        self.assertFalse(any(r['id'] == 'runtime-release' for r in route.select_skills('修复文件访问权限', CONFIG)))
+
     def native_fixture(self, head=None):
         validation = {'status': 'pass', 'evidence': ['Native UI acceptance recorded'], 'isolated_used': False,
                       'runtime_identity': 'Daily Aide version and build fingerprint'}
@@ -153,7 +167,7 @@ class RouteTests(unittest.TestCase):
                         ['scripts/ci/build_candidate.py', '--arch', 'arm64', '--out', '/unused'],
                         ['scripts/ci/public_plugins.py', 'run', '--image', 'unused', '--out', '/unused']):
             with self.subTest(command=command):
-                result = subprocess.run([os.sys.executable, *command], cwd=route.ROOT, env=env,
+                result = subprocess.run([sys.executable, *command], cwd=route.ROOT, env=env,
                                         capture_output=True, text=True, timeout=15)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('BLOCKED: Isolated Aide is blocked', result.stderr)

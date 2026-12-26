@@ -2,6 +2,10 @@
 
 > Operating guidance updated against main source `be525318` on 28 November 2026. Screenshots retain their original capture dates and [evidence scope](../ui-evidence.md); see the [step-by-step demo](../demo-guide.md). Source behavior, browser observation and release acceptance are separate states.
 
+## Commercial plugin licensing
+
+Open **Plugins → License Center** to check local activation. The repository includes the client for macOS, Windows and Linux on x64 and ARM64. Desktop builds and launcher packages already contain the matching client. First launch needs no separate licensing download or installer. The service uses macOS Keychain, Windows Credential Manager or the Linux desktop Secret Service. A plugin may still need its encrypted core when installed or upgraded. The former public component repository is private. If the core is missing locally, request an offline update package from the issuer. Compatible updates retain a valid local license.
+
 ## Current operation and screenshot reference
 
 ![Actual workbench with demonstration files](../images/current-20261017/01-workbench.jpg)

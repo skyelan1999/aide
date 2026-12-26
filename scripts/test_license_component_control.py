@@ -1,10 +1,122 @@
+import hashlib
+import importlib.util
 import os
+import runpy
+import sys
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name('license-component-control.sh')
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, SCRIPT.with_name(name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+client = load('license_component')
+
+
+class BundledLicenseTests(unittest.TestCase):
+    def test_target_matrix_and_arch_specific_distributions(self):
+        builder = runpy.run_path(str(SCRIPT.with_name('build-windows-launcher.py')))
+        manifest = builder['source_manifest']()
+        for arch, machine in [('amd64', 'x86_64'), ('arm64', 'aarch64')]:
+            for target, platforms in [('full', ['darwin', 'linux']), ('macos', ['darwin']), ('ubuntu', ['linux'])]:
+                with self.subTest(arch=arch, target=target), tempfile.TemporaryDirectory() as tmp:
+                    scripts = Path(tmp) / 'scripts'
+                    client.stage(scripts, target + '-' + arch)
+                    self.assertTrue((scripts / 'license-component-control.sh').is_file())
+                    self.assertEqual((scripts / 'license_linux.py').is_file(), 'linux' in platforms)
+                    self.assertEqual({p.name for p in (scripts / 'components').iterdir()},
+                                     {'NOTICE.txt'} | {client.runtime_name(system, machine) for system in platforms})
+                    for system in platforms:
+                        name = client.runtime_name(system, machine)
+                        self.assertIn('scripts/components/' + name, manifest['files'])
+                        self.assertTrue((scripts / 'components' / name).stat().st_mode & 0o100)
+                        self.assertEqual(client.checked(scripts / 'components' / name), client.payload(system, arch))
+            with tempfile.TemporaryDirectory() as tmp:
+                (name, expected), notices = builder['license_helper'](Path(tmp), arch)
+                self.assertIn('scripts/components/' + name, manifest['files'])
+                self.assertIn('github.com/danieljoos/wincred', notices)
+                data = (Path(tmp) / name).read_bytes()
+                offset = int.from_bytes(data[60:64], 'little')
+                self.assertEqual(data[offset:offset+4], b'PE\0\0')
+                self.assertEqual(int.from_bytes(data[offset+4:offset+6], 'little'),
+                                 0x8664 if arch == 'amd64' else 0xaa64)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), expected)
+
+    def test_no_fallback_to_installed_runtime_cache_or_network(self):
+        name = client.runtime_name('Darwin', 'arm64')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(client, 'COMPONENTS', Path(tmp) / 'components'):
+            client.COMPONENTS.mkdir()
+            cached = Path(tmp) / 'distribution' / name
+            cached.parent.mkdir()
+            cached.write_bytes((SCRIPT.parent / 'components' / name).read_bytes())
+            source = client.COMPONENTS / name
+            with patch.object(client, 'BASE', Path(tmp)), patch('socket.create_connection', side_effect=AssertionError):
+                with self.assertRaises(ValueError):
+                    client.payload('Darwin', 'arm64')
+                source.write_bytes(b'version https://git-lfs.github.com/spec/v1')
+                with self.assertRaisesRegex(ValueError, 'digest'):
+                    client.payload('Darwin', 'arm64')
+                source.unlink()
+                source.symlink_to(cached)
+                with self.assertRaises(ValueError):
+                    client.payload('Darwin', 'arm64')
+                with self.assertRaises(ValueError):
+                    client.payload('Linux', 'armv7')
+
+    def test_mac_prefers_the_signed_app_and_rejects_corrupt_helper(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('platform.machine', return_value='arm64'):
+            app = Path(tmp) / 'Aide.app'
+            helper = app / 'Contents/Helpers/pp-core-darwin-arm64'
+            helper.parent.mkdir(parents=True)
+            helper.write_bytes(client.payload('darwin', 'arm64'))
+            helper.chmod(0o755)
+            with patch('runpy.run_path', return_value={'current_app': lambda root: app,
+                                                       'verified_app': lambda path: self.assertEqual(path, app)}):
+                self.assertEqual(client.mac_program(Path(tmp)), helper)
+                helper.write_bytes(b'tampered')
+                with self.assertRaises(ValueError):
+                    client.mac_program(Path(tmp))
+
+    @unittest.skipUnless(os.name == 'posix', 'Unix bridge')
+    def test_linux_private_bridge_and_peer_selection(self):
+        with patch.dict(sys.modules, license_component=client):
+            linux = load('license_linux')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp):
+            root = Path(tmp)
+            self.assertEqual(linux.base_dir(), root / 'aide/pp-offline-license')
+            with patch.object(linux, 'docker', return_value='Docker Desktop'):
+                self.assertIsNone(linux.gateway())
+            with patch.object(linux, 'docker', side_effect=['Linux', '[{"Options":{},"Driver":"host"}]']):
+                with self.assertRaises(ValueError):
+                    linux.gateway()
+            with patch.object(linux, 'docker', side_effect=['a12345678900', '172.19.0.5', 'a12345678900', '172.19.0.5']) as cli:
+                self.assertTrue(linux.authorized_peer(root, '172.19.0.5'))
+                self.assertFalse(linux.authorized_peer(root, '172.19.0.6'))
+                self.assertIn('label=com.docker.compose.project.working_dir=' + str(root), cli.call_args_list[0].args)
+            (linux.base_dir() / 'bridge').mkdir(parents=True)
+            scripts = root / 'source/scripts'
+            scripts.mkdir(parents=True)
+            control = scripts / SCRIPT.name
+            control.write_bytes(SCRIPT.read_bytes())
+            uname = root / 'uname'
+            uname.write_text('#!/bin/sh\necho Linux\n')
+            uname.chmod(0o700)
+            output = subprocess.check_output(['sh', str(control), 'prepare'], text=True,
+                                             env=dict(os.environ, PATH=tmp + os.pathsep + os.environ['PATH']))
+            import json
+            volume, = json.loads(Path(output.strip()).read_text())['services']['aide']['volumes']
+            self.assertEqual(volume['source'], str(linux.base_dir() / 'bridge'))
+            self.assertTrue(volume['read_only'])
+            self.assertEqual(volume['target'], '/run/pp-license')
 
 
 class LicenseServiceTests(unittest.TestCase):

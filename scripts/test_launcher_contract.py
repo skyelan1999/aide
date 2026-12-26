@@ -739,7 +739,9 @@ class ReleaseAssemblyTests(unittest.TestCase):
             struct.pack_into('<I', binary, 0x3c, 64)
             binary[64:68] = b'PE\0\0'
             struct.pack_into('<H', binary, 68, 0x8664)
-            (root / 'fixture.exe').write_bytes(binary)
+            shutil.copytree(ROOT / 'scripts/components', root / 'scripts/components')
+            windows_client = (root / 'scripts/components/pp-core-windows-amd64.exe').read_bytes()
+            (root / 'fixture.exe').write_bytes(binary + windows_client)
             (root / 'bin').mkdir()
             docker = root / 'bin/docker'
             docker.write_text('#!/bin/sh\n""":"\nexec "' + sys.executable + '" "$0" "$@"\n":"""\n' + r'''
@@ -770,6 +772,16 @@ sys.exit('Unexpected package Docker action: '+repr(a))
             for target in ('macos-amd64','windows-amd64','ubuntu-amd64','full-linux-amd64'):
                 with zipfile.ZipFile(output / ('aide-'+tag+'-'+target+'.zip')) as package:
                     names = {Path(n).name for n in package.namelist()}
+                    expected = {'macos': ['darwin'], 'windows': [], 'ubuntu': ['linux'],
+                                'full': ['darwin', 'linux']}[target.split('-')[0]]
+                    self.assertEqual({n for n in names if n.startswith('pp-core-')},
+                                     {'pp-core-' + os_name + '-amd64' for os_name in expected})
+                    for member in package.namelist():
+                        if Path(member).name.startswith('pp-core-'):
+                            self.assertEqual(package.read(member), (ROOT / 'scripts/components' / Path(member).name).read_bytes())
+                            self.assertTrue(package.getinfo(member).external_attr >> 16 & 0o100)
+                        if Path(member).name == 'aide-launcher.exe':
+                            self.assertIn(windows_client, package.read(member))
                     suffixes = ('command','sh','bat') if target.startswith('full-') else ({'macos':'command','windows':'bat','ubuntu':'sh'}[target.split('-')[0]],)
                     for suffix in suffixes:
                         for action in ('start',):

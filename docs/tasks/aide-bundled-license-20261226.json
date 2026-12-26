@@ -1,0 +1,117 @@
+{
+  "id": "aide-bundled-license-20261226",
+  "request": "加密授权组件需要默认在编译的时候加入aide而不是后期在安装。就是你在我拉下代码时就有而不是靠后期在下载，额外注意win和linux的适配。补充授权组件的 agent 路由提示。合并并推送主分支，本次不发 Release。",
+  "baseline": "13bea56f8daa481ceeb5932a2d3a66d5bbd995ea",
+  "initial_status": "",
+  "acceptance": [
+    "macOS、Windows、Linux 的 amd64 和 arm64 授权客户运行时均由 Git 普通文件提供。无需另行安装、从用户目录寻找或下载该组件。",
+    "编译产物直接包含可执行组件，随 Aide 校验。缺失或内容不符时阻止产出不完整的支持版本。",
+    "各系统启动器、完整包和离线导出按目标系统与架构预置组件。不打包签发工具、设备秘密、用户许可和产品核心。",
+    "日用原生客户端联调，确认授权中心及已有插件许可可用。"
+  ],
+  "scope": [
+    "scripts/components",
+    ".gitattributes",
+    "scripts/launcher.py",
+    "scripts/build-windows-launcher.py",
+    "scripts/windows-launcher-asset.sh",
+    "native/windows-launcher",
+    "scripts/license_linux.py",
+    "scripts/build-macos-desktop.py",
+    "scripts/license_component.py",
+    "scripts/license-component-control.sh",
+    "scripts/aide.sh",
+    "scripts/package-release-assets.sh",
+    "scripts/test_*.py",
+    "docs",
+    "AGENTS.md",
+    ".agents/skills/aide-runtime-release",
+    "scripts/ci/build_candidate.py",
+    "scripts/ci/test_build_candidate.py"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "./build.command 已在日用安装目录构建并正常切换。合入上游后重建，容器健康，aide.srcsha 与源码指纹一致。codesign --verify --deep --strict 通过。",
+      "launchctl 确认运行 Aide.app/Contents/Helpers/pp-core-darwin-arm64，与检出文件逐字节相同。容器内 /run/pp-license 挂载只读。",
+      "日用桌面进入插件授权中心，点击重新检测显示已连接，ProfessionalProject 0.5.14 核心 0.5.14 已激活，全程无需重新导入授权。并行编译时一次状态查询短暂返回未连接，重查正常。集成重建后复查授权中心 API，连续三次 connected=true，ProfessionalProject 状态 ACTIVE。",
+      "仅更新 Windows 自测占位声明后，scripts/aide.sh source-sha 与运行容器一致，日用授权中心再次复查已连接、PP 处于 ACTIVE。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64 daily Aide v0.1.19.0 RC6 https://localhost:9999 · aide-aide-1 · 573352b94f4810f51a25cc13d21b0efba09040e10d51d73c30269146e13941fb",
+    "native_health": {
+      "fingerprint": "4ac59589eedf7e718c6e4b114d849406700847bc0c0d6ed733f6e929ab38f787",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T09:22:41.241129467Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "授权运行时随 Aide 构建交付，已有许可原样保留。",
+      "evidence": [
+        "Apple Silicon macOS daily Aide and the pinned commercial runtime already tracked by checksum in scripts/license_component.py."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "固定六个目标的校验值，构建时选择对应平台。签发工具和用户资料独立于客户端。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "scripts/license_component.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "macOS 直接内置于应用。Windows 启动器内嵌并校验后释放。Linux 在用户会话中托管组件。完整包和离线包按目标提供。",
+      "evidence": [
+        "scripts/components",
+        "scripts/build-macos-desktop.py",
+        "native/windows-launcher/license_runtime.hpp",
+        "scripts/license_linux.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本机日用 Aide 联调通过。其他系统完成客户端格式与校验、启动器和打包合约检查，未做 Windows、Linux 和 Intel Mac 真机验收。",
+      "evidence": [
+        "git checkout-index 检出客户端和校验脚本，空 HOME 下 python3 scripts/license_component.py verify-all 成功。两个 macOS 客户端均通过签名检查。",
+        "python3 scripts/agent-route.py verify quick 367 项通过。启动与打包相关 93 项测试含 3 项 Windows 环境跳过。Windows 可移植测试 66 项通过。",
+        "Windows x64、arm64 启动器 C++ 编译至目标文件。Linux amd64、arm64 ELF 目标检查通过。",
+        "go vet -mod=vendor ./internal/server 及 19 项插件服务测试通过，包含升级与回滚。",
+        "首轮 GitHub Windows amd64、arm64 生产启动器编译均通过。MSVC 自测资源占位声明遗漏授权程序起止符号，已补齐，按原生源码逐一核对 8 个引用，scripts/test_windows_native_host.py 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "开发入口、路由提示、构建及插件指南说明了授权客户端、产品核心与设备许可的边界。",
+      "evidence": [
+        "AGENTS.md",
+        "docs/agent/router.json",
+        ".agents/skills/aide-runtime-release/SKILL.md",
+        "scripts/test_agent_route.py 18 项通过。python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "交付范围只包含六个客户端、依赖声明、相关实现、测试和文档。未使用隔离 Aide。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "已明确仅推送并合并，不发布。",
+      "evidence": [
+        "本次未请求 Release、标签或市场变更。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤销本批提交并在日用目录重建，保留设备许可、系统凭据和既有用户数据。",
+  "handoff": "Windows、Linux 及 Intel Mac 真机启动、升级、断网授权待验。旧公网下载地址停用，产品加密核心需使用已缓存版本或另行提供的离线包。"
+}

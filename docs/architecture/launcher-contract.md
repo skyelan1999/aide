@@ -66,7 +66,15 @@ POSIX 源码 `build` 优先使用宿主 Node.js 24/npm 编译 TypeScript；宿�
 
 存在可用的本地 Python 运行镜像时，包源另在 Docker 网络中探测，以容器结果决定初始包源；冷机器无可用镜像时明确报告仅有宿主探测结果。Docker 引擎和 BuildKit 的实际拉取继续校验镜像；探测成功不证明所有镜像层或依赖均可下载。两端均未探测成功时保留有效原配置并报告，后续失败恢复仍适用。私有源、额外索引、离线安装和镜像摘要继续遵循各自配置。Windows 原生宿主目前沿用下述失败恢复流程。
 
-macOS 启动或重新打开 Aide 时，会唤起已安装的 `com.skyelan.aide.pp-offline-license` 用户服务。服务启动使用其既有安装配置，不强制重启正在运行的核心。准备容器时，仅将已存在的标准 `bridge` 目录只读映射至 `/run/pp-license`，不映射设备状态目录；健康实例的普通重开不重建容器，新映射需在正常应用镜像时生效。缺失或失败的组件会给出提示，不阻止工作台启动。PP 商业插件需要另外安装本机授权组件，Aide 源码编译不包含私有核心和用户授权。
+### 内置商业插件授权服务
+
+普通 Git 检出包含 `scripts/components/` 下的六个客户运行时及第三方声明。支持 macOS、Windows 和 Linux 的 amd64 与 arm64。构建和分发按目标系统、CPU 和 `scripts/license_component.py` 中的 SHA-256 选择运行时。缺件、符号链接、Git LFS 指针或校验不符会中止对应构建或打包。可用 `python3 scripts/license_component.py verify-all` 离线检查全部目标。
+
+- macOS 构建将可执行文件放入 `Aide.app/Contents/Helpers`，随应用做签名检查。启动时由 `com.skyelan.aide.pp-offline-license` 直接运行应用内的组件。独立启动包使用包内文件。迁移沿用用户凭据和原有许可，启动失败会尝试恢复旧服务。
+- Windows 构建将对应架构的 PE 和声明嵌入 `aide-launcher.exe`。启动器将内嵌程序写入当前用户私有的按摘要命名的文件，验证摘要后以当前用户身份运行。设备凭据使用 Windows 凭据管理器。
+- Linux 直接运行随仓库或启动包提供的 ELF。需在有 D-Bus Secret Service 的用户桌面会话内启动。Docker Desktop 使用宿主机回环转发。原生 Docker Engine 仅在已核对的本机 Docker 网桥地址转发至授权服务，只允许该工作目录对应的 Aide 容器访问。自定义网关、rootless 和远程 Docker 未验证。
+
+启动时只将 `bridge` 目录只读映射到 `/run/pp-license`。启动器不打包用户凭据、设备状态、许可证、签发工具或商业插件核心。授权服务异常时常规工作台仍可用，商业插件仍须通过授权。安装或更新商业插件可能需要单独获取该版本的加密核心。普通启动包所需的 Docker 镜像和源码构建所需的工具链仍按原流程准备。
 
 ### 构建失败后的中国大陆源恢复
 
