@@ -4,23 +4,17 @@ import (
 	"aide/internal/server/tts"
 	"bufio"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
 	"math"
-	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -1858,55 +1852,6 @@ func tlsConfig() *tls.Config {
 		},
 		PreferServerCipherSuites: true,
 	}
-}
-
-// ensureTLSCert 确保 dir 下存在 cert.pem/key.pem；缺失时自动生成仅本机回环可用的自签证书。
-// SAN 固定含 DNS:localhost 与 IP:127.0.0.1，有效期 397 天，私钥 ECDSA P-256、权限 0600。
-// 有效期须低于平台 TLS 上限，否则原生 WebKit 会在精确证书钉扎后仍拒绝加载。
-// 已存在则复用、不轮换（重启不打断浏览器已信任的例外）。
-func ensureTLSCert(dir string) (certFile, keyFile string, err error) {
-	certFile = filepath.Join(dir, "cert.pem")
-	keyFile = filepath.Join(dir, "key.pem")
-	if st, e := os.Stat(certFile); e == nil && !st.IsDir() {
-		if _, e := os.Stat(keyFile); e == nil {
-			return certFile, keyFile, nil
-		}
-	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return "", "", err
-	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return "", "", err
-	}
-	tmpl := x509.Certificate{
-		SerialNumber:          big.NewInt(time.Now().UnixNano()),
-		Subject:               pkix.Name{CommonName: "aide-local"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(397 * 24 * time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:              []string{"localhost"},
-		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
-		BasicConstraintsValid: true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
-	if err != nil {
-		return "", "", err
-	}
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		return "", "", err
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	if err := os.WriteFile(certFile, certPEM, 0644); err != nil {
-		return "", "", err
-	}
-	if err := os.WriteFile(keyFile, keyPEM, 0600); err != nil {
-		return "", "", err
-	}
-	return certFile, keyFile, nil
 }
 
 // isLoopbackHost 判断 Host 头是否指向本机回环（localhost / 127.0.0.1 / ::1，可带端口）。

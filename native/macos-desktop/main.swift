@@ -786,18 +786,27 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
               challenge.protectionSpace.port == origin.port else {
             completionHandler(.performDefaultHandling, nil); return
         }
+        func rejectCertificate() {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            // WebKit can report a cancelled navigation after a rejected challenge.
+            // Show recovery immediately so the main window cannot remain blank.
+            DispatchQueue.main.async { [weak self, weak webView] in
+                guard let self = self, let webView = webView else { return }
+                self.recoverMainWebView(webView, message: "本地 HTTPS 证书校验失败，请重试连接或检查本地服务。")
+            }
+        }
         guard let trust = challenge.protectionSpace.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let certificate = chain.first else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+              let certificate = chain.first else { rejectCertificate(); return }
         let digest = SHA256.hash(data: SecCertificateCopyData(certificate) as Data).map { String(format: "%02x", $0) }.joined()
-        guard digest == session.certificateSHA256 else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+        guard digest == session.certificateSHA256 else { rejectCertificate(); return }
         // Exact installation certificate pin, hostname and date validation; no global trust change.
         SecTrustSetAnchorCertificates(trust, [certificate] as CFArray)
         SecTrustSetAnchorCertificatesOnly(trust, true)
         SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "localhost" as CFString))
         if SecTrustEvaluateWithError(trust, nil) {
             completionHandler(.useCredential, URLCredential(trust: trust))
-        } else { completionHandler(.cancelAuthenticationChallenge, nil) }
+        } else { rejectCertificate() }
     }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor securityOrigin: WKSecurityOrigin,
@@ -1026,14 +1035,34 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if smokeOutput != nil && webView == views[mainWindow] { smokeProbe(webView) }
     }
 
+    private func recoverMainWebView(_ webView: WKWebView, message: String) {
+        guard views[mainWindow] === webView else { return }
+        views.removeValue(forKey: mainWindow)
+        titleObservers.removeValue(forKey: ObjectIdentifier(webView))
+        webView.navigationDelegate = nil
+        showLoading(message)
+        startupProgress?.stopAnimation(nil)
+        startupProgress?.isHidden = true
+        retryButton?.isHidden = false
+        if smokeOutput != nil { writeSmoke(["ok": false, "stage": "navigation", "message": "Local workbench connection failed"]) }
+    }
+
+    private func navigationFailed(_ webView: WKWebView, error: Error) {
+        let failure = error as NSError
+        if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return }
+        recoverMainWebView(webView, message: "工作台连接失败，请检查本地服务后重试（错误 \(failure.code)）。")
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code == NSURLErrorCancelled { return }
-        if webView == views[mainWindow] && session != nil {
-            showLoading("工作台连接失败，请确认本地服务仍在运行。")
-            startupProgress?.stopAnimation(nil)
-            startupProgress?.isHidden = true
-            retryButton?.isHidden = false
-        }
+        navigationFailed(webView, error: error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(webView, error: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        recoverMainWebView(webView, message: "工作台网页进程已停止，请重试连接。")
     }
 
     func smokeProbe(_ web: WKWebView) {
