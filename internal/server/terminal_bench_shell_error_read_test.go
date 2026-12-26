@@ -31,12 +31,6 @@ func TestBenchReadAfterRejectedOrFailedShellRevalidates(t *testing.T) {
 			if got := terminalBenchRepeatedReadGuidance(task, path, nil, nil); got != "" {
 				t.Errorf("missing verification must allow a fresh read: %q", got)
 			}
-			calls := 0
-			ranges := map[string]any{"byteOffset": int64(0), "byteLimit": int64(5)}
-			task.ToolUses[0].Args = `{"path":"/app/source.py","byteOffset":0,"byteLimit":5}`
-			if got := terminalBenchRepeatedReadGuidance(task, path, ranges, func(ToolUse) bool { calls++; return true }); got != "" || calls != 0 {
-				t.Errorf("range retry must stay fresh: guidance=%q calls=%d", got, calls)
-			}
 		})
 	}
 }

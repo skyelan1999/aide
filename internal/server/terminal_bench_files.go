@@ -421,22 +421,16 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 			exitCode, hasExitCode := strings.CutPrefix(header, "exit code: ")
 			code, exitErr := strconv.Atoi(exitCode)
 			if !hasExitCode || exitErr != nil {
-				// Rejections and execution errors use different receipts. Full
-				// reads can still reuse a verified snapshot after either one.
-				// Keep range retries and unknown receipts on the fresh-read path.
+				// Known rejections and execution errors still require a live
+				// snapshot check before reusing a full or ranged read.
 				knownError := strings.HasPrefix(use.Result, assistedShellDenied) ||
 					strings.HasPrefix(use.Result, "Harbor 已拒绝相同操作") ||
 					strings.HasPrefix(use.Result, "⚠ 命令执行失败")
-				if !knownError || len(ranges) != 0 || verify == nil {
+				if !knownError || verify == nil {
 					return ""
 				}
 				needsVerification = true
 				continue
-			}
-			// Failed commands may leave partial range results. Keep the existing
-			// range retry behavior until the requested range is read again.
-			if code != 0 && len(ranges) != 0 {
-				return ""
 			}
 			if !terminalBenchMetadataRead(args.Command) {
 				// Even a failed execution can change files. Reuse a receipt only
@@ -444,7 +438,7 @@ func terminalBenchRepeatedReadGuidance(task *Task, p string, ranges map[string]a
 				if verify == nil {
 					return ""
 				}
-				if _, byteRange := ranges["byteOffset"]; byteRange {
+				if _, byteRange := ranges["byteOffset"]; byteRange && code == 0 {
 					crossedExecution = true
 				}
 			}

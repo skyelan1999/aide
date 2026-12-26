@@ -152,7 +152,7 @@ func TestBenchRangeContinuationAfterExecutionRequiresLiveMatch(t *testing.T) {
 		{"unchanged", command, read, true, true, true},
 		{"changed", command, read, true, false, false},
 		{"no verification", command, read, false, false, false},
-		{"failed command", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, read, true, true, false},
+		{"failed command", ToolUse{Tool: "run_shell", Args: command.Args, Result: "exit code: 1"}, read, true, true, true},
 		{"write boundary", ToolUse{Tool: "write_file"}, read, true, true, false},
 		{"complete range", command, ToolUse{Tool: "read_file", Args: args, Result: strings.Replace(header, "more=true", "more=false", 1)}, true, true, false},
 	} {
