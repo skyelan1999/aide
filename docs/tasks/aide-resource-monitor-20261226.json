@@ -85,7 +85,8 @@
       "summary": "核对本地历史分支、暂存记录及工作树，保留旧实验与未提交草稿，不重复引入已被整合或替代的代码。",
       "evidence": [
         "Compared 49 older branch tips with main using merge-tree, PR history and changed paths. The recent staged-save and PP delivery changes are represented in #1362 and #1249.",
-        "Reviewed source and generated web asset changes. No additional Aide installation or service."
+        "Reviewed source and generated web asset changes. No additional Aide installation or service.",
+        "Merge bcff2939 connected these eight original local tips to the tested history: de803efa, e734edbe, b379c00a, dc3f0577, ae7fc2b8, 952c72c2, 510a54ef, bda56ccf. All are ancestors of the merge, whose tree equals 39c72499. The other 41 older tips conflicted with main in merge-tree previews and were preserved for review."
       ]
     },
     "release": {
