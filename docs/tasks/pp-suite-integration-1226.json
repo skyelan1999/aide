@@ -1,0 +1,96 @@
+{
+  "id": "pp-suite-integration-1226",
+  "request": "日用原生 Aide 插件协作及运行状态联调",
+  "baseline": "0c9d389ed835e92ee24aa6f4caedc07fd8e698eb",
+  "initial_status": "",
+  "acceptance": [
+    "日用原生 Aide 支持带版本校验的引用文件流式协作与元信息轮询",
+    "区分商业组件授权状态及业务调用可用性，保留原生组件和许可",
+    "真实模型通过日用服务完成专用引用文件的三端操作并核对结果"
+  ],
+  "scope": [
+    "internal/server 文件来源与工作台",
+    "授权运行状态与测试",
+    "原生验收记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生 Aide 中检查插件授权状态和工作队列。三款已安装商业插件的版本与核心匹配，原许可有效。",
+      "在合成数据上完成工作区三种格式回读。真实模型在同一远程引用上进行三轮排期验证，一次受控写回及独立回读，随后三个插件的文件摘要一致。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily macOS Aide.app · local service on port 9999",
+    "native_health": {
+      "fingerprint": "8702e775471ef3a9d0305cccd4d7ad7fc95899b0c31de0c509e15a901ff25663",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T13:24:15.094293678Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "以日用原生服务和合成项目验证，按后续指示合并推送宿主，Aide 不发版。",
+      "evidence": [
+        "AGENTS.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只读分析与受控写回分开，引用按来源、路径、版本绑定。业务繁忙与授权状态分开。",
+      "evidence": [
+        "internal/server/plugin_source_stream_checkout.go",
+        "internal/server/plugin_sources_test.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现引用流式暂存、版本复核与客户反馈写回，更新超时、队列展示及三平台随包组件。",
+      "evidence": [
+        "internal/server/plugin_source_stream_checkout.go",
+        "internal/server/plugin_sources.go",
+        "internal/server/plugin_license_center.go",
+        "internal/server/web/plugin-market.ts",
+        "scripts/license_component.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "宿主回归、内置组件核验、原生界面与真实模型通过。公网并发大文件仍可能返回 503，未在 Windows 和 Linux 真机验收。",
+      "evidence": [
+        "go test ./internal/server -run TestPlugin(Source|ToolTimeout|Checkout|DocumentStream)",
+        "go vet ./internal/server",
+        "npm run build:web",
+        "npm run typecheck",
+        "组件六平台 verify-all"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录通用宿主回归及限制。各插件的产品资料与测试数据保留在各自仓库。",
+      "evidence": [
+        "docs/tasks/pp-suite-integration-1226.json",
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留可核验的合成项目及日用安装备份，关闭示例，不修改正式项目。",
+      "evidence": [
+        "工作台示例未另存，未向外发送客户报告。",
+        "三端业务队列均无运行及等待任务。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅合入宿主 main，未请求发布 Aide。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "空闲时使用日用安装备份和匹配的原插件与组件版本恢复，保留本机授权和项目数据。",
+  "handoff": "远程服务繁忙时先回读当前版本及变更记录再决定是否重试，避免重复写回。"
+}

@@ -19,7 +19,7 @@ import (
 // A PP tool can stream both an input snapshot and a complete replacement.
 // Python execution still has its own, shorter computation deadline.
 func pluginToolTimeout(id string) time.Duration {
-	if id == "professional-project" {
+	if id == "professional-project" || id == "pp-customer" || id == "pp-leadership" {
 		return 30*time.Minute + 10*time.Second
 	}
 	return 310 * time.Second
@@ -201,7 +201,7 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 		}
 	}
 	a.mu.Unlock()
-	sourceSocket, closeSources, sourcesCurrent, sourceErr := a.startPluginSources(parent)
+	sourceSocket, closeSources, sourcesCurrent, sourceErr := a.startPluginSources(parent, pluginID, toolName)
 	if sourceErr != nil {
 		return nil, sourceErr
 	}

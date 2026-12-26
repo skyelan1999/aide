@@ -129,7 +129,7 @@ function makeToolAPI(pluginDir, workspace = '/workspace', terminalContext, sourc
       const req=require('http').request({socketPath:sourceSocket,path:'/',method:'POST',headers:{'Content-Type':'application/json'}},res=>{
         let output='';res.setEncoding('utf8');res.on('data',chunk=>{output+=chunk;if(output.length>2<<20){res.destroy();reject(Error('Source response exceeds budget'))}});
         res.on('error',reject);res.on('end',()=>{try{const value=JSON.parse(output);if(res.statusCode!==200)reject(Error(value.error||'Source request failed'));else resolve(value)}catch(e){reject(e)}});
-      });req.setTimeout(input.operation==='stageFile'?1800000:95000,()=>req.destroy(Error('Source request timed out')));req.on('error',reject);req.end(data);
+      });req.setTimeout(['stageFile','checkoutFile','commit'].includes(input.operation)?1800000:95000,()=>req.destroy(Error('Source request timed out')));req.on('error',reject);req.end(data);
     });
   return {
     capabilities: ["plugin-tool-images-v1", "plugin-file-chunks-v1", ...(sourceSocket ? ["plugin-source-checkout-v1", "plugin-device-info-v1"] : [])],
@@ -309,7 +309,7 @@ function callCommand(pluginsDir, requestJSON, outFile) {
     console.log(JSON.stringify({ ok: false }));
     return;
   }
-  const toolSeconds = req.plugin === "professional-project" ? 1800 : 300;
+  const toolSeconds = ["professional-project","pp-customer","pp-leadership"].includes(req.plugin) ? 1800 : 300;
   let finished = false;
   const timer = setTimeout(() => {
     if (!finished) {

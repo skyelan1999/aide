@@ -17,6 +17,8 @@ const pluginCheckoutLimit int64 = 64 << 20
 
 type pluginSourceCheckout struct {
 	lockGen                       int64
+	stream                        bool
+	revision                      string
 	area                          knowledgeArea
 	path, local, hash             string
 	existed, write, saved, sqlite bool
@@ -111,6 +113,9 @@ func (a *App) pluginCheckoutRequest(ctx context.Context, areas []knowledgeArea, 
 		if !a.pluginCheckoutEntryCurrent(entry) {
 			return nil, errors.New("工作区、来源权限或 AI 可见性已变化，未写回")
 		}
+		if entry.stream {
+			return a.commitPluginStreamCheckout(ctx, temp, entry)
+		}
 		local, err := os.OpenRoot(temp)
 		if err != nil {
 			return nil, err
@@ -159,7 +164,7 @@ func (a *App) pluginCheckoutRequest(ctx context.Context, areas []knowledgeArea, 
 		}
 		return map[string]any{"saved": true, "path": entry.path, "source": pluginSourceID(entry.area), "hash": hash(staged)}, nil
 	}
-	if in.Operation != "checkout" || entries[in.Slot] != nil || len(entries) >= 4 || in.Path == "." || path.Clean(in.Path) != in.Path || !knowledgeSafePath(in.Path) {
+	if (in.Operation != "checkout" && in.Operation != "checkoutFile") || entries[in.Slot] != nil || len(entries) >= 4 || in.Path == "." || path.Clean(in.Path) != in.Path || !knowledgeSafePath(in.Path) {
 		return nil, errors.New("checkout 路径或重复 slot 无效")
 	}
 	for _, part := range strings.Split(in.Path, "/") {
@@ -181,6 +186,9 @@ func (a *App) pluginCheckoutRequest(ctx context.Context, areas []knowledgeArea, 
 	}
 	if area == nil || !a.pluginCheckoutCurrent(*area) || in.AllowCreate && !in.Write {
 		return nil, errors.New("来源不可用、AI 不可见或未获写权限")
+	}
+	if in.Operation == "checkoutFile" {
+		return a.beginPluginStreamCheckout(ctx, areas, *area, temp, total, entries, in, lock.Gen)
 	}
 	fs, err := a.streamTransferFS(ctx, checkoutSource(*area), in.Write)
 	if err != nil {
@@ -219,6 +227,9 @@ func (a *App) pluginCheckoutRequest(ctx context.Context, areas []knowledgeArea, 
 func (a *App) pluginCheckoutEntryCurrent(entry *pluginSourceCheckout) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.pluginCheckoutEntryCurrentLocked(entry)
+}
+func (a *App) pluginCheckoutEntryCurrentLocked(entry *pluginSourceCheckout) bool {
 	lock := a.loadLockStateLocked()
 	if lock.Locked || lock.Gen != entry.lockGen {
 		return false

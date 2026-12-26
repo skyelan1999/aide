@@ -719,7 +719,7 @@
                 'professional-project': 'ProfessionalProject', 'pp-leadership': 'PPLeaderShip', 'pp-customer': 'PPCustomer', 'compare': 'Compare'
             };
             const states = {
-                ACTIVE: t('已激活'), UNACTIVATED: t('待激活'), EXPIRED: t('已过期'), OFFLINE: t('服务未连接'),
+                CHECK_PENDING: t('授权待复查'), ACTIVE: t('已激活'), UNACTIVATED: t('待激活'), EXPIRED: t('已过期'), OFFLINE: t('服务未连接'),
                 NOT_YET_VALID: t('尚未生效'), CORE_NOT_INSTALLED: t('待安装核心'), INVALID_PRODUCT: t('产品无效'),
                 UPDATE_UNAVAILABLE: t('核心不可用'), BUILD_NOT_LICENSED: t('待匹配核心'), DEVICE_MISMATCH: t('设备不匹配'),
                 DEVICE_UNAVAILABLE: t('设备存储不可用'), CLOCK_ROLLBACK: t('请检查系统时间'), LICENSE_DOWNGRADE: t('授权版本过旧')
@@ -757,6 +757,12 @@
                 if (p.coreVersion)
                     versions.push(t('核心 {0}', p.coreVersion));
                 name.append(node('small', '', versions.join('  ·  ')));
+                if (p.business && p.installed) {
+                    const activity = { IDLE: t('暂无业务调用'), OK: t('上次调用成功'), FAILED: t('上次调用失败'), CANCELED: t('上次调用已取消') };
+                    const b = p.business;
+                    const label = b.running || b.waiting ? t('执行中 {0} · 等待 {1}', b.running, b.waiting) : activity[b.state] || t('业务状态待复查');
+                    name.append(node('small', '', label + (b.finished && !b.running ? ' · ' + new Date(b.finished * 1000).toLocaleTimeString() : '')));
+                }
                 const status = node('div', 'license-state');
                 status.dataset.active = String(p.state === 'ACTIVE');
                 status.append(node('strong', '', states[p.state] || t('请重新检测')));
@@ -860,11 +866,11 @@
                     return;
                 summary.textContent = data.connected ? (data.managed ? t('Aide 托管服务 · 已连接 {0}', data.version) : t('已连接旧版服务，请更新 Aide')) : t('本机授权服务未连接');
                 service.dataset.connected = String(data.connected);
-                note.textContent = message || (data.connected ? t('在授权有效期内，兼容更新会自动沿用本机授权。') : t('请重新打开 Aide，再点「重新检测」。'));
+                note.textContent = message || (!data.connected ? t('未能连接本机授权服务，请稍后重新检测。无需重复导入授权。') : data.incomplete ? t('部分授权检查未完成，请稍后重新检测。业务调用超时后，请先回读保存结果。') : t('在授权有效期内，兼容更新会自动沿用本机授权。'));
                 const expanded = list.querySelector('details[open]')?.dataset.product;
                 list.replaceChildren();
                 for (const p of data.products) {
-                    const item = row(p, data.connected && p.state !== 'OFFLINE');
+                    const item = row(p, data.connected && p.state !== 'OFFLINE' && p.state !== 'CHECK_PENDING');
                     item.dataset.product = p.product;
                     if (p.product === expanded)
                         item.setAttribute('open', '');
