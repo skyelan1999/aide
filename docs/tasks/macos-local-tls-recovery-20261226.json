@@ -1,0 +1,103 @@
+{
+  "id": "macos-local-tls-recovery-20261226",
+  "request": "修复其他 Mac 上 Aide 可能因本地 HTTPS 证书导致白屏的问题，检查并安全轮换旧证书，原生窗口提供连接失败提示和重试。",
+  "baseline": "389101c052b4ec93d437e8a62e312d26bcf1e23d",
+  "initial_status": "main 389101c0；启动时发现 iCloud 临时副本，未处理用户文件。",
+  "acceptance": [
+    "复用有效本地证书，自动备份并轮换不兼容的 Aide 自签证书。",
+    "保留自定义证书与用户数据，拒绝证书路径符号链接。",
+    "Mac 原生窗口在证书校验、导航或网页进程失败时提供重试。",
+    "验证 Go 回归、Swift 类型检查和日用原生服务。"
+  ],
+  "scope": [
+    "internal/server/",
+    "native/macos-desktop/",
+    "docs/architecture/macos-desktop.md",
+    "docs/tasks/macos-local-tls-recovery-20261226.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用 build.command 成功并重启服务，原生工作台实际显示设置页，pageErrors=0。",
+      "磁盘证书与 9999 实际提供的证书 SHA-256 一致，使用该证书校验 HTTPS /healthz 成功，运行二进制摘要通过。旧证书与私钥已备份，私钥权限 0600。",
+      "重建前后会话数均为 365，插件启用状态摘要一致。原生冒烟中标签、重开、设置和插件页通过；nativePanels 与 sandboxPanels 未通过，未完成逐项原因定位。见本地 .agent-state/macos-local-tls-recovery-20261226/native-smoke.json。",
+      "核对日用镜像源指纹与干净候选的差异仅为当时存在的未跟踪 Windows 头文件 native/windows-launcher/license_runtime 2.hpp；其余构建输入逐字一致。候选未包含该临时副本。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "0.1.19.0 RC6，389101c052b4ec93d437e8a62e312d26bcf1e23d-dirty.1f308081325c98ce027edd859509779057e295462f55307357b4d661b2554745",
+    "native_health": {
+      "fingerprint": "ca3b2e71f48198643726976452d9bc35becd78cb82df1931765f1256b2bb7905",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T14:58:02.624765421Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "修复本地证书兼容性和原生窗口连接失败恢复。",
+      "evidence": [
+        "internal/server/local_tls.go",
+        "native/macos-desktop/main.swift",
+        "docs/architecture/macos-desktop.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留有效证书，备份后轮换 Aide 自签证书。Mac 窗口继续验证安装证书指纹。",
+      "evidence": [
+        "internal/server/local_tls.go",
+        "native/macos-desktop/main.swift",
+        "docs/architecture/macos-desktop.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "新增本地 TLS 校验与轮换，补充 WebKit 导航和证书失败恢复。",
+      "evidence": [
+        "internal/server/local_tls.go",
+        "native/macos-desktop/main.swift",
+        "docs/architecture/macos-desktop.md"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向 Go 测试、构建、vet、Swift 类型检查及仓库快速检查通过。日用工作台成功加载并校验证书。全套原生冒烟的对话框项未通过，其他 Mac 未实测。",
+      "evidence": [
+        "Go TestLocalTLS、TestAutoGenerateCert、TestTLSConfig、TestMigrateLegacyTLSDir 通过，go build ./internal/... 和 go vet ./internal/server 通过。",
+        "Swift 完整源码类型检查通过，scripts/test_macos_desktop.py 18 项通过；quick 367 项通过。",
+        "日用构建与运行服务核验通过，原生页面 pageErrors=0。nativePanels 和 sandboxPanels 未通过，原因待定位。",
+        "干净 Git 工作树重新通过定向 Go 测试、构建、vet、Swift 类型检查和 18 项 macOS 脚本测试。日用镜像的源指纹仅多一个未引用的 Windows 临时头文件。",
+        "干净工作树的 quick 全部 367 项通过，结果绑定候选源码指纹。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 macOS 工作台文档，说明证书备份、指纹和重试。",
+      "evidence": [
+        "internal/server/local_tls.go",
+        "native/macos-desktop/main.swift",
+        "docs/architecture/macos-desktop.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "日用原生窗口已恢复正常启动模式，保留旧证书私有备份及用户数据。",
+      "evidence": [
+        "保留脱敏冒烟结果和证书私有备份，清理本次生成的临时截图与构建日志。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户未要求提交、推送或发布。",
+      "evidence": [
+        "仅验证日用源码构建。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤销本次代码变更并重建。证书轮换备份位于安装数据的 certs/local-tls-backup-*，包含私钥，恢复需成对替换并重启服务。",
+  "handoff": ""
+}
