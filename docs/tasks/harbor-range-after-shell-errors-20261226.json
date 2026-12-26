@@ -16,8 +16,8 @@
   "native_aide_validation": {
     "status": "pass",
     "evidence": [
-      "macOS arm64 原生桌面候选构建通过签名检查，源码树 784458c59caf60d8d22ccc3be3f8706a95dfef72。",
-      "gpt-6-luna max 经 Codex Bridge 完成原生会话，零工具调用，随后停止候选实例。"
+      "Native macOS AIDE with gpt-6-luna max executed a synthetic Harbor read_file, an intentionally failing shell command, and the same range request. The native tool receipt continued at byte 4 after live revalidation.",
+      "The native instance was built from the integrated source. The isolated bridge used synthetic data only."
     ],
     "isolated_used": true,
     "isolated_authorization": "用户授权本轮原生 AIDE 构建、辅助通过与基准验证。",
@@ -28,7 +28,15 @@
     "isolated_actions_used": [
       "isolated-aide-build",
       "isolated-aide-validation"
-    ]
+    ],
+    "runtime_identity": "macOS arm64 isolated native AIDE, HTTPS 127.0.0.1:18345, binary SHA-256 b93dd39524c73522bd8fc8ea77312feb8bce682f3b293dae46fe5f551e45ab1c",
+    "confirmed_native_url": "https://127.0.0.1:18345",
+    "native_endpoint_confirmation": "用户授权本轮隔离原生 AIDE 构建和验证，实例仅监听本机。",
+    "native_health": {
+      "fingerprint": "3f99cc9e38dc5810b8ce4cba29209e258241606f1f5c1024aa8ec91c11baea95",
+      "url": "https://127.0.0.1:18345",
+      "instanceId": "2026-12-26T08:18:59.25473Z"
+    }
   },
   "stages": {
     "requirements": {
