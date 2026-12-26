@@ -58,6 +58,7 @@ func (a *App) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/unlock", a.unlockApp)
 	mux.HandleFunc("POST /api/auth/verify", a.verifyMasterIdentity) // #43 统一主身份认证（密码/指纹二选一）
 	mux.HandleFunc("GET /api/token-stats", a.tokenStatsHandler)
+	mux.HandleFunc("GET /api/resource-usage", a.resourceUsageHandler)
 	mux.HandleFunc("GET /api/network-usage", a.networkUsageHandler)
 	mux.HandleFunc("GET /api/storage-usage", a.storageUsageHandler)
 	mux.HandleFunc("POST /api/storage-usage", a.storageUsageHandler)
