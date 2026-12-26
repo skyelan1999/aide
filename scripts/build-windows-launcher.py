@@ -12,6 +12,7 @@ import os
 import platform
 import sys
 import re
+import runpy
 import shlex
 import secrets
 import shutil
@@ -92,12 +93,21 @@ def helper_license_notices(module_text, source_root=ROOT):
     return notices
 
 
+def license_helper(build, arch):
+    client = runpy.run_path(str(ROOT / 'scripts/license_component.py'))
+    name = client['runtime_name']('windows', arch)
+    payload = client['payload']('windows', arch)
+    (build / name).write_bytes(payload)
+    return (name, client['RUNTIMES'][name]), client['notices']().decode('utf-8')
+
+
 def host_helpers(build, arch, go, assembly_root="/build", sdk=None):
     """Build current host components into the single distributed PE, not the image's old helpers."""
     if not go:
         raise SystemExit('An existing Go 1.26+ compiler is required to embed the native host components')
     environment = dict(os.environ, GOOS='windows', GOARCH=arch, CGO_ENABLED='0', GOTOOLCHAIN='local')
-    output = {}
+    license_pe, license_notices = license_helper(build, arch)
+    output = {"license_runtime": license_pe}
     for role, package in [('local_mounts', './cmd/aide-local-mounts'), ('message_lan', './cmd/aide-message-lan')]:
         name = 'aide-' + role.replace('_', '-') + '-windows-' + arch + '.exe'
         destination = build / name
@@ -114,6 +124,7 @@ def host_helpers(build, arch, go, assembly_root="/build", sdk=None):
     goroot = subprocess.check_output([go, 'env', 'GOROOT'], env=environment, text=True).strip()
     notices = ['Go standard library\n' + (Path(goroot) / 'LICENSE').read_text(encoding='utf-8')]
     notices.extend(helper_license_notices(module_text, ROOT))
+    notices.append(license_notices)
     if sdk is not None:
         notices.append('Microsoft WebView2 SDK ' + WEBVIEW2_VERSION + '\n' + (sdk / 'LICENSE.txt').read_text())
     license_path = build / ('helper-licenses-' + arch + '.txt')

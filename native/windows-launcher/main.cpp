@@ -215,6 +215,7 @@ bool runtime(const json& m,const std::string& platform,bool allowSource=false){
  return cad=="8.0.1.1.0"||(profile=="slim"&&cad.empty());
 }
 #include "native_http.hpp"
+#include "license_runtime.hpp"
 #include "desktop.hpp"
 class Launcher;
 #include "build_cache_owner.hpp"
@@ -463,17 +464,27 @@ public:
   return embedded_host_arch;
  }
  fs::path embeddedHelper(const std::string& role){
-  auto folder=root/L".aide-data"/wide(role);privateDirectory(folder);auto name="aide-"+role+"-windows-"+hostArch()+".exe";auto file=folder/wide(name);realPath(file);
-  const unsigned char* begin=role=="local-mounts"?aide_local_mounts_begin:aide_message_lan_begin;
-  const unsigned char* end=role=="local-mounts"?aide_local_mounts_end:aide_message_lan_end;
-  auto expected=role=="local-mounts"?embedded_local_mounts_sha256:embedded_message_lan_sha256;
+  const unsigned char *begin, *end;
+  std::string expected;
+  if(role=="license-runtime"){
+   begin=aide_license_runtime_begin;end=aide_license_runtime_end;expected=embedded_license_runtime_sha256;
+  }else if(role=="local-mounts"){
+   begin=aide_local_mounts_begin;end=aide_local_mounts_end;expected=embedded_local_mounts_sha256;
+  }else if(role=="message-lan"){
+   begin=aide_message_lan_begin;end=aide_message_lan_end;expected=embedded_message_lan_sha256;
+  }else throw std::runtime_error("Unknown embedded helper");
+  auto folder=root/L".aide-data"/wide(role);
+  privateDirectory(folder);
+  // A running broker can still hold the old PE open while Aide is updated.
+  auto name="aide-"+role+"-windows-"+hostArch()+(role=="license-runtime"?"-"+expected:"")+".exe";
+  auto file=folder/wide(name);realPath(file);
   if(fs::exists(file)&&sha256(file)==expected)return file;
   auto stage=folder/(wide(name)+L".new-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));realPath(stage);
   struct Cleanup{fs::path p;~Cleanup(){std::error_code error;fs::remove(p,error);}}cleanup{stage};
   {Handle output(CreateFileW(stage.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));if(!output.valid())throw std::runtime_error("Cannot materialize embedded host component");
    size_t size=reinterpret_cast<uintptr_t>(end)-reinterpret_cast<uintptr_t>(begin);for(size_t offset=0;offset<size;){DWORD count=0,n=DWORD(std::min<size_t>(65536,size-offset));if(!WriteFile(output.h,begin+offset,n,&count,nullptr)||count!=n)throw std::runtime_error("Cannot write embedded host component");offset+=n;}if(!FlushFileBuffers(output.h))throw std::runtime_error("Cannot commit embedded host component");}
   if(sha256(stage)!=expected)throw std::runtime_error("Embedded host component SHA256 mismatch");
-  if(role=="local-mounts")stopDirectory(stage);else{auto dir=root/L".aide-data/storage/data/messages/lan-bridge";if(fs::exists(dir))required(run(stage,{L"-stop",L"-dir",dir.wstring()}),"Previous LAN component did not stop");}
+  if(role=="local-mounts")stopDirectory(stage);else if(role=="message-lan"){auto dir=root/L".aide-data/storage/data/messages/lan-bridge";if(fs::exists(dir))required(run(stage,{L"-stop",L"-dir",dir.wstring()}),"Previous LAN component did not stop");}
   moveState(stage,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH,"Cannot install verified embedded host component");return file;
  }
  bool messageLanHelperNeedsRefresh(){auto file=root/L".aide-data/message-lan"/wide("aide-message-lan-windows-"+hostArch()+".exe");realPath(file);return !fs::exists(file)||sha256(file)!=embedded_message_lan_sha256;}
@@ -488,6 +499,34 @@ public:
    if(gone){say("Directory helper already exited; recovered legacy PID cleanup race.");return;}
   }
   throw std::runtime_error("Directory helper did not stop; update refused");
+ }
+ void prepareLicense(){
+  try{
+   auto base=aide_license::userDirectory();
+   auto bridge=base/L"bridge", core=base/L"core", descriptor=bridge/L"connection.json";
+   privateDirectory(base);privateDirectory(bridge);privateDirectory(core);
+   realPath(descriptor);
+   auto runtime=embeddedHelper("license-runtime");
+   if(!aide_license::ready(descriptor)){
+    auto pid=spawn(runtime,{L"--plugins-dir",(root/L"plugins").wstring(),L"--bundle-dir",core.wstring(),
+                           L"--connection",descriptor.wstring(),L"--listen",L"127.0.0.1:0"},base/L"service.log");
+    Handle child(OpenProcess(SYNCHRONIZE,FALSE,pid));
+    auto deadline=GetTickCount64()+60000;
+    while(!aide_license::ready(descriptor)){
+     if(nativeInterrupted()||GetTickCount64()>=deadline||(child.valid()&&WaitForSingleObject(child.h,0)==WAIT_OBJECT_0))
+      throw std::runtime_error("License runtime not ready");
+     Sleep(250);
+    }
+   }
+   auto override=stateRoot/L"pp-license.compose.json";
+   json mount={{"type","bind"},{"source",bridge.u8string()},{"target","/run/pp-license"},
+               {"read_only",true},{"bind",{{"create_host_path",false}}}};
+   json config;
+   config["services"]["aide"]["volumes"]=json::array({mount});
+   write(override,config.dump());
+   auto files=env(L"COMPOSE_FILE");
+   if(files.find(override.wstring())==std::wstring::npos)setenvw(L"COMPOSE_FILE",files+L";"+override.wstring());
+  }catch(const std::exception&){say("Built-in license service unavailable. Check Credential Manager and the license service log.");}
  }
  void prepareDirectory(){
   computerBridgeToken();
@@ -598,8 +637,8 @@ public:
  }
  void start(bool builtActivation=false){
   if(nativeInterrupted()||fs::exists(stateRoot/L"stop"))throw std::runtime_error("Native startup stopped by operator");disk();engine(allowDesktop);cleanOwnedContainers();
-  if(openExisting&&!container().empty()&&healthy()){reusedRunning=true;say("Aide is already healthy; reopening its existing workbench.");return;}
-  write(root/L".cache/aide-manual-stop","");selectImage();data();port();prepareDirectory();if(builtActivation)stopForBuiltActivation();if(nativeInterrupted())throw std::runtime_error("Native startup stopped by operator");say("Starting Aide...");required(compose({L"up",L"-d",L"--no-build",L"--pull",L"never"},300000),"Compose startup failed");if(!deferHelpers)helpers();
+  if(openExisting&&!container().empty()&&healthy()){prepareLicense();reusedRunning=true;say("Aide is already healthy; reopening its existing workbench.");return;}
+  write(root/L".cache/aide-manual-stop","");selectImage();data();port();prepareDirectory();prepareLicense();if(builtActivation)stopForBuiltActivation();if(nativeInterrupted())throw std::runtime_error("Native startup stopped by operator");say("Starting Aide...");required(compose({L"up",L"-d",L"--no-build",L"--pull",L"never"},300000),"Compose startup failed");if(!deferHelpers)helpers();
   waitHealthy();save();if(!deferHelpers)browser();
  }
  bool stop(){

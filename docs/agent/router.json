@@ -65,7 +65,7 @@
       },
       {
         "id": "runtime-release",
-        "title": "启动、容器与发行升级",
+        "title": "启动、构建、内置授权与发行升级",
         "skill": ".agents/skills/aide-runtime-release/SKILL.md",
         "priority": 30,
         "keywords": [
@@ -84,19 +84,43 @@
           "windows",
           "ubuntu",
           "打包",
-          "脚本"
+          "脚本",
+          "win",
+          "linux",
+          "编译",
+          "构建",
+          "授权组件",
+          "授权组建",
+          "授权中心",
+          "本机授权",
+          "加密授权",
+          "加密核心",
+          "插件授权",
+          "离线授权",
+          "license runtime",
+          "license component",
+          "license center",
+          "license_component.py",
+          "pp-core",
+          "pp-offline-license",
+          ".ppupdate"
         ],
         "source_roots": [
           "Dockerfile",
           "compose.yaml",
           "scripts",
           "docker-images",
-          "docs/architecture/software-updates.md"
+          "docs/architecture/software-updates.md",
+          "scripts/license_component.py",
+          "scripts/components",
+          "native/windows-launcher",
+          "docs/architecture/launcher-contract.md"
         ],
         "verification": [
           "bash -n 检查涉及的 shell 脚本",
           "每次启动全量 Release（含无 tag 候选）前按 WORKFLOW.md 核查全部文档，更新受影响内容，通过 python3 scripts/check_docs.py，将更新纳入候选并记录结果",
-          "仅按用户授权执行构建、发布或推送"
+          "仅按用户授权执行构建、发布或推送",
+          "涉及授权组件时运行 python3 scripts/license_component.py verify-all 和 python3 scripts/test_license_component_control.py，随后在日用原生 Aide 授权中心重新检测"
         ]
       },
       {

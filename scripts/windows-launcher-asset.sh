@@ -14,12 +14,16 @@ else
   BINARY="$ROOT/aide-launcher.exe"
 fi
 [[ -f "$BINARY" && "$(od -An -tx1 -N2 "$BINARY" | tr -d ' \n')" == 4d5a ]] || { echo 'A matching native Windows launcher executable is required.' >&2; exit 1; }
-python3 - "$BINARY" "$ARCH" <<'PY_GATE'
+python3 - "$BINARY" "$ARCH" "$ROOT" <<'PY_GATE'
 from pathlib import Path
-import struct,sys
+import runpy,struct,sys
 binary=Path(sys.argv[1])
-if binary.stat().st_size > 16*1024*1024: raise SystemExit('Windows launcher exceeds package size limit')
+component = Path(sys.argv[3])/'scripts/license_component.py'
+client = runpy.run_path(str(component))
+payload = client['payload']('windows', sys.argv[2])
+if binary.stat().st_size > 16*1024*1024 + len(payload): raise SystemExit('Windows launcher exceeds package size limit')
 data=binary.read_bytes()
+if payload not in data: raise SystemExit('The pinned license runtime is missing from the Windows launcher')
 if len(data)<64 or data[:2]!=b'MZ': raise SystemExit('Malformed Windows launcher PE')
 offset=struct.unpack_from('<I',data,0x3c)[0]
 if offset<64 or offset>len(data)-24 or data[offset:offset+4]!=b'PE\0\0': raise SystemExit('Malformed Windows launcher PE')

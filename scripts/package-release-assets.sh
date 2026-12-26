@@ -64,6 +64,7 @@ for TARGET in macos-${PLATFORM#linux/} windows-${PLATFORM#linux/} ubuntu-${PLATF
   if [[ "$TARGET" == ubuntu-* ]]; then cp "$ROOT/scripts/linux-desktop.py" "$ROOT/scripts/desktop-session.py" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" == windows-* ]]; then cp "$WINDOWS_LAUNCHER" "$PACKAGE/aide-launcher.exe"; cp "$ROOT/scripts/windows-entrypoint.bat" "$PACKAGE/scripts/"; fi
   if [[ "$TARGET" != windows-* ]]; then
+    python3 "$ROOT/scripts/license_component.py" stage "$PACKAGE/scripts" "$TARGET"
     cp "$ROOT/scripts/launcher.py" "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/aide.sh" "$ROOT/scripts/message-lan-control.sh" "$PACKAGE/scripts/"
     cp "$ROOT/scripts/launcher-data.sh" "$ROOT/scripts/launcher-data.py" "$ROOT/scripts/prebuilt-image.sh" "$ROOT/scripts/latest-release-runtime.py" "$ROOT/scripts/resource-guard.sh" "$ROOT/scripts/memory-controller.py" "$ROOT/scripts/watch-port.sh" "$ROOT/scripts/update-agent.sh" "$PACKAGE/scripts/"
   fi
@@ -102,6 +103,7 @@ done
 FULL_TARGET="aide-$TAG-full-linux-${PLATFORM#linux/}"
 FULL_PACKAGE="$STAGING/$FULL_TARGET"
 mkdir -p "$FULL_PACKAGE/scripts" "$FULL_PACKAGE/docker-images" "$FULL_PACKAGE/workspace" "$FULL_PACKAGE/context"
+python3 "$ROOT/scripts/license_component.py" stage "$FULL_PACKAGE/scripts" "full-${PLATFORM#linux/}"
 cp "$ROOT/scripts/launcher.py" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/scripts/local-mounts-control.sh" "$ROOT/scripts/message-lan-control.sh" "$FULL_PACKAGE/scripts/"
 cp "$ROOT/start.command" "$ROOT/start.sh" "$ROOT/desktop.sh" "$ROOT/start.bat" "$FULL_PACKAGE/"

@@ -115,6 +115,7 @@ class CandidateContract(unittest.TestCase):
             with self.assertRaises(ValueError):
                 candidate.audit_image_layers(path)
 
+    @patch.object(candidate.license_component, 'payload', lambda os_name, arch: (os_name + '-' + arch).encode())
     def test_package_identity_checksums_and_data_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'full.zip'
@@ -135,13 +136,23 @@ class CandidateContract(unittest.TestCase):
             struct.pack_into('<I', binary, 0x3c, 64)
             binary[64:68] = b'PE\0\0'
             struct.pack_into('<H', binary, 68, 0x8664 if arch == 'amd64' else 0xaa64)
-            entries[root + '/aide-launcher.exe'] = bytes(binary)
+            entries[root + '/aide-launcher.exe'] = bytes(binary) + b'windows-arm64'
+            for system in ('darwin', 'linux'):
+                entries[root + '/scripts/components/pp-core-' + system + '-arm64'] = (system + '-arm64').encode()
             def write(extra=None):
                 with zipfile.ZipFile(path, 'w') as bundle:
                     for name, value in dict(entries, **(extra or {})).items():
+                        if '/scripts/components/pp-core-' in name:
+                            name = zipfile.ZipInfo(name)
+                            name.external_attr = 0o100755 << 16
                         bundle.writestr(name, value)
             write()
             self.assertEqual(candidate.validate_full_package(path, tag, arch, image)['status'], 'pass')
+            for member in ('aide-launcher.exe', 'scripts/components/pp-core-linux-arm64',
+                           'scripts/components/pp-core-darwin-arm64'):
+                write({root + '/' + member: bytes(binary)})
+                with self.assertRaisesRegex(ValueError, 'license runtime'):
+                    candidate.validate_full_package(path, tag, arch, image)
             for required in candidate.FULL_PACKAGE_STARTUP_FILES:
                 removed = entries.pop(root + '/' + required)
                 write()

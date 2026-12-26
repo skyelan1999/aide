@@ -1,16 +1,26 @@
 #!/bin/sh
-# Install the desktop-pinned service or reuse a legacy user installation.
+# Use the host client already shipped with this installation.
 set -eu
-[ "$(uname -s)" = Darwin ] || exit 0
 managed="$(dirname -- "$0")/license_component.py"
-if [ "${1:-start}" = start ] && [ -f "$managed" ]; then
-  python3 "$managed" || echo 'Aide 将尝试沿用已有的授权服务。' >&2
-fi
-service=com.skyelan.aide.pp-offline-license
-plist="$HOME/Library/LaunchAgents/$service.plist"
-[ -f "$plist" ] || exit 0
+case "$(uname -s)" in
+  Darwin)
+    service=com.skyelan.aide.pp-offline-license
+    plist="$HOME/Library/LaunchAgents/$service.plist"
+    bridge="$HOME/Library/Application Support/aide/pp-offline-license/bridge"
+    if [ "${1:-start}" = start ] && [ -f "$managed" ]; then
+      exec python3 "$managed"
+    fi
+    [ -f "$plist" ] || exit 0
+    ;;
+  Linux)
+    bridge="${XDG_CONFIG_HOME:-$HOME/.config}/aide/pp-offline-license/bridge"
+    if [ "${1:-start}" = start ]; then
+      exec python3 "$managed"
+    fi
+    ;;
+  *) exit 0 ;;
+esac
 if [ "${1:-start}" = prepare ]; then
-  bridge="$HOME/Library/Application Support/aide/pp-offline-license/bridge"
   [ -d "$bridge" ] || exit 0
   python3 - "$bridge" "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)" <<'PYTHON'
 import json, os, pathlib, sys
@@ -34,12 +44,12 @@ fi
 domain="gui/$(id -u)"
 if ! launchctl print "$domain/$service" >/dev/null 2>&1; then
   launchctl bootstrap "$domain" "$plist" || {
-    echo 'PP 授权组件启动失败，请检查组件安装日志。' >&2
+    echo 'PP 授权组件启动失败，请检查组件启动日志。' >&2
     exit 1
   }
 fi
 # kickstart without -k preserves any running license process and device identity.
 launchctl kickstart "$domain/$service" || {
-  echo 'PP 授权组件未能启动，请检查组件安装日志。' >&2
+  echo 'PP 授权组件未能启动，请检查组件启动日志。' >&2
   exit 1
 }

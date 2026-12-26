@@ -12,11 +12,14 @@ source_sha() {
     find cmd internal vendor scripts/office legal/third_party docker/wheels docker/sherpa -type d -name node_modules -prune -o -type f ! -name '.DS_Store' ! -name '*.pyc' ! -path '*/__pycache__/*' ! -path 'plugins/surface.json' -print0
     if [[ -d native/windows-launcher ]]; then find native/windows-launcher -type f -print0; fi
     printf '%s\0' go.mod go.sum Dockerfile compose.yaml .dockerignore version.md scripts/aide.sh scripts/version.sh scripts/launcher-data.sh scripts/launcher-data.py
+    for extra in scripts/components/NOTICE.txt scripts/components/pp-core-darwin-amd64 scripts/components/pp-core-darwin-arm64 scripts/components/pp-core-linux-amd64 scripts/components/pp-core-linux-arm64 scripts/components/pp-core-windows-amd64.exe scripts/components/pp-core-windows-arm64.exe; do
+      if [[ -f "$extra" ]]; then printf '%s\0' "$extra"; fi
+    done
     for extra in package.json package-lock.json scripts/check-ts-sources.cjs; do
       if [[ -f "$extra" ]]; then printf '%s\0' "$extra"; fi
     done
     find scripts -maxdepth 1 -type f \( -name '*.ts' -o -name 'tsconfig*.json' \) -print0
-    for extra in scripts/stage-third-party-licenses.py scripts/memory-controller.py native/macos-desktop/main.swift native/macos-desktop/biometrics.swift native/macos-desktop/computer_control.swift native/macos-desktop/computer_control_scheduler.swift native/macos-desktop/computer_virtual_pointer.swift native/macos-desktop/modifier_gesture.swift native/macos-desktop/app_capture.swift desktop.command desktop.sh scripts/linux-desktop.py scripts/build-macos-desktop.py scripts/desktop-session.py scripts/render-computer-bridge-icon.swift scripts/computer-bridge-control.sh scripts/computer-bridge.js scripts/computer-bridge-linux.js scripts/native-computer-bridge.swift scripts/build-native-computer-bridge.sh build.command build.sh build.bat release.command release.sh release.bat scripts/launcher.py scripts/build-network.py scripts/license-component-control.sh scripts/license_component.py scripts/selfdev-ab.py scripts/pip-install-retry.sh scripts/apt-install-retry.sh scripts/install-office-preview.sh scripts/codex-host-control.cjs scripts/build-codex-host.py docker/codex-host-source.json scripts/build-dwg-converter.sh docker/libredwg/source.json docker/libredwg/README.md scripts/build-windows-launcher.py scripts/windows-launcher-asset.sh scripts/windows-entrypoint.bat scripts/windows-bootstrap.bat scripts/windows-build-source.ps1 scripts/windows-build-proxy.bat scripts/local-mounts-control.sh scripts/build-message-lan.sh Dockerfile.local docker/Dockerfile.local-base scripts/prepare-local-base.sh scripts/prebuilt-image.sh scripts/latest-release-runtime.py scripts/resource-guard.sh start.command start.sh start.bat docker/compose.offline.yaml docker/offline.env.example scripts/message-lan-control.sh scripts/aide_sip_phone.py scripts/aide_sip_members.py scripts/sip-phone-requirements.txt scripts/aide_sip_service.py scripts/install-office-engine.py scripts/run-office-engine.sh docker/office-engine/source.json docker/office-engine/NOTICE; do
+    for extra in scripts/stage-third-party-licenses.py scripts/memory-controller.py native/macos-desktop/main.swift native/macos-desktop/biometrics.swift native/macos-desktop/computer_control.swift native/macos-desktop/computer_control_scheduler.swift native/macos-desktop/computer_virtual_pointer.swift native/macos-desktop/modifier_gesture.swift native/macos-desktop/app_capture.swift desktop.command desktop.sh scripts/linux-desktop.py scripts/build-macos-desktop.py scripts/desktop-session.py scripts/render-computer-bridge-icon.swift scripts/computer-bridge-control.sh scripts/computer-bridge.js scripts/computer-bridge-linux.js scripts/native-computer-bridge.swift scripts/build-native-computer-bridge.sh build.command build.sh build.bat release.command release.sh release.bat scripts/launcher.py scripts/build-network.py scripts/license-component-control.sh scripts/license_component.py scripts/license_linux.py scripts/selfdev-ab.py scripts/pip-install-retry.sh scripts/apt-install-retry.sh scripts/install-office-preview.sh scripts/codex-host-control.cjs scripts/build-codex-host.py docker/codex-host-source.json scripts/build-dwg-converter.sh docker/libredwg/source.json docker/libredwg/README.md scripts/build-windows-launcher.py scripts/windows-launcher-asset.sh scripts/windows-entrypoint.bat scripts/windows-bootstrap.bat scripts/windows-build-source.ps1 scripts/windows-build-proxy.bat scripts/local-mounts-control.sh scripts/build-message-lan.sh Dockerfile.local docker/Dockerfile.local-base scripts/prepare-local-base.sh scripts/prebuilt-image.sh scripts/latest-release-runtime.py scripts/resource-guard.sh start.command start.sh start.bat docker/compose.offline.yaml docker/offline.env.example scripts/message-lan-control.sh scripts/aide_sip_phone.py scripts/aide_sip_members.py scripts/sip-phone-requirements.txt scripts/aide_sip_service.py scripts/install-office-engine.py scripts/run-office-engine.sh docker/office-engine/source.json docker/office-engine/NOTICE; do
       if [[ -f "$extra" ]]; then printf '%s\0' "$extra"; fi
     done
   ) | LC_ALL=C sort -z | xargs -0 shasum -a 256 2>/dev/null | shasum -a 256 | awk '{print $1}'
@@ -114,12 +117,12 @@ fi
 if [[ "$MODE" == start || "$MODE" == start-image || "$MODE" == start-bundle ]]; then
   aide_check_engine_resources
   aide_configure_memory_limit "$DOCKER_BIN" "$PROJECT_DIR"
-  if [[ "$(uname -s)" == Darwin && -f scripts/license-component-control.sh ]]; then
-    bash scripts/license-component-control.sh || echo "PP 授权组件未就绪；请查看组件安装日志。"
+  if [[ -f scripts/license-component-control.sh ]]; then
+    DOCKER_BIN="$DOCKER_BIN" bash scripts/license-component-control.sh || echo "内置授权组件未就绪，请检查系统凭据服务和启动日志。" >&2
     if LICENSE_OVERRIDE="$(bash scripts/license-component-control.sh prepare)"; then
       if [[ -n "$LICENSE_OVERRIDE" ]]; then launcher_append_compose_override "$DOCKER_BIN" "$LICENSE_OVERRIDE"; fi
     else
-      echo "PP 授权组件连接目录不可用；Aide 继续启动，请检查组件安装。" >&2
+      echo "PP 授权组件连接目录不可用；Aide 继续启动，请检查组件启动日志。" >&2
     fi
   fi
 fi
@@ -477,8 +480,8 @@ case "$MODE" in
     cp scripts/codex-host-control.cjs scripts/windows-launcher-asset.sh scripts/windows-entrypoint.bat "$BUNDLE/scripts/"
     cp start.command start.sh desktop.sh start.bat "$BUNDLE/"
     cp scripts/launcher.py scripts/linux-desktop.py scripts/desktop-session.py scripts/build-macos-desktop.py "$BUNDLE/scripts/"
-    cp scripts/aide.sh scripts/watch-port.sh scripts/update-agent.sh scripts/message-lan-control.sh scripts/license-component-control.sh scripts/license_component.py "$BUNDLE/scripts/"
-    python3 scripts/license_component.py stage "$BUNDLE/scripts/"
+    cp scripts/aide.sh scripts/watch-port.sh scripts/update-agent.sh scripts/message-lan-control.sh "$BUNDLE/scripts/"
+    python3 scripts/license_component.py stage "$BUNDLE/scripts/" "full-${PLATFORM#linux/}"
     cp scripts/launcher-data.sh scripts/launcher-data.py scripts/prebuilt-image.sh scripts/resource-guard.sh scripts/memory-controller.py "$BUNDLE/scripts/"
     cp scripts/safari-bridge-control.sh scripts/safari-bridge.js scripts/computer-bridge-control.sh scripts/computer-bridge.js scripts/computer-bridge-linux.js \
       scripts/build-native-computer-bridge.sh scripts/native-computer-bridge.swift scripts/headless-browser-control.sh scripts/headless-browser-bridge.js scripts/browser-url-policy.cjs "$BUNDLE/scripts/"

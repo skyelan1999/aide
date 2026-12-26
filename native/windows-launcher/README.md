@@ -6,6 +6,14 @@ required; host PowerShell, Python, .NET and an installed C++ runtime are not.
 Legacy PS1 sources remain in the repository for migration reference and regression
 coverage. New Windows/full packages do not ship the PS1 lifecycle chain.
 
+The build selects the x64 or ARM64 license client from `scripts/components`,
+checks its SHA-256 and embeds the PE and notices in the launcher. Startup
+materializes the verified bytes under `.aide-data/license-runtime` without
+downloading an installer. The per-user service uses Credential Manager and
+`%APPDATA%\aide\pp-offline-license`. Only its `bridge` directory is mounted
+read-only in Aide. Keep the signed product cores and license grants separate
+from the launcher and the Git checkout.
+
 ```text
 aide-launcher.exe start --no-browser
 aide-launcher.exe host-status
