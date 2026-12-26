@@ -1,0 +1,95 @@
+{
+  "id": "pp-design-assets-20261225",
+  "request": "支持大型项目的附件引用、分块读写与原生 Markdown 媒体插入，核验审批与保存。仅合并并推送宿主代码。",
+  "baseline": "e9206b3e4a05d10ee41e88f9fd5247ce047bd2ed",
+  "initial_status": "Changes made against e9206b3e4a05. Integrated upstream through 835b2c5525b1 without modifying the patch.",
+  "acceptance": [
+    "方案文档可插入图片和任意附件并在原生编辑页预览或下载",
+    "附件原件随 PP 保存并可在另一工作区校验回读",
+    "移除方案文档和传输路径的固定大小截断，验证大文档和分块失败处理",
+    "日用 Aide 使用合成项目验证并保留用户项目",
+    "大 PP 附件采用文件引用，按需读取，不注入容器正文",
+    "模型写回大 PP 需经审批，保留版本冲突检测和嵌入资源",
+    "验证 2 GiB 原生工作台及 pp365 大项目路径"
+  ],
+  "scope": [
+    "internal/server",
+    "scripts/plugin-workbench.test.cjs",
+    "scripts/workbench-markdown.test.cjs",
+    "docs/tasks/pp-design-assets-20261225.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Daily native workbench on macOS. Inserted PNG and text files in a synthetic project with over 1.2 MB of design content, applied and saved changes, reopened and verified preview and download.",
+      "A real model read synthetic local and remote attachments of about 91 MB and proposed a task change in each. After approval, independent readback confirmed the expected task and matching SHA-256 for the original embedded file.",
+      "Native upload and workbench open, edit, save and reopen of a synthetic project larger than 2 GiB with a binary attachment. Rechecked the original attachment digest and the saved indicators. A model read metadata via a reference.",
+      "Verified all 35 modified internal server files against the running daily service after integrating upstream. The unrelated upstream terminal benchmark changes were not part of the desktop build used for these checks."
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "sha256:f786d6f3c71e0cb3c377df05aa94022be997c7290ce04b33588d0e59dd923719",
+    "native_health": {
+      "fingerprint": "07b80fcdf17042e5f4e00bc9c28b844de90d5c1ca0e19cc5a4a2656fddafd7a7",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T03:17:33.28859501Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Support large project attachments in chat and native documents.",
+      "evidence": [
+        "Reproduced the fixed-size failure and confirmed the use of whole-file requests on large projects."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Use bounded transfers and approval-bound, versioned file references.",
+      "evidence": [
+        "Source snapshots retain origin and revision. Approval binds the proposed file digest and target."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Update attachment, plugin workbench, native Markdown and proposal paths.",
+      "evidence": [
+        "Check the original version at write time, verify staged data, and clean up rejected proposals. Avoid recursive locking on resume and unnecessary history loads."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Targeted native checks passed. The broader server suite did not pass.",
+      "evidence": [
+        "Native Markdown and workbench checks passed 44 cases. Daily Linux service passed 73 targeted Go cases, with two optional checks skipped.",
+        "A wider macOS server test run timed out. On rerunning the failed cases on Linux, 32 passed. TestConversationParallelEndToEnd, TestConversationParallelROS2Document and TestEnvironmentGuide remained failing."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented acceptance, scope and rollback.",
+      "evidence": [
+        "Host integration tests and this task record."
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Verified the staging queues and preserved user projects.",
+      "evidence": [
+        "No pending test files in either host staging directory after verification."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "No Aide release requested.",
+      "evidence": [
+        "Only source merge and push are in scope for Aide."
+      ]
+    }
+  },
+  "release_authorization": "Aide source merge and push only. No host release.",
+  "rollback": "Revert the host integration merge if necessary. Preserve saved projects, user drafts and pending proposals.",
+  "handoff": "Local validation covered a binary-heavy 2 GiB project and a remote project of about 91 MB. Multi-GiB text and multi-GiB remote transfers remain unverified. Large remote reads can take several minutes."
+}

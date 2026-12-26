@@ -39,6 +39,7 @@ type Step struct {
 	Reasoning      string          `json:"reasoning,omitempty"` // 模型思考链（折叠回看，不并入正文）
 }
 type Change struct {
+	Project         *projectOutput      `json:"projectOutput,omitempty"`
 	FileContract    *FileActionContract `json:"fileContract,omitempty"`
 	HistoryPending  bool                `json:"historyPending,omitempty"`
 	ApprovalPurpose *approvalPurpose    `json:"approvalPurpose,omitempty"`
@@ -1629,7 +1630,7 @@ func (a *App) retryTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	contextText, images, versions, err := a.attachmentContext(orig.Attachments)
+	contextText, images, versions, err := a.attachmentContextWithSources(orig.Attachments, a.attachmentSourceLocked)
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -1888,7 +1889,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	_, images, versions, err := a.attachmentContext(orig.Attachments)
+	_, images, versions, err := a.attachmentContextWithSources(orig.Attachments, a.attachmentSourceLocked)
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -4091,6 +4092,13 @@ func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[s
 		pathStr, _ := p["path"].(string)
 		content, _ := p["content"].(string)
 		purpose, _ := p[approvalPurposeField].(*approvalPurpose)
+		if _, declared := p["projectStream"]; declared {
+			stream, ok := p["projectStream"].(*approvedProjectCandidate)
+			if !ok {
+				return "", errors.New("PP 提案缺少本次调用的暂存凭据")
+			}
+			return a.recordProjectProposal(task, p, stream, purpose)
+		}
 		if sourceID, _ := p["source"].(string); sourceID != "" {
 			a.mu.Lock()
 			strong := executionFileContractsRequired(task)

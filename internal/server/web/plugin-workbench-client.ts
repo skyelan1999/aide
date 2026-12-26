@@ -13,9 +13,24 @@ interface Window {
   }
   window.addEventListener('message',receive);
   function connect(): Promise<any>{if(closed)return Promise.reject(Error('Client closed'));if(port)return Promise.resolve({protocol:1,tools:tools.slice(),capabilities:capabilities.slice()});if(!connecting){connecting=new Promise((resolve,reject)=>{settle={resolve,reject,timer:setTimeout(()=>revoke('Host bridge unavailable'),10000)};});window.parent.postMessage({type:'aide.workbench.ready',protocol:1,requestIds:'monotonic'},'*');}return connecting;}
-  async function request(method: string,body: any): Promise<any>{await connect();if(closed||!port)throw Error('Bridge closed');if(pending.size)throw Error('A call is already pending');const requestId='r_'+(++next);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Error('Reply timeout; outcome uncertain, do not automatically retry'));},method==='file.save.staged'?86400000:320000);pending.set(requestId,{resolve,reject,timer});try{port.postMessage({protocol:1,requestId,method,...body});}catch(e){pending.delete(requestId);clearTimeout(timer);reject(e);}});}
+  async function request(method: string,body: any): Promise<any>{await connect();if(closed||!port)throw Error('Bridge closed');if(pending.size)throw Error('A call is already pending');const requestId='r_'+(++next);return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(requestId);reject(Error('Reply timeout; outcome uncertain, do not automatically retry'));},method==='file.save.staged'||(method==='files.select'&&body.arguments?.source?.startsWith('source:'))?86400000:method==='tool.call'&&body.tool?.startsWith('pp_')?1820000:320000);pending.set(requestId,{resolve,reject,timer});try{port.postMessage({protocol:1,requestId,method,...body});}catch(e){pending.delete(requestId);clearTimeout(timer);reject(e);}});}
+  async function markdownRequest(method:string,args:any):Promise<any>{
+   const json=JSON.stringify(args);
+   if(new TextEncoder().encode(json).length<=180000)return request(method,{arguments:args});
+   const {result:{id}}=await request('markdown.stage',{arguments:{action:'begin'}});
+   try{
+    for(let offset=0;offset<json.length;){
+     const part=json.slice(offset,offset+24000);
+     const r=await request('markdown.stage',{arguments:{action:'chunk',id,offset,text:part}});
+     offset+=part.length;if(r.result.offset!==offset)throw Error('Markdown transfer offset mismatch');
+    }
+    return await request(method,{arguments:{stageId:id}});
+   }finally{try{await request('markdown.stage',{arguments:{action:'abort',id}});}catch{}}
+  }
   return {connect,
-   openMarkdown:(args: {title: string; markdown: string; path?: string; documents?: {path: string; title: string; markdown: string}[]})=>request('markdown.open',{arguments:args}),
+   openMarkdown:(args: {title: string; markdown: string; path?: string; documents?: {path: string; title: string; markdown: string}[]})=>markdownRequest('markdown.open',args),
+   renderMarkdown:(markdown:string)=>markdownRequest('markdown.render',{markdown}),
+   replyMarkdownAsset:(args:any)=>request('markdown.asset.reply',{arguments:args}),
    replyMarkdown:(args: {sessionId: string; applyId: string; ok: boolean; error?: string})=>request('markdown.reply',{arguments:args}),
    openWindow:(args: any)=>request('window.open',{arguments:args}),
    speech:(args: any)=>request('speech.local',{arguments:args}),

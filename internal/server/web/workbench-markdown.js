@@ -1,9 +1,9 @@
 "use strict";
 (() => {
     'use strict';
-    const limit = 131072, channelName = (id) => 'aide-workbench-markdown-' + id;
+    const channelName = (id) => 'aide-workbench-markdown-' + id;
     const validId = (id) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
-    const validText = (value) => typeof value === 'string' && value.length <= limit;
+    const validText = (value) => typeof value === 'string';
     const validDocumentPath = (value) => typeof value === 'string' && value.length <= 16384 &&
         /\.md$/i.test(value) && !/[\x00-\x1f\\?#%:]/.test(value) &&
         value.split('/').every(part => !!part && part !== '.' && part !== '..');
@@ -39,19 +39,47 @@
         const path = parts.join('/');
         return validDocumentPath(path) ? { path, anchor } : null;
     }
-    function linkedDocuments(options) {
-        if (options.path === undefined && options.documents === undefined)
+    // Resolve only virtual, document-relative attachment paths. The workbench
+    // owns their bytes and decides whether each path exists.
+    function resolveAsset(from, href) {
+        if (!validDocumentPath(from) || typeof href !== 'string' || href.length > 16384 || /^[a-z][a-z0-9+.-]*:|^[\/\\]|[\\?#]/i.test(href))
             return null;
-        if (!validDocumentPath(options.path) || !Array.isArray(options.documents) || !options.documents.length || options.documents.length > 200)
+        const parts = from.split('/');
+        parts.pop();
+        for (const raw of href.split('/')) {
+            let part;
+            try {
+                part = decodeURIComponent(raw);
+            }
+            catch {
+                return null;
+            }
+            if (!part || /[\/\\\x00-\x1f\x7f%:?#]/.test(part))
+                return null;
+            if (part === '..') {
+                if (!parts.length)
+                    return null;
+                parts.pop();
+            }
+            else if (part !== '.')
+                parts.push(part);
+        }
+        if (parts.length < 2 || !parts[parts.length - 2].endsWith('.assets'))
+            return null;
+        return parts.join('/');
+    }
+    function linkedDocuments(options) {
+        if (options.documents === undefined) {
+            if (options.path !== undefined && !validDocumentPath(options.path))
+                throw Error('Invalid Markdown path');
+            return null;
+        }
+        if (!validDocumentPath(options.path) || !Array.isArray(options.documents) || !options.documents.length)
             throw Error('Invalid linked Markdown documents');
         const docs = new Map();
-        let size = 0;
         for (const doc of options.documents) {
             if (!doc || !validDocumentPath(doc.path) || docs.has(doc.path) || typeof doc.title !== 'string' || !doc.title || doc.title.length > 160 || !validText(doc.markdown))
                 throw Error('Invalid linked Markdown document');
-            size += doc.markdown.length;
-            if (size > limit)
-                throw Error('Linked Markdown documents are too large');
             docs.set(doc.path, { path: doc.path, title: doc.title, markdown: doc.markdown });
         }
         if (docs.get(options.path)?.markdown !== options.markdown)
@@ -65,8 +93,6 @@
             throw Error('Invalid Markdown preview');
         const host = document.createElement('div');
         host.innerHTML = render(markdown);
-        if (host.querySelectorAll('div.mermaid').length > 16)
-            throw Error('Too many diagrams in Markdown preview');
         await diagrams(host);
         // SVG stays inert in the opaque plugin frame. The native renderer owns
         // Mermaid configuration and sanitization.
@@ -91,8 +117,6 @@
             diagram.replaceWith(frame);
         }
         const html = host.innerHTML;
-        if (html.length > 4 * 1024 * 1024)
-            throw Error('Markdown preview is too large');
         return html;
     }
     function route() {
@@ -111,12 +135,25 @@
         const expiry = setInterval(() => { if (!options.valid() || Date.now() - seen > 180000)
             close(); }, 30000);
         const send = (message) => channel.postMessage(message);
+        const assetRequests = new Map();
+        function assetReply(request, result, error) {
+            const timer = assetRequests.get(request);
+            if (!timer || closed || !options.valid())
+                return false;
+            clearTimeout(timer);
+            assetRequests.delete(request);
+            send({ type: 'asset.result', request, result, error });
+            return true;
+        }
         const close = () => {
             if (closed)
                 return;
             closed = true;
             clearTimeout(timer);
             clearInterval(expiry);
+            for (const t of assetRequests.values())
+                clearTimeout(t);
+            assetRequests.clear();
             send({ type: 'closed' });
             channel.close();
             options.removeFallback?.();
@@ -141,11 +178,27 @@
                     send({ type: 'unavailable' });
                     return;
                 }
-                send({ type: 'state', title: options.title, markdown, version, ...(documents ? { path: options.path, documents: [...documents.values()] } : {}) });
+                send({ type: 'state', title: options.title, markdown, version, ...(options.path ? { path: options.path } : {}), ...(documents ? { documents: [...documents.values()] } : {}), assets: options.assets === true });
                 return;
             }
             if (m.type === 'bye' && m.scope === options.scope) {
                 close();
+                return;
+            }
+            if (m.type === 'asset' && options.assets === true && m.scope === options.scope && typeof m.request === 'string' && /^[a-f0-9]{32}$/.test(m.request)) {
+                const a = m.arguments || {};
+                if (!['begin', 'chunk', 'finish', 'abort', 'read'].includes(a.op) || assetRequests.size >= 4 || assetRequests.has(m.request) ||
+                    JSON.stringify(a).length > 180000) {
+                    send({ type: 'asset.result', request: m.request, error: 'Invalid attachment request' });
+                    return;
+                }
+                if ((a.op === 'begin' || a.op === 'read') && (typeof a.path !== 'string' || resolveAsset('document.md', a.path) !== a.path)) {
+                    send({ type: 'asset.result', request: m.request, error: 'Invalid attachment path' });
+                    return;
+                }
+                const t = setTimeout(() => assetReply(m.request, undefined, 'Attachment request timed out'), 180000);
+                assetRequests.set(m.request, t);
+                options.emit({ event: 'markdown.asset', sessionId: id, request: m.request, arguments: a });
                 return;
             }
             if (m.type !== 'apply' || m.scope !== options.scope || typeof m.request !== 'string' || !/^[a-f0-9]{32}$/.test(m.request))
@@ -209,7 +262,7 @@
             opened = open();
         if (!opened)
             options.fallback(open);
-        return { id, opened, close, reply: (applyId, ok, error) => reply(applyId, ok, error, proposed) };
+        return { id, opened, close, assetReply, reply: (applyId, ok, error) => reply(applyId, ok, error, proposed) };
     }
     function start(options) {
         const id = route();
@@ -376,14 +429,73 @@
                     return {};
                 } };
         };
-        const mediaSpec = { root: 'workbench', path: 'document.md' };
+        let assetsEnabled = false;
+        const assetWait = new Map();
+        const assetUrls = new Map();
+        const assetCall = (args) => new Promise((resolve, reject) => {
+            const request = crypto.randomUUID().replace(/-/g, '');
+            const timer = setTimeout(() => { assetWait.delete(request); reject(Error('Attachment request timed out')); }, 180000);
+            assetWait.set(request, { resolve, reject, timer });
+            channel.postMessage({ type: 'asset', scope: options.scope(), request, arguments: args });
+        });
+        const uploadAsset = async (path, blob) => {
+            const begin = await assetCall({ op: 'begin', path, mime: blob.type || 'application/octet-stream', size: blob.size });
+            try {
+                for (let offset = 0; offset < blob.size;) {
+                    const bytes = new Uint8Array(await blob.slice(offset, offset + 98304).arrayBuffer());
+                    let binary = '';
+                    for (let i = 0; i < bytes.length; i += 8192)
+                        binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+                    const r = await assetCall({ op: 'chunk', id: begin.id, offset, data: btoa(binary) });
+                    offset += bytes.length;
+                    if (r.offset !== offset)
+                        throw Error('Attachment offset mismatch');
+                }
+                await assetCall({ op: 'finish', id: begin.id });
+            }
+            catch (error) {
+                try {
+                    await assetCall({ op: 'abort', id: begin.id });
+                }
+                catch { }
+                throw error;
+            }
+        };
+        const assetUrl = (path) => {
+            let result = assetUrls.get(path);
+            if (result)
+                return result;
+            result = (async () => {
+                const chunks = [];
+                let offset = 0, size = -1, mime = 'application/octet-stream';
+                do {
+                    const part = await assetCall({ op: 'read', path, offset });
+                    if (!Number.isSafeInteger(part.size) || part.size < 0 || part.offset < offset || part.offset > part.size || typeof part.data !== 'string')
+                        throw Error('Invalid attachment response');
+                    const raw = Uint8Array.from(atob(part.data), c => c.charCodeAt(0));
+                    if (part.offset !== offset + raw.length || (!raw.length && offset < part.size) || size !== -1 && size !== part.size)
+                        throw Error('Invalid attachment chunk');
+                    chunks.push(raw);
+                    size = part.size;
+                    mime = String(part.mime || mime);
+                    offset = part.offset;
+                } while (offset < size);
+                return URL.createObjectURL(new Blob(chunks, { type: mime }));
+            })().catch(error => { assetUrls.delete(path); throw error; });
+            assetUrls.set(path, result);
+            return result;
+        };
+        let mediaPath = 'document.md';
         const mountMedia = () => {
             if (window.aideUI?.get('fileMarkdownMedia') === false)
                 return;
-            window.AideMarkdownMedia?.mount(editor, { spec: mediaSpec, linksOnly: true, currentSpec: () => mediaSpec,
+            window.AideMarkdownMedia?.dispose(editor);
+            const mediaSpec = { root: 'workbench', path: currentPath || mediaPath };
+            window.AideMarkdownMedia?.mount(editor, { spec: mediaSpec, linksOnly: !assetsEnabled, currentSpec: () => mediaSpec,
                 edit: () => { if (previewOnly)
                     setMode(false); }, t: options.t, error: (message) => { status.textContent = message; },
-                upload: async () => { throw Error(options.t('方案文档请使用已有链接')); } });
+                upload: async (path, blob) => { if (!assetsEnabled)
+                    throw Error(options.t('方案文档请使用已有链接')); await uploadAsset(path, blob); } });
             const toolbar = page.querySelector('.md-media-toolbar');
             if (toolbar) {
                 page.append(toolbar);
@@ -399,6 +511,12 @@
             template.content.querySelectorAll('img[data-aide-preview-src]').forEach(img => {
                 const src = img.getAttribute('data-aide-preview-src') || '';
                 img.removeAttribute('data-aide-preview-src');
+                const asset = assetsEnabled && resolveAsset(currentPath || mediaPath, src);
+                if (asset) {
+                    img.removeAttribute('src');
+                    void assetUrl(asset).then(url => { img.src = url; }).catch(() => { img.alt = options.t('附件无法读取'); });
+                    return;
+                }
                 if (/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src)) {
                     img.setAttribute('src', src);
                     return;
@@ -560,6 +678,16 @@
             const href = link.getAttribute('href') || '';
             event.preventDefault();
             event.stopPropagation();
+            const asset = assetsEnabled && resolveAsset(currentPath || mediaPath, href);
+            if (asset) {
+                void assetUrl(asset).then(url => {
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = asset.split('/').pop() || 'attachment';
+                    a.click();
+                }).catch(error => { status.textContent = String(error.message || error); });
+                return;
+            }
             if (href.startsWith('#')) {
                 let id = '';
                 try {
@@ -593,6 +721,7 @@
                 draft();
                 currentPath = target.path;
                 base = doc.markdown;
+                mountMedia();
                 needsReview = stalePaths.has(currentPath);
                 setText(drafts.get(currentPath)?.text ?? base);
                 if (!view().history.length)
@@ -646,11 +775,25 @@
             if (!m || options.blocked())
                 return;
             lastContact = Date.now();
+            if (m.type === 'asset.result') {
+                const wait = assetWait.get(m.request);
+                if (!wait)
+                    return;
+                clearTimeout(wait.timer);
+                assetWait.delete(m.request);
+                if (m.error)
+                    wait.reject(Error(String(m.error)));
+                else
+                    wait.resolve(m.result);
+                return;
+            }
             if (m.type === 'state' && validText(m.markdown) && Number.isSafeInteger(m.version) && typeof m.title === 'string') {
                 if (initialized)
                     return;
                 initialized = true;
                 connected = true;
+                assetsEnabled = m.assets === true;
+                mediaPath = validDocumentPath(m.path) ? m.path : 'document.md';
                 version = m.version;
                 base = m.markdown;
                 title.textContent = m.title;
@@ -767,8 +910,6 @@
         editor.addEventListener('input', () => {
             if (settingValue)
                 return;
-            if (editor.value.length > limit)
-                editor.value = editor.value.slice(0, limit);
             draft();
             apply.disabled = !connected || !changed();
             if (connected)
@@ -872,6 +1013,14 @@
             clearInterval(heartbeat);
             clearTimeout(renderTimer);
             clearTimeout(autoTimer);
+            for (const w of assetWait.values()) {
+                clearTimeout(w.timer);
+                w.reject(Error('Page closed'));
+            }
+            assetWait.clear();
+            for (const p of assetUrls.values())
+                void p.then(url => URL.revokeObjectURL(url)).catch(() => { });
+            assetUrls.clear();
             channel.close();
             window.AideMarkdownExport?.close();
             window.AideMarkdownMedia?.dispose(editor);
@@ -881,5 +1030,5 @@
         }, { once: true });
         return true;
     }
-    window.AideWorkbenchMarkdown = Object.freeze({ route, create, start, resolveDocumentLink, preview });
+    window.AideWorkbenchMarkdown = Object.freeze({ route, create, start, resolveDocumentLink, resolveAsset, preview });
 })();

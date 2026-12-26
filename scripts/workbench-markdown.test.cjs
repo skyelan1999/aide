@@ -44,11 +44,33 @@ test('temporary pages validate scope, version and explicit application',async()=
  }finally{session.close();client.close();}
 });
 
-test('invalid or oversized documents cannot open a page',()=>{
- const f=fixture(),base={title:'Document',markdown:'',scope:'workspace',valid:()=>true,fallback:()=>{}};
- assert.throws(()=>f.api.create({...base,markdown:'x'.repeat(131073)}));
+test('large documents open without truncation and invalid sessions are rejected',async()=>{
+ const f=fixture(),markdown='方案'.repeat(700000),base={title:'Document',markdown,scope:'workspace',valid:()=>true,fallback:()=>{}};
+ assert.throws(()=>f.api.create({...base,markdown:null}));
  assert.throws(()=>f.api.create({...base,valid:()=>false}));
- assert.equal(f.opened.length,0);
+ const session=f.api.create(base),client=new f.Channel('aide-workbench-markdown-'+session.id);
+ let state;client.onmessage=e=>state=e.data;
+ try{client.postMessage({type:'hello',scope:'workspace'});await flush();assert.equal(state.markdown,markdown);}
+ finally{session.close();client.close();}
+});
+
+test('attachment operations stay in the authorized session and reject traversal',async()=>{
+ const f=fixture(),events=[],session=f.api.create({title:'Root',path:'architecture.md',markdown:'# Root',assets:true,
+  scope:'workspace',valid:()=>true,emit:e=>events.push(e),fallback:()=>{}});
+ const client=new f.Channel('aide-workbench-markdown-'+session.id),messages=[];
+ client.onmessage=e=>messages.push(e.data);
+ const request='a'.repeat(32);
+ try{
+  client.postMessage({type:'asset',scope:'other',request,arguments:{op:'begin',path:'architecture.assets/a.png',size:8}});
+  await flush();assert.equal(events.length,0);
+  client.postMessage({type:'asset',scope:'workspace',request,arguments:{op:'begin',path:'../secret',size:8}});
+  await flush();assert.equal(messages.pop().error,'Invalid attachment path');assert.equal(events.length,0);
+  client.postMessage({type:'asset',scope:'workspace',request,arguments:{op:'begin',path:'architecture.assets/a.png',size:8}});
+  await flush();assert.equal(events[0].event,'markdown.asset');
+  assert.equal(session.assetReply('b'.repeat(32),{}),false);
+  assert.equal(session.assetReply(request,{id:'x'}),true);await flush();
+  assert.equal(messages.pop().result.id,'x');assert.equal(session.assetReply(request,{}),false);
+ }finally{session.close();client.close();}
 });
 
 test('the editor route is available before app startup',()=>{

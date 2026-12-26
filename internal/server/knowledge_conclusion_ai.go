@@ -71,7 +71,7 @@ func captureKnowledgeAIConclusions(g knowledgeGraph, sessions map[string]*Sessio
 			break
 		}
 		s := source.session
-		if len(s.ID) > 128 || !utf8.ValidString(s.ID) {
+		if s.historyDeferred || len(s.ID) > 128 || !utf8.ValidString(s.ID) {
 			out.Partial = true
 			continue
 		}

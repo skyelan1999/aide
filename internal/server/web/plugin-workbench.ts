@@ -36,7 +36,7 @@ interface Window {
   if(services.document){title.textContent=services.document.path;title.title=services.document.path;title.className='plugin-document-title';const picker=document.createElement('select');picker.setAttribute('aria-label',services.t('文件打开方式'));for(const p of [...(services.handlers||[plugin]),{id:'native',name:services.t('工作台原生预览')}]){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;picker.append(opt);}picker.value=plugin.id;picker.onchange=()=>{const id=picker.value;services.onSelect?.(id);picker.value=plugin.id;};header.append(picker);notice.textContent=services.t('插件文件预览')+' · '+services.document.path;}
 
   const locationStart=document.createElement('button');locationStart.type='button';locationStart.hidden=true;locationStart.textContent=services.t('获取当前位置');locationStart.title=services.t('向当前插件提供本次位置，用于查询');header.append(locationStart);
-  const markdownSessions=new Map<string,any>();
+  const markdownSessions=new Map<string,any>(),markdownStages=new Map<string,{parts:string[];length:number;updated:number}>();
   const item: any={host,frame,abort,focus,closeButton:button,preloaded:!!services.preloading,timer:null,preloadedTimer:null,services,plugin,port:null,bridge:null,listener:null,download:null,toolReady:null};active=item;item.closeMarkdown=()=>{for(const session of markdownSessions.values())session.close();markdownSessions.clear();};item.preloadTimer=services.preloading?setTimeout(()=>{if(active===item&&item.preloaded)close(true,'preload-expired');},45000):null;item.reviewBack=reviewBack;const resumeReview=(): void=>{if(invalid())return;item.reviewing=false;host.hidden=false;reviewBack.hidden=true;};reviewBack.onclick=resumeReview;if(services.document)item.startupTimer=setTimeout(()=>{if(active===item&&!item.port)close(true,'error');},15000);if(!services.preloading)button.focus();
   const invalid=(): boolean=>active!==item||services.blocked()||services.scope()!==scope||!services.enabled(plugin.id);
   const detachedWindows=new Map<string,{close:()=>Promise<void>;handle?:string}>();
@@ -148,13 +148,37 @@ interface Window {
     };return;
    }
    if(m?.type!=='aide.workbench.export'){item.toolReady?.(e);return;}
-   const respond=(status: any,error?: any): void=>frame.contentWindow.postMessage({type:'aide.workbench.export.status',protocol:1,requestId:m.requestId,status,...(error?{error}:{})},'*');
+   const respond=(status: any,error?: any,extra: any={}): void=>frame.contentWindow.postMessage({type:'aide.workbench.export.status',protocol:1,requestId:m.requestId,status,...(error?{error}:{}),...extra},'*');
    if(m.protocol!==1||m.pluginId!==plugin.id||typeof m.requestId!=='string'||!/^export_[0-9]+$/.test(m.requestId))return;
-   if(typeof m.name!=='string'||m.name.length>160||!m.name.length||m.name.startsWith('.')||/[\\/\x00-\x1f]/.test(m.name)||!(m.bytes instanceof ArrayBuffer)||m.bytes.byteLength>16*1024*1024||!m.bytes.byteLength){respond('error','Invalid or oversized export');return;}
-   if(item.download)URL.revokeObjectURL(item.download.url);
-   const url=URL.createObjectURL(new Blob([m.bytes],{type:'application/octet-stream'}));item.download={url,name:m.name,requested:false};save.hidden=false;save.title=m.name;save.textContent=services.t('保存文件')+' · '+m.name;
-   save.onclick=(): void=>{if(invalid()||item.download?.url!==url)return;const a=document.createElement('a');a.href=url;a.download=m.name;document.body.append(a);a.click();a.remove();item.download.requested=true;save.textContent=services.t('再次保存')+' · '+m.name;respond('requested');};
-   respond('ready');
+   const validName=(name: any): boolean=>typeof name==='string'&&name.length>0&&name.length<=160&&!name.startsWith('.')&&!/[\\/\x00-\x1f]/.test(name);
+   const publish=(name: string,blob: Blob): void=>{
+    if(item.download)URL.revokeObjectURL(item.download.url);
+    const url=URL.createObjectURL(blob);item.download={url,name,requested:false};save.hidden=false;save.title=name;save.textContent=services.t('保存文件')+' · '+name;
+    save.onclick=(): void=>{if(invalid()||item.download?.url!==url)return;const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();item.download.requested=true;save.textContent=services.t('再次保存')+' · '+name;respond('requested');};
+    respond('ready');
+   };
+   if(m.action){
+    const fail=(error: string): void=>{item.exportTransfer=null;respond('error',error);};
+    if(m.action==='begin'){
+     if(!validName(m.name)||!Number.isSafeInteger(m.size)||m.size<0){fail('Invalid export');return;}
+     item.exportTransfer={id:m.requestId,name:m.name,size:m.size,offset:0,parts:[]};respond('ack',undefined,{offset:0});return;
+    }
+    const transfer=item.exportTransfer;
+    if(!transfer||transfer.id!==m.requestId){respond('error','Export session unavailable');return;}
+    if(m.action==='abort'){item.exportTransfer=null;respond('ack',undefined,{offset:0});return;}
+    if(m.action==='chunk'){
+     if(!(m.bytes instanceof ArrayBuffer)||!m.bytes.byteLength||m.bytes.byteLength>512*1024||m.offset!==transfer.offset||transfer.offset+m.bytes.byteLength>transfer.size){fail('Invalid export chunk');return;}
+     transfer.parts.push(new Blob([m.bytes]));transfer.offset+=m.bytes.byteLength;respond('ack',undefined,{offset:transfer.offset});return;
+    }
+    if(m.action==='finish'){
+     if(transfer.offset!==transfer.size){fail('Incomplete export');return;}
+     item.exportTransfer=null;publish(transfer.name,new Blob(transfer.parts,{type:'application/octet-stream'}));return;
+    }
+    fail('Invalid export action');return;
+   }
+   // Legacy plugins send a single buffer. New clients use the chunk protocol.
+   if(!validName(m.name)||!(m.bytes instanceof ArrayBuffer)||m.bytes.byteLength>16*1024*1024||!m.bytes.byteLength){respond('error','Invalid or oversized legacy export');return;}
+   publish(m.name,new Blob([m.bytes],{type:'application/octet-stream'}));
   };window.addEventListener('message',item.listener);
   item.timer=setInterval(async(): Promise<void>=>{if(invalid()){if(active===item)close(true);return;}if(!item.proposal||item.polling||Date.now()-(item.lastPoll||0)<1500)return;item.polling=true;item.lastPoll=Date.now();try{const response=await services.api('/plugins/'+encodeURIComponent(plugin.id)+'/workbench/'+item.bridge.instanceId+'/call',{method:'POST',body:JSON.stringify({protocol:1,requestId:'proposal_poll',method:'proposal.status',proposalId:item.proposal}),signal:abort.signal});const signature=JSON.stringify(response.result);if(!invalid()&&signature!==item.proposalSignature){item.proposalSignature=signature;if(response.result?.applied){review.hidden=true;if(item.reviewing)resumeReview();}item.port?.postMessage({protocol:1,event:'proposal.changed',proposalId:item.proposal,result:response.result});}}catch(_){/* No automatic tool retry or approval on failed observation. */}finally{item.polling=false;}},300);
   try{const result=await services.api('/plugins/'+encodeURIComponent(plugin.id)+'/workbench/open',{method:'POST',body:JSON.stringify(services.document?{document:services.document}:{}),signal:abort.signal});
@@ -203,8 +227,40 @@ interface Window {
        host.classList.add('plugin-labeled');
        send({requestId:m.requestId,status:'result',result:{updated:true}});return;
       }
+      if(m.method==='markdown.stage'){
+       const a=m.arguments||{},now=Date.now();
+       for(const [id,stage] of markdownStages)if(now-stage.updated>180000)markdownStages.delete(id);
+       try{
+        let result:any={};
+        if(a.action==='begin'){
+         if(markdownStages.size>=4)throw Error('Too many Markdown transfers');
+         const id=crypto.randomUUID().replace(/-/g,'');markdownStages.set(id,{parts:[],length:0,updated:now});result={id};
+        }else{
+         const stage=markdownStages.get(a.id);if(!stage)throw Error('Markdown transfer unavailable');
+         if(a.action==='abort')markdownStages.delete(a.id);
+         else if(a.action==='chunk'){
+          if(a.offset!==stage.length||typeof a.text!=='string'||!a.text.length||a.text.length>24000)throw Error('Invalid Markdown chunk');
+          stage.parts.push(a.text);stage.length+=a.text.length;stage.updated=now;result={offset:stage.length};
+         }else throw Error('Invalid Markdown transfer');
+        }
+        send({requestId:m.requestId,status:'result',result});
+       }catch(error:any){send({requestId:m.requestId,status:'error',error:error.message});}
+       return;
+      }
+      const takeMarkdown=(args:any):any=>{
+       if(args.stageId===undefined)return args;
+       const stage=markdownStages.get(args.stageId);if(!stage)throw Error('Markdown transfer unavailable');
+       markdownStages.delete(args.stageId);return JSON.parse(stage.parts.join(''));
+      };
+      if(m.method==='markdown.asset.reply'){
+       const a=m.arguments||{},session=markdownSessions.get(a.sessionId);
+       if(!session||!session.assetReply(a.request,a.result,a.error)){
+        send({requestId:m.requestId,status:'error',error:'Markdown asset request is no longer current'});return;
+       }
+       send({requestId:m.requestId,status:'result',result:{received:true}});return;
+      }
       if(m.method==='markdown.render'){
-       const args=m.arguments||{};
+       let args:any;try{args=takeMarkdown(m.arguments||{});}catch(error:any){send({requestId:m.requestId,status:'error',error:error.message});return;}
        if(!services.markdownPreview||!services.markdownScope||item.markdownPreviewPending||
           Object.keys(args).some(key=>key!=='markdown')){
         send({requestId:m.requestId,status:'error',error:'Markdown preview request not permitted'});return;
@@ -218,15 +274,15 @@ interface Window {
        return;
       }
       if(m.method==='markdown.open'){
-       const args=m.arguments||{};
+       let args:any;try{args=takeMarkdown(m.arguments||{});}catch(error:any){send({requestId:m.requestId,status:'error',error:error.message});return;}
        if(!window.AideWorkbenchMarkdown||!services.markdownScope||markdownSessions.size>=4||
-          Object.keys(args).some(key=>!['title','markdown','path','documents'].includes(key))){
+          Object.keys(args).some(key=>!['title','markdown','path','documents','assets'].includes(key))){
         send({requestId:m.requestId,status:'error',error:'Markdown page request not permitted'});return;
        }
        let fallback: HTMLButtonElement | null=null;
        try{
         const session=window.AideWorkbenchMarkdown.create({
-         title:args.title,markdown:args.markdown,path:args.path,documents:args.documents,scope:services.markdownScope(),valid:()=>!invalid(),
+         title:args.title,markdown:args.markdown,path:args.path,documents:args.documents,assets:args.assets===true,scope:services.markdownScope(),valid:()=>!invalid(),
          emit:(value: any)=>{if(!invalid())item.port?.postMessage({protocol:1,...value});},
          fallback:(open: ()=>boolean)=>{
           fallback=document.createElement('button');fallback.type='button';fallback.textContent=services.t('打开 Markdown 编辑页');
@@ -405,7 +461,7 @@ interface Window {
        if(value.status==='result'&&m.method==='document.save.begin')item.documentDirty=true;
        if(value.status==='result'&&m.method==='document.save.abort'){item.documentDirty=false;documentSave.hidden=true;}
        if(value.status==='result'&&m.method==='document.save.request'){item.documentDirty=true;documentSave.hidden=false;notice.textContent=services.t('插件已准备修改，请点击保存到原文件');}
-       if(value.status==='result'&&m.method==='file.save.staged'&&value.result?.saved){item.documentDirty=false;documentSave.hidden=true;}
+       if(value.status==='result'&&m.method==='file.save.staged'&&value.result?.saved){item.documentDirty=false;documentSave.hidden=true;notice.textContent=services.t('文件已保存');}
        if(value.status==='proposal_pending'){item.proposal=value.proposalId;item.proposalSignature='';review.hidden=false;review.onclick=async(): Promise<void>=>{if(invalid())return;item.reviewing=true;host.hidden=true;reviewBack.hidden=false;try{await services.reviewProposal?.(value.sessionId);}catch(error: any){resumeReview();services.toast(error.message);}};}
       }catch(error: any){send({requestId:m.requestId,status:'error',error:error.message});}finally{
        if(popup&&!windowOpened)popup.close();
@@ -420,7 +476,7 @@ interface Window {
       if(saved.result.warning)services.toast(saved.result.warning);
      }catch(error: any){if(!invalid())services.toast(error.message);}finally{item.inflight=null;busy=false;documentSave.disabled=false;}};
      const sendDocumentEvent=(result: any): void=>{if(!invalid())item.port?.postMessage({protocol:1,event:'document.saved',result});};
-     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save','markdown.live','markdown.links','markdown.render',...(plugin.id==='professional-project'?['file.pp365-save','file.large-proposal']:[]),...(b.fileAccess&&plugin.id==='professional-project'?['file.staged-save']:[]),...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
+     item.port.start();frame.contentWindow.postMessage({type:'aide.workbench.connect',protocol:1,pluginId:plugin.id,tools:b.tools,capabilities:[...(plugin.workbench.geolocation===true?['location.device']:[]),...(plugin.workbench.microphone===true&&plugin.workbench.onDeviceSpeech===true?['speech.local']:[]),...(b.hostComponent===true&&plugin.id==='codex-bridge'?['host.component.codex-bridge']:[]),...(b.viewer===true&&b.viewerWindow===true&&plugin.id==='terminal'?['viewer.window']:[]),...(plugin.id==='terminal'&&views.some((view:any)=>view.kind==='viewer')?['terminal.viewer.close']:[]),...(windowViews.size?['window.open']:[]),...(terminalViewerIntent?['terminal.viewer.intent']:[]),...(b.terminalOutput===true&&plugin.id==='terminal'?['terminal.output']:[]),'bridge.renew','daemon.detach','file.manual-save','markdown.live','markdown.links','markdown.render','markdown.assets',...(plugin.id==='professional-project'?['file.pp365-save','file.large-proposal']:[]),...(b.fileAccess&&plugin.id==='professional-project'?['file.staged-save','file.pp-stream']:[]),...(b.fileAccess?['files.select']:[]),...(b.projectMessages?['project.messages']:[]),...(b.mobileCapture?['capture.auto-network']:[]),...(b.mobileCapture?['capture',...(b.mobileCaptureVersion>=2?['capture.locations','capture.unclassified',...(b.mobileCaptureVersion>=3?['capture.person-binding']:[])]:[])]:[]),...(b.document?['document.read','document.save']:[])],selection:selection(services.selection)},'*',[channel.port2]);
     };
    }
    frame.src=result.url;return true;

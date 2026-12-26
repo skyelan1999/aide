@@ -233,6 +233,10 @@ func (a *App) recordFileApplicationResult(task *Task, automatic bool) {
 		lines = append(lines, "应用记录显示已写入；当前工作区已变化或为远程环境，未进行本地字节读回验证。")
 	} else {
 		for _, f := range task.Files {
+			if f.verifiedProject() {
+				lines = append(lines, fmt.Sprintf("- %s 已写入并回读一致，%d 字节，SHA-256 %s。", proposalDisplayPath(f), f.Project.Size, f.VerifiedHash))
+				continue
+			}
 			b, err := a.readAppliedProposalLocked(task, f)
 			if err != nil {
 				lines = append(lines, fmt.Sprintf("- `%s`：应用后读回失败：%v。", proposalDisplayPath(f), err))

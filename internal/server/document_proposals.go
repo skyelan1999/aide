@@ -59,7 +59,7 @@ func sourceProposalPath(src Source, p string) string {
 
 func hasDocumentChanges(files []Change) bool {
 	for _, f := range files {
-		if f.Source != "" {
+		if f.Source != "" || f.Project != nil {
 			return true
 		}
 	}
@@ -317,6 +317,9 @@ func (a *App) newProposalTargetEligibleLocked(f Change) bool {
 	return t.root != nil && check(t.root, f.Path, "") == nil
 }
 func (a *App) readAppliedProposalLocked(task *Task, f Change) ([]byte, error) {
+	if f.Project != nil {
+		return nil, errors.New("请通过 pp_open 按需读取项目")
+	}
 	f.NoSymlinks = pwChangeNoSymlinks(task, f)
 	t, err := a.proposalTargetLocked(f)
 	if err != nil {
@@ -357,7 +360,7 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 		if !found || a.wsRevision != revision || a.wsID() != workspace || a.sessionLocked(s.ID) != s || s.Deleted || task.Status != "awaiting_approval" || len(task.Files) != len(files) {
 			return errors.New("工作空间配置或任务状态已变化")
 		}
-		if sandboxMode(a.settings.SandboxMode) == "read-only" {
+		if sandboxMode(a.settings.SandboxMode) == "read-only" || sessionApprovalDenies(s.ApprovalMode) {
 			return errors.New("只读沙箱不能写入")
 		}
 		for i, t := range targets {
@@ -398,10 +401,15 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 		}
 		targets[i] = t
 		a.mu.Unlock()
-		b, readErr := a.readProposalTarget(t, f.Path)
-		a.mu.Lock()
-		if err = current(); err == nil {
+		if f.Project != nil {
+			err = a.checkProjectProposal(r.Context(), t, f)
+		} else {
+			b, readErr := a.readProposalTarget(t, f.Path)
 			err = proposalVersion(b, readErr, f)
+		}
+		a.mu.Lock()
+		if err == nil {
+			err = current()
 		}
 		if err != nil {
 			fail(w, 409, fmt.Errorf("%s: %w", proposalDisplayPath(f), err))
@@ -417,7 +425,12 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 			return
 		}
 		a.mu.Unlock()
-		writeErr := a.writeProposalTarget(targets[i], f)
+		var writeErr error
+		if f.Project != nil {
+			writeErr = a.writeProjectProposal(r.Context(), targets[i], f, current)
+		} else {
+			writeErr = a.writeProposalTarget(targets[i], f)
+		}
 		a.mu.Lock()
 		if i >= len(task.Files) || task.Files[i] != f {
 			fail(w, 409, errors.New("保存期间文件提案已变化，请检查文件状态"))
@@ -436,13 +449,19 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 			return
 		}
 		task.Files[i].Applied = true
-		if targets[i].source.Type == "pp365" {
+		if f.Project != nil {
+			task.Files[i].VerifiedHash = f.Project.SHA256
+			files[i].VerifiedHash = f.Project.SHA256
+		} else if targets[i].source.Type == "pp365" {
 			task.Files[i].VerifiedHash = hash([]byte(f.Content))
 			files[i].VerifiedHash = task.Files[i].VerifiedHash
 		}
 		files[i].Applied = true
 		validationErr := current()
 		saveErr := a.save(s)
+		if saveErr == nil && f.Project != nil {
+			os.Remove(a.projectBlob(f.Project.ID))
+		}
 		if validationErr != nil {
 			fail(w, 409, fmt.Errorf("文件已写入，后续应用已停止: %w", validationErr))
 			return

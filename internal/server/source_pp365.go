@@ -211,7 +211,15 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 		req.Header.Set("Idempotency-Key", "aide-"+hash([]byte(c.binding+base+hash(body))))
 		req.Header.Set("X-PP365-Conflict-Policy", "reject")
 	}
-	res, err := c.http.Do(req)
+	client := c.http
+	if method == http.MethodGet && endpoint == "/v1/documents/"+c.doc+"/download" {
+		// Keep the dial/header budgets. A full project transfer is bounded by its
+		// operation context, not the short timeout used for metadata requests.
+		stream := *client
+		stream.Timeout = 0
+		client = &stream
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("无法连接 pp365，请检查地址、端口和证书指纹")
 	}

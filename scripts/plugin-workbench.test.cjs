@@ -355,6 +355,19 @@ test('manual project save writes directly and never permits iframe commit',async
  await port.postMessage({protocol:1,requestId:'manual_save',method:'file.save',arguments:{path:'x.pp',content:'replay',hash:'original'}});assert.equal(calls.length,1);
 });
 
+test('a completed staged save clears the pending document notice',async()=>{
+ const f=fixture({...bridgeResponse,bridge:{...bridgeResponse.bridge,document:true,fileAccess:true}});
+ await f.controller.open({...bridgePlugin,id:'professional-project'},f.services);
+ const frame=f.nodes.find(n=>n.tag==='iframe');f.events.message({source:frame.contentWindow,data:{type:'aide.workbench.ready',protocol:1}});
+ const port=frame.contentWindow.messages[0].ports[0];
+ f.services.api=async(url,options)=>{const r=JSON.parse(options.body);return {requestId:r.requestId,status:'result',result:{saved:r.method==='file.save.staged'}};};
+ await port.postMessage({protocol:1,requestId:'request',method:'document.save.request',arguments:{}});
+ assert(f.nodes.some(n=>n.textContent==='插件已准备修改，请点击保存到原文件'));
+ await port.postMessage({protocol:1,requestId:'saved',method:'file.save.staged',arguments:{}});
+ assert(f.nodes.some(n=>n.textContent==='文件已保存'));
+ assert.equal(f.controller.close(),true);
+});
+
 test('Codex host capability requires both the exact plugin and parent grant',async()=>{
  for(const [id,granted,allowed] of [['codex-bridge',true,true],['codex-bridge',false,false],['test',true,false]]){
   const response={...bridgeResponse,bridge:{...bridgeResponse.bridge,hostComponent:granted}};

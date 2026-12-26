@@ -4,6 +4,8 @@ package server
 // The socket and snapshots live only as long as the admitted tool invocation.
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -187,7 +189,11 @@ func (a *App) startPluginSources(ctx context.Context) (string, func(), func() bo
 			fail(w, 400, errors.New("invalid source request"))
 			return
 		}
-		callCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		timeout := 90 * time.Second
+		if in.Operation == "stageFile" {
+			timeout = 30 * time.Minute
+		}
+		callCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		var result any
 		var e error
@@ -329,6 +335,131 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 			return nil, errors.New("该来源不是本地 Git 工作目录；请使用文件或目录比较")
 		}
 		return map[string]any{"workspace": ar.location, "source": pluginSourceLabel(ar)}, nil
+	}
+	if in.Operation == "stageFile" {
+		// Single-file, disk-backed snapshot. The normal recursive snapshot budget
+		// is intentionally unchanged. No caller-supplied destination is used.
+		if in.Path == "." || in.Recursive || (in.Slot != "path" && in.Slot != "left" && in.Slot != "right") || used["stream:"+in.Slot] {
+			return nil, errors.New("invalid or repeated source snapshot slot")
+		}
+		used["stream:"+in.Slot] = true
+		var input io.ReadCloser
+		var revision string
+		var expected int64 = -1
+		if ar.kind == "pp365" {
+			name, _, rev, size, err := a.stagePP365Document(ctx, ar.src, in.Path)
+			if err != nil {
+				return nil, err
+			}
+			defer os.Remove(name)
+			input, err = os.Open(name)
+			if err != nil {
+				return nil, err
+			}
+			revision = rev
+			expected = size
+		} else if ar.local() {
+			root, err := a.openLocalSourceRoot(ctx, ar.location)
+			if err != nil {
+				return nil, err
+			}
+			defer root.Close()
+			parts := splitSourcePath(in.Path)
+			for i := range parts {
+				info, err := root.Lstat(strings.Join(parts[:i+1], "/"))
+				if err != nil || info.Mode()&os.ModeSymlink != 0 {
+					return nil, errors.New("invalid source file path")
+				}
+			}
+			f, err := root.Open(in.Path)
+			if err != nil {
+				return nil, err
+			}
+			info, err := f.Stat()
+			if err != nil || !info.Mode().IsRegular() {
+				f.Close()
+				return nil, errors.New("not a regular file")
+			}
+			expected = info.Size()
+			input = f
+		} else {
+			selection, err := workbenchFileSelection(pluginSourceID(ar), in.Path)
+			if err != nil {
+				return nil, err
+			}
+			fs, err := a.pluginDocumentFS(ctx, selection, false)
+			if err != nil {
+				return nil, err
+			}
+			defer fs.Close()
+			if err = pluginDocumentSafePath(fs, in.Path); err != nil {
+				return nil, err
+			}
+			f, err := fs.Open(in.Path, os.O_RDONLY)
+			if err != nil {
+				return nil, err
+			}
+			info, err := f.Stat()
+			if err != nil || !info.Mode().IsRegular() {
+				f.Close()
+				return nil, errors.New("not a regular file")
+			}
+			expected, input = info.Size(), f
+		}
+		defer input.Close()
+		relative := path.Join("stream-"+in.Slot, path.Base(in.Path))
+		target := filepath.Join(temp, relative)
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			return nil, err
+		}
+		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return nil, err
+		}
+		digest := sha256.New()
+		writer := io.MultiWriter(out, digest)
+		buf := make([]byte, 512*1024)
+		var size int64
+		for {
+			if err = ctx.Err(); err != nil {
+				break
+			}
+			n, readErr := input.Read(buf)
+			if n > 0 {
+				written, writeErr := writer.Write(buf[:n])
+				size += int64(written)
+				if writeErr != nil {
+					err = writeErr
+					break
+				}
+				if written != n {
+					err = io.ErrShortWrite
+					break
+				}
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				err = readErr
+				break
+			}
+		}
+		closeErr := out.Close()
+		if err != nil || closeErr != nil || expected >= 0 && size != expected || !current(ar) {
+			os.Remove(target)
+			return nil, errors.New("source changed or snapshot copy failed")
+		}
+		label := pluginSourceLabel(ar)
+		label["path"], label["snapshotPath"], label["bytes"] = in.Path, relative, size
+		if revision != "" {
+			label["referenceVersion"], label["writable"] = revision, ar.src.RW
+		}
+		sha := hex.EncodeToString(digest.Sum(nil))
+		if receipts, _ := ctx.Value(pluginStageReceiptKey{}).(*pluginStageReceipts); receipts != nil && strings.EqualFold(path.Ext(in.Path), ".pp") {
+			receipts.rememberProject(ar, in.Path, sha, revision, size)
+		}
+		return map[string]any{"workspace": temp, "path": relative, "source": label, "sha256": sha}, nil
 	}
 	if in.Operation == "browse" {
 		rows, e := list(in.Path)

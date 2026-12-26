@@ -257,7 +257,9 @@ func (a *App) recordKnowledgeTime(g knowledgeGraph, code bool, epoch uint64) err
 	if err != nil {
 		return err
 	}
-	ai := captureKnowledgeAIConclusions(g, a.sessionBodiesLocked(), a.wsID())
+	// Like the map itself, background snapshots must not hydrate every history
+	// while holding a.mu. Deferred conversations are marked partial below.
+	ai := captureKnowledgeAIConclusions(g, a.sessions, a.wsID())
 	store, changed, err := appendKnowledgeTimeAI(store, g, ai, time.Now())
 	if err != nil || !changed {
 		return err

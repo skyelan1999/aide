@@ -58,7 +58,7 @@ func fileApplyNeedsPPReader(parent *Task) bool {
 		return false
 	}
 	for _, file := range parent.Files {
-		if file.Applied && file.Source != "" && strings.HasSuffix(strings.ToLower(file.Path), ".pp") {
+		if file.Applied && (file.Source != "" || file.verifiedProject()) && strings.HasSuffix(strings.ToLower(file.Path), ".pp") {
 			return true
 		}
 	}
@@ -213,7 +213,7 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 	type fileReceipt struct {
 		Path   string `json:"path"`
 		Source string `json:"source,omitempty"`
-		Bytes  int    `json:"bytes"`
+		Bytes  int64  `json:"bytes"`
 		SHA256 string `json:"sha256"`
 	}
 	var receipts []fileReceipt
@@ -221,11 +221,15 @@ func (a *App) startFileApplyFollowup(sessionID, runID string) {
 		if !file.Applied || file.HistoryPending {
 			return
 		}
+		if file.verifiedProject() {
+			receipts = append(receipts, fileReceipt{file.Path, file.Source, file.Project.Size, file.VerifiedHash})
+			continue
+		}
 		current, err := a.readAppliedProposalLocked(parent, file)
 		if err != nil || string(current) != file.Content {
 			return
 		}
-		receipts = append(receipts, fileReceipt{file.Path, file.Source, len(current), hash(current)})
+		receipts = append(receipts, fileReceipt{file.Path, file.Source, int64(len(current)), hash(current)})
 	}
 	choice := a.taskModelSelectionLocked(parent)
 	cfg, err := settingsForSelectedModel(a.settings, parent.Model)

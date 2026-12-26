@@ -165,12 +165,17 @@ function makeToolAPI(pluginDir, workspace = '/workspace', terminalContext, sourc
                 reject(e);
             } });
         });
-        req.setTimeout(95000, () => req.destroy(Error('Source request timed out')));
+        req.setTimeout(input.operation === 'stageFile' ? 1800000 : 95000, () => req.destroy(Error('Source request timed out')));
         req.on('error', reject);
         req.end(data);
     });
     return {
         capabilities: ["plugin-tool-images-v1", "plugin-file-chunks-v1", ...(sourceSocket ? ["plugin-source-checkout-v1", "plugin-device-info-v1"] : [])],
+        // Only the PP adapter can hand a file back via the per-call socket directory.
+        // The host alone chooses the destination, checks the digest and authorizes publication.
+        ...(sourceSocket && path2.basename(pluginDir) === 'professional-project' ? {
+            stageProject: (file) => fs2.copyFileSync(file, path2.join(path2.dirname(sourceSocket), 'output.pp'), fs2.constants.COPYFILE_EXCL | fs2.constants.COPYFILE_FICLONE)
+        } : {}),
         workspaceRoot: workspace,
         terminalContext,
         sources: sourceSocket ? sourceRequest : undefined,
@@ -434,14 +439,15 @@ function callCommand(pluginsDir, requestJSON, outFile) {
         console.log(JSON.stringify({ ok: false }));
         return;
     }
+    const toolSeconds = req.plugin === "professional-project" ? 1800 : 300;
     let finished = false;
     const timer = setTimeout(() => {
         if (!finished) {
             finished = true;
-            write({ ok: false, error: '工具执行超时（300s）' });
+            write({ ok: false, error: '工具执行超时（' + toolSeconds + 's）' });
             process.exit(0);
         }
-    }, 300000);
+    }, toolSeconds * 1000);
     Promise.resolve()
         .then(() => entry.handler(req.args || {}, makeToolAPI(path.join(pluginsDir, req.plugin), req.workspace, undefined, req.sourceSocket)))
         .then(value => {

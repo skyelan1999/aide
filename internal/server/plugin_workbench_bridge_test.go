@@ -418,3 +418,21 @@ func TestPluginWorkbenchLargeProposalResponse(t *testing.T) {
 		t.Fatal("large proposal content was not retained for approval")
 	}
 }
+
+func TestPluginWorkbenchBridgeReadDuringApproval(t *testing.T) {
+	a, key := bridgeFixture(t)
+	reply := make(chan *httptest.ResponseRecorder, 1)
+	a.filesMu.Lock()
+	go func() {
+		reply <- bridgeCall(a, key, "read_during_save", "bridge_echo", map[string]any{"value": "ok"})
+	}()
+	select {
+	case res := <-reply:
+		a.filesMu.Unlock()
+		requireStatus(t, res, 200)
+	case <-time.After(5 * time.Second):
+		a.filesMu.Unlock()
+		<-reply
+		t.Fatal("unrelated workbench read blocked behind a file approval")
+	}
+}
