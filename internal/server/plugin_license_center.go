@@ -44,6 +44,20 @@ var licenseToken = regexp.MustCompile("^[A-Za-z0-9_-]{64,128}$")
 var errLicenseOffline = errors.New("本机授权服务未连接。请重新打开 Aide 以修复授权组件。")
 var errDeliveryMissing = errors.New("暂时无法获取匹配的加密核心，已保留原版本。请检查网络或使用发行方提供的离线更新包。")
 
+const (
+	licenseDownloadTimeout = 15 * time.Minute
+	maxLicenseDelivery     = 200 << 20 // Match the native service's delivery limit.
+)
+
+// A licensed installation can fetch a second, much larger, signed artifact.
+// Keep ordinary plugins and the client ZIP download on their original budgets.
+func pluginInstallTimeout(id string, normal time.Duration) time.Duration {
+	if licensedProduct(id) {
+		return normal + licenseDownloadTimeout + licenseLocalClient.Timeout
+	}
+	return normal
+}
+
 func parseLicenseBridge(raw []byte, container bool) (localLicenseBridge, error) {
 	var b localLicenseBridge
 	if json.Unmarshal(raw, &b) != nil || b.Schema != 1 || b.Protocol != 1 || !licenseToken.MatchString(b.Token) {
@@ -293,21 +307,41 @@ func (b localLicenseBridge) prepare(ctx context.Context, id, version, digest str
 	if !online || !errors.Is(err, errDeliveryMissing) {
 		return err
 	}
+	client := newPluginUpdateClient()
+	client.Timeout = licenseDownloadTimeout
+	return fetchLicenseDelivery(ctx, client, digest, check)
+}
+
+// Finish the network transfer before opening the local prepare request.
+// Otherwise a slow CDN consumes the loopback service's read/write deadlines.
+func fetchLicenseDelivery(ctx context.Context, client *http.Client, digest string, check func(io.Reader) error) error {
 	req, e := http.NewRequestWithContext(ctx, "GET", "https://github.com/skyelan1999/aide-commercial-downloads/releases/download/managed-updates/"+digest+".ppupdate", nil)
 	if e != nil {
 		return errDeliveryMissing
 	}
-	client := newPluginUpdateClient()
-	client.Timeout = 2 * time.Minute
 	resp, e := client.Do(req)
 	if e != nil {
 		return errDeliveryMissing
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.ContentLength > 200<<20 {
+	if resp.StatusCode != http.StatusOK || resp.ContentLength > maxLicenseDelivery {
 		return errDeliveryMissing
 	}
-	return check(io.LimitReader(resp.Body, (200<<20)+1))
+	tmp, e := os.CreateTemp("", "aide-license-*.ppupdate")
+	if e != nil {
+		return errDeliveryMissing
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	n, e := io.Copy(tmp, io.LimitReader(resp.Body, maxLicenseDelivery+1))
+	if e != nil || n == 0 || n > maxLicenseDelivery || (resp.ContentLength >= 0 && n != resp.ContentLength) {
+		return errDeliveryMissing
+	}
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	// Only the native verifier may promote this untrusted file to its cache.
+	return check(io.NewSectionReader(tmp, 0, n))
 }
 
 func preparePluginLicense(ctx context.Context, m *PluginManifest, files map[string][]byte, raw []byte, online bool) error {

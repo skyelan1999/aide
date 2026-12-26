@@ -314,7 +314,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout(id, 5*time.Minute))
 	defer cancel()
 	downloadCtx, downloadCancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer downloadCancel()
