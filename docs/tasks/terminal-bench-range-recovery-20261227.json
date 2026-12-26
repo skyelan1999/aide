@@ -1,0 +1,100 @@
+{
+  "id": "terminal-bench-range-recovery-20261227",
+  "request": "修复 Terminal-Bench 已验证分段读取重复回执导致的暂停并增加回归测试",
+  "baseline": "39644b348a3dc056805964afe70c762217cfb38d",
+  "initial_status": "main 39644b34。原生试次在已完成自动续读后反复获得抑制回执，最终暂停。",
+  "acceptance": [
+    "完成的自动字节续读重复三次时，核验当前版本并提供一轮原始片段恢复。",
+    "版本变化、缺失或篡改回执、未完成范围和无效路径不触发恢复。",
+    "保留调用暂停、文件桥和审批边界。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_read_recovery.go",
+    "internal/server/terminal_bench_range_recovery.go",
+    "internal/server/terminal_bench_completed_range_recovery_test.go",
+    "internal/server/workflow_tool_loop.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/terminal-bench-range-recovery-20261227.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS 原生候选通过 gpt-6-luna max Codex Bridge 实际会话，零工具调用。",
+      "合成工具循环测试验证实时核验、一次恢复及变更拒绝。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用最新 main 的原生 AIDE 运行、修复并重测 Terminal-Bench，已确认本轮 Codex Bridge 和辅助审批。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 af8c3d496c39da6c497db2a3f4cb982edd5529dedce587af2b8601169e3611c0",
+    "confirmed_native_url": "https://127.0.0.1:18368",
+    "native_endpoint_confirmation": "用户授权本轮本机原生 AIDE 构建和 Codex Bridge 测试，端点仅监听回环地址。",
+    "native_health": {
+      "fingerprint": "2d4063465395f177c87ce4083192604da88a6687866918ed0063782c9fe990ab",
+      "url": "https://127.0.0.1:18368",
+      "instanceId": "2026-12-26T19:25:35.496571Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现完整续读后的重复抑制暂停。",
+      "evidence": [
+        "Issue #1399，基线合成测试失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对已完成的字节续读实时核验原始片段，单轮恢复。",
+      "evidence": [
+        "保留路径、审批及重复暂停保护。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "添加分段恢复和工具循环回归。",
+      "evidence": [
+        "覆盖变更、篡改、缺失及无效请求。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "构建、vet、Bench 回归、定向 race、文档检查和原生会话通过。",
+      "evidence": [
+        "go build ./internal/...；go vet ./internal/server",
+        "go test ./internal/server -run ^(TestBench|TestTerminalBench)；go test -race ./internal/server -run ^TestBenchCompletedRange",
+        "原生 gpt-6-luna max 会话完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 分段读取恢复说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "隔离候选服务已停止，复制的凭据已清除。",
+      "evidence": [
+        "保留本地原生验证收据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 合并后跟踪 CI，不执行版本发行。",
+      "evidence": [
+        "Issue #1399 由 skyelan99-png 提交并核验截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送及 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次变更。",
+  "handoff": "合并后用最新原生 AIDE 复测。"
+}

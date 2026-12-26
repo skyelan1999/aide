@@ -544,7 +544,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		tools = a.routedPluginSchemasLocked(task, tools, task.Prompt)
 		requestTools, _ := a.focusFileToolsLocked(task, tools, task.Prompt)
 		a.mu.Unlock()
-		// Omit read_file for one request after repeated full reads. The
+		// Omit read_file for one request after bounded read recovery. The
 		// ordinary tool set is restored on the following round.
 		readRecoveryThisRound := benchReadRecoveryPending && task.TerminalBenchBridgeRequired
 		benchReadRecoveryPending = false
@@ -1632,13 +1632,25 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if checkpointEffects != nil && !outputLimitAlwaysFreshRead(tu.Tool, tu.Args) {
 				checkpointEffects[outputLimitCallKey(tu.Tool, tu.Args)] = tu
 			}
+			recoverRead := callIndex == len(calls)-1 && terminalBenchShouldRecoverRead(task, call, execution.Content, pauseRepeats)
+			recoveryInstruction := terminalBenchReadRecoveryInstruction
+			if recoverRead {
+				if _, _, _, ranged := terminalBenchCompletedSuppressedRange(call, execution.Content); ranged {
+					if original, ok := a.terminalBenchRecoverRange(ctx, task, call, execution.Content); ok {
+						result += "\n\n[AIDE 已核验的原始片段，仅供本轮参考]\n" + original
+						recoveryInstruction = terminalBenchRangeRecoveryInstruction
+					} else {
+						recoverRead = false
+					}
+				}
+			}
 			toolMessageIndex := len(input)
 			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, result)})
 			input = append(input, execution.ContextMessages...)
-			if callIndex == len(calls)-1 && terminalBenchShouldRecoverRead(task, call, execution.Content, pauseRepeats) {
+			if recoverRead {
 				if _, available := withoutTerminalBenchReadTool(tools); available {
 					benchReadRecoveryPending = true
-					input = append(input, Message{Role: "user", Content: terminalBenchReadRecoveryInstruction})
+					input = append(input, Message{Role: "user", Content: recoveryInstruction})
 					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提醒模型使用已读内容，下一轮恢复读取工具", Round: round})
 				}
 			}
