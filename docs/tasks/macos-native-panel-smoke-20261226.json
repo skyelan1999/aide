@@ -1,0 +1,94 @@
+{
+  "id": "macos-native-panel-smoke-20261226",
+  "request": "修复 macOS 原生工作台和插件沙箱对话框冒烟检查失败，定位真实交互与测试问题并使用日用原生 Aide 验证。",
+  "baseline": "aa05d0dbd7f0452bca8b905af951b39ac57401ab",
+  "initial_status": "main aa05d0db；上一轮原生工作台正常显示，nativePanels 和 sandboxPanels 冒烟未通过。",
+  "acceptance": [
+    "分别记录工作台与插件沙箱的对话框检查结果和失败原因。",
+    "保持插件沙箱权限边界，验证实际允许与拒绝的行为。",
+    "在日用原生 Aide 验证原生窗口和插件页面。"
+  ],
+  "scope": [
+    "native/macos-desktop/",
+    "scripts/test_macos_desktop.py",
+    "docs/architecture/macos-desktop.md",
+    "docs/tasks/macos-native-panel-smoke-20261226.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生 Aide 实际冒烟通过，工作台和插件沙箱分别通过，页面异常为 0。",
+      "工作台 alert、confirm、prompt、文件选择取消和下载取消均通过。插件沙箱抑制对话框，文件选择取消与工作台导出下载取消均通过。",
+      "原生标签、关闭恢复、共享 WebKit 存储、设置页、Compare 和 ProfessionalProject 插件页通过。测试后恢复正常启动。",
+      "日用服务仍有 365 个会话、36 个插件，未运行独立 Aide；未触发真实指纹认证。",
+      "本地冒烟证据 .agent-state/macos-native-panel-smoke-20261226/native-final.json。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 ~/Applications/Aide.app，macOS arm64，0.1.19.0 RC6，localhost:9999；桌面构建摘要 a0a12e40a07c2c0c719c261673808b5b3411d52e4bfc5932bb19cdbc54bb8749",
+    "native_health": {
+      "fingerprint": "88cab621fb31eb563add6aab233cd1451455a026413cbcb94cec6cbe25fc3c40",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-26T14:58:02.624765421Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "定位原生和沙箱对话框冒烟失败，并验证实际行为。",
+      "evidence": [
+        "native/macos-desktop/main.swift"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "分开工作台与插件沙箱的验收，保持不透明沙箱权限。",
+      "evidence": [
+        "原失败由沙箱结果覆盖工作台结果，并要求沙箱执行 WebKit 抑制的对话框。",
+        "插件文件导出经工作台保存按钮触发系统下载面板。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "分离结果与诊断，检查实际沙箱行为，限制原生 JavaScript 对话框来源。",
+      "evidence": [
+        "native/macos-desktop/main.swift"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用原生冒烟及快速回归通过。",
+      "evidence": [
+        "Swift 类型检查通过；scripts/test_macos_desktop.py 18 项通过。",
+        "已安装日用 Aide，代码签名验证及 --policy-test 通过。",
+        "原生完整冒烟 ok=true，nativePanels=true，sandboxPanels=true，pageErrors=0。",
+        "python3 -B scripts/agent-route.py verify quick --task macos-native-panel-smoke-20261226：367 项通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明工作台和沙箱的不同检查路径。",
+      "evidence": [
+        "docs/architecture/macos-desktop.md",
+        "docs/tasks/macos-native-panel-smoke-20261226.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "恢复日用桌面正常启动，保留后台与用户数据。",
+      "evidence": [
+        "原生冒烟测试标签均已关闭；服务身份未变，会话与插件数量未变。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次未申请提交、合并或发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤销本次原生桌面与文档变更，重新安装日用桌面宿主。",
+  "handoff": "修复已安装到本机日用桌面。其他 Mac 未进行实机验收；本任务不执行发行。"
+}

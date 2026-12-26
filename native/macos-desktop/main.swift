@@ -839,7 +839,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard let origin = origin, DesktopPolicy.uiFrame(frame, expected: origin) else {
+        guard let origin = origin, DesktopPolicy.media(frame.securityOrigin, expected: origin) else {
             completionHandler(); return
         }
         let alert = NSAlert()
@@ -855,7 +855,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard let origin = origin, DesktopPolicy.uiFrame(frame, expected: origin) else {
+        guard let origin = origin, DesktopPolicy.media(frame.securityOrigin, expected: origin) else {
             completionHandler(false); return
         }
         let alert = NSAlert()
@@ -871,7 +871,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
-        guard let origin = origin, DesktopPolicy.uiFrame(frame, expected: origin) else {
+        guard let origin = origin, DesktopPolicy.media(frame.securityOrigin, expected: origin) else {
             completionHandler(nil); return
         }
         let alert = NSAlert()
@@ -1192,8 +1192,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 }
                 if let child = children.first, let childWeb = self.views[child],
                    let frame = self.smokePluginFrames[ObjectIdentifier(childWeb)] {
-                    self.checkNativePanels(childWeb, frame: frame) {
-                        self.smokeTabResults["sandboxPanels"] = self.smokeTabResults["nativePanels"]
+                    self.checkSandboxPanels(childWeb, frame: frame) {
                         finish()
                     }
                 } else { self.smokeTabResults["sandboxPanels"] = false; finish() }
@@ -1211,7 +1210,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         smokeProbe(web)
     }
 
-    func checkNativePanels(_ web: WKWebView, frame: WKFrameInfo? = nil, completion: @escaping () -> Void) {
+    func checkNativePanels(_ web: WKWebView, completion: @escaping () -> Void) {
         smokeComponentWeb = web
         smokeComponents = [:]
         // Controlled local UI fixtures only; no files selected, uploaded or saved.
@@ -1226,11 +1225,76 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         await new Promise(r=>setTimeout(r,1500)); link.remove(); URL.revokeObjectURL(url);
         return cancelled;
         """
-        web.callAsyncJavaScript(script, arguments: [:], in: frame, in: .page) { result in
-            self.smokeTabResults["nativePanels"] = (try? result.get()) as? Bool == true
-                && ["alert", "confirm", "prompt", "upload", "download"].allSatisfy { self.smokeComponents[$0] == true }
+        web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+            let components = ["alert", "confirm", "prompt", "upload", "download"]
+            var diagnostic: [String: Any] = [:]
+            for component in components {
+                diagnostic[component] = self.smokeComponents[component] == true
+            }
+            switch result {
+            case .success(let value):
+                diagnostic["cancelled"] = value as? Bool == true
+            case .failure(let error):
+                let failure = error as NSError
+                diagnostic["errorDomain"] = failure.domain
+                diagnostic["errorCode"] = failure.code
+            }
+            self.smokeTabResults["nativePanelDiagnostics"] = diagnostic
+            self.smokeTabResults["nativePanels"] = diagnostic["cancelled"] as? Bool == true
+                && components.allSatisfy { self.smokeComponents[$0] == true }
             self.smokeComponentWeb = nil
             completion()
+        }
+    }
+
+    // Plugins use an opaque sandbox. Dialogs are blocked, and the workbench
+    // provides the visible save button for exports.
+    func checkSandboxPanels(_ web: WKWebView, frame: WKFrameInfo, completion: @escaping () -> Void) {
+        guard let url = web.url,
+              let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.fragment,
+              let plugin = URLComponents(string: "?" + fragment)?.queryItems?.first(where: { $0.name == "pluginWorkbench" })?.value,
+              ["compare", "professional-project"].contains(plugin) else {
+            smokeTabResults["sandboxPanels"] = false
+            smokeTabResults["sandboxPanelDiagnostics"] = ["fixture": false]
+            completion(); return
+        }
+        smokeComponentWeb = web
+        smokeComponents = [:]
+        let frameScript = """
+        alert('Aide sandbox dialog check');
+        const suppressed = confirm('Aide sandbox confirm check') === false
+          && prompt('Aide sandbox prompt check') === null;
+        const input = document.createElement('input'); input.type = 'file'; document.body.append(input); input.click();
+        await new Promise(r=>setTimeout(r,900)); input.remove();
+        window.parent.postMessage({type:'aide.workbench.export', protocol:1, pluginId,
+          requestId:'export_987654321', name:'aide-desktop-check.txt',
+          bytes:new Uint8Array([65,105,100,101]).buffer}, '*');
+        return suppressed;
+        """
+        web.callAsyncJavaScript(frameScript, arguments: ["pluginId": plugin], in: frame, in: .page) { result in
+            let suppressed = (try? result.get()) as? Bool == true
+            let parentScript = """
+            const button = document.querySelector('.plugin-workbench-export');
+            for (let i=0; i<40 && (!button || button.hidden || button.title !== 'aide-desktop-check.txt'); i++)
+              await new Promise(r=>setTimeout(r,100));
+            if (!button || button.hidden || button.title !== 'aide-desktop-check.txt') return false;
+            button.click();
+            await new Promise(r=>setTimeout(r,1500));
+            return true;
+            """
+            web.callAsyncJavaScript(parentScript, arguments: [:], in: nil, in: .page) { exportResult in
+                let exported = (try? exportResult.get()) as? Bool == true
+                let blockedDialogs = ["alert", "confirm", "prompt"].allSatisfy { self.smokeComponents[$0] != true }
+                let uploaded = self.smokeComponents["upload"] == true
+                let downloaded = self.smokeComponents["download"] == true
+                self.smokeTabResults["sandboxPanelDiagnostics"] = [
+                    "dialogsSuppressed": suppressed && blockedDialogs,
+                    "upload": uploaded, "workbenchExport": exported, "download": downloaded
+                ]
+                self.smokeTabResults["sandboxPanels"] = suppressed && blockedDialogs && uploaded && exported && downloaded
+                self.smokeComponentWeb = nil
+                completion()
+            }
         }
     }
 
