@@ -81,6 +81,7 @@ type PluginManifest struct {
 	SettingsSchema map[string]any   `json:"settingsSchema,omitempty"`
 	InstalledAt    string           `json:"installedAt"`
 	UpdateURL      string           `json:"updateURL,omitempty"`
+	BundleSHA256   string           `json:"bundleSHA256,omitempty"`
 	PackageSHA256  string           `json:"packageSHA256,omitempty"`
 	UpdatedAt      string           `json:"updatedAt,omitempty"`
 	UpgradeBackup  string           `json:"upgradeBackup,omitempty"`

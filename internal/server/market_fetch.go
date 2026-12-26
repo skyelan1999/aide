@@ -312,7 +312,7 @@ func marketCompare(a, b string) (int, bool) {
 func marketVersionOlder(a, b string) bool { n, ok := marketCompare(a, b); return ok && n < 0 }
 func marketCompatible(p marketPlugin, version string) (bool, string) {
 	for _, f := range p.Features {
-		if f != "provider-browser-balance-v1" && f != "map-image-document-v1" && f != "provider-account-quota-v1" && f != "plugin-tool-images-v1" && f != "skill-library-v1" && f != "plugin-authoring-v1" && f != "private-plugin-v1" && f != "terminal-workbench-v1" && f != "terminal-ssh-workspace-v1" && f != "terminal-communications-v1" && f != "terminal-relay-v1" {
+		if f != bundledCoreFeature && f != "provider-browser-balance-v1" && f != "map-image-document-v1" && f != "provider-account-quota-v1" && f != "plugin-tool-images-v1" && f != "skill-library-v1" && f != "plugin-authoring-v1" && f != "private-plugin-v1" && f != "terminal-workbench-v1" && f != "terminal-ssh-workspace-v1" && f != "terminal-communications-v1" && f != "terminal-relay-v1" {
 			return false, "当前 Aide 不支持此插件所需能力"
 		}
 	}
@@ -364,7 +364,7 @@ func (a *App) marketCatalogAPI(w http.ResponseWriter, r *http.Request) {
 			item["enabled"] = local.Enabled
 			item["updateAvailable"] = marketVersionOlder(local.Version, p.Version)
 			item["newerInstalled"] = marketVersionOlder(p.Version, local.Version)
-			item["contentDiffers"] = local.Version == p.Version && local.PackageSHA256 != "" && local.PackageSHA256 != p.SHA256
+			item["contentDiffers"] = local.Version == p.Version && local.archiveDigest() != "" && local.archiveDigest() != p.SHA256
 		}
 		entries = append(entries, item)
 	}

@@ -159,7 +159,7 @@ func (a *App) syncPluginUpdateSource(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			update["name"], update["version"], update["description"], update["sha256"] = entry.Name, entry.Version, entry.Description, entry.SHA256
-			available = strings.TrimSpace(old.Version) == "" || marketVersionOlder(old.Version, entry.Version) || (old.Version == entry.Version && old.PackageSHA256 != "" && entry.SHA256 != "" && !strings.EqualFold(old.PackageSHA256, entry.SHA256))
+			available = strings.TrimSpace(old.Version) == "" || marketVersionOlder(old.Version, entry.Version) || (old.Version == entry.Version && old.archiveDigest() != "" && entry.SHA256 != "" && !strings.EqualFold(old.archiveDigest(), entry.SHA256))
 			break
 		}
 		if !found {
@@ -188,7 +188,7 @@ func (a *App) syncPluginUpdateSource(w http.ResponseWriter, r *http.Request) {
 		digest := sha256.Sum256(raw)
 		sum := hex.EncodeToString(digest[:])
 		update["name"], update["version"], update["description"], update["sha256"] = manifest.Name, manifest.Version, manifest.Description, sum
-		available = strings.TrimSpace(old.Version) == "" || marketVersionOlder(old.Version, manifest.Version) || (old.Version == manifest.Version && old.PackageSHA256 != "" && !strings.EqualFold(old.PackageSHA256, sum))
+		available = strings.TrimSpace(old.Version) == "" || marketVersionOlder(old.Version, manifest.Version) || (old.Version == manifest.Version && old.archiveDigest() != "" && !strings.EqualFold(old.archiveDigest(), sum))
 	}
 	jsonOut(w, 200, map[string]any{"id": id, "updateAvailable": available, "currentVersion": old.Version, "update": update})
 }
@@ -212,9 +212,9 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		SHA256 string `json:"sha256"`
 	}
 	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
-		r.Body = http.MaxBytesReader(w, r.Body, maxPluginBundle)
+		r.Body = http.MaxBytesReader(w, r.Body, maxBundledPlugin+(128<<10))
 		if err := r.ParseMultipartForm(2 << 20); err != nil {
-			fail(w, 400, errors.New("本地升级包上传失败或超过24 MiB"))
+			fail(w, 400, errors.New("本地升级包上传失败或超过96 MiB"))
 			return
 		}
 		if r.MultipartForm != nil {
@@ -226,8 +226,8 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer f.Close()
-		raw, err := io.ReadAll(io.LimitReader(f, maxPluginBundle+1))
-		if err != nil || len(raw) == 0 || len(raw) > maxPluginBundle {
+		raw, err := io.ReadAll(io.LimitReader(f, maxBundledPlugin+1))
+		if err != nil || len(raw) == 0 || len(raw) > maxBundledPlugin {
 			fail(w, 400, errors.New("本地升级包无效或过大"))
 			return
 		}
@@ -316,7 +316,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout(id, 5*time.Minute))
 	defer cancel()
-	downloadCtx, downloadCancel := context.WithTimeout(ctx, 2*time.Minute)
+	downloadCtx, downloadCancel := context.WithTimeout(ctx, pluginInstallTimeout(id, 2*time.Minute))
 	defer downloadCancel()
 	client := a.pluginUpdateClient
 	if client == nil {
@@ -361,7 +361,8 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("插件包 SHA-256 校验不通过，原插件未替换"))
 		return
 	}
-	manifest, files, err := parsePluginBundle(raw)
+	pkg, err := parseInstallArchive(raw)
+	manifest, files := pkg.manifest, pkg.files
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -383,7 +384,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, marketInstall := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt)
-	if err = preparePluginLicense(ctx, &manifest, files, raw, marketInstall || !hasLocalBundle && source == marketUpdatePrefix+id); err != nil {
+	if err = pkg.prepare(ctx, &manifest, marketInstall || !hasLocalBundle && source == marketUpdatePrefix+id, sum); err != nil {
 		fail(w, 409, err)
 		return
 	}
@@ -417,7 +418,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("工作区或插件已变化，请刷新后重试"))
 		return
 	}
-	if old.PackageSHA256 == sum && old.UpdateURL == source && old.ManagedLicenseCore == manifest.ManagedLicenseCore {
+	if old.archiveDigest() == sum && old.UpdateURL == source && old.ManagedLicenseCore == manifest.ManagedLicenseCore {
 		jsonOut(w, 200, map[string]any{"id": id, "version": old.Version, "unchanged": true})
 		return
 	}
@@ -466,7 +467,9 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 	manifest.Settings = old.Settings
 	manifest.InstalledAt = old.InstalledAt
 	manifest.UpdateURL = source
-	manifest.PackageSHA256 = sum
+	if manifest.BundleSHA256 == "" {
+		manifest.PackageSHA256 = sum
+	}
 	manifest.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	manifest.UpgradeBackup = ".upgrade-backup-" + id + "-" + newID()
 	if err = writeInstalledPluginManifest(candidate, manifest, files); err != nil {

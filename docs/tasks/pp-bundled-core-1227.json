@@ -1,0 +1,74 @@
+{
+  "id": "pp-bundled-core-1227",
+  "request": "pp、ppc、ppl的加密业务核心都随插件一起发布，做好防护，把本机核心不可用的问题也一并修复，然后在日用原生aide里实测从市场安装和更新，确保授权有效期内不需要重新授权",
+  "baseline": "f203f17aef668d52d9a1c967ed99c9974f6f00bf",
+  "initial_status": "",
+  "acceptance": [
+    "完整安装包的签名和客户端摘要须在安装或升级前由原生授权服务核验，失败保留旧版。",
+    "日用原生 Aide 通过市场安装和更新，已激活产品的原到期时间不变。",
+    "macOS 更新应用后不能继续使用已删除的授权服务文件。"
+  ],
+  "scope": [
+    "插件安装、升级和市场目录",
+    "授权服务激活和校验",
+    "原生回归、文档及跨版本兼容"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "新增商业客户端与签名加密核心的配对安装。",
+      "evidence": [
+        "internal/server/plugin_bundled_core.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "内层客户端摘要绑定签名，外层 ZIP 摘要标识市场版本。macOS 按文件身份切换空闲服务。",
+      "evidence": [
+        "internal/server/plugin_bundled_core.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "仅支持的插件可以使用完整包。保持其他插件的包大小限制。",
+      "evidence": [
+        "internal/server/plugin_bundled_core.go",
+        "scripts/license_component.py"
+      ]
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}

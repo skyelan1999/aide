@@ -9456,7 +9456,7 @@ $('plugin-upload-form').onsubmit = action(async (event?: any) => {
   if (!file) { toast(t("请选择插件文件")); return; }
   const isBundle = file.name.toLowerCase().endsWith('.zip');
   if (isBundle) {
-    if (file.size > 24 * 1024 * 1024) { toast(t("插件 ZIP 包超过 24 MiB 限制")); return; }
+    if (file.size > 96 * 1024 * 1024) { toast(t("插件 ZIP 包超过 96 MiB 限制")); return; }
     const body = new FormData(); body.append('bundle', file);
     await api('/plugins/bundle', { method: 'POST', body });
   } else {

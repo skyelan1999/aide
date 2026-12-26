@@ -43,7 +43,7 @@ interface Window {
   const actions=el('div','dialog-actions'),cancel=el('button','quiet',t('取消')),submit=el('button','primary',t('保存来源并升级'));cancel.type='button';cancel.onclick=()=>dialog.close();submit.type='submit';actions.append(cancel,submit);
   form.append(heading,hint,localLabel,label,details,status,actions);dialog.append(form);document.body.append(dialog);
   form.onsubmit=async (event: any)=>{
-   event.preventDefault();if(busyPlugins.has(plugin.id))return;const selected=local.files?.[0];if(selected&&selected.size>23*1024*1024){status.textContent=t('本地升级包超过23 MiB');return;}submit.disabled=true;input.disabled=true;hash.disabled=true;local.disabled=true;
+   event.preventDefault();if(busyPlugins.has(plugin.id))return;const selected=local.files?.[0];if(selected&&selected.size>96*1024*1024){status.textContent=t('本地升级包超过96 MiB');return;}submit.disabled=true;input.disabled=true;hash.disabled=true;local.disabled=true;
    status.textContent=t('正在下载、校验并替换插件…');
    try{if(await upgrade(plugin,services,selected?{bundle:selected,sha256:hash.value.trim()}:{url:input.value.trim(),sha256:hash.value.trim()}))dialog.close();}
    catch(error: any){status.textContent=error.message||t('插件升级失败');}

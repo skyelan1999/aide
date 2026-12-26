@@ -29,12 +29,16 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		return nil, err
 	}
 	defer root.Close()
+	limit := int64(maxPluginBundle)
+	if p.BundledPackage != nil {
+		limit = maxBundledPlugin
+	}
 	name := p.SHA256 + ".zip"
 	matches := func(b []byte) bool {
 		sum := sha256.Sum256(b)
 		return int64(len(b)) == p.Bytes && hex.EncodeToString(sum[:]) == p.SHA256
 	}
-	if b, e := skillReadCache(root, name, maxPluginBundle); e == nil && matches(b) {
+	if b, e := skillReadCache(root, name, limit); e == nil && matches(b) {
 		if err := validateMarketPackage(b, p); err != nil {
 			return nil, err
 		}
@@ -65,7 +69,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		b, err = pluginFetch(ctx, client, base+s.Revision+"/"+p.Package, maxPluginBundle)
+		b, err = pluginFetch(ctx, client, base+s.Revision+"/"+p.Package, limit)
 		if err == nil && !matches(b) {
 			err = errors.New("官方插件包摘要或大小不匹配，未安装")
 		}
@@ -88,9 +92,13 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 }
 
 func validateMarketPackage(b []byte, p marketPlugin) error {
-	manifest, _, err := parsePluginBundle(b)
+	pkg, err := parseInstallArchive(b)
+	manifest := pkg.manifest
 	if err != nil {
 		return err
+	}
+	if (p.BundledPackage != nil) != (pkg.core != nil) || pkg.core != nil && (archiveHash(pkg.client) != p.clientSHA256 || int64(len(pkg.client)) != p.clientBytes) {
+		return errCoreBundle
 	}
 	if manifest.ID != p.ID || manifest.Version != p.Version {
 		return errors.New("插件包 ID 或版本与目录不符")
@@ -136,7 +144,7 @@ func (a *App) marketDownload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusGone, errors.New("电脑控制已整合到 Aide，不再单独分发"))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout(r.PathValue("id"), 90*time.Second))
 	defer cancel()
 	query := r.URL.Query()
 	version, digest := query.Get("version"), query.Get("sha256")

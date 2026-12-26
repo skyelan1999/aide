@@ -44,6 +44,9 @@ type marketCommerce struct {
 	PublicKeys  map[string]string `json:"publicKeys,omitempty"`
 }
 type marketPlugin struct {
+	BundledPackage      *marketBundle `json:"bundledPackage,omitempty"`
+	clientSHA256        string
+	clientBytes         int64
 	SourceCompatibility *marketSourceCompatibility `json:"sourceCompatibility,omitempty"`
 	Routing             *pluginRouteMetadata       `json:"routing,omitempty"`
 	Distribution        string                     `json:"distribution,omitempty"`
@@ -80,7 +83,11 @@ type marketCatalog struct {
 }
 
 func (c marketCatalog) entries() []marketPlugin {
-	return append(append([]marketPlugin{}, c.Plugins...), c.PrivateListings...)
+	items := append(append([]marketPlugin{}, c.Plugins...), c.PrivateListings...)
+	for i := range items {
+		items[i] = items[i].delivery()
+	}
+	return items
 }
 
 type marketSnapshot struct {
@@ -94,7 +101,7 @@ type marketSnapshot struct {
 }
 
 func validateMarket(s marketSnapshot) error {
-	entries := s.Catalog.entries()
+	entries := append(append([]marketPlugin{}, s.Catalog.Plugins...), s.Catalog.PrivateListings...)
 	if !marketRevision.MatchString(s.Revision) || s.Catalog.SchemaVersion != 1 || len(entries) > 200 || len(entries) == 0 {
 		return errors.New("官方市场目录版本无效")
 	}
@@ -175,6 +182,9 @@ func validateMarketPlugin(p marketPlugin) error {
 	}
 	if err := validatePluginRouting(p.Routing); err != nil {
 		return fmt.Errorf("路由信息无效（routing）：%w", err)
+	}
+	if err := p.validateBundle(); err != nil {
+		return err
 	}
 	if err := validateMarketDistribution(p); err != nil {
 		return err

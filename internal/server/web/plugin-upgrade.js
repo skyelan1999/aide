@@ -104,8 +104,8 @@
             if (busyPlugins.has(plugin.id))
                 return;
             const selected = local.files?.[0];
-            if (selected && selected.size > 23 * 1024 * 1024) {
-                status.textContent = t('本地升级包超过23 MiB');
+            if (selected && selected.size > 96 * 1024 * 1024) {
+                status.textContent = t('本地升级包超过96 MiB');
                 return;
             }
             submit.disabled = true;
