@@ -165,7 +165,7 @@ function makeToolAPI(pluginDir, workspace = '/workspace', terminalContext, sourc
                 reject(e);
             } });
         });
-        req.setTimeout(input.operation === 'stageFile' ? 1800000 : 95000, () => req.destroy(Error('Source request timed out')));
+        req.setTimeout(['stageFile', 'checkoutFile', 'commit'].includes(input.operation) ? 1800000 : 95000, () => req.destroy(Error('Source request timed out')));
         req.on('error', reject);
         req.end(data);
     });
@@ -439,7 +439,7 @@ function callCommand(pluginsDir, requestJSON, outFile) {
         console.log(JSON.stringify({ ok: false }));
         return;
     }
-    const toolSeconds = req.plugin === "professional-project" ? 1800 : 300;
+    const toolSeconds = ["professional-project", "pp-customer", "pp-leadership"].includes(req.plugin) ? 1800 : 300;
     let finished = false;
     const timer = setTimeout(() => {
         if (!finished) {

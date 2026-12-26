@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPluginSourceAreaPP365Selectors(t *testing.T) {
@@ -467,5 +468,85 @@ func TestPluginSourceStreamedFileSnapshot(t *testing.T) {
 	}
 	if _, err = call("large.pp"); err == nil {
 		t.Fatal("reused slot accepted")
+	}
+}
+
+func TestPluginSourceCustomerCheckout(t *testing.T) {
+	if customerWriteTool("ppl_analyze") || customerWriteTool("ppc_inspect") || !customerWriteTool("ppc_feedback_patch") {
+		t.Fatal("customer write scope")
+	}
+	for _, mode := range []string{"write", "concurrent", "link"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			original := filepath.Join(a.workspace.Name(), "large.pp")
+			base := []byte(`{"format":"professional-project","schemaVersion":1,"name":"example"}`)
+			if err := os.WriteFile(original, base, 0600); err != nil {
+				t.Fatal(err)
+			}
+			a.mu.Lock()
+			areas := a.pluginSourceAreasLocked()
+			a.mu.Unlock()
+			var total int64
+			temp := t.TempDir()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			entries := map[string]*pluginSourceCheckout{}
+			request := pluginSourceRequest{Source: "workspace", Operation: "fileInfo", Path: "large.pp"}
+			info, e := a.pluginSourceRequest(ctx, areas, temp, &total, map[string]bool{}, request)
+			if e != nil {
+				t.Fatal(e)
+			}
+			call := func(r pluginSourceRequest) (any, error) {
+				return a.pluginCheckoutRequest(ctx, areas, temp, &total, entries, r)
+			}
+			request.Operation = "checkoutFile"
+			request.Slot = "save"
+			if _, e = call(request); e == nil {
+				t.Fatal("missing write permission")
+			}
+			request.Write = true
+			v, e := call(request)
+			if e != nil {
+				t.Fatal(e)
+			}
+			snap := v.(map[string]any)
+			if info.(map[string]any)["revision"] != snap["revision"] {
+				t.Fatal("mismatched file marker")
+			}
+			target := filepath.Join(temp, snap["path"].(string))
+			want := []byte(`{"format":"professional-project","schemaVersion":1,"name":"example","ppCustomer":{"schemaVersion":1}}`)
+			if e = os.WriteFile(target, want, 0600); e != nil {
+				t.Fatal(e)
+			}
+			if mode == "concurrent" {
+				want = []byte("external edit")
+				if e = os.WriteFile(original, want, 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if mode == "link" {
+				want = base
+				if e = os.Remove(target); e != nil {
+					t.Fatal(e)
+				}
+				if e = os.Symlink(original, target); e != nil {
+					t.Fatal(e)
+				}
+			}
+			commit := pluginSourceRequest{Operation: "commit", Slot: "save"}
+			_, e = call(commit)
+			if (e == nil) != (mode == "write") {
+				t.Fatalf("unexpected commit: %v", e)
+			}
+			actual, e := os.ReadFile(original)
+			if e != nil || !bytes.Equal(actual, want) {
+				t.Fatalf("unexpected file contents %v", e)
+			}
+			if mode == "write" {
+				if _, e = call(commit); e == nil {
+					t.Fatal("duplicate commit accepted")
+				}
+			}
+		})
 	}
 }

@@ -25,12 +25,12 @@ PLIST = Path.home() / 'Library/LaunchAgents' / (LABEL + '.plist')
 HERE = Path(__file__).resolve().parent
 COMPONENTS = HERE / 'components'
 RUNTIMES = {
-    'pp-core-darwin-amd64': '4bf4b0d85ace4c0bd4ccc78111b4ae50e855742f22bbea331f4474f257c31bde',
-    'pp-core-darwin-arm64': '5cf2d969e725ff4411f9c201252312a32f48aa892eb940d765fe830a1ada983e',
-    'pp-core-linux-amd64': '842a64d477bff466c120ae6206d505e55ca12766edc5490c96fecaa997341362',
-    'pp-core-linux-arm64': '5a3b258b7a48280f149147bc96c3321be9fc1ab1bce9c297b9e9ed8316502835',
-    'pp-core-windows-amd64.exe': 'dabbfb7a07528afe4b03f2a307ab6607c792421903c20f3ca2a883e5edd17e4d',
-    'pp-core-windows-arm64.exe': 'ddb7cd16b78e81910ccf0045740fd674730c00b237a87179b3d775e4eba6dfe2',
+    'pp-core-darwin-amd64': '558a99357ed11eb6f42a5d07ac066e395e2098f7c91d63d24ee9e27da156e0ea',
+    'pp-core-darwin-arm64': 'a08c1d57cc96256435a1b39fb038924c3e09d8a7ae92e8dd869585c65b77d969',
+    'pp-core-linux-amd64': '433d9db2bd9898910df2a86115219b698dd39f11bccee5c6e2f54ad9d1a3d005',
+    'pp-core-linux-arm64': '3eddbd2c61d976e8bc4117eee98e1598186b79116ee2a83d93c2219b7d1378f0',
+    'pp-core-windows-amd64.exe': 'e9600b413ef83d0dd7fd2be63690a43f3079623c4952c84137323e80ef454c35',
+    'pp-core-windows-arm64.exe': '747162412d5ef56386ee1c1770fb65e85fe6b2bc642b7d3fb3f1f4d17fd8b524',
 }
 
 

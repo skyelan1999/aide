@@ -108,7 +108,7 @@ var licenseLocalClient = &http.Client{
 
 func (b localLicenseBridge) call(ctx context.Context, action string, args url.Values, body io.Reader, out any) error {
 	switch action {
-	case "status", "import", "request", "deactivate", "prepare":
+	case "health", "status", "import", "request", "deactivate", "prepare":
 	default:
 		return errors.New("不支持的授权操作")
 	}
@@ -170,12 +170,20 @@ func (b localLicenseBridge) post(ctx context.Context, action string, body any, o
 	return b.call(ctx, action, nil, bytes.NewReader(data), out)
 }
 
+type licenseBusinessActivity struct {
+	Running  int    `json:"running"`
+	Waiting  int    `json:"waiting"`
+	State    string `json:"state"`
+	Finished int64  `json:"finished,omitempty"`
+}
+
 type licenseRow struct {
-	Product     string `json:"product"`
-	State       string `json:"state"`
-	CoreVersion string `json:"coreVersion,omitempty"`
-	Managed     bool   `json:"managed"`
-	Installed   string `json:"installed,omitempty"`
+	Business    *licenseBusinessActivity `json:"business,omitempty"`
+	Product     string                   `json:"product"`
+	State       string                   `json:"state"`
+	CoreVersion string                   `json:"coreVersion,omitempty"`
+	Managed     bool                     `json:"managed"`
+	Installed   string                   `json:"installed,omitempty"`
 	Validity    *struct {
 		Kind      string `json:"kind"`
 		ExpiresAt int64  `json:"expiresAt,omitempty"`
@@ -200,22 +208,37 @@ func (a *App) pluginLicenseCenter(w http.ResponseWriter, r *http.Request) {
 	b, e := licenseBridge()
 	if r.Method == "GET" {
 		rows := make([]licenseRow, 0, len(licensedProducts))
-		ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
-		defer cancel()
-		healthy := e == nil
+		var health struct {
+			ManagedProtocol int                                 `json:"managedProtocol"`
+			Business        map[string]*licenseBusinessActivity `json:"business"`
+		}
+		hctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		connected := e == nil && b.post(hctx, "health", map[string]string{}, &health) == nil && health.ManagedProtocol == 1
+		cancel()
+		incomplete := false
+		// Keep each result independent. One stalled license query cannot exhaust
+		// the timeout budget for all subsequent checks.
 		for _, id := range licensedProducts {
 			row := licenseRow{Product: id, State: "OFFLINE"}
 			if e == nil {
+				ctx, cancel := context.WithTimeout(r.Context(), 5500*time.Millisecond)
 				err := b.post(ctx, "status", map[string]string{"product": id}, &row)
-				if err != nil || row.Product != id || row.State == "" {
+				cancel()
+				if err == nil && row.Product == id && row.State != "" {
+					connected = true
+				} else {
 					row = licenseRow{Product: id, State: "OFFLINE"}
-					healthy = false
+					if connected {
+						row.State = "CHECK_PENDING"
+					}
+					incomplete = true
 				}
 			}
+			row.Business = health.Business[id]
 			row.Installed = versions[id].Version
 			rows = append(rows, row)
 		}
-		jsonOut(w, 200, map[string]any{"connected": healthy, "managed": b.Managed == 1, "version": b.Version, "products": rows})
+		jsonOut(w, 200, map[string]any{"connected": connected, "incomplete": incomplete, "managed": b.Managed == 1, "version": b.Version, "products": rows})
 		return
 	}
 	if e != nil {

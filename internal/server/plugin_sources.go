@@ -149,7 +149,7 @@ func pluginSourceLabel(ar knowledgeArea) map[string]any {
 	return label
 }
 
-func (a *App) startPluginSources(ctx context.Context) (string, func(), func() bool, error) {
+func (a *App) startPluginSources(ctx context.Context, caller ...string) (string, func(), func() bool, error) {
 	ctx, cancelSources := context.WithCancel(ctx)
 	dir, err := os.MkdirTemp("", "aide-plugin-sources-*")
 	if err != nil {
@@ -167,6 +167,7 @@ func (a *App) startPluginSources(ctx context.Context) (string, func(), func() bo
 	sourceLock := a.loadLockStateLocked()
 	a.mu.Unlock()
 	var mu sync.Mutex
+	var portfolioDir string
 	var total int64
 	used := map[string]bool{}
 	checkouts := map[string]*pluginSourceCheckout{}
@@ -190,7 +191,11 @@ func (a *App) startPluginSources(ctx context.Context) (string, func(), func() bo
 			return
 		}
 		timeout := 90 * time.Second
-		if in.Operation == "stageFile" {
+		if in.Operation == "checkoutFile" && (len(caller) != 2 || caller[0] != "pp-customer" || !customerWriteTool(caller[1])) {
+			fail(w, 403, errors.New("此工具没有流式写回权限"))
+			return
+		}
+		if in.Operation == "checkoutFile" || in.Operation == "commit" || in.Operation == "stageFile" {
 			timeout = 30 * time.Minute
 		}
 		callCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -199,8 +204,20 @@ func (a *App) startPluginSources(ctx context.Context) (string, func(), func() bo
 		var e error
 		if in.Operation == "device-info" {
 			result, e = a.pluginDeviceInfo()
-		} else if in.Operation == "checkout" || in.Operation == "commit" {
+		} else if in.Operation == "checkoutFile" || in.Operation == "checkout" || in.Operation == "commit" {
 			result, e = a.pluginCheckoutRequest(callCtx, areas, dir, &total, checkouts, in)
+		} else if in.Operation == "stageFile" && in.Slot == "path" && len(caller) == 2 && caller[0] == "pp-leadership" && caller[1] == "ppl_analyze" {
+			// Portfolio inputs are consumed sequentially. Replace only this call's
+			// previous read-only snapshot, preserving one-project disk usage.
+			if portfolioDir != "" {
+				e = os.RemoveAll(portfolioDir)
+			}
+			if e == nil {
+				portfolioDir, e = os.MkdirTemp(dir, "portfolio-")
+			}
+			if e == nil {
+				result, e = a.pluginSourceRequest(callCtx, areas, portfolioDir, &total, map[string]bool{}, in)
+			}
 		} else {
 			result, e = a.pluginSourceRequest(callCtx, areas, dir, &total, used, in)
 		}
@@ -263,6 +280,16 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 	}
 	if !knowledgeSafePath(in.Path) || path.Clean(in.Path) != in.Path {
 		return nil, errors.New("需要来源内规范相对路径")
+	}
+	if in.Operation == "fileInfo" {
+		for _, part := range strings.Split(in.Path, "/") {
+			for _, protected := range pluginSourceProtected {
+				if strings.EqualFold(part, protected) {
+					return nil, errors.New("不访问宿主受保护路径")
+				}
+			}
+		}
+		return a.pluginFileInfo(ctx, ar, in.Path)
 	}
 	list := func(p string) ([]map[string]any, error) {
 		if ar.kind == "pp365" {
@@ -345,6 +372,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 		used["stream:"+in.Slot] = true
 		var input io.ReadCloser
 		var revision string
+		var marker string
 		var expected int64 = -1
 		if ar.kind == "pp365" {
 			name, _, rev, size, err := a.stagePP365Document(ctx, ar.src, in.Path)
@@ -357,6 +385,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 				return nil, err
 			}
 			revision = rev
+			marker = rev
 			expected = size
 		} else if ar.local() {
 			root, err := a.openLocalSourceRoot(ctx, ar.location)
@@ -380,6 +409,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 				f.Close()
 				return nil, errors.New("not a regular file")
 			}
+			marker = fileMarker(info)
 			expected = info.Size()
 			input = f
 		} else {
@@ -404,6 +434,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 				f.Close()
 				return nil, errors.New("not a regular file")
 			}
+			marker = fileMarker(info)
 			expected, input = info.Size(), f
 		}
 		defer input.Close()
@@ -459,7 +490,7 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 		if receipts, _ := ctx.Value(pluginStageReceiptKey{}).(*pluginStageReceipts); receipts != nil && strings.EqualFold(path.Ext(in.Path), ".pp") {
 			receipts.rememberProject(ar, in.Path, sha, revision, size)
 		}
-		return map[string]any{"workspace": temp, "path": relative, "source": label, "sha256": sha}, nil
+		return map[string]any{"workspace": temp, "path": relative, "source": label, "revision": marker, "sha256": sha}, nil
 	}
 	if in.Operation == "browse" {
 		rows, e := list(in.Path)
