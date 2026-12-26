@@ -73,7 +73,7 @@ xcrun swiftc native/macos-desktop/biometrics.swift scripts/native-touchid-store-
 python3 scripts/agent-route.py verify quick
 ```
 
-开发时可通过 `open -a <本安装 Aide.app> --args --smoke-output <本地 JSON 路径>` 启用固定的原生冒烟。它统计页面异常、验证 AppKit 标签/共享 WebKit 存储、关闭恢复、系统对话框及文件选择/下载的取消路径，解锁后检查设置页，并打开 Compare 与 ProfessionalProject 的独立插件标签后关闭测试标签。测试只操作自己的临时标签，不选择、上传或保存文件，不记录正文或凭据；不会绕过锁屏、申请媒体权限或调用付费模型。默认启动没有这套冒烟操作。
+开发时可通过 `open -a <本安装 Aide.app> --args --smoke-output <本地 JSON 路径>` 启用固定的原生冒烟。它统计页面异常、验证 AppKit 标签/共享 WebKit 存储、关闭恢复、系统对话框及文件选择/下载的取消路径，解锁后检查设置页，并打开 Compare 与 ProfessionalProject 的独立插件标签后关闭测试标签。工作台和插件沙箱分别记录检查结果。插件沙箱抑制 JavaScript 对话框，文件导出通过工作台的保存按钮触发系统下载面板，冒烟检查会验证这两条路径。测试只操作自己的临时标签，不选择、上传或保存文件，不记录正文或凭据；不会绕过锁屏、申请媒体权限或调用付费模型。默认启动没有这套冒烟操作。
 
 精确本地验收与限制见 `docs/tasks/macos-desktop-20261103.json`。回退时退出桌面应用，在 Safari 打开现有 localhost 地址即可；删除或保留 `~/Applications/Aide.app` 均不删除后台数据。无需为回退停止 Docker 服务。
 
