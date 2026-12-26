@@ -131,7 +131,7 @@ inline DWORD nativeMaintenanceSourceUpdate(const fs::path& root,const std::strin
  if(!fs::is_regular_file(helper)||sha256(helper)!=embedded_local_mounts_sha256)
   throw std::runtime_error("Native source update helper does not match the launcher");
  auto copied=run(helper,{L"-mode",L"bridge-copy",L"-root",root.wstring()});
- required(copied,"Cannot copy the source update helper");
+ if(copied.code)throw std::runtime_error("Cannot copy the source update helper");
  auto binary=fs::absolute(fs::u8path(trim(copied.out)));realPath(binary);
  if(binary.parent_path().lexically_normal()!=(root/L".aide-data/local-mounts/bridge-binaries").lexically_normal()||
     binary.extension()!=L".exe"||utf8(binary.stem().wstring())!=embedded_local_mounts_sha256||

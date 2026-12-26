@@ -33,17 +33,18 @@
     "evidence": [
       "用户明确授权空闲时原生构建和重启；构建前确认 0 个运行/排队任务。",
       "bash build.command 退出 0；日用服务恢复健康，镜像源码指纹与当前源码一致，365 个会话及 36 个插件的数量/摘要保持不变。",
-      "日用原生 Aide：设置 → 系统 → 运行维护显示已启用的「拉取最新并重新编译」及 GitHub/Gitee 说明。此前在同功能版本点击确认入口后取消，界面显示操作已取消；未对真实工作树执行拉取。"
+      "日用原生 Aide：设置 → 系统 → 运行维护显示已启用的「拉取最新并重新编译」及 GitHub/Gitee 说明。此前在同功能版本点击确认入口后取消，界面显示操作已取消；未对真实工作树执行拉取。",
+      "Windows CI 首次发现启动器辅助函数作用域错误，已修复；修复后再次按授权在空闲时完成 macOS 日用构建和重启，服务健康且会话与插件摘要保持不变。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "macOS arm64, Aide 0.1.19.0 RC6, image aide.srcsha=f0ddac55f79a5e989c129c6cccd32e9e24692d10d87408339b9703de24a5737b",
+    "runtime_identity": "macOS arm64, Aide 0.1.19.0 RC6, image aide.srcsha=6b597340ec52469951574ec9f0612b51950d63876324ed4ef886d211810d9b75",
     "native_health": {
-      "fingerprint": "be708b37c44a3f07708458139b3a63dbb6cb4a4b204d5252150c2ff89e2faf8e",
+      "fingerprint": "a40f196f15baf266b92c915c8f39caa4a8b4604200e37550bb3b4d1cd34d67e2",
       "url": "https://127.0.0.1:9999",
-      "instanceId": "2026-12-26T17:49:26.238309881Z"
+      "instanceId": "2026-12-26T18:02:10.248603304Z"
     }
   },
   "stages": {
@@ -82,7 +83,8 @@
         "npm run typecheck、node scripts/system-maintenance.test.cjs PASS",
         "agent-route verify quick：367 项 PASS，收据 .agent-state/quick.json",
         "GitHub/Gitee ls-remote main 均返回 f8bcc24eb3fe",
-        "macOS 原生构建、服务指纹与设置界面核验见 native_aide_validation"
+        "macOS 原生构建、服务指纹与设置界面核验见 native_aide_validation",
+        "Windows CI 首次编译失败，已修复辅助函数调用；等待修复后的跨平台 CI 复验。"
       ]
     },
     "documentation": {
