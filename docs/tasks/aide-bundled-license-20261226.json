@@ -34,7 +34,8 @@
     "evidence": [
       "./build.command 已在日用安装目录构建并正常切换。合入上游后重建，容器健康，aide.srcsha 与源码指纹一致。codesign --verify --deep --strict 通过。",
       "launchctl 确认运行 Aide.app/Contents/Helpers/pp-core-darwin-arm64，与检出文件逐字节相同。容器内 /run/pp-license 挂载只读。",
-      "日用桌面进入插件授权中心，点击重新检测显示已连接，ProfessionalProject 0.5.14 核心 0.5.14 已激活，全程无需重新导入授权。并行编译时一次状态查询短暂返回未连接，重查正常。集成重建后复查授权中心 API，连续三次 connected=true，ProfessionalProject 状态 ACTIVE。"
+      "日用桌面进入插件授权中心，点击重新检测显示已连接，ProfessionalProject 0.5.14 核心 0.5.14 已激活，全程无需重新导入授权。并行编译时一次状态查询短暂返回未连接，重查正常。集成重建后复查授权中心 API，连续三次 connected=true，ProfessionalProject 状态 ACTIVE。",
+      "仅更新 Windows 自测占位声明后，scripts/aide.sh source-sha 与运行容器一致，日用授权中心再次复查已连接、PP 处于 ACTIVE。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
@@ -42,7 +43,7 @@
     "isolated_actions_used": [],
     "runtime_identity": "macOS arm64 daily Aide v0.1.19.0 RC6 https://localhost:9999 · aide-aide-1 · 573352b94f4810f51a25cc13d21b0efba09040e10d51d73c30269146e13941fb",
     "native_health": {
-      "fingerprint": "e55cac09ab98783b62f38d2245d481e047ad9ba2c7c2da225f25d602716003ef",
+      "fingerprint": "4ac59589eedf7e718c6e4b114d849406700847bc0c0d6ed733f6e929ab38f787",
       "url": "https://127.0.0.1:9999",
       "instanceId": "2026-12-26T09:22:41.241129467Z"
     }
@@ -80,7 +81,8 @@
         "git checkout-index 检出客户端和校验脚本，空 HOME 下 python3 scripts/license_component.py verify-all 成功。两个 macOS 客户端均通过签名检查。",
         "python3 scripts/agent-route.py verify quick 367 项通过。启动与打包相关 93 项测试含 3 项 Windows 环境跳过。Windows 可移植测试 66 项通过。",
         "Windows x64、arm64 启动器 C++ 编译至目标文件。Linux amd64、arm64 ELF 目标检查通过。",
-        "go vet -mod=vendor ./internal/server 及 19 项插件服务测试通过，包含升级与回滚。"
+        "go vet -mod=vendor ./internal/server 及 19 项插件服务测试通过，包含升级与回滚。",
+        "首轮 GitHub Windows amd64、arm64 生产启动器编译均通过。MSVC 自测资源占位声明遗漏授权程序起止符号，已补齐，按原生源码逐一核对 8 个引用，scripts/test_windows_native_host.py 通过。"
       ]
     },
     "documentation": {
