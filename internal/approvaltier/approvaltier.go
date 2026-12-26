@@ -329,6 +329,19 @@ func powerControlCommandPresent(command string) bool {
 func shellBuiltinCommandPresent(command, builtin string) bool {
 	commands, _, ok := shellcmd.LiteralCommands(command)
 	if !ok {
+		// A path glob makes the strict lexer return unknown. For a narrowly
+		// recognized diagnostic, inspect command positions without treating
+		// quoted grep patterns as shell code. This never proves read-only.
+		if globCommands, parsed := literalCommandsWithPathGlobs(command); parsed {
+			for _, words := range globCommands {
+				if shellSegmentInvokesBuiltin(words, builtin) {
+					return true
+				}
+			}
+			if literalDiagnosticCommands(globCommands) {
+				return false
+			}
+		}
 		return IsShellWord(strings.ToLower(command), builtin)
 	}
 	for _, words := range commands {
@@ -339,6 +352,94 @@ func shellBuiltinCommandPresent(command, builtin string) bool {
 	return false
 }
 
+// literalCommandsWithPathGlobs substitutes only unquoted stars in absolute
+// path words for command-position inspection. Other shell syntax must still
+// pass the strict lexer. Its result must never be used to authorize execution.
+func literalCommandsWithPathGlobs(command string) ([][]string, bool) {
+	if len(command) > 16000 {
+		return nil, false
+	}
+	var normalized strings.Builder
+	var quote byte
+	wordStart, absolute, changed := true, false, false
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		if quote != 0 {
+			normalized.WriteByte(c)
+			if c == quote {
+				quote = 0
+			} else if quote == '"' && c == '\\' && i+1 < len(command) {
+				i++
+				normalized.WriteByte(command[i])
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote, wordStart, absolute = c, false, false
+			normalized.WriteByte(c)
+			continue
+		}
+		if c == '\\' && i+1 < len(command) {
+			wordStart, absolute = false, false
+			normalized.WriteByte(c)
+			i++
+			normalized.WriteByte(command[i])
+			continue
+		}
+		if strings.ContainsRune(" \t|&;", rune(c)) {
+			wordStart, absolute = true, false
+			normalized.WriteByte(c)
+			continue
+		}
+		if wordStart {
+			absolute, wordStart = c == '/', false
+		}
+		if c == '*' {
+			if !absolute {
+				return nil, false
+			}
+			normalized.WriteByte('x')
+			changed = true
+			continue
+		}
+		normalized.WriteByte(c)
+	}
+	if !changed {
+		return nil, false
+	}
+	commands, _, ok := shellcmd.LiteralCommands(normalized.String())
+	return commands, ok
+}
+
+// Restrict the exception to simple diagnostic commands and conditional
+// keywords. Unknown commands and wrappers retain the conservative guard.
+func literalDiagnosticCommands(commands [][]string) bool {
+	for _, words := range commands {
+		if len(words) == 0 {
+			return false
+		}
+		i := 0
+		switch words[i] {
+		case "if", "then", "else", "elif":
+			i++
+		case "fi":
+			if len(words) != 1 {
+				return false
+			}
+			continue
+		}
+		if i >= len(words) {
+			return false
+		}
+		switch words[i] {
+		case "grep", "stat", "ls", "echo", "true", "false":
+		default:
+			return false
+		}
+	}
+	return len(commands) > 0
+}
+
 func shellSegmentInvokesBuiltin(words []string, builtin string) bool {
 	i := 0
 	for i < len(words) {
@@ -347,7 +448,7 @@ func shellSegmentInvokesBuiltin(words []string, builtin string) bool {
 			continue
 		}
 		switch words[i] {
-		case "!", "builtin":
+		case "!", "builtin", "if", "then", "else", "elif", "while", "until", "do":
 			i++
 			continue
 		case "command":

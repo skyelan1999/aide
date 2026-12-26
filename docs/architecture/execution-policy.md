@@ -102,6 +102,8 @@ PUT 替换整个策略文档；旧版 JSON 可省略两个落盘续接字段，�
 
 Literal quoted reads and compositions of proven read-only commands avoid unnecessary approval requests. Unknown shell syntax and write/helper options remain on the ordinary approval path. The command reviewer retries only empty/malformed decisions once under the original deadline, never retries an explicit manual verdict into approval, and preserves all authorization, generation, persistence and sandbox checks. Empty successful responses now retain token usage. This does not enable assisted mode or broaden writing permissions automatically.
 
+对于包含绝对路径通配符的简单诊断命令，动态执行保护可识别 grep 的字面搜索模式。仅识别有限的诊断命令和条件结构，未知命令、替换、重定向及包装执行仍保守处理。该识别不授予只读权限，原有审批和路径检查继续生效。
+
 ## 沙箱执行接入与内核文件规则（2026-10-14）
 
 此前聊天Shell有字符串/路径检查，命令面板未接入，`workspace-write`并非操作系统隔离。本轮把命令面板、模型`run_shell`和Hooks接入同一模式检查；只读模式的写命令在询问审批前拒绝，文件提案的最终应用也拒绝。AI直接生成图纸、工程文档、Office批注/文件和归档的内置写工具增加只读入口检查，无法声明只读边界的第三方插件在只读模式不调用。用户主动使用文件管理器/编辑器的操作不属于AI沙箱，服务自己的会话/审批记录、记忆和配置持久化不被冻结。

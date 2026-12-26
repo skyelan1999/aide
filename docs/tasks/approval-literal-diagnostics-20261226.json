@@ -1,0 +1,96 @@
+{
+  "id": "approval-literal-diagnostics-20261226",
+  "request": "修复静态检查命令中正则字面量被误判为 eval 动态执行的问题，保留对真实动态执行的保护。",
+  "baseline": "bc43b1d2b6138d15283dd721942d58df45d8acda",
+  "initial_status": "",
+  "acceptance": [
+    "字面诊断正则与绝对路径通配符不被误判为 shell builtin。",
+    "真实动态执行、包装命令、命令替换和未知语法保持保护。",
+    "通配符命令不获得只读证明，原审批与路径检查保持有效。",
+    "以合成数据验证原生 AIDE 并通过仓库检查。"
+  ],
+  "scope": [
+    "internal/approvaltier 的动态执行识别和回归测试",
+    "docs/architecture/execution-policy.md 与本任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Native gpt-6-luna max routed the synthetic glob diagnostic to independent review. Review declined execution because path boundary evidence was missing.",
+      "A separate exact-path diagnostic completed through the native tool and executed against a fixed synthetic fixture."
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权本轮原生 AIDE 构建、辅助审批与基准验证，并要求自主修复后推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 isolated native AIDE, HTTPS 127.0.0.1:18347, binary SHA-256 bc16c44287b3a9668223ed6b74a138cc93ff3b2f5635bb986c3dca756261f990",
+    "confirmed_native_url": "https://127.0.0.1:18347",
+    "native_endpoint_confirmation": "用户授权本轮隔离原生 AIDE 构建和验证，实例仅监听本机。",
+    "native_health": {
+      "fingerprint": "013abf425fa1a3513cdda97818997a50ea705953dacd792d9a8f0beb44d648fe",
+      "url": "https://127.0.0.1:18347",
+      "instanceId": "2026-12-26T09:54:46.169001Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "合成回归复现字面搜索模式被保护规则误判。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1383",
+        "TestDiagnosticPatternIsLiteralWithPathGlob 在基线失败"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅为受限诊断命令识别绝对路径通配符，严格只读证明保持独立。",
+      "evidence": [
+        "internal/approvaltier/approvaltier.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加有限诊断识别及条件命令中的 builtin 检查。",
+      "evidence": [
+        "internal/approvaltier/diagnostic_literal_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "最新基线上回归、竞态检测、文档和完整 quick 检查通过。",
+      "evidence": [
+        "go test -race ./internal/approvaltier ./internal/shellcmd -count=1 通过。",
+        "原生服务端独立审核回归通过。",
+        "仓库 quick 检查全部通过。macOS 缺少内核沙箱，包含写入的宽泛服务端测试需在 Linux CI 验证。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明诊断识别范围和原审批边界。",
+      "evidence": [
+        "docs/architecture/execution-policy.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止隔离原生实例并移除复制的本地凭据。",
+      "evidence": [
+        "合成诊断的原生验收证据保留在本地。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、以 skyelan1999 提交推送并在 CI 通过后合并。测试材料保留本地。",
+  "rollback": "回退本次 PR 恢复原分类行为。",
+  "handoff": "合并后以最新 main 原生 AIDE 继续基准试次。"
+}
