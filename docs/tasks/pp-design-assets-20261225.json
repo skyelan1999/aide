@@ -24,7 +24,7 @@
       "Daily native workbench on macOS. Inserted PNG and text files in a synthetic project with over 1.2 MB of design content, applied and saved changes, reopened and verified preview and download.",
       "A real model read synthetic local and remote attachments of about 91 MB and proposed a task change in each. After approval, independent readback confirmed the expected task and matching SHA-256 for the original embedded file.",
       "Native upload and workbench open, edit, save and reopen of a synthetic project larger than 2 GiB with a binary attachment. Rechecked the original attachment digest and the saved indicators. A model read metadata via a reference.",
-      "Verified all 35 modified internal server files against the running daily service after integrating upstream. The unrelated upstream terminal benchmark changes were not part of the desktop build used for these checks."
+      "The initial 35 modified internal server files were identical to their daily service counterparts. Upstream terminal benchmark changes and the final English translation were checked at source level only."
     ],
     "isolated_used": false,
     "isolated_authorization": "",
@@ -32,7 +32,7 @@
     "isolated_actions_used": [],
     "runtime_identity": "sha256:f786d6f3c71e0cb3c377df05aa94022be997c7290ce04b33588d0e59dd923719",
     "native_health": {
-      "fingerprint": "07b80fcdf17042e5f4e00bc9c28b844de90d5c1ca0e19cc5a4a2656fddafd7a7",
+      "fingerprint": "aae892204506ca164c20ddddbcc5fd9d387340dee28118098d6bfe751c162ff9",
       "url": "https://127.0.0.1:9999",
       "instanceId": "2026-12-26T03:17:33.28859501Z"
     }
@@ -64,7 +64,8 @@
       "summary": "Targeted native checks passed. The broader server suite did not pass.",
       "evidence": [
         "Native Markdown and workbench checks passed 44 cases. Daily Linux service passed 73 targeted Go cases, with two optional checks skipped.",
-        "A wider macOS server test run timed out. On rerunning the failed cases on Linux, 32 passed. TestConversationParallelEndToEnd, TestConversationParallelROS2Document and TestEnvironmentGuide remained failing."
+        "A wider macOS server test run timed out. On rerunning the failed cases on Linux, 32 passed. TestConversationParallelEndToEnd, TestConversationParallelROS2Document and TestEnvironmentGuide remained failing.",
+        "Go build and vet, TypeScript generation and type checks, and 44 workbench tests passed after integration. Quick checks found a missing English string on the attachment read error. Added it and verified all 4,114 explicit localization sites."
       ]
     },
     "documentation": {

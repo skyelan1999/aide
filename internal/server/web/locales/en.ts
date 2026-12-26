@@ -2994,6 +2994,7 @@ window.aideEnglish = {
   "代持密钥已加密保存": "Key encrypted and saved locally",
   "插入图片": "Insert image",
   "插入文件": "Insert file",
+  "附件无法读取": "Unable to read the attachment",
   "插入链接": "Insert link",
   "插入 draw.io 图": "Insert draw.io diagram",
   "Markdown 常用模板": "Common Markdown templates",
