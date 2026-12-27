@@ -674,6 +674,8 @@ func terminalBenchReviewEvidence(task *Task, command string, verify func(ToolUse
 		priority   int
 		use        ToolUse
 		historical bool
+		reviewData string
+		excerpt    bool
 	}
 	items := make([]evidence, 0, terminalBenchReviewEvidenceMaxItems)
 	seen := map[string]bool{}
@@ -1216,6 +1218,33 @@ history:
 			items[c.index].historical = true
 		}
 	}
+	// Under pressure, retain bounded excerpts of definitions named by recent
+	// refusals. Full original receipts are still revalidated below.
+	if entry, ok := terminalBenchPythonSourceEntry(command); ok && verify != nil {
+		total := 0
+		for _, item := range items {
+			total += len(item.key) + len(item.data) + 2
+		}
+		reasons := terminalBenchPythonReviewReasons(task)
+		if total > terminalBenchReviewEvidenceMaxBytes || len(items) > terminalBenchReviewEvidenceMaxItems {
+			for i := range items {
+				item := &items[i]
+				if item.path == entry || (item.use.Tool != "read_file" && item.use.Tool != "write_file") {
+					continue
+				}
+				rendered, matched := terminalBenchPythonReviewExcerpt(item.path, item.data, item.use.Tool, item.rangeMode, reasons)
+				if !matched {
+					continue
+				}
+				if item.priority > 1 {
+					item.priority = 1
+				}
+				if rendered != item.data {
+					item.reviewData, item.excerpt = rendered, true
+				}
+			}
+		}
+	}
 	// Put the exact entrypoint first, then dependencies requested by the most
 	// recent refusal. Order byte/line ranges for each file so reviewers can
 	// reconstruct the source without treating it as approval authority.
@@ -1269,7 +1298,11 @@ history:
 		if item.historical && (verify == nil || !verify(item.use)) {
 			continue
 		}
-		entry := item.key + "\n" + item.data + "\n"
+		data := item.data
+		if item.excerpt {
+			data = item.reviewData
+		}
+		entry := item.key + "\n" + data + "\n"
 		if len(entry) > bodyLimit-out.Len() {
 			// A large candidate must not displace later, smaller sources.
 			if partial == "" {
@@ -1280,7 +1313,7 @@ history:
 		}
 		retained++
 		out.WriteString(entry)
-		if item.use.Tool == "read_file" && item.rangeMode == "" {
+		if item.use.Tool == "read_file" && item.rangeMode == "" && !item.excerpt {
 			shown[item.path] = true
 		}
 	}

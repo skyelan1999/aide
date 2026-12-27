@@ -1,0 +1,99 @@
+{
+  "id": "bench-python-review-source-budget-20261227",
+  "request": "修复 Terminal-Bench 独立审批在源码预算内遗漏已读取的相关 Python 类证据，保持逐次审批和源文件重验证，增加回归测试。",
+  "baseline": "3fabbef6563e97e86847afd4be5f701fb91e4378",
+  "initial_status": "基线 main 3fabbef6。仅有本任务创建并已移除的本地诊断测试。",
+  "acceptance": [
+    "源码预算紧张时保留最近拒绝理由点名的有界 Python 定义片段。",
+    "已观察的本地嵌套导入不被无关候选挤出，历史回执仍须重新核验。",
+    "保持原有字节上限、逐次审批与拒绝行为。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_python_review_excerpt.go",
+    "internal/server/terminal_bench_python_source_budget_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-python-review-source-budget-20261227.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS 原生候选通过 gpt-6-luna max Codex Bridge 实际会话，零工具调用。",
+      "本地会话记录回放确认相关类进入审核证据，未提交会话内容。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用最新 main 的原生 AIDE 运行、修复和复测 Terminal-Bench，并已确认本轮 Codex Bridge。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 2c593dcca8f05318efb963f869781c2f7b11ccaf8bc8f1c5fa15c15fbfa00602",
+    "confirmed_native_url": "https://127.0.0.1:18368",
+    "native_endpoint_confirmation": "本轮本机回环原生候选服务。",
+    "native_health": {
+      "instanceId": "2026-12-27T02:49:30.359977Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对实际审批证据缺失并构造合成复现。",
+      "evidence": [
+        "Issue #1402，基线回归测试失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按已观察源码和最近拒绝理由组织有界片段。",
+      "evidence": [
+        "保持原有审批、哈希与历史源文件重验证。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充 Python 源码片段和嵌套导入候选匹配。",
+      "evidence": [
+        "覆盖超预算、无效回执、过期源码和嵌套导入。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完整 Harbor 回归、构建、静态检查、竞态、文档与原生会话通过。",
+      "evidence": [
+        "go test ./internal/server -run ^Test(Bench|LocalReviewReplay)",
+        "go build ./internal/...；go vet ./internal/server",
+        "go test -race ./internal/server -run ^TestBenchPython(Review|ObservedNested)",
+        "python3 scripts/check_docs.py；原生 gpt-6-luna max 会话通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核证据说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止候选服务并移除其本地凭据副本。",
+      "evidence": [
+        "保留本地验证收据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "通过 PR 合并并跟踪 CI，不执行版本发行。",
+      "evidence": [
+        "Issue #1402 已核验截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送及 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次变更。",
+  "handoff": "合并后以最新 main 的原生 AIDE 继续测试。"
+}

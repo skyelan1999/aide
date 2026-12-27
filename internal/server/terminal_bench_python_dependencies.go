@@ -20,7 +20,14 @@ var (
 // Literal sibling paths are candidates only. They never authorize a file read
 // or execution; the caller still requires an observed and verified receipt.
 func terminalBenchPythonReferencePaths(parent, content string) map[string]bool {
-	result := terminalBenchPythonImportPaths(parent, content)
+	return terminalBenchPythonReferencePathsMatching(parent, content, nil)
+}
+
+// When observed sources are available, count only those paths against the
+// candidate limit. Unrelated standard-library imports must not hide a later
+// local import that has already been read.
+func terminalBenchPythonReferencePathsMatching(parent, content string, observed map[string]string) map[string]bool {
+	result := terminalBenchPythonImportPathsMatching(parent, content, observed)
 	root := benchPathRoot(parent)
 	if root == "" || path.Ext(parent) != ".py" || len(content) > 32<<10 {
 		return result
@@ -34,7 +41,11 @@ func terminalBenchPythonReferencePaths(parent, content string) map[string]bool {
 		}
 		p, err := benchPath(path.Join(path.Dir(parent), match[2]))
 		if err == nil && benchPathRoot(p) == root {
-			result[p] = true
+			if observed == nil {
+				result[p] = true
+			} else if _, ok := observed[p]; ok {
+				result[p] = true
+			}
 		}
 	}
 	// An exact absolute run_path literal is a candidate for review only.
@@ -49,7 +60,11 @@ func terminalBenchPythonReferencePaths(parent, content string) map[string]bool {
 		}
 		p, err := benchPath(match[2])
 		if err == nil && p == match[2] && benchPathRoot(p) == root {
-			result[p] = true
+			if observed == nil {
+				result[p] = true
+			} else if _, ok := observed[p]; ok {
+				result[p] = true
+			}
 		}
 	}
 	return result
@@ -58,6 +73,10 @@ func terminalBenchPythonReferencePaths(parent, content string) map[string]bool {
 // These are possible local source paths, not a claim about Python's import
 // resolution. Only previously observed files can become review evidence.
 func terminalBenchPythonImportPaths(parent, content string) map[string]bool {
+	return terminalBenchPythonImportPathsMatching(parent, content, nil)
+}
+
+func terminalBenchPythonImportPathsMatching(parent, content string, observed map[string]string) map[string]bool {
 	result := map[string]bool{}
 	root := benchPathRoot(parent)
 	if root == "" || path.Ext(parent) != ".py" || len(content) > 32<<10 {
@@ -79,7 +98,11 @@ func terminalBenchPythonImportPaths(parent, content string) map[string]bool {
 			}
 			for _, candidate := range candidates {
 				if p, err := benchPath(candidate); len(result) < 128 && err == nil && benchPathRoot(p) == root {
-					result[p] = true
+					if observed == nil {
+						result[p] = true
+					} else if _, ok := observed[p]; ok {
+						result[p] = true
+					}
 				}
 			}
 		}
@@ -216,7 +239,7 @@ func terminalBenchPythonEvidenceDepths(entry string, sources map[string]string) 
 	for depth := 0; depth < 4 && len(frontier) > 0 && len(found) < terminalBenchRelatedMaxFiles; depth++ {
 		var next []string
 		for _, parent := range frontier {
-			refs := terminalBenchPythonReferencePaths(parent, sources[parent])
+			refs := terminalBenchPythonReferencePathsMatching(parent, sources[parent], sources)
 			var paths []string
 			for p := range refs {
 				if _, ok := sources[p]; ok && !seen[p] {
