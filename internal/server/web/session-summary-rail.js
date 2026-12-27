@@ -72,7 +72,7 @@
             all.push({
                 id: 'run:' + String(run?.id || index), targetIndex: all.length,
                 title: titleOf(run?.prompt) || t('第 {0} 轮', index + 1), body,
-                at: run?.updated || run?.created, status: String(run?.status || 'completed'),
+                at: run?.updated || run?.created, status: typeof isBackgroundApproval === 'function' && isBackgroundApproval(run) ? 'running' : String(run?.status || 'completed'),
             });
         });
         const messages = Array.isArray(session?.messages) ? session.messages : [];

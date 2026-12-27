@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -185,44 +184,41 @@ func (a *App) setSessionApprovalMode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, fmt.Errorf("审计日志不可写，审批模式未更改: %w", err))
 		return
 	}
-	previousAuto := map[*Task]bool{}
-	for _, task := range session.Runs {
-		previousAuto[task] = task.AutoReview
+	type savedMode struct {
+		auto            bool
+		state, deadline string
 	}
+	previousState := map[*Task]savedMode{}
 	session.ApprovalMode = input.Mode
-	pending := []*Task{}
+	var pending []*Task
 	for _, task := range session.Runs {
-		task.AutoReview = a.sessionAutoReviewLocked(session, task.AssistantManaged) && (task.FileAppliedFrom == "" || session.ApprovalMode == sessionApprovalAssistedAuto)
 		switch task.Status {
 		case "running", "awaiting_approval", "awaiting_clarification", "queued", "paused":
-			task.approvalGeneration++
-			if task.approvalCancel != nil {
-				task.approvalCancel()
-			}
-			if hasPendingApproval(task) || sessionApprovalDenies(input.Mode) && pendingExplicitApprovalKind(task) != "" {
+			previousState[task] = savedMode{task.AutoReview, task.ApprovalState, task.ApprovalDeadline}
+			task.AutoReview = a.sessionAutoReviewLocked(session, task.AssistantManaged) && (task.FileAppliedFrom == "" || session.ApprovalMode == sessionApprovalAssistedAuto || session.ApprovalMode == sessionApprovalAssistedReject)
+			if preparePendingApproval(task, session) {
 				pending = append(pending, task)
 			}
 		}
 	}
 	if err = a.save(session); err != nil {
 		session.ApprovalMode = previous
-		for task, auto := range previousAuto {
-			task.AutoReview = auto
+		for task, prev := range previousState {
+			task.AutoReview, task.ApprovalState, task.ApprovalDeadline = prev.auto, prev.state, prev.deadline
 		}
 		a.mu.Unlock()
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	for task, prev := range previousState {
+		invalidateApprovalLocked(task)
+		if prev.state == "reviewing" && task.ApprovalState == "manual" {
+			a.publishManualQuestionLocked(task)
+		}
+	}
 	a.mu.Unlock()
 	for _, task := range pending {
-		task := task
-		go func() {
-			a.autoDeclineSessionQuestion(task)
-			a.autoAnswerFullApproval(task)
-			a.reviewPendingCommand(task)
-			a.reviewPendingSurfaceAction(task)
-			a.reviewPendingFiles(context.Background(), task)
-		}()
+		go a.dispatchPendingApproval(task)
 	}
 	a.broadcastSessionsChanged(session.ID)
 	jsonOut(w, http.StatusOK, map[string]any{"ok": true, "mode": input.Mode})
@@ -269,6 +265,12 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 	if session == nil || session.ApprovalMode != sessionApprovalFullAuto || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered {
 		return
 	}
+	defer func() {
+		if task.ApprovalState == "manual" {
+			a.publishManualQuestionLocked(task)
+			a.broadcastSessionsChanged(session.ID)
+		}
+	}()
 	var question struct {
 		Kind    string `json:"approvalKind"`
 		Command string `json:"command"`
@@ -285,7 +287,7 @@ func (a *App) autoAnswerFullApproval(task *Task) {
 		_ = a.save(session)
 		return
 	}
-	if kind == "shell" {
+	if kind == "shell" || kind == environmentShellKind {
 		if tier, _ := shellApprovalTier(question.Command); tier == ApprovalTierProtected {
 			// 保护操作在任何模式都不自动执行：破坏性、联网或提权命令必须由人确认。
 			task.ApprovalState = "manual"
@@ -362,6 +364,10 @@ func (a *App) autoApplySessionFiles(task *Task) {
 func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uint64, exportHandoff bool, shellDenial string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.rejectAssistedAutoApprovalLocked(task, round, generation, exportHandoff, shellDenial)
+}
+
+func (a *App) rejectAssistedAutoApprovalLocked(task *Task, round int64, generation uint64, exportHandoff bool, shellDenial string) {
 	session := a.approvalSessionLocked(task)
 	if session == nil || session.ApprovalMode != sessionApprovalAssistedAuto || task.answerRound != round || task.approvalGeneration != generation || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered {
 		return
@@ -384,7 +390,8 @@ func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uin
 		}
 	}
 	if err := a.save(session); err != nil {
-		return
+		task.Error = "拒绝回执保存失败，操作未执行"
+		answer = "拒绝"
 	}
 	select {
 	case task.AnswerCh <- answer:
@@ -397,11 +404,13 @@ func (a *App) rejectAssistedAutoApproval(task *Task, round int64, generation uin
 // assisted review. The mode is authoritative so continuation runs, which may
 // carry a stale AutoReview flag, still behave like their session mode.
 func sessionApprovalAutoReview(task *Task, session *Session) bool {
-	if task != nil && task.AutoReview {
-		return true
+	if session != nil {
+		switch session.ApprovalMode {
+		case sessionApprovalAssistedAuto, sessionApprovalAssistedReject:
+			return true
+		case sessionApprovalFullAuto, sessionApprovalRejectAll:
+			return false
+		}
 	}
-	if session == nil {
-		return false
-	}
-	return session.ApprovalMode == sessionApprovalAssistedAuto || session.ApprovalMode == sessionApprovalAssistedReject
+	return task != nil && task.AutoReview
 }

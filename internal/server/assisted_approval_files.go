@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,9 +58,18 @@ func (a *App) prepareAssistedLocalProposalLocked(f Change) (Change, bool) {
 	return f, true
 }
 
-// An explicitly enabled assisted policy may apply ordinary new Markdown
-// documents in the configured writable document binding without a second
-// model call. Existing files and mixed batches still require review.
+// Only skip the independent reviewer for a direct request naming the exact
+// document and destination. Mixed instructions and amendments need review.
+var directDocumentRequest = regexp.MustCompile(`^(?:(?i:(?:please )?create (\S+\.md) in the (?:configured )?automatic documents directory)|(?:请|帮我)?在自动系统文档(?:目录)?(?:中|里)?(?:新建|创建)\s*(\S+\.[mM][dD]))[。.]?$`)
+
+func directlyRequestedDocument(prompt string, files []Change) bool {
+	if len(files) != 1 || !routineNewDocumentBatch(files) {
+		return false
+	}
+	match := directDocumentRequest.FindStringSubmatch(strings.TrimSpace(prompt))
+	return match != nil && match[1]+match[2] == files[0].Path
+}
+
 func routineNewDocumentBatch(files []Change) bool {
 	if len(files) == 0 {
 		return false
@@ -415,10 +425,16 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		a.broadcastSessionsChanged(session.ID)
 		return
 	}
-	sessionMode := a.taskSessionApprovalModeLocked(task)
+	if session == nil || session.Deleted || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+		a.mu.Unlock()
+		return
+	}
+	sessionMode := session.ApprovalMode
+	pendingGeneration := task.approvalGeneration
 	// 续接 run 同样按会话模式处理：全部通过/辅助通过都要自动应用新提案；
 	// FileAppliedFrom 只说明本 run 由上一轮落盘续接而来，不是跳过审批的理由。
 	if task.FileAudit != nil {
+		task.ApprovalState, task.ApprovalDeadline = "manual", ""
 		a.mu.Unlock()
 		return
 	}
@@ -432,7 +448,16 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	}
 	a.mu.Lock()
 	s := a.approvalSessionLocked(task)
-	if s == nil || s.Deleted || s.ApprovalMode == sessionApprovalRejectAll || task.FileAudit != nil || !task.AutoReview || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+	if s == nil || s.Deleted || s != session || task.approvalGeneration != pendingGeneration || s.ApprovalMode == sessionApprovalRejectAll || task.FileAudit != nil || task.Status != "awaiting_approval" || len(task.Files) == 0 {
+		a.mu.Unlock()
+		return
+	}
+	if !task.AutoReview {
+		if task.ApprovalState == "reviewing" {
+			task.ApprovalState, task.ApprovalDeadline = "manual", ""
+			_ = a.save(s)
+			a.broadcastSessionsChanged(s.ID)
+		}
 		a.mu.Unlock()
 		return
 	}
@@ -447,7 +472,8 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	ctx, cancel := context.WithCancel(parent)
 	task.approvalCancel = cancel
 	files := append([]Change(nil), task.Files...)
-	prompt, authorized := a.approvalAuthorizationLocked(task)
+	prompt, intentReason := a.approvalIntentLocked(task)
+	authorized := intentReason == ""
 	specs := reviewedTaskInstructions(task, prompt)
 	cfg, keyErr := settingsForSelectedModel(a.settings, task.Model)
 	if task.ModelSelection != nil {
@@ -482,7 +508,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	if task.AssistantManaged && a.settings.AssistantAutoReview {
 		record.Source = "assistant"
 	}
-	routineDocument := eligible && routineNewDocumentBatch(files)
+	routineDocument := eligible && directlyRequestedDocument(prompt, files)
 	if routineDocument {
 		record.Source = "system"
 	}
@@ -502,7 +528,9 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	risk := ""
 	reason := "现有文件、远程目标、只读沙箱、符号链接或已变化的提案需要手动确认"
 	var usage TokenUsage
-	if routineDocument {
+	if intentReason != "" {
+		reason = intentReason
+	} else if routineDocument && statePersisted {
 		approved = true
 		reason = "已启用辅助审批；仅创建绑定的本地读写目录中的新 Markdown 文档，目标与版本在应用时再次校验"
 	} else if eligible && keyErr == nil {
@@ -511,6 +539,9 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	current := func(t *Task) error {
 		if t != task || !t.AutoReview || t.approvalGeneration != gen || t.Status != "awaiting_approval" || ctx.Err() != nil || sandboxMode(a.settings.SandboxMode) != sandbox || a.workspaceMode() != workspaceMode || a.wsID() != workspaceID || a.wsRevision != workspaceRevision || a.sessionLocked(s.ID) != s || s.Deleted || len(t.Files) != len(files) {
 			return errors.New("审批已取消或提案环境已变化")
+		}
+		if authorized && !a.approvalIntentCurrentLocked(t, prompt) {
+			return errors.New("审核期间用户要求已变化，请重新确认")
 		}
 		for i, f := range files {
 			if t.Files[i] != f {
@@ -521,9 +552,9 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 	}
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
-	if current(task) != nil {
+	if err := current(task); err != nil {
 		approved = false
-		reason = "审批已取消或提案环境已变化"
+		reason = err.Error()
 	}
 	if s.ApprovalMode == sessionApprovalAssistedReject && !s.Deleted && a.sessionLocked(s.ID) == s && task.approvalGeneration == gen && task.Status == "awaiting_approval" {
 		record.Risk = risk
@@ -586,17 +617,19 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 			task.ApprovalReviews[index].Reason = "审批记录保存失败，未自动应用"
 		}
 	}
+	assistedAuto := s.ApprovalMode == sessionApprovalAssistedAuto
 	a.mu.Unlock()
 	if approved && status == "recommended" {
-		// 推荐方案先展示给用户：在等待窗口内不落盘，超时未操作才按推荐执行。
-		time.AfterFunc(grace, func() { a.applyRecommendedFiles(s.ID, task.ID, gen) })
+		// The waiting window remains cancellable from the review record.
+		snapshot := fileReviewBinding{at: record.At, intent: approvalFingerprint(prompt), revision: workspaceRevision}
+		time.AfterFunc(grace, func() { a.applyRecommendedFiles(s.ID, task.ID, gen, snapshot) })
 	} else if approved {
 		r, _ := http.NewRequest(http.MethodPost, "/", nil)
 		r.SetPathValue("id", s.ID)
 		r.SetPathValue("run", task.ID)
 		w := &approvalApplyResult{header: make(http.Header)}
 		applyGuard := current
-		if s.ApprovalMode == sessionApprovalAssistedAuto {
+		if assistedAuto {
 			applyGuard = func(t *Task) error {
 				if err := current(t); err != nil {
 					return err
@@ -660,9 +693,14 @@ func updateLastApprovalReview(task *Task, status, reason string) {
 	rec.Deadline = ""
 }
 
+type fileReviewBinding struct {
+	at, intent string
+	revision   uint64
+}
+
 // applyRecommendedFiles 在推荐方案的等待窗口到点后执行：只有提案、审批代次
 // 和 run 状态都保持不变才真正落盘，用户已手动处理或提案已变化时静默放弃。
-func (a *App) applyRecommendedFiles(sessionID, runID string, gen uint64) {
+func (a *App) applyRecommendedFiles(sessionID, runID string, gen uint64, binding ...fileReviewBinding) {
 	a.mu.Lock()
 	s := a.sessionLocked(sessionID)
 	if s == nil || s.Deleted {
@@ -680,6 +718,18 @@ func (a *App) applyRecommendedFiles(sessionID, runID string, gen uint64) {
 		return
 	}
 	files := append([]Change(nil), task.Files...)
+	reviewIndex := len(task.ApprovalReviews) - 1
+	matches := func(t *Task) bool {
+		if reviewIndex < 0 || len(t.ApprovalReviews) != reviewIndex+1 {
+			return false
+		}
+		r := t.ApprovalReviews[reviewIndex]
+		return r.Kind == "files" && r.Status == "recommended" && (len(binding) == 0 || r.At == binding[0].at)
+	}
+	if !matches(task) {
+		a.mu.Unlock()
+		return
+	}
 	task.ApprovalState = "applying"
 	a.mu.Unlock()
 
@@ -687,8 +737,15 @@ func (a *App) applyRecommendedFiles(sessionID, runID string, gen uint64) {
 	r.SetPathValue("id", sessionID)
 	r.SetPathValue("run", runID)
 	guard := func(t *Task) error {
-		if t != task || t.approvalGeneration != gen || len(t.Files) != len(files) {
+		if t != task || t.approvalGeneration != gen || len(t.Files) != len(files) || !matches(t) {
 			return errors.New("审批已取消或提案已变化")
+		}
+		if len(binding) != 0 {
+			intent, ok := a.approvalAuthorizationLocked(t)
+			if !ok || approvalFingerprint(intent) != binding[0].intent || a.wsRevision != binding[0].revision ||
+				t.ApprovalReviews[reviewIndex].Fingerprint != approvalFingerprint(approvalFilesFingerprint(files)) {
+				return errors.New("用户要求、工作区或文件提案已变化，请重新确认")
+			}
 		}
 		for i, f := range files {
 			if t.Files[i] != f {
@@ -701,6 +758,10 @@ func (a *App) applyRecommendedFiles(sessionID, runID string, gen uint64) {
 	a.applyTaskGuarded(w, r, guard)
 
 	a.mu.Lock()
+	if task.approvalGeneration != gen || !matches(task) || a.sessionLocked(sessionID) != s || s.Deleted {
+		a.mu.Unlock()
+		return
+	}
 	if w.status != http.StatusOK {
 		if task.Status == "awaiting_approval" && task.approvalGeneration == gen {
 			task.ApprovalState = "manual"

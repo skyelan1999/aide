@@ -114,7 +114,7 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	if keyErr == nil {
 		cfg.APIKey, keyErr = a.modelAPIKeyForConfigLocked(cfg)
 	}
-	prompt, authorized := a.approvalAuthorizationLocked(task)
+	prompt, intentReason := a.approvalIntentLocked(task)
 	workspaceID, workspaceRevision := a.wsID(), a.wsRevision
 	input := task.surfaceApprovalInput
 	inputJSON, _ := json.Marshal(input)
@@ -147,8 +147,8 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 		if input != nil && input.EvidenceError != "" {
 			reason += "；" + input.EvidenceError
 		}
-	case !authorized:
-		reason = "无法关联真实用户任务授权，请手动确认"
+	case intentReason != "":
+		reason = intentReason
 	case keyErr != nil:
 		reason = "审核模型配置或凭据不可用，请手动确认"
 	case len(prompt) > 16000 || len(action)+len(inputJSON) > 16000:
@@ -166,6 +166,9 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
 	current := session != nil && !session.Deleted && a.sessionLocked(session.ID) == session && a.approvalSessionLocked(task) == session && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision
+	if approved && current && !a.approvalIntentCurrentLocked(task, prompt) {
+		approved, reason = false, "审核期间用户要求已变化，请重新确认"
+	}
 	if a.finishAssistedRejectQuestionLocked(session, task, round, gen, record, index, approved && current, reason) {
 		a.mu.Unlock()
 		a.broadcastSessionsChanged(session.ID)
@@ -211,10 +214,13 @@ func (a *App) reviewPendingSurfaceAction(task *Task) {
 		default:
 		}
 	}
-	a.mu.Unlock()
 	if !approved {
-		a.rejectAssistedAutoApproval(task, round, gen, false, "")
+		a.rejectAssistedAutoApprovalLocked(task, round, gen, false, "")
+		if task.answerRound == round && task.approvalGeneration == gen {
+			a.publishManualQuestionLocked(task)
+		}
 	}
+	a.mu.Unlock()
 	if session != nil {
 		a.broadcastSessionsChanged(session.ID)
 	}

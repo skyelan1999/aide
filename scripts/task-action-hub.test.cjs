@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=require('./fixtures/app-source.cjs').readAppSource();
 const conversationCSS=fs.readFileSync(require('node:path').join(__dirname,'../internal/server/web/conversation.css'),'utf8');
-assert.match(conversationCSS,/#run-action-content:has\(\.assisted-approval-live\)\{z-index:1002\}/);
+assert.doesNotMatch(conversationCSS,/assisted-approval-live/);
 function fn(name){const a=src.indexOf('function '+name+'(');return src.slice(a,src.indexOf('\n}',a)+2)}
 class Node {
  constructor(tag='div',cls='',text=''){this.tag=tag;this.className=cls;this.textContent=text;this.children=[];this.dataset={};this.hidden=false;this.disabled=false;}
@@ -13,24 +13,49 @@ class Node {
 const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id)};
 const run={id:'r',prompt:'生成汽车模型',status:'awaiting_clarification',pendingQuestion:{type:'confirm',approvalKind:'shell',command:'printf safe\n'.repeat(200),approvalPurpose:{goal:'校验车身模型的关键尺寸',reason:'确认图纸要求的轴距已经实现'},questionId:'q1',approvalRound:'round1'}};
 const state={session:{id:'s',runs:[run]},runPhase:{}};let calls=[];
-const ctx={state,$,el:(...a)=>new Node(...a),t:(s,...a)=>s.replace(/\{(\d+)\}/g,(_,i)=>a[i]),document:{querySelectorAll:()=>[]},composerControlRun:()=>state.session?.runs[0],clarificationSubmissions:new Set(),toast(){},refreshSessionSoon(){},schedulePoll(){},refreshConfig:async()=>{},api:async(path,args)=>calls.push({path,body:JSON.parse(args.body)})};vm.createContext(ctx);vm.runInContext(['currentSessionApprovalMode','postApplyFullAutoException','sessionApprovalDenies','shellApprovalExecutionIntentForUI','renderApprovalPurpose','renderApprovalIntent','approvalValidityPicker','renderClarification','syncTaskActionHub'].map(fn).join('\n'),ctx);
+const ctx={state,$,el:(...a)=>new Node(...a),t:(s,...a)=>s.replace(/\{(\d+)\}/g,(_,i)=>a[i]),document:{querySelectorAll:()=>[]},clarificationSubmissions:new Set(),toast(){},refreshSessionSoon(){},schedulePoll(){},refreshConfig:async()=>{},api:async(path,args)=>calls.push({path,body:JSON.parse(args.body)})};vm.createContext(ctx);vm.runInContext(['composerControlRun','isBackgroundApproval','currentSessionApprovalMode','postApplyFullAutoException','sessionApprovalDenies','shellApprovalExecutionIntentForUI','renderApprovalPurpose','renderApprovalIntent','approvalValidityPicker','renderClarification','syncTaskActionHub'].map(fn).join('\n'),ctx);
 const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]);
 (async()=>{
  const worker = {...run, autoReview:true, approvalState:'reviewing', pendingQuestion:{...run.pendingQuestion, approvalKind:'environment-shell', executionIntent:{workingDirectory:'/tmp/worker/work'}}};
- const reviewing = new Node();
- ctx.renderClarification(worker, reviewing, true);
- assert(all(reviewing,'strong').some(n=>n.textContent==='我来看看这一步'));
- assert(all(reviewing,'p').some(n=>n.textContent==='确认安全后会自动继续，你不用等着操作。'));
- assert.equal(all(reviewing,'button').length,0);
- assert.equal(all(reviewing,'pre')[0].textContent,worker.pendingQuestion.command);
- assert(!all(reviewing,'details')[0].open,'technical operation stays collapsed during assisted review');
+ const slot=$('run-action-content');
+ for(const kind of ['shell','environment-shell','browser-action','browser-site','computer-action','computer-app','trial_mcp']){
+  for(const approvalState of ['reviewing','approved','applying','recommended','declined']){
+   const question={...worker.pendingQuestion,approvalKind:kind};
+   const auto={...worker,approvalState,autoReview:approvalState==='reviewing',pendingQuestion:kind==='shell'?JSON.stringify(question):question};
+   const timeline=new Node(),direct=new Node();
+   ctx.renderClarification(auto,timeline);
+   ctx.renderClarification(auto,direct,true);
+   ctx.syncTaskActionHub(auto);
+   assert.equal(timeline.childElementCount,0,'no false pending-task link');
+   assert.equal(direct.childElementCount,0,'no live review overlay');
+   assert.equal(slot.childElementCount,0);assert.equal(slot.hidden,true);
+  }
+ }
+ for(const approvalState of ['manual','aborted','']){
+   const fallback={...worker,approvalState};
+   ctx.syncTaskActionHub(fallback);
+   assert(!slot.hidden && all(slot,'button').length,'human fallback stays accessible even with assisted mode enabled');
+ }
+ ctx.syncTaskActionHub({...worker,pendingQuestion:{type:'confirm',question:'Continue?'}});
+ assert(!slot.hidden && all(slot,'button').length,'a plain clarification is not an approval');
  const manual = new Node();
  ctx.renderClarification({...worker, autoReview:false, approvalState:'manual'}, manual, true);
  assert(all(manual,'button').some(n=>n.textContent==='确认，继续'));
  assert(!all(manual,'button').some(n=>n.textContent==='记住并允许'));
- const history=new Node();ctx.renderClarification(run,history);assert.equal(all(history,'button').length,1);assert.equal(all(history,'pre').length,0,'history is a locator, not duplicate actions');
- ctx.syncTaskActionHub(run);const slot=$('run-action-content');
- ctx.syncTaskActionHub(worker);assert.equal(slot.children[0].className,'approval-review assisted-approval-live');assert.equal(all(slot,'button').length,0,'assisted overlay never exposes manual actions');
+ // During first paint the selected session is loaded but its controls are
+ // still disabled. The timeline must not cache a second set of approvals.
+ state.pendingSessionId='s';
+ assert.equal(ctx.composerControlRun(),null);
+ const history=new Node();ctx.renderClarification(run,history);
+ assert.equal(history.children[0].className,'quiet task-action-link');
+ state.pendingSessionId='';
+ assert.equal(all(history,'button').length,1);assert.equal(all(history,'pre').length,0,'history is a locator, not duplicate actions');
+ ctx.syncTaskActionHub(run);
+ const staleDuringReview=all(slot,'button').find(b=>b.textContent==='仅本次允许');
+ run.approvalState='reviewing';
+ ctx.syncTaskActionHub(run);assert(slot.hidden);assert.equal(slot.childElementCount,0);
+ await staleDuringReview.onclick();assert.equal(calls.length,0,'cannot post a stale manual action while reviewing the same question');
+ run.approvalState='manual';
  ctx.syncTaskActionHub(run);const card=slot.children[0],command=all(card,'details').find(n=>all(n,'pre').length);assert.equal(card.className,'clarify-card shell-approval-card');assert.equal(all(card,'pre')[0].textContent,run.pendingQuestion.command);assert(!command.open,'full command is available on demand');
  assert(all(card,'p').some(n=>n.textContent==='目的：校验车身模型的关键尺寸'));
  assert(all(card,'p').some(n=>n.textContent==='原因：确认图纸要求的轴距已经实现'));
@@ -64,13 +89,13 @@ const all=(n,tag)=>n.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...all(c,tag)]
  ctx.syncTaskActionHub(run);
  const cachedAllow=all(slot,'button').find(b=>b.textContent==='仅本次允许');
  assert(cachedAllow,'normal policy still exposes its manual control');
- for(const [mode, status] of [['assisted_reject','辅助审核仅留痕，本次操作不会放行'],['reject_all','当前会话拒绝所有审批，不执行此操作']]){
+ for(const mode of ['assisted_reject','reject_all']){
    state.session.approvalMode=mode;
    await cachedAllow.onclick();
    assert.equal(calls.length,neverPost,'old manual controls cannot submit after entering a reject mode');
    ctx.syncTaskActionHub(run);
    assert.deepEqual(all(slot,'button'),[],'only changing the policy invalidates cached manual controls');
-   assert(all(slot,'p').some(n=>n.textContent===status));
+   assert(slot.hidden && !slot.childElementCount,'policy rejections leave the overlay empty');
  }
  run.pendingQuestion={type:'input',question:'Which file?',questionId:'clarify',approvalRound:'6'};
  ctx.syncTaskActionHub(run);

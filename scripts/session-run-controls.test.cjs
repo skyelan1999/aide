@@ -5,7 +5,7 @@ function fn(name){const start=source.search(new RegExp('^function '+name+'\\(','
 const nodes=new Map();function $(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,dataset:{},attrs:{},querySelector:selector=>selector==='.send-icon-send'?{}:null,classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)}
 const run={id:'r',status:'running',canResume:true};const state={session:{id:'s',runs:[run]},attachments:[],busy:true,queueMode:source.match(/queueMode: (true|false)/)[1]==='true'};
 const ctx={state,$,stopRequests:new Set(),resumeRequests:new Set(),recoveryScope:()=> 'workspace',t:s=>s,TextEncoder,PROMPT_MAX_BYTES:20000,composerPromptValue:()=>$('prompt').value};vm.createContext(ctx);
-vm.runInContext(['currentPauseRun','syncPauseControl','composerControlRun','composerHasDraft','composerByteLength','canAutoAttachComposerPrompt','setSendMode'].map(fn).join('\n'),ctx);
+vm.runInContext(['isBackgroundApproval','currentSessionApprovalMode','sessionApprovalDenies','currentPauseRun','syncPauseControl','composerControlRun','composerHasDraft','composerByteLength','canAutoAttachComposerPrompt','setSendMode'].map(fn).join('\n'),ctx);
 function sync(){ctx.setSendMode(state.busy)}
 sync();assert.equal(state.queueMode,true,'fresh page defaults to queued addition');assert.equal($('queue-toggle').attrs['aria-pressed'],'true');assert.equal($('send').dataset.action,'stop');assert($('send').hidden,'empty draft uses the named stop in the task strip');assert(!$('stop-active-run').hidden,'task controls always expose a named stop action');assert(!$('run-controls').hidden);
 $('prompt').value='Change direction';sync();assert.equal($('send').dataset.action,'send');assert(!$('send').hidden,'draft reveals Send while named stop remains available');assert.equal($('send').attrs['aria-label'],'排队发送');state.queueMode=false;sync();assert.equal($('send').attrs['aria-label'],'发送插话');assert(!$('stop-active-run').hidden,'a draft must not remove stop capability');
@@ -14,6 +14,12 @@ state.previewOverLimit=true;sync();assert(!$('send').disabled,'over-budget text 
 $('prompt').value='';sync();assert(!$('send').disabled,'over-budget input cannot disable the primary stop');
 state.session={id:'empty',runs:[]};state.attachments=[{path:'large.md'}];sync();assert($('send').disabled,'attachment-only overflow has no text to convert');state.attachments=[];state.session={id:'s',runs:[run]};
 state.previewOverLimit=false;run.status='awaiting_clarification';sync();assert.equal($('send').dataset.action,'stop');assert($('pause-current-run').hidden);assert.equal($('run-control-status').textContent,'等待你的回答或审批');
+run.approvalState='reviewing';run.pendingQuestion={approvalKind:'shell'};$('prompt').value='Preserve this draft';sync();
+assert.equal($('run-control-status').textContent,'运行中');
+assert.equal($('send').attrs['aria-label'],'排队发送');assert(!$('queue-toggle').disabled);
+assert(!$('stop-active-run').hidden);assert.equal($('prompt').value,'Preserve this draft');
+run.approvalState='manual';sync();assert.equal($('run-control-status').textContent,'等待你的回答或审批');
+delete run.approvalState;delete run.pendingQuestion;$('prompt').value='';
 run.status='running';run.pauseRequested=true;sync();assert(!$('send').disabled,'stop may supersede a pending pause');assert($('run-control-more').hidden);
 run.pauseRequested=false;ctx.stopRequests.add(JSON.stringify(['workspace','s','r']));sync();assert($('send').disabled);assert.match($('run-control-status').textContent,/停止/);ctx.stopRequests.clear();
 for(const status of ['paused','interrupted']){
@@ -30,8 +36,14 @@ state.session.kind='assistant';sync();assert($('queue-toggle').disabled,'compose
 // A terminal SSE event must keep polling persistence without reopening a stream
 // that immediately emits done again. A slow/failed GET cannot create a hot loop.
 const pollRun={id:'pending-final',status:'running'};let streamOpens=0,timers=0;
-const pollContext={state:{session:{id:'p',runs:[pollRun]},runPhase:{'pending-final':{done:true}},stream:null},clearTimeout(){},setTimeout(){timers++;return 1},openStream(){streamOpens++},Date};
+const pollContext={state:{session:{id:'p',runs:[pollRun]},runPhase:{'pending-final':{done:true}},stream:null},clearTimeout(){},setTimeout(){timers++;return 1},openStream(){streamOpens++},closeStream(){},Date};
 vm.createContext(pollContext);vm.runInContext(fn('schedulePoll'),pollContext);pollContext.schedulePoll();assert.equal(streamOpens,0);assert.equal(timers,1,'terminal reconciliation keeps the polling fallback');
+for (const approvalState of ['reviewing','recommended','approved','applying']) {
+ const before=timers;pollRun.status='awaiting_approval';pollRun.approvalState=approvalState;
+ pollContext.schedulePoll();assert.equal(timers,before+1,'background file review keeps polling until handoff');assert.equal(streamOpens,0);
+}
+pollRun.approvalState='manual';const previous=timers;pollContext.schedulePoll();assert.equal(previous,timers,'manual file review waits for the user');
+pollRun.status='running';delete pollRun.approvalState;
 pollContext.state.runPhase['pending-final'].done=false;pollContext.schedulePoll();assert.equal(streamOpens,1,'a live task still reconnects normally');
 
 class ES{constructor(){this.events={}}addEventListener(k,v){this.events[k]=v}emit(k,v){this.events[k]({data:JSON.stringify(v)})}close(){}}

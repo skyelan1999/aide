@@ -72,7 +72,7 @@ func TestAssistedAutoSurfaceApprovesContinuationWithStaleFlag(t *testing.T) {
 	defer model.Close()
 	a.settings.BaseURL = model.URL
 	a.settings.Model = "test"
-	parent := &Task{ID: "previous-run", Applied: true, FileApplyFollowupID: "browser-continuation-stale", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	parent := &Task{ID: "previous-run", Prompt: "读取 https://example.org/ 的公开文档", Applied: true, FileApplyFollowupID: "browser-continuation-stale", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
 	task := &Task{ID: "browser-continuation-stale", Prompt: "续接读取 https://example.org/ 的公开文档", Status: "awaiting_clarification", AutoReview: false, FileAppliedFrom: parent.ID, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, AnswerCh: make(chan string, 1), PendingQuestion: []byte(`{"type":"confirm","approvalKind":"browser-site","url":"https://example.org/","question":"允许读取 https://example.org/"}`)}
 	task.approvalCtx = context.Background()
 	task.answerRound = 1

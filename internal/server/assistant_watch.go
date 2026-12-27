@@ -41,11 +41,7 @@ func (a *App) humanApprovalEventsLocked() []assistantWatchEvent {
 			continue
 		}
 		for _, run := range s.Runs {
-			if (run.WorkspaceID != "" && run.WorkspaceID != workspace) || run.StopRequested || run.approvalAnswered {
-				continue
-			}
-			switch run.ApprovalState {
-			case "reviewing", "recommended", "approved", "applying":
+			if (run.WorkspaceID != "" && run.WorkspaceID != workspace) || run.StopRequested || backgroundApproval(run) {
 				continue
 			}
 			var key, label string
