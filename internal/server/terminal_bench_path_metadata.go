@@ -115,6 +115,20 @@ func terminalBenchReviewPaths(command string) []string {
 		return paths
 	}
 	words := terminalBenchEvidenceCommandWords(commands[0])
+	if len(words) == 0 {
+		// A recognized literal Python invocation may have data assignments.
+		// The Python parser rejects environment overrides that affect execution.
+		// These words select metadata candidates only and never approve the command.
+		if _, _, ok := terminalBenchPythonReviewTarget(command); ok {
+			words = commands[0]
+			for len(words) > 0 {
+				if _, _, assignment := strings.Cut(words[0], "="); !assignment {
+					break
+				}
+				words = words[1:]
+			}
+		}
+	}
 	if len(words) < 2 {
 		return nil
 	}
