@@ -34,9 +34,14 @@ PYTHON_PROBE_GUIDANCE = (
 )
 
 
+def _venv_python_executable(name: str) -> bool:
+    """Only explicit Python executables in a single /opt virtual environment."""
+    return re.fullmatch(r"/opt/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/bin/python(?:3(?:\.[0-9]{1,2})?)?", name) is not None
+
+
 def _python_metadata_candidate(executable: str) -> bool:
     """The file helper must still resolve aliases to a versioned Python 3 ELF."""
-    return re.fullmatch(r"(?:/usr/(?:local/)?bin/)?python(?:3(?:\.[0-9]{1,2})?)?", executable) is not None
+    return _venv_python_executable(executable) or re.fullmatch(r"(?:/usr/(?:local/)?bin/)?python(?:3(?:\.[0-9]{1,2})?)?", executable) is not None
 
 
 def _toolchain_executable(name: str) -> bool:
@@ -547,7 +552,7 @@ class HarborCommandBroker:
                 if not isinstance(name, str) or len(name) > 1024:
                     raise ValueError("invalid executable name")
                 p = PurePosixPath(name)
-                if (str(p) != name or (p.is_absolute() and str(p.parent) not in dirs and not _toolchain_executable(name))
+                if (str(p) != name or (p.is_absolute() and str(p.parent) not in dirs and not _toolchain_executable(name) and not _venv_python_executable(name))
                         or (not p.is_absolute() and len(p.parts) != 1)
                         or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}", p.name)):
                     raise ValueError("invalid executable name")

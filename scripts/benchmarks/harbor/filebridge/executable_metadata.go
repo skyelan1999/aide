@@ -87,8 +87,27 @@ func executableName(s string) bool {
 		strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-") == ""
 }
 
-// Match only explicit, version-consistent CPython binaries. Keep these out
-// of PATH search and ordinary symlink target resolution.
+// Virtual environments are explicit candidates only. Their links may stay
+// within the same environment or resolve to a system Python binary.
+var venvPythonPath = regexp.MustCompile(`^/opt/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/bin/python(?:3(?:\.[0-9]{1,2})?)?$`)
+
+func venvPythonRoot(name string) string {
+	if !venvPythonPath.MatchString(name) {
+		return ""
+	}
+	return path.Dir(path.Dir(name))
+}
+
+func venvPythonTarget(p, root string) bool {
+	if root == "" {
+		return false
+	}
+	return venvPythonRoot(p) == root ||
+		((path.Dir(p) == "/usr/bin" || path.Dir(p) == "/usr/local/bin") &&
+			pythonExecutableName.MatchString(path.Base(p)) && p == path.Clean(p))
+}
+
+// Managed CPython binaries stay out of PATH search and ordinary symlink resolution.
 var managedCPythonPath = regexp.MustCompile(`^/opt/uv/python/cpython-(3\.[0-9]{1,2})(?:\.[0-9]{1,3})?-linux-(?:x86_64|aarch64)-(?:gnu|musl)/bin/python(3\.[0-9]{1,2})$`)
 
 func managedCPythonExecutable(name string) bool {
@@ -97,7 +116,7 @@ func managedCPythonExecutable(name string) bool {
 }
 
 func executableRequestValid(s string) bool {
-	return executableName(s) || executableToolchainTarget(s) || managedCPythonExecutable(s) || (path.IsAbs(s) && executableBinDir(path.Dir(s)) &&
+	return executableName(s) || executableToolchainTarget(s) || managedCPythonExecutable(s) || venvPythonRoot(s) != "" || (path.IsAbs(s) && executableBinDir(path.Dir(s)) &&
 		executableTarget(s) && executableName(path.Base(s)))
 }
 
@@ -169,6 +188,7 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 		return result
 	}
 	managed := managedCPythonExecutable(name)
+	venv := venvPythonRoot(name)
 	p, certain := executableCandidate(root, name, blocked)
 	result.Path, result.PathCertain = p, certain
 	if p == "" {
@@ -179,6 +199,9 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 	parents := map[string]bool{}
 	for i := 0; i < 8; i++ {
 		inScope := executableTarget(p) || (managed && p == name)
+		if venv != "" {
+			inScope = venvPythonTarget(p, venv)
+		}
 		if !inScope || executableBlocked(p, blocked) || seen[p] {
 			result.Error = "target outside inspected directories or symlink cycle"
 			return result
@@ -242,7 +265,7 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 				target = path.Join(path.Dir(p), target)
 			}
 			target = path.Clean(target)
-			if executableTarget(target) {
+			if (venv == "" && executableTarget(target)) || (venv != "" && venvPythonTarget(target, venv)) {
 				result.Links = append(result.Links, executableLink{p, target, st.Uid, st.Gid})
 			}
 			p = target
@@ -314,10 +337,10 @@ func inspectExecutable(root int, name string, blocked []string) executableMetada
 			result.Error = "executable format unavailable"
 		case n == 4 && string(head[:]) == "\x7fELF":
 			result.Format = "ELF"
-			// Only exact, scoped toolchain ELF files are eligible for a
-			// digest. No file bytes are returned to the caller. The digest
+			// Only scoped toolchain and virtual environment ELF files are
+			// eligible for a digest. No file bytes are returned. The digest
 			// can be compared with the immutable trial image by the broker.
-			if (managed || executableToolchainTarget(p)) && st.Size > 0 && st.Size <= 256<<20 {
+			if (managed || executableToolchainTarget(p) || venv != "") && st.Size > 0 && st.Size <= 256<<20 {
 				h := sha256.New()
 				buf := make([]byte, 256<<10)
 				for offset := int64(0); offset < st.Size; {

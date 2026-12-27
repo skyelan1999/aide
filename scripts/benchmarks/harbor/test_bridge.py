@@ -385,6 +385,20 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
             await broker._dispatch({**base, "runId": "other", "names": names})
         self.assertEqual(broker._run_file_helper.await_count, 1)
 
+    async def test_explicit_python_venv_metadata_is_scoped(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[]), "s", "test-only")
+        broker._run_file_helper = AsyncMock(return_value={"PythonRuntime": {"Entry": "/app/run.py"}})
+        broker.bind_run("r")
+        base = {"sessionId": "s", "runId": "r", "protocol": 2, "timeoutSec": 10,
+                "op": "python_runtime_metadata", "path": "/app/run.py"}
+        await broker._dispatch({**base, "executable": "/opt/example-venv/bin/python3"})
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+        for name in ("/tmp/python3", "/opt/../other/bin/python3", "/opt/example-venv/bin/sh",
+                     "/opt/example-venv/sub/bin/python3"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                await broker._dispatch({**base, "executable": name})
+        self.assertEqual(broker._run_file_helper.await_count, 1)
+
     async def test_python_runtime_metadata_is_scoped_to_trial(self):
         broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/app/bound"}]), "s", "test-only")
         broker._run_file_helper = AsyncMock(return_value={"PythonRuntime": {"Entry": "/app/run.py"}})

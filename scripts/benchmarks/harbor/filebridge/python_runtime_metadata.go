@@ -58,7 +58,7 @@ var pythonIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,63}$`)
 var pythonPthName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\.pth$`)
 
 func validPythonExecutable(s string) bool {
-	if pythonExecutableName.MatchString(s) {
+	if venvPythonRoot(s) != "" || pythonExecutableName.MatchString(s) {
 		return true
 	}
 	return (path.Dir(s) == "/usr/local/bin" || path.Dir(s) == "/usr/bin") &&
@@ -231,6 +231,14 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 		return nil, fmt.Errorf("versioned system Python interpreter unavailable")
 	}
 	v := version[1]
+	venv := venvPythonRoot(executable)
+	venvSite := ""
+	if venv != "" {
+		cfg := pythonPathMetadata(root, path.Join(venv, "pyvenv.cfg"), blocked)
+		if cfg.Type == "regular" && cfg.SHA256 != "" {
+			venvSite = path.Join(venv, "lib", "python"+v, "site-packages")
+		}
+	}
 	roots := []string{
 		"/usr/local/lib/python" + v,
 		"/usr/local/lib/python" + v + "/site-packages",
@@ -238,6 +246,9 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 		"/usr/lib/python" + v + "/site-packages",
 		"/usr/lib/python3/dist-packages",
 		"/usr/local/lib/python" + v + "/dist-packages",
+	}
+	if venvSite != "" {
+		roots = append([]string{venvSite}, roots...)
 	}
 	if kind == "file" {
 		roots = append([]string{path.Dir(entry)}, roots...)
@@ -294,14 +305,15 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 			}
 		}
 	}
-	// Excerpts are limited to system package initializers and startup files.
+	// Excerpts are limited to system or scoped virtual environment package
+	// initializers and startup files.
 	// Task files remain subject to the normal read_file evidence path.
 	modules, startup := 0, 0
 	for _, fact := range result.Candidates {
 		if modules >= 4 {
 			break
 		}
-		if !strings.HasPrefix(fact.Path, "/usr/") ||
+		if !(strings.HasPrefix(fact.Path, "/usr/") || (venvSite != "" && strings.HasPrefix(fact.Path, venvSite+"/"))) ||
 			(!strings.Contains(fact.Path, "/site-packages/") && !strings.Contains(fact.Path, "/dist-packages/")) ||
 			!strings.HasSuffix(fact.Path, "/__init__.py") {
 			continue
@@ -315,7 +327,7 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 		if startup >= 4 {
 			break
 		}
-		if !strings.HasPrefix(fact.Path, "/usr/") ||
+		if !(strings.HasPrefix(fact.Path, "/usr/") || (venvSite != "" && strings.HasPrefix(fact.Path, venvSite+"/"))) ||
 			(!strings.HasSuffix(fact.Path, ".pth") && !strings.HasSuffix(fact.Path, "/sitecustomize.py") &&
 				!strings.HasSuffix(fact.Path, "/usercustomize.py")) {
 			continue
@@ -324,6 +336,9 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 			result.SourceExcerpts = append(result.SourceExcerpts, *excerpt)
 			startup++
 		}
+	}
+	if venv != "" {
+		add(&result.StartupFiles, path.Join(venv, "pyvenv.cfg"))
 	}
 	prefix := path.Dir(path.Dir(exe.Resolved))
 	add(&result.StartupFiles, path.Join(prefix, "pyvenv.cfg"))
