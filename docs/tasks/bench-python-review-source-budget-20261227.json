@@ -36,7 +36,9 @@
     "confirmed_native_url": "https://127.0.0.1:18368",
     "native_endpoint_confirmation": "本轮本机回环原生候选服务。",
     "native_health": {
-      "instanceId": "2026-12-27T02:49:30.359977Z"
+      "fingerprint": "4a4746afc5155294c1769af5d521674f96b0c7595aa5e3124934fb7e5634e47f",
+      "url": "https://127.0.0.1:18368",
+      "instanceId": "2026-12-27T02:54:32.294635Z"
     }
   },
   "stages": {
