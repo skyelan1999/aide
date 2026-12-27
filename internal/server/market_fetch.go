@@ -88,6 +88,18 @@ func marketMirrorRevision(ctx context.Context, client *http.Client) (string, err
 	}
 	ref, err := pluginFetch(ctx, client, marketGiteeRef, 1<<20)
 	if err != nil {
+		var status pluginFetchHTTPStatus
+		if errors.As(err, &status) && (status == http.StatusForbidden || status == http.StatusTooManyRequests) {
+			// The public Git ref advertisement can remain available when the
+			// anonymous REST quota is exhausted. It never fetches packfiles.
+			fallback, backupErr := pluginFetch(ctx, client, marketGiteeGitRef, 512<<10)
+			if backupErr == nil {
+				if sha, parseErr := marketGitMainRef(fallback); parseErr == nil {
+					return sha, nil
+				}
+			}
+			return "", fmt.Errorf("国内市场目录接口 HTTP %d，备用引用未能验证", status)
+		}
 		return "", err
 	}
 	if json.Unmarshal(ref, &branch) != nil || !marketRevision.MatchString(branch.Commit.SHA) {
@@ -163,7 +175,7 @@ func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marke
 		var mirrorErr error
 		rev, mirrorErr = marketMirrorRevision(ctx, client)
 		if mirrorErr != nil {
-			return marketSnapshot{}, err
+			return marketSnapshot{}, fmt.Errorf("官方市场备用目录不可用：%w", mirrorErr)
 		}
 		if cached.GitHubConfirmed || cached.Source == "github.com" {
 			if cached.Revision != rev {

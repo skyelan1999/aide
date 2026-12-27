@@ -70,6 +70,12 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 			return nil, ctx.Err()
 		}
 		b, err = pluginFetch(ctx, client, base+s.Revision+"/"+p.Package, limit)
+		if base == marketGiteeRaw {
+			var status pluginFetchHTTPStatus
+			if errors.As(err, &status) && status == http.StatusForbidden {
+				b, err = a.marketGiteeTree.blob(ctx, client, s.Revision, p)
+			}
+		}
 		if err == nil && !matches(b) {
 			err = errors.New("官方插件包摘要或大小不匹配，未安装")
 		}
