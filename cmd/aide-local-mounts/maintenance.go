@@ -72,7 +72,7 @@ func maintenanceMessage(action string) (string, bool) {
 	case "clean":
 		return "清理并重新构建 Aide？本安装的 Docker 环境会先被清理，运行中的任务和通话将中断。工作区和持久数据会保留。构建可能需要较长时间。", true
 	case "source-update":
-		return "拉取当前 Git 分支并原生构建 Aide？构建成功后将重启服务，运行中的任务和通话会中断。未提交的改动会保留。", true
+		return "切换到 main，拉取最新提交并原生构建 Aide？构建成功后将重启服务，运行中的任务和通话会中断。原分支会保留，存在未提交改动时操作将停止。", true
 	case "verify":
 		return "", true
 	}

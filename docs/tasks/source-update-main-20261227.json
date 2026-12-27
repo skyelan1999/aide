@@ -1,0 +1,98 @@
+{
+  "id": "source-update-main-20261227",
+  "request": "合并推送附件预览与横向滚动，并修复拉取最新并重新编译未切换 main 的行为",
+  "baseline": "afa63c5a918098c0b60e2cbeab9e148943715fb8",
+  "initial_status": "M docs/agent/router.json\n M docs/user-guide.md\n M internal/server/routes_files.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/conversation.css\n M internal/server/web/index.html\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M scripts/attachment-source-label.test.cjs\n M scripts/lock-recovery.test.cjs\n?? docs/tasks/attachment-preview.json\n?? docs/tasks/attachment-thumbnails.json\n?? internal/server/attachment_quick_preview.go\n?? internal/server/attachment_quick_preview_test.go\n?? internal/server/web/attachment-thumbnails.js\n?? internal/server/web/attachment-thumbnails.ts\n?? scripts/attachment-preview.test.cjs\n?? scripts/attachment-thumbnails.test.cjs",
+  "acceptance": [
+    "合入附件快速预览和单行横向滚动，保留打开与移除。",
+    "Git 源码更新切换至 main，快进远程 main 后调用本机原生构建。",
+    "保留原分支提交和未提交改动，分叉或文件冲突时停止，支持 GitHub/Gitee 回退。",
+    "设置和本机确认提示明确说明切换和服务重启，Release 安装不提供入口。"
+  ],
+  "scope": [
+    "cmd/aide-local-mounts/maintenance.go",
+    "cmd/aide-local-mounts/source_update*.go",
+    "native/windows-launcher/host_scheduler.hpp",
+    "internal/server/attachment_quick_preview*.go",
+    "internal/server/routes_files.go",
+    "internal/server/web/",
+    "scripts/attachment-*.test.cjs",
+    "scripts/lock-recovery.test.cjs",
+    "docs/agent/router.json",
+    "docs/architecture/launcher-contract.md",
+    "docs/user-guide.md",
+    "docs/tasks/"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [
+      "日用原生 Aide 构建成功，容器健康，镜像源码指纹与当前源码一致。设置页交互待解锁后验证。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "sha256:820c3f4aa169a9a40684793e06fe698818b9ad9028dd7a20d18cc9d6e42e5d2d"
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "合入附件预览，调整 Git 源码更新目标为 main。",
+      "evidence": [
+        "用户请求与当前工作树差异"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "先拉取并核对 main 历史，再安全切换与快进；保留原分支。",
+      "evidence": [
+        "cmd/aide-local-mounts/source_update.go",
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现主分支切换、冲突保护和本机提示，保留备份回退。",
+      "evidence": [
+        "cmd/aide-local-mounts/source_update.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "源码测试、前端检查与仓库快速检查通过，原生构建成功。设置页交互待验证。",
+      "evidence": [
+        "go test ./cmd/aide-local-mounts -run TestSourceUpdate：通过。",
+        "go build ./internal/...、go vet ./internal/server ./cmd/aide-local-mounts、附件定向测试：通过。",
+        "npm run build:web、check:ts-sources、typecheck：通过。",
+        "369 项 quick 检查全部通过，日志 .agent-state/verify-20261227T033142774459Z.log。",
+        "bash build.command：原生构建成功，运行镜像源码指纹一致。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新维护流程、设置文案及附件使用说明。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "docs/user-guide.md",
+        "python3 -B scripts/check_docs.py：通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查差异及生成资源，保留用户草稿与数据。",
+      "evidence": [
+        "git diff --cached --check：通过。",
+        "原生构建前检查无运行中任务；未发送任务。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户明确要求合并并推送。",
+  "rollback": "通过正常 Git 回退提交恢复更新逻辑和附件功能；不重写历史。",
+  "handoff": ""
+}

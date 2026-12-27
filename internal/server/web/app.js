@@ -3623,7 +3623,129 @@ async function revealSessionQuote(token, sessionId) {
     source.focus({ preventScroll: true });
     source.scrollIntoView({ block: 'center', behavior: 'auto' });
 }
-function fileAttachmentTile(a) {
+function attachmentSourceReference(source, path) {
+    const ordinary = conversationLinkReference(source);
+    if (ordinary)
+        return ordinary;
+    return state.sources.find((src) => src.id === source && src.enabled && src.aiVisible !== false &&
+        src.type === 'pp365' && src.config?.ppFile === path);
+}
+function attachmentPreviewTarget(a) {
+    if (!a?.path)
+        return null;
+    if (a.root === 'workspace' || !a.root)
+        return { source: '' };
+    if (a.root !== 'source' && a.root !== 'context')
+        return null;
+    const source = a.source || (a.root === 'context' ? 'context' : '');
+    return source && attachmentSourceReference(source, a.path) ? { source } : null;
+}
+async function openAttachmentPreview(a) {
+    if (lockScreen.locked || state.pendingSessionId)
+        return;
+    const target = attachmentPreviewTarget(a);
+    if (!target) {
+        toast(t('附件来源不可用，请检查引用配置'));
+        return;
+    }
+    if (!a.directory) {
+        await openFile(a.path, target.source ? { source: target.source, attachment: true } : { workspace: true });
+        return;
+    }
+    rememberFileLocation();
+    state.root = target.source ? 'context' : 'workspace';
+    state.source = target.source;
+    state.dir = a.path;
+    state.fileSearch = '';
+    $('file-search').value = '';
+    document.querySelectorAll('[data-root]').forEach((b) => b.classList.toggle('active', b.dataset.root === state.root));
+    renderSourceChips();
+    changeSidePanelState(() => {
+        document.body.classList.remove('plugins-mode', 'reminders-mode', 'files-hidden');
+        state.panel = 'files';
+        if (innerWidth <= 950)
+            $('file-panel').classList.add('mobile-open');
+        syncPanelButtons();
+    });
+    await loadFiles();
+}
+let attachmentThumbnailQueue = null;
+let attachmentThumbnailKeys = [];
+let attachmentScrollBound = false;
+function thumbnailService() { return globalThis.AideAttachmentThumbnails; }
+function attachmentThumbnailKey(a) {
+    const service = thumbnailService(), target = attachmentPreviewTarget(a);
+    if (!service || !target || a.directory || !service.kindFor(a.path))
+        return '';
+    const source = target.source ? attachmentSourceReference(target.source, a.path) : null;
+    return JSON.stringify([recoveryScope(), a.root, target.source, a.path, source?.config || null]);
+}
+function clearAttachmentThumbnails() {
+    attachmentThumbnailQueue?.clear();
+    attachmentThumbnailKeys = [];
+}
+function addAttachmentThumbnail(tile, a) {
+    const service = thumbnailService();
+    if (!service)
+        return;
+    const host = el('span', 'attachment-thumbnail');
+    host.setAttribute('aria-hidden', 'true');
+    tile.prepend(host);
+    const key = attachmentThumbnailKey(a), kind = service.kindFor(a.path);
+    const unavailable = () => {
+        host.classList.add('unavailable');
+        host.textContent = t('暂不支持快速预览');
+        tile.setAttribute('aria-description', t('暂不支持快速预览'));
+    };
+    if (!key || !kind || lockScreen.locked) {
+        unavailable();
+        return;
+    }
+    host.classList.add('loading');
+    host.textContent = t('正在预览…');
+    if (!attachmentThumbnailQueue)
+        attachmentThumbnailQueue = service.createQueue(2);
+    attachmentThumbnailQueue.get(key, async (signal) => {
+        const target = attachmentPreviewTarget(a);
+        if (!target || signal.aborted || key !== attachmentThumbnailKey(a))
+            return null;
+        const query = new URLSearchParams({ path: a.path, root: target.source ? 'source' : 'workspace' });
+        if (target.source)
+            query.set('source', target.source);
+        let response;
+        for (let attempt = 0;; attempt++) {
+            response = await fetch('/api/file/quick-preview?' + query, { signal, headers: { Authorization: 'Bearer ' + state.token }, cache: 'no-store' });
+            if (response.status !== 429 || attempt >= 2)
+                break;
+            await response.body?.cancel();
+            await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+            if (signal.aborted)
+                return null;
+        }
+        if (!response.ok || response.headers.get('X-Aide-Quick-Preview-Kind') !== kind) {
+            await response.body?.cancel();
+            return null;
+        }
+        const limit = ['project', 'markdown', 'table', 'text'].includes(kind) ? 64 * 1024 : 8 * 1024 * 1024;
+        const bytes = await window.AidePreviewSafety.readBytes(response, limit);
+        return service.summarize(kind, bytes, a.path, {
+            pdf: ensurePdfJs,
+            zip: async () => { await ensureVendorScript('/vendor/jszip.min.js?v=67', () => !!window.JSZip); return window.JSZip; },
+            checkZip: (input, zip) => window.AidePreviewSafety.checkDocx(input, zip)
+        }, signal);
+    }).then((preview) => {
+        if (!host.isConnected || lockScreen.locked || key !== attachmentThumbnailKey(a))
+            return;
+        host.classList.remove('loading');
+        if (!preview) {
+            unavailable();
+            return;
+        }
+        host.textContent = '';
+        service.mount(host, preview);
+    });
+}
+function fileAttachmentTile(a, thumbnail = false) {
     const source = a.source ? state.sources.find((item) => item.id === a.source)?.name || a.source : '';
     const label = source ? t('引用源 · {0} · {1}', source, a.path)
         : (a.root === 'context' || a.root === 'source' ? t('参考 · {0}', a.path) : a.path);
@@ -3640,12 +3762,18 @@ function fileAttachmentTile(a) {
         : image ? 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8h.01'
             : 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6');
     icon.append(path);
-    const tile = el('span', 'quote-tile-summary session-file-attachment');
+    const tile = el('button', 'quote-tile-summary session-file-attachment');
+    tile.type = 'button';
     const content = el('span', 'quote-tile-content'), copy = el('span', 'quote-tile-copy');
     copy.append(el('strong', 'quote-tile-label', name), el('span', 'quote-tile-preview', source ? t(kind) + ' · ' + source : t(kind)));
     content.append(icon, copy);
     tile.append(content);
-    tile.title = label;
+    if (thumbnail)
+        addAttachmentThumbnail(tile, a);
+    const openLabel = t(a.directory ? '浏览附件目录 {0}' : '预览附件 {0}', name);
+    tile.title = openLabel + ' · ' + label;
+    tile.setAttribute('aria-label', openLabel);
+    tile.onclick = action(async () => openAttachmentPreview(a), { feedback: false });
     return { tile, label };
 }
 function renderSessionQuoteInput(node, text, sessionId, files = []) {
@@ -4620,7 +4748,24 @@ function renderQueueBar() {
 }
 function renderAttachments() {
     scheduleChatRecovery();
-    $('attachment-chips').replaceChildren();
+    const container = $('attachment-chips'), scroll = container.scrollLeft;
+    if (!attachmentScrollBound) {
+        container.addEventListener('wheel', (event) => {
+            if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || container.scrollWidth <= container.clientWidth)
+                return;
+            const before = container.scrollLeft;
+            container.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientWidth : 1);
+            if (container.scrollLeft !== before)
+                event.preventDefault();
+        }, { passive: false });
+        attachmentScrollBound = true;
+    }
+    const keys = thumbnailService() && !lockScreen.locked ? state.attachments.map(attachmentThumbnailKey).filter(Boolean) : [];
+    if (attachmentThumbnailQueue)
+        attachmentThumbnailQueue.retain(new Set(keys));
+    const added = keys.some((key) => !attachmentThumbnailKeys.includes(key));
+    attachmentThumbnailKeys = keys;
+    container.replaceChildren();
     for (const quote of state.promptQuotes) {
         const chip = el('div', 'composer-quote-chip');
         const remove = el('button', 'quiet quote-chip-remove', '×');
@@ -4641,7 +4786,7 @@ function renderAttachments() {
     if (typeof scheduleContextPreview === 'function')
         scheduleContextPreview();
     state.attachments.forEach((a, index) => {
-        const { tile, label } = fileAttachmentTile(a);
+        const { tile, label } = fileAttachmentTile(a, true);
         const chip = el('div', 'composer-quote-chip composer-file-chip');
         const b = el('button', 'quiet quote-chip-remove', '×');
         b.type = 'button';
@@ -4657,6 +4802,7 @@ function renderAttachments() {
         chip.append(tile, b);
         $('attachment-chips').append(chip);
     });
+    container.scrollLeft = added ? container.scrollWidth : scroll;
 }
 function fileListRequestKey() {
     return JSON.stringify([recoveryScope(), fileLocationKey(), state.dir, state.fileSearch, state.fileSearchScope, state.fileSearchMatch]);
@@ -5499,13 +5645,14 @@ async function openFile(path, options = {}) {
     if (!options.native && globalThis.AidePluginWorkbench?.prepareFileOpen?.() === false)
         return;
     const panelRoot = state.root, panelSource = panelRoot === 'context' ? state.source : '';
-    const sourceSpec = options.source ? conversationLinkReference(options.source) : null;
+    const resolveSource = () => options.attachment ? attachmentSourceReference(options.source, path) : conversationLinkReference(options.source);
+    const sourceSpec = options.source ? resolveSource() : null;
     if (options.source && !sourceSpec)
         return;
     const sourceSnapshot = sourceSpec ? JSON.stringify(sourceSpec.config) : '';
     const request = ++fileOpenRequest, root = sourceSpec ? 'context' : options.workspace ? 'workspace' : panelRoot, source = sourceSpec?.id || (options.workspace ? '' : panelSource), scope = recoveryScope(), epoch = chatRecoveryEpoch, token = state.token, previous = state.file, loginOpen = $('login-dialog').open;
     const current = () => request === fileOpenRequest && scope === recoveryScope() && epoch === chatRecoveryEpoch && token === state.token && !lockScreen.locked && loginOpen === $('login-dialog').open && panelRoot === state.root && panelSource === (state.root === 'context' ? state.source : '') && state.file === previous &&
-        (!sourceSpec || !!conversationLinkReference(source) && sourceSnapshot === JSON.stringify(conversationLinkReference(source)?.config));
+        (!sourceSpec || !!resolveSource() && sourceSnapshot === JSON.stringify(resolveSource()?.config));
     if (!current())
         return;
     if (!options.native && globalThis.AidePluginFilePreview) {
@@ -9566,7 +9713,7 @@ function renderSystemMaintenance() {
         ['clean-cache', '清理构建缓存', '清除默认 Docker 构建器中未使用的缓存，其他项目共享的缓存也会清除。'],
         ['clean', '清理并重新构建 Aide', '清理本安装的 Docker 环境后重新构建并启动。运行中的任务与通话会中断。仅适用于源码安装。'],
         ['verify', '检查 Aide 环境', '检查 Docker、配置和运行状态。源码安装还会检查 Git 和 Buildx。'],
-        ['source-update', '拉取最新并重新编译', '更新当前 Git 跟踪分支，优先使用 GitHub，连接失败时尝试 Gitee 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
+        ['source-update', '拉取最新并重新编译', '切换到 main 并拉取最新提交，优先使用 GitHub，连接失败时尝试 Gitee 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
     ];
     let selected = '', submitted = 0, timer, disposed = false, busy = false, started = false, refreshing = false, submitting = false;
     let sourceAvailable = false, gitUpdateAvailable = false;
@@ -13592,6 +13739,8 @@ async function loadSourcesList() {
     if (state.root === 'context' && !state.source)
         state.source = defaultContextSourceID();
     renderSourceChips();
+    if (state.attachments.some((a) => a.root === 'source' || a.root === 'context'))
+        renderAttachments();
 }
 function sourceIconSVG(type) {
     const p = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
@@ -21384,6 +21533,8 @@ function applyLockVisual() {
     }
     cancelPendingRecoveryWrites();
     lockScreen.locked = true;
+    clearAttachmentThumbnails();
+    $('attachment-chips').replaceChildren();
     suspendLockedReads();
     clearAssistantGate();
     syncVoiceAssistantDisplayName();
@@ -21419,6 +21570,7 @@ function releaseLockVisual() {
     if (!lockScreen.unlocking)
         lockScreen.wasVoiceListening = false;
     if (wasLocked) {
+        renderAttachments();
         resumeUnlockedState();
         void openRoutedPluginWorkbench();
     }
