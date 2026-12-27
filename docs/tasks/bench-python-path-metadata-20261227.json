@@ -1,0 +1,97 @@
+{
+  "id": "bench-python-path-metadata-20261227",
+  "request": "修复 Terminal-Bench Python 字面命令环境赋值导致路径元数据证据遗漏，保留独立审批",
+  "baseline": "afa63c5a918098c0b60e2cbeab9e148943715fb8",
+  "initial_status": "基线 afa63c5a，独立工作副本无既有改动。",
+  "acceptance": [
+    "识别带普通数据赋值的字面 Python 调用时收集显式文件路径。",
+    "拒绝动态展开、敏感环境覆盖及越界路径，保持独立审批。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_python_path_metadata_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-python-path-metadata-20261227.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "合成路径回归由失败转为通过，完整 Harbor 回归、构建、vet 和定向 race 测试通过。",
+      "本机原生候选通过 gpt-6-luna max Codex Bridge 实际会话，零工具调用。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 修复并复测 Terminal-Bench，已确认本轮 Codex Bridge。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 c847b31e3f13eadd16a2433778f9a1303227e669f3158c61b7192b6dd07e0ef1",
+    "confirmed_native_url": "https://127.0.0.1:18371",
+    "native_endpoint_confirmation": "本轮本机回环原生候选服务。",
+    "native_health": {
+      "fingerprint": "0648cec612ba30defd31169465dd63738a9dc953d7bd5a85c552006f868f44e7",
+      "url": "https://127.0.0.1:18371",
+      "instanceId": "2026-12-27T03:40:30.590446Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对字面调用的路径候选遗漏。",
+      "evidence": [
+        "Issue #1404，合成基线测试失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有 Python 字面调用校验，仅选择只读元数据候选。",
+      "evidence": [
+        "不改变执行权限或独立审批。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充已识别 Python 调用的数据赋值前缀处理。",
+      "evidence": [
+        "覆盖普通赋值、动态展开、PATH 覆盖和越界路径。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归、静态检查、竞态和原生会话通过。",
+      "evidence": [
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "go build ./internal/...；go vet ./internal/server",
+        "go test -race ./internal/server -run ^TestTerminalBenchPythonPathsWithDataAssignments",
+        "原生 gpt-6-luna max 会话完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 路径证据说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止本轮候选服务并删除复制的凭据。",
+      "evidence": [
+        "保留本地非敏感验证收据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "经 PR 合并并跟踪 CI，不执行版本发行。",
+      "evidence": [
+        "Issue #1404 已核验作者和截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次变更。",
+  "handoff": "合并后以最新 main 原生 AIDE 继续测试。"
+}
