@@ -63,7 +63,7 @@ func (a *App) autoDeclineSessionQuestion(task *Task) {
 	s := a.approvalSessionLocked(task)
 	kind := pendingExplicitApprovalKind(task)
 	if s == nil || s.Deleted || kind == "" || !sessionApprovalDenies(s.ApprovalMode) ||
-		s.ApprovalMode == sessionApprovalAssistedReject && task.AutoReview && task.approvalCtx != nil && reviewableApprovalKind(kind) {
+		s.ApprovalMode == sessionApprovalAssistedReject && task.AutoReview && task.approvalCtx != nil && reviewableApprovalKind(kind) && (kind != environmentShellKind || task.environmentShellReview(kind).env != nil) {
 		a.mu.Unlock()
 		return
 	}
@@ -91,7 +91,7 @@ func (a *App) finishAssistedRejectQuestionLocked(s *Session, task *Task, round i
 	if recommended {
 		receipt.Recommendation = "approve"
 	}
-	receipt.Reason = strings.TrimSpace(reason + "；当前会话开启审批自动拒绝，审核意见仅留痕，未授权执行；如需放行请在审批面板手动确认")
+	receipt.Reason = strings.TrimSpace(reason + "；当前会话开启审批自动拒绝，审核意见仅留痕，未授权执行")
 	a.denySessionQuestionLocked(s, task, receipt, index)
 	return true
 }

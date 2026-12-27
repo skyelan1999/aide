@@ -136,7 +136,7 @@ func (a *App) nativeApprovalForSession(workspace, ref string) (*nativeApprovalOf
 	}
 	for _, run := range s.Runs {
 		if run.WorkspaceID != workspace || run.StopRequested ||
-			run.ApprovalState == "reviewing" || run.ApprovalState == "recommended" || run.ApprovalState == "approved" || run.ApprovalState == "applying" {
+			backgroundApproval(run) {
 			continue
 		}
 		offer := &nativeApprovalOffer{session: s.ID, run: run.ID, workspace: workspace, revision: a.wsRevision, number: s.Number, expires: time.Now().Add(2 * time.Minute)}
@@ -194,8 +194,7 @@ func (a *App) submitNativeApproval(ctx context.Context, assistantID string, offe
 	guard := func(task *Task) error {
 		if ctx.Err() != nil || !a.isAssistantUnlocked(assistantID) || a.loadLockStateLocked().Locked ||
 			a.wsID() != offer.workspace || a.wsRevision != offer.revision || task.WorkspaceID != offer.workspace ||
-			task.StopRequested || task.ApprovalState == "reviewing" || task.ApprovalState == "recommended" ||
-			task.ApprovalState == "approved" || task.ApprovalState == "applying" {
+			task.StopRequested || backgroundApproval(task) {
 			return errors.New("审批上下文已变化")
 		}
 		fingerprint := approvalFingerprint(string(task.PendingQuestion))

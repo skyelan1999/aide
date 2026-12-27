@@ -28,6 +28,9 @@ test('pending, per-file application, history, and report state stay separate',()
     commands:['not run'],delivery:{state:'pending_approval'}};
   assert.match(texts(renderReceipt(run,options)),/待审批或应用.*已记录写入 1\/2 个文件.*历史快照待补录.*无验证报告.*等待审批应用/);
   assert.match(texts(renderReceipt(run,{...options,ignored:true})),/本窗口已忽略/);
+  const silent=texts(renderReceipt(run,{...options,backgroundApproval:true}));
+  assert.doesNotMatch(silent,/待审批或应用|等待审批应用/);
+  assert.match(silent,/已记录写入 1\/2 个文件/);
   run.status='completed';
   run.applied=true;
   run.toolUses=[{tool:'record_verification',result:'ignored'}];

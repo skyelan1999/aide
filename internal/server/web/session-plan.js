@@ -17,6 +17,9 @@
     const ICON = { awaiting_acceptance: '◌', completed: '✓', failed: '✗', blocked: '✗', in_progress: '●', pending: '○', closed: '—' };
     const LABEL = { awaiting_acceptance: '待验收', completed: '已完成', failed: '失败', blocked: '受阻', in_progress: '进行中', pending: '待执行', closed: '已关闭' };
     const STATUS_CLASS = { awaiting_acceptance: 'idle', completed: 'ok', failed: 'bad', blocked: 'bad', in_progress: 'live', pending: 'idle', closed: 'closed' };
+    function statusText(run) {
+        return typeof isBackgroundApproval === 'function' && isBackgroundApproval(run) ? '运行中' : RUN_STATUS[run.status] || run.status || '';
+    }
     const RUN_STATUS = { completed: '已完成', awaiting_approval: '待审批', running: '运行中', failed: '失败', cancelled: '已停止', paused: '已暂停', interrupted: '已中断', awaiting_clarification: '等待回答' };
     function stamp(value) {
         if (!value)
@@ -183,7 +186,7 @@
             if (item.agent)
                 meta.append(node('span', 'plan-agent', t('执行人格：{0}', item.agent)));
             if (run)
-                meta.append(node('span', 'plan-run-status', t('执行：{0}', t(RUN_STATUS[run.status] || run.status || ''))));
+                meta.append(node('span', 'plan-run-status', t('执行：{0}', t(statusText(run)))));
             for (const dep of item.dependsOn || []) {
                 const target = planOf(current).find((x) => x.id === dep);
                 meta.append(node('span', 'plan-dep', t('依赖：{0}', target ? target.title : dep)));
@@ -480,7 +483,7 @@
                     }
                     const run = (current.runs || []).find((r) => r.id === item.runId);
                     if (run && ref.runStatus)
-                        ref.runStatus.textContent = t('执行：{0}', t(RUN_STATUS[run.status] || run.status || ''));
+                        ref.runStatus.textContent = t('执行：{0}', t(statusText(run)));
                 }
                 const metrics = hostRef.querySelectorAll('.plan-summary-item strong');
                 if (metrics.length >= 4) {

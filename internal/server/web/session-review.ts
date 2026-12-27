@@ -97,10 +97,12 @@ interface Window {
           args:dispatches.length ? '' : String(tool.args || ''),
           callId:String(receipts[i]?.callId || tool.callId || ''), legacy:at == null});
       }
-      const approvalStates: Record<string,string> = {approved:'已自动放行', confirmed:'人工已确认', declined:'人工未批准', reviewing:'审核中', manual:'需手动确认', aborted:'未自动放行'};
+      const approvalStates: Record<string,string> = {approved:'已自动放行', confirmed:'人工已确认', declined:'人工未批准', reviewing:'审核中', manual:'需手动确认', aborted:'未自动放行', recommended:'已建议应用', applying:'正在应用'};
       for (const [index, approval] of (Array.isArray(run.approvalReviews) ? run.approvalReviews : []).entries()) {
         const at = timeOf(approval.at);
-        const state = approvalStates[approval.status] || String(approval.status || '历史状态未记录');
+        const state = approval.status === 'confirmed' && approval.source === 'session_full_auto' ? '已自动放行'
+          : approval.status === 'declined' && approval.source && approval.source !== 'human' ? '已自动拒绝'
+          : approvalStates[approval.status] || String(approval.status || '历史状态未记录');
         flow.push({id:`approval-${index}`, type:'approval', at, label:'审批',
           preview:clip(`${state} · ${approval.kind || approval.command || ''}`),
           content:[approval.command, approval.reason].filter(Boolean).join('\n'), legacy:at == null});
@@ -127,7 +129,7 @@ interface Window {
       return {
         id:String(run.id || `turn-${index}`), number:total-runs.length+index+1,
         prompt:String(run.prompt || ''),
-        status:String(run.status || 'unknown'), model:String(run.model || ''),
+        status:typeof isBackgroundApproval === 'function' && isBackgroundApproval(run) ? 'running' : String(run.status || 'unknown'), model:String(run.model || ''),
         workspaceMode:String(run.workspaceMode || ''), started:points.length ? Math.min(...points) : null,
         lastEvent:points.length && records.some((item: any) => item.start != null) ?
           Math.max(...records.flatMap((item: any) => [item.start, item.end]).filter((value: any) => value != null)) : null,

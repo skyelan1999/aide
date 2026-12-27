@@ -19,6 +19,9 @@ interface Window {
   const ICON: any = { awaiting_acceptance: '◌', completed: '✓', failed: '✗', blocked: '✗', in_progress: '●', pending: '○', closed: '—' };
   const LABEL: any = { awaiting_acceptance: '待验收', completed: '已完成', failed: '失败', blocked: '受阻', in_progress: '进行中', pending: '待执行', closed: '已关闭' };
   const STATUS_CLASS: any = { awaiting_acceptance: 'idle', completed: 'ok', failed: 'bad', blocked: 'bad', in_progress: 'live', pending: 'idle', closed: 'closed' };
+  function statusText(run: any) {
+    return typeof isBackgroundApproval === 'function' && isBackgroundApproval(run) ? '运行中' : RUN_STATUS[run.status] || run.status || '';
+  }
   const RUN_STATUS: any = { completed: '已完成', awaiting_approval: '待审批', running: '运行中', failed: '失败', cancelled: '已停止', paused: '已暂停', interrupted: '已中断', awaiting_clarification: '等待回答' };
 
   function stamp(value: any): string {
@@ -171,7 +174,7 @@ interface Window {
       const meta = node('div', 'plan-meta');
       if (item.created) meta.append(node('span', '', stamp(item.created)));
       if (item.agent) meta.append(node('span', 'plan-agent', t('执行人格：{0}', item.agent)));
-      if (run) meta.append(node('span', 'plan-run-status', t('执行：{0}', t(RUN_STATUS[run.status] || run.status || ''))));
+      if (run) meta.append(node('span', 'plan-run-status', t('执行：{0}', t(statusText(run)))));
       for (const dep of item.dependsOn || []) {
         const target = planOf(current).find((x: any) => x.id === dep);
         meta.append(node('span', 'plan-dep', t('依赖：{0}', target ? target.title : dep)));
@@ -429,7 +432,7 @@ interface Window {
             ref.stateTag.remove();
           }
           const run = (current.runs || []).find((r: any) => r.id === item.runId);
-          if (run && ref.runStatus) ref.runStatus.textContent = t('执行：{0}', t(RUN_STATUS[run.status] || run.status || ''));
+          if (run && ref.runStatus) ref.runStatus.textContent = t('执行：{0}', t(statusText(run)));
         }
         const metrics = hostRef.querySelectorAll('.plan-summary-item strong');
         if (metrics.length >= 4) {

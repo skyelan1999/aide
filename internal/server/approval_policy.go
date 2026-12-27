@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -146,19 +145,13 @@ func (a *App) changeGlobalApprovalMode(w http.ResponseWriter, enabled bool) {
 				continue
 			}
 			changed = true
-			task.AutoReview = a.taskAutoReviewLocked(task)
-			task.approvalGeneration++
-			if task.approvalCancel != nil {
-				task.approvalCancel()
-			}
-			task.ApprovalState = ""
-			if hasPendingApproval(task) {
-				if task.AutoReview {
-					task.ApprovalState = "reviewing"
-					pending = append(pending, task)
-				} else {
-					task.ApprovalState = "manual"
-				}
+			task.AutoReview = a.sessionAutoReviewLocked(s, task.AssistantManaged) && (task.FileAppliedFrom == "" || s.ApprovalMode == sessionApprovalAssistedAuto)
+			invalidateApprovalLocked(task)
+			wasReviewing := task.ApprovalState == "reviewing"
+			if preparePendingApproval(task, s) {
+				pending = append(pending, task)
+			} else if wasReviewing && task.ApprovalState == "manual" {
+				a.publishManualQuestionLocked(task)
 			}
 		}
 		if changed {
@@ -171,11 +164,7 @@ func (a *App) changeGlobalApprovalMode(w http.ResponseWriter, enabled bool) {
 	a.broadcastApprovalPolicy()
 	a.broadcastSessionsChanged("")
 	for _, task := range pending {
-		go func(t *Task) {
-			a.reviewPendingCommand(t)
-			a.reviewPendingSurfaceAction(t)
-			a.reviewPendingFiles(context.Background(), t)
-		}(task)
+		go a.dispatchPendingApproval(task)
 	}
 	if persistenceError != nil {
 		fail(w, 500, errors.New("全局模式已保存并生效，但部分会话快照保存失败"))

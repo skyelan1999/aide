@@ -30,6 +30,14 @@ for (const [status, key, label] of cases) {
   assert.equal(value.label, label, status);
   assert.equal(typeof value.icon, 'string', status);
 }
+for (const status of ['awaiting_clarification', 'awaiting_approval']) {
+  for (const approvalState of ['reviewing', 'approved', 'recommended', 'applying', 'declined']) {
+    assert.equal(present({status, approvalState}).key, 'running');
+    assert.equal(present({status, approvalState}, true).key, 'running');
+  }
+  assert.equal(present({status, approvalState:'manual', autoReview:true}).key,'awaiting-approval');
+}
+assert.equal(present({status:'awaiting_clarification', approvalState:'reviewing', pendingQuestion:{type:'confirm'}}).key,'awaiting-clarification');
 assert.equal(present({ status: 'completed', checked: false }).key, 'completed-unread');
 assert.equal(present({ status: 'completed', checked: false }).label, '新结果');
 assert.equal(present({ status: 'completed', checked: true }), null);

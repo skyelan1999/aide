@@ -48,7 +48,7 @@ assert.ok(app.includes('state.autoScroll = false;'), 'summary navigation must ca
 assert.ok(app.includes("article.classList.add('summary-target')"));
 const html = fs.readFileSync('internal/server/web/index.html', 'utf8');
 assert.ok(html.includes('/session-summary-rail.css?v=2'));
-assert.ok(html.includes('/session-summary-rail.js?v=2'));
+assert.ok(html.includes('/session-summary-rail.js?v=3'));
 const css = fs.readFileSync('internal/server/web/session-summary-rail.css', 'utf8');
 assert.ok(css.includes('@media(max-width:720px)'));
 assert.ok(css.includes('margin:0 auto'), 'summary bars must stay centered in their rail');

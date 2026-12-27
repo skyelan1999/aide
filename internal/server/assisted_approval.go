@@ -1378,7 +1378,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	// 续接 run 等路径可能没有及时带上 AutoReview；模式本身是辅助审核时，
 	// 仍然必须进入审核，否则“审批通过”在续接里退化成人工。
-	if !sessionApprovalAutoReview(task, a.approvalSessionLocked(task)) || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || (q.Kind != "shell" && worker.env == nil) || task.approvalCtx == nil {
+	if !sessionApprovalAutoReview(task, s) || task.Status != "awaiting_clarification" || task.AnswerCh == nil || task.approvalAnswered || (q.Kind != "shell" && worker.env == nil) || task.approvalCtx == nil {
 		a.mu.Unlock()
 		return
 	}
@@ -1392,14 +1392,23 @@ func (a *App) reviewPendingCommand(task *Task) {
 	script, _ := task.approvalCtx.Value(reviewedPythonContextKey{}).(*reviewedPythonScript)
 	ctx, cancel := context.WithTimeout(task.approvalCtx, assistedApprovalTimeout(task, q.Kind))
 	task.approvalCancel = cancel
-	cfg, keyErr := settingsForSelectedModel(a.settings, task.Model)
-	if task.ModelSelection != nil {
-		cfg.ReasoningEffort = task.ModelSelection.ReasoningEffort
+	manualReason := commandManualReason(q.Kind, q.Command)
+	var cfg Settings
+	var keyErr error
+	var prompt, intentReason string
+	if manualReason == "" {
+		prompt, intentReason = a.approvalIntentLocked(task)
+		if intentReason == "" {
+			cfg, keyErr = settingsForSelectedModel(a.settings, task.Model)
+			if task.ModelSelection != nil {
+				cfg.ReasoningEffort = task.ModelSelection.ReasoningEffort
+			}
+			if keyErr == nil {
+				cfg.APIKey, keyErr = a.modelAPIKeyForConfigLocked(cfg)
+			}
+		}
 	}
-	if keyErr == nil {
-		cfg.APIKey, keyErr = a.modelAPIKeyForConfigLocked(cfg)
-	}
-	prompt, authorizationOK := a.approvalAuthorizationLocked(task)
+	authorizationOK := manualReason == "" && intentReason == ""
 	cwd := task.AgentRoot.ContainerAbs
 	if cwd == "" {
 		cwd = a.containerAbs
@@ -1438,6 +1447,9 @@ func (a *App) reviewPendingCommand(task *Task) {
 	if task.AssistantManaged && a.settings.AssistantAutoReview {
 		record.Source = "assistant"
 	}
+	if manualReason != "" || intentReason != "" {
+		record.Source = "system"
+	}
 	if len(task.ApprovalReviews) >= 50 {
 		task.benchEvictReviews(task.ApprovalReviews[:len(task.ApprovalReviews)-49])
 		task.ApprovalReviews = task.ApprovalReviews[len(task.ApprovalReviews)-49:]
@@ -1457,6 +1469,10 @@ func (a *App) reviewPendingCommand(task *Task) {
 	var exportHandoff bool
 	var usage TokenUsage
 	switch {
+	case manualReason != "":
+		reason = manualReason
+	case intentReason != "":
+		reason = intentReason
 	case !authorizationOK:
 		reason = "无法关联真实用户任务授权，请手动确认"
 	case keyErr != nil:
@@ -1557,30 +1573,6 @@ func (a *App) reviewPendingCommand(task *Task) {
 		exportHandoff = assistedExportScriptHandoffAllowed(task, verdict)
 	}
 
-	// Even an approving model cannot override deterministic protected-operation checks.
-	if reasonBlocked, bad := shellBlocked(q.Command); bad {
-		approved = false
-		exportHandoff = false
-		reason = reasonBlocked
-	}
-	if reasonBlocked, bad := shellTouchesAssistantZone(q.Command); bad {
-		approved = false
-		exportHandoff = false
-		reason = reasonBlocked
-	}
-	if reasonBlocked, bad := approvalCommandNeedsManual(q.Command); bad {
-		approved = false
-		exportHandoff = false
-		reason = reasonBlocked
-	}
-	// 保护操作（删除/推送/联网/提权等）不接受任何自动复核放行，必须由人确认。
-	if q.Kind == "shell" {
-		if tier, _ := shellApprovalTier(q.Command); tier == ApprovalTierProtected {
-			approved = false
-			exportHandoff = false
-			reason = "该命令属于保护操作，模型复核不能替代你的确认"
-		}
-	}
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
 	if task.TerminalBenchBridgeRequired {
@@ -1593,6 +1585,9 @@ func (a *App) reviewPendingCommand(task *Task) {
 	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == parentSandbox && a.workspaceMode() == parentMode && (worker.env == nil || worker.current(a, task))
 	if task.TerminalBenchBridgeRequired {
 		current = current && terminalBench && a.benchCurrentLocked(task, benchBridge)
+	}
+	if approved && current && !a.approvalIntentCurrentLocked(task, prompt) {
+		approved, exportHandoff, reason = false, false, "审核期间用户要求已变化，请重新确认"
 	}
 	if a.finishAssistedRejectQuestionLocked(s, task, round, gen, record, index, approved && current, reason) {
 		a.mu.Unlock()
@@ -1655,10 +1650,13 @@ func (a *App) reviewPendingCommand(task *Task) {
 			shellDenial = reason
 		}
 	}
-	a.mu.Unlock()
 	if !approved {
-		a.rejectAssistedAutoApproval(task, round, gen, current && exportHandoff, shellDenial)
+		a.rejectAssistedAutoApprovalLocked(task, round, gen, current && exportHandoff, shellDenial)
+		if task.answerRound == round && task.approvalGeneration == gen {
+			a.publishManualQuestionLocked(task)
+		}
 	}
+	a.mu.Unlock()
 	if s != nil {
 		a.broadcastSessionsChanged(s.ID)
 	}
@@ -1668,79 +1666,8 @@ func (a *App) reviewPendingCommand(task *Task) {
 // delegation data, even though it is stored as a user role in the child session.
 // Caller holds a.mu; broken/cyclic ancestry fails closed to human review.
 func (a *App) approvalAuthorizationLocked(task *Task) (string, bool) {
-	s := a.approvalSessionLocked(task)
-	if s == nil {
-		return "", false
-	}
-	seen := map[string]bool{}
-	rootTask := task
-	if task.FileAppliedFrom != "" {
-		rootTask = fileApplyParent(s, task)
-		if rootTask == nil {
-			return "", false
-		}
-	}
-	for s.ParentID != "" {
-		if seen[s.ID] {
-			return "", false
-		}
-		seen[s.ID] = true
-		parent := a.sessionLocked(s.ParentID)
-		if parent == nil || parent.Deleted {
-			return "", false
-		}
-		// Child sessions are born from a running parent task. Match the stored
-		// explicit parent task ID, not whichever parent task ran most recently.
-		parentID := rootTask.ParentTaskID
-		if parentID == "" {
-			return "", false
-		}
-		rootTask = nil
-		for _, candidate := range parent.Runs {
-			if candidate.ID == parentID {
-				rootTask = candidate
-				break
-			}
-		}
-		if rootTask == nil {
-			return "", false
-		}
-		s = parent
-	}
-	if rootTask.AssistantManaged {
-		if strings.TrimSpace(rootTask.AssistantAuthorization) == "" {
-			return "", false
-		}
-		return rootTask.AssistantAuthorization, true
-	}
-	requests := []string{}
-	for _, message := range s.Messages {
-		if message.Role == "user" && message.Type != assistantTaskMessageType {
-			requests = append(requests, message.Content)
-		}
-	}
-	if len(requests) > 12 {
-		requests = requests[len(requests)-12:]
-	}
-	// AIDE's run prompt is already stored as the session's user message for
-	// Harbor trials. Keep that original authorization once instead of appending
-	// a UTF-8 duplicate that can exceed the reviewer's byte limit.
-	rootPromptPresent := false
-	for _, request := range requests {
-		if request == rootTask.Prompt {
-			rootPromptPresent = true
-			break
-		}
-	}
-	if !rootTask.TerminalBenchBridgeRequired || !rootPromptPresent {
-		requests = append(requests, "当前真实用户任务："+rootTask.Prompt)
-	}
-	for _, steer := range rootTask.Steers {
-		if !steer.Queued && !steer.AssistantManaged {
-			requests = append(requests, steer.Content)
-		}
-	}
-	return strings.Join(requests, "\n"), true
+	prompt, reason := a.approvalIntentLocked(task)
+	return prompt, reason == ""
 }
 
 // Accept either a JSON object or one complete JSON code fence. Do not extract

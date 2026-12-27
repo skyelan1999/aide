@@ -1,7 +1,5 @@
 package server
 
-import "context"
-
 // An origin supplied only by the internal delegation path, never by run JSON.
 type assistantDispatchKey struct{}
 
@@ -37,23 +35,17 @@ func (a *App) refreshAssistantReviewsLocked() {
 				continue
 			}
 			task.AutoReview = a.taskAutoReviewLocked(task)
-			task.approvalGeneration++
-			if task.approvalCancel != nil {
-				task.approvalCancel()
-			}
-			task.ApprovalState = "manual"
+			invalidateApprovalLocked(task)
+			background := preparePendingApproval(task, session)
 			if err := a.save(session); err != nil {
 				task.AutoReview = false
+				if background {
+					task.ApprovalState = "manual"
+				}
 				continue
 			}
-			if hasPendingApproval(task) {
-				go func(t *Task) {
-					a.autoDeclineSessionQuestion(t)
-					a.autoAnswerFullApproval(t)
-					a.reviewPendingCommand(t)
-					a.reviewPendingSurfaceAction(t)
-					a.reviewPendingFiles(context.Background(), t)
-				}(task)
+			if background {
+				go a.dispatchPendingApproval(task)
 			}
 		}
 	}

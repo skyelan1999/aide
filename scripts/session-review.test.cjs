@@ -85,6 +85,18 @@ test('approval records form their own timed flow category without inventing time
 });
 
 
+test('review attributes automatic confirmations and rejections correctly',()=>{
+  const turn=review.build({runs:[{id:'r',status:'completed',approvalReviews:[
+    {status:'confirmed',source:'session_full_auto'},
+    {status:'declined',source:'session_assisted_reject'},
+    {status:'declined',source:'human'},
+  ]}]}).turns[0];
+  const approvals=turn.flow.filter(row=>row.type==='approval');
+  assert.match(approvals[0].preview,/已自动放行/);
+  assert.match(approvals[1].preview,/已自动拒绝/);
+  assert.match(approvals[2].preview,/人工未批准/);
+});
+
 test('review displays complete flow with search and collapsible turns', () => {
   class Node {
     constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.attributes = {}; this.className = ''; this.textContent = ''; this.scrollLeft = 0; }

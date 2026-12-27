@@ -60,7 +60,9 @@ func TestReleaseBrowserMatrix(t *testing.T) {
 		if err := a.save(session); err != nil {
 			t.Fatal(err)
 		}
-		assistedTask := &Task{ID: fmt.Sprintf("assisted-approval-%d", i), Mode: "chat", Prompt: "Release assisted approval", Status: "awaiting_clarification", WorkspaceID: a.wsID(), AnswerCh: make(chan string, 1), answerRound: 1, PendingQuestion: question, AutoReview: true, ApprovalState: "reviewing"}
+		assistedTask := &Task{ID: fmt.Sprintf("assisted-approval-%d", i), Mode: "chat", Prompt: "Release assisted approval", Status: "awaiting_clarification", WorkspaceID: a.wsID(), AnswerCh: make(chan string, 1), answerRound: 1, PendingQuestion: question, AutoReview: true, ApprovalState: "reviewing", ApprovalReviews: []ApprovalReview{{
+			Command: "printf release-confirmation", Status: "reviewing", Source: "model", Kind: "shell",
+		}}}
 		assistedSession := &Session{ID: fmt.Sprintf("assisted-release-%d", i), Number: 1000 + i, Title: fmt.Sprintf("Release assisted fixture %d", i), Created: time.Now().Format(time.RFC3339Nano), Updated: time.Now().Format(time.RFC3339Nano), Messages: []Message{}, Runs: []*Task{assistedTask}}
 		a.sessions[assistedSession.ID] = assistedSession
 		if err := a.save(assistedSession); err != nil {

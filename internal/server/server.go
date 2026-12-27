@@ -1499,34 +1499,51 @@ func (a *App) exportSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func sessionDisplayStatus(s *Session) string {
+	status, _ := sessionDisplayState(s)
+	return status
+}
+
+// A newer background review must not mask an older question for the user.
+func sessionDisplayState(s *Session) (string, string) {
 	if s == nil {
-		return ""
+		return "", ""
 	}
-	// A session can contain several runs. Show work that still needs attention
-	// before the latest historical terminal state; within one level, the newest
-	// run wins so simultaneous clarification and approval requests stay stable.
+	var active, latest, state string
+	priority := 0
 	for i := len(s.Runs) - 1; i >= 0; i-- {
-		if s.Runs[i] == nil {
+		run := s.Runs[i]
+		if run == nil {
 			continue
 		}
-		switch s.Runs[i].Status {
-		case "awaiting_clarification", "awaiting_approval":
-			return s.Runs[i].Status
+		if latest == "" {
+			latest = run.Status
 		}
-	}
-	for _, active := range []string{"running", "queued", "paused"} {
-		for i := len(s.Runs) - 1; i >= 0; i-- {
-			if s.Runs[i] != nil && s.Runs[i].Status == active {
-				return active
+		switch run.Status {
+		case "awaiting_clarification", "awaiting_approval":
+			if !backgroundApproval(run) {
+				return run.Status, run.ApprovalState
+			}
+			if priority < 3 {
+				active, state, priority = "running", run.ApprovalState, 3
+			}
+		case "running":
+			if priority < 3 {
+				active, priority = "running", 3
+			}
+		case "queued":
+			if priority < 2 {
+				active, priority = "queued", 2
+			}
+		case "paused":
+			if priority < 1 {
+				active, priority = "paused", 1
 			}
 		}
 	}
-	for i := len(s.Runs) - 1; i >= 0; i-- {
-		if s.Runs[i] != nil && s.Runs[i].Status != "" {
-			return s.Runs[i].Status
-		}
+	if active != "" {
+		return active, state
 	}
-	return ""
+	return latest, ""
 }
 
 // sessionListPreview returns only the latest user-authored conversation text.
@@ -1560,19 +1577,19 @@ func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	showArchived := r.URL.Query().Get("archived") == "1"
 	type item struct {
-		ID, Title, Created, Status, Updated, ParentID string
-		Number                                        int
-		Kind                                          string
-		Pinned, Archived, Checked, AutoArchived       bool
-		Preview                                       string
+		ID, Title, Created, Status, Updated, ParentID, ApprovalState string
+		Number                                                       int
+		Kind                                                         string
+		Pinned, Archived, Checked, AutoArchived                      bool
+		Preview                                                      string
 	}
 	items := []item{}
 	for _, sess := range a.sessions {
 		if sess.Archived != showArchived {
 			continue
 		}
-		status := sessionDisplayStatus(sess)
-		items = append(items, item{sess.ID, displaySessionTitle(sess), sess.Created, status, sess.Updated, sess.ParentID, sess.Number, sess.Kind, sess.Pinned, sess.Archived, sess.Checked, sess.AutoArchived, sessionListPreview(sess)})
+		status, approvalState := sessionDisplayState(sess)
+		items = append(items, item{sess.ID, displaySessionTitle(sess), sess.Created, status, sess.Updated, sess.ParentID, approvalState, sess.Number, sess.Kind, sess.Pinned, sess.Archived, sess.Checked, sess.AutoArchived, sessionListPreview(sess)})
 	}
 	// #30：小秘系统会话永远最顶（先于普通置顶）；然后普通置顶；再按最近活动时间倒序
 	sort.Slice(items, func(i, j int) bool {
@@ -1595,6 +1612,9 @@ func (a *App) listSessions(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, len(items))
 	for i, it := range items {
 		out[i] = map[string]any{"id": it.ID, "title": it.Title, "preview": it.Preview, "created": it.Created, "status": it.Status, "updated": it.Updated, "pinned": it.Pinned, "archived": it.Archived, "checked": it.Checked, "parentId": it.ParentID, "autoArchived": it.AutoArchived, "number": it.Number, "kind": it.Kind}
+		if it.ApprovalState != "" {
+			out[i]["approvalState"] = it.ApprovalState
+		}
 	}
 	a.mu.Unlock()
 	// The response contains only detached summary values. Do not hold the global

@@ -86,7 +86,7 @@ test('verification after apply explains the full-auto exception at both approval
   assert.equal(vm.runInContext('postApplyFullAutoException({fileAppliedFrom:"parent"})', context), false);
   assert.match(sourceFunction(app, 'confirmSessionApprovalRisk'), /系统核验不继承自动通过/);
   assert.match(sourceFunction(app, 'renderClarification'), /q\.approvalKind && postApplyFullAutoException\(run\)/);
-  assert.match(ts, /run.status === 'awaiting_approval'\) \{\s*if \(postApplyFullAutoException\(run\)\)/);
+  assert.match(ts, /run.status === 'awaiting_approval' && !backgroundApproval\) \{\s*if \(postApplyFullAutoException\(run\)\)/);
 });
 
 function firstApprovalFixture(options = {}) {

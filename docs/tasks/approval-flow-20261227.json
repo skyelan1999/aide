@@ -1,0 +1,105 @@
+{
+  "id": "approval-flow-20261227",
+  "request": "改善和对齐aide的审批，辅助审批不在弹窗只做记录，只需要人工审批的才弹窗，优化审批流程，速度和会话意图识别",
+  "baseline": "47d0c2f494bc8855a5e1808a25ba912a308211dd",
+  "initial_status": "main 干净，基线 47d0c2f4。新建 feat/approval-flow-20261227。",
+  "acceptance": [
+    "正在辅助审批以及已自动通过的操作只记入审批记录，不触发弹窗、抢焦点或待办提示。",
+    "明确人工模式和升级人工的操作仍能在对应会话审批，拒绝、过期与切换会话不丢失状态。",
+    "缩短可确定的审批路径，按本轮可信用户意图识别操作范围，保守处理冲突或不明确的指令。",
+    "静态检查、定向回归和原生日用服务 UI 联调。"
+  ],
+  "scope": [
+    "internal/server 审批流程、意图识别、状态、各审批展示入口及其测试",
+    "相关前端生成资产、必要的验证脚本、用户文档和任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "空闲时执行 bash build.command，日用服务健康，二进制通过 sha256sum -c，8 份脚本和样式与本地一致。",
+      "日用服务原有 17 个待审批会话保留，均为 manual。未批准、拒绝或发送真实用户任务。",
+      "WebKit 与 Chromium 加载日用服务资源，以合成会话和拦截的业务 API 验证后台审批不弹窗、记录展开、跨会话唯一操作卡、接管、普通澄清、草稿与焦点。",
+      "同步 main 的 PP365 缓存改动后，重新构建日用 Aide，复测桌面和窄屏审批、同轮人工接管和恢复后台。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS AideDesktop · 日用 Aide v0.1.19.0 RC6 · sha256:3c5f3146bfb3a225df495e9f69192c60d544452a0134f2ce03825e49c70ec8fd · /usr/local/bin/aide sha256 7836b7c102256e05537e18d0e64577cf6efc030eec262718ec1e75a5d7706f8d",
+    "native_health": {
+      "fingerprint": "a7ae227a9323446ee60cdbc5497e999b3b282225f393353affbede3aa3fd5c06",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T15:25:17.310756002Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按当前用户请求改进辅助审批体验，保留人工授权边界。",
+      "evidence": [
+        "AGENTS.md",
+        "docs/agent/WORKFLOW.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "沿用现有审批状态，先确定决策者再发布等待事件。仅人工处理和普通澄清产生交互。审批依据限定到当前用户任务、有效的来源链与已送达更正。旧记录缺省时保留人工操作。",
+      "evidence": [
+        "internal/server/approval_flow.go",
+        "internal/server/approval_session_intent.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "统一分派、会话列表、助理提醒、审批记录和人工接管。保留命令、文件、网页与电脑操作的权限边界。审批记录按需展开，切换会话后仅当前操作区显示决策按钮。",
+      "evidence": [
+        "internal/server/workflow.go",
+        "internal/server/assisted_approval_files.go",
+        "internal/server/web/app.ts",
+        "scripts/task-action-hub.test.cjs"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "369 项仓库快速检查通过。Go 定向竞态测试、Linux 断网单测与插件补测共 175 项不同顶层测试通过。已验证原生日用服务构建、静态资源和合成会话交互，未调用付费模型。",
+      "evidence": [
+        "python3 scripts/agent-route.py verify quick",
+        "npm run typecheck",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "go test -race ./internal/server（审批、会话、命令、澄清等定向用例；166 项顶层通过；另补测 Linux 内核沙箱、SSH 临时主目录、插件工坊和签名工作流运行时）",
+        "BenchmarkApprovalIntentLongSession：10000 条历史消息下，普通任务的本地意图判断 6917 ns/op，不含模型、网络和持久化。",
+        "bash build.command",
+        "日用 WebKit 1340×865、390×844 和 Chromium 1280×820 交互检查，另验证审批状态轮询切换。",
+        "集成基线 13902811 上额外通过 25 项 Go 顶层竞态测试，覆盖审批流、用户意图、会话模式和 PP365 缓存。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明辅助审批记录、文件推荐等待与人工接管、上下文来源和限制。",
+      "evidence": [
+        "docs/user-guide.md",
+        "docs/features.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "新增两个服务模块及对应测试、任务记录。验证日志、临时单测和合成页面截图均不纳入源码；保留现有用户数据及草稿。",
+      "evidence": [
+        "git status --short",
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "授权范围为提交、合并到 main 并推送。未请求版本发行。",
+      "evidence": [
+        "feat/approval-flow-20261227"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "保留当前分支和本地改动，必要时在确认服务空闲后从原基线重新构建。新增的澄清时间和重试来源字段可选，无需迁移或清空已有会话。",
+  "handoff": "审批模型调用以可控响应测试。日用 Aide 界面以合成数据验收，不代替用户确认真实待审批操作。提交及合并结果以 GitHub PR 与主分支记录为准。"
+}

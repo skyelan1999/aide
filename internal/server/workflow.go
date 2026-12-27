@@ -341,6 +341,11 @@ type Task struct {
 	PauseRequested bool   `json:"pauseRequested,omitempty"`
 	StopRequested  bool   `json:"stopRequested,omitempty"`
 	ResumedFrom    string `json:"resumedFrom,omitempty"`
+
+	// Approval inputs are server-owned. Refer to messages without duplicating their content.
+	ApprovalClarificationTimes []string `json:"approvalClarificationTimes,omitempty"`
+	ApprovalRetryOf            string   `json:"approvalRetryOf,omitempty"`
+
 	// #45 子 agent 归属：spawn_subagent 派生的子任务在创建时打上父子会话身份，
 	// 供 toolLoop 记录 ToolUse.Who 及子会话编号/标题。主任务这些字段为空。
 	WorktreeID            string             `json:"worktreeId,omitempty"`
@@ -603,6 +608,13 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 				fail(w, 409, errors.New("当前问题信息无效，请刷新后重试"))
 				return
 			}
+			if pending.Kind != "" && backgroundApproval(existing) {
+				if in.Queued && existing.Steer != nil {
+					continue
+				}
+				fail(w, 409, errors.New("审批正在后台处理，请稍后发送或选择排队"))
+				return
+			}
 			if pending.Kind != "" || pending.Type == "confirm" {
 				fail(w, 409, errors.New("当前任务等待明确确认，请使用对应审批卡片"))
 				return
@@ -611,8 +623,17 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 				fail(w, 409, errors.New("流程输入在准备执行期间已变化，请重新核对"))
 				return
 			}
-			s.Messages = append(s.Messages, Message{Role: "user", Content: in.Prompt, Type: assistantMessageType(assistantManaged)})
-			s.Updated = time.Now().UTC().Format(time.RFC3339Nano)
+			if existing.approvalAnswered || len(existing.AnswerCh) != 0 {
+				fail(w, 409, errors.New("当前问题已经应答"))
+				return
+			}
+			previousMessages, previousUpdated, previousTimes := s.Messages, s.Updated, existing.ApprovalClarificationTimes
+			recordUserClarification(s, existing, in.Prompt)
+			if err := a.save(s); err != nil {
+				s.Messages, s.Updated, existing.ApprovalClarificationTimes = previousMessages, previousUpdated, previousTimes
+				fail(w, 500, err)
+				return
+			}
 			select {
 			case existing.AnswerCh <- in.Prompt:
 				existing.approvalAnswered = true
@@ -620,11 +641,9 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 					existing.approvalCancel()
 				}
 			default:
+				s.Messages, s.Updated, existing.ApprovalClarificationTimes = previousMessages, previousUpdated, previousTimes
+				_ = a.save(s)
 				fail(w, 409, errors.New("澄清应答通道忙"))
-				return
-			}
-			if err := a.save(s); err != nil {
-				fail(w, 500, err)
 				return
 			}
 			jsonOut(w, 202, map[string]any{"answered": true})
@@ -632,7 +651,7 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, existing := range s.Runs {
-		if existing.Status == "running" && existing.Steer != nil {
+		if (existing.Status == "running" || in.Queued && existing.Status == "awaiting_clarification" && backgroundApproval(existing)) && existing.Steer != nil {
 			if existing.StopRequested || existing.PauseRequested {
 				fail(w, 409, errors.New("当前任务正在结束，请稍后发送"))
 				return
@@ -1233,10 +1252,9 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 		task.OutputLimitRecovery, task.OutputLimitModel, task.OutputLimitProvider, task.OutputLimitReads = "", "", "", nil
 		if len(task.Files) > 0 {
 			task.Status = "awaiting_approval"
-			task.ApprovalState = "manual"
-			if task.AutoReview {
-				task.ApprovalState = "reviewing"
-			}
+			// Resolve exact grants and declarative permissions before exposing
+			// a proposal for human action, even with model review switched off.
+			task.ApprovalState, task.ApprovalDeadline = "reviewing", ""
 		}
 	}
 	if task.Status == "paused" && task.CanResume {
@@ -1674,6 +1692,7 @@ func (a *App) retryTask(w http.ResponseWriter, r *http.Request) {
 		avatarEnabled = *avatarOverride
 	}
 	task := &Task{DiagnosticTraceID: incidentTrace(r.Context()), MediaPrompt: orig.MediaPrompt, ModelSelection: cloneModelSelection(&choice), Parallelism: orig.Parallelism, ID: newID(), AssistantManaged: orig.AssistantManaged, AssistantAuthorization: orig.AssistantAuthorization, AutoReview: a.taskAutoReviewLocked(orig), WorkflowPhase: orig.WorkflowPhase, AvatarFeedback: avatarEnabled, Mode: orig.Mode, Prompt: orig.Prompt, Status: "running", Steer: make(chan string, 4), Created: time.Now().UTC().Format(time.RFC3339Nano), Steps: []Step{}, Files: []Change{}, Commands: []string{}, Attachments: orig.Attachments, Strategy: strategy, Profile: profileID, Model: cfg.Model, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(), WorkspaceRemotePath: a.wsConfig.Workspace.Path, AgentRoot: a.snapshotAgentRootLocked()}
+	task.ApprovalRetryOf = orig.ID
 	task.ProjectInstructionContext = orig.ProjectInstructionContext
 	task.ProjectInstructionError = orig.ProjectInstructionError
 	task.ProjectInstructionSources = append([]string(nil), orig.ProjectInstructionSources...)
@@ -2179,10 +2198,15 @@ func (a *App) answerTaskGuarded(w http.ResponseWriter, r *http.Request, guard fu
 				}
 				t.ApprovalReviews = append(next, receipt)
 			}
-			s.Messages = append(s.Messages, Message{Role: "user", Content: in.Answer})
-			s.Updated = time.Now().UTC().Format(time.RFC3339Nano)
+			previousTimes := t.ApprovalClarificationTimes
+			if currentQuestion.Kind == "" && currentQuestion.Type != "confirm" {
+				recordUserClarification(s, t, in.Answer)
+			} else {
+				s.Messages = append(s.Messages, Message{Role: "user", Content: in.Answer})
+				s.Updated = time.Now().UTC().Format(time.RFC3339Nano)
+			}
 			if err := a.save(s); err != nil {
-				s.Messages, s.Updated = previousMessages, previousUpdated
+				s.Messages, s.Updated, t.ApprovalClarificationTimes = previousMessages, previousUpdated, previousTimes
 				t.ApprovalReviews = previousReviews
 				fail(w, 500, err)
 				return
@@ -2212,6 +2236,9 @@ func (a *App) answerTaskGuarded(w http.ResponseWriter, r *http.Request, guard fu
 					t.approvalCancel()
 				}
 			default:
+				s.Messages, s.Updated, t.ApprovalClarificationTimes = previousMessages, previousUpdated, previousTimes
+				t.ApprovalReviews = previousReviews
+				_ = a.save(s)
 				fail(w, 409, errors.New("澄清应答通道忙"))
 				return
 			}
@@ -3994,36 +4021,16 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 	task.PendingSince = time.Now().UnixMilli()
 	task.surfaceApprovalInput, _ = ctx.Value(surfaceApprovalInputKey{}).(*surfaceApprovalInput)
 	task.ApprovalState = ""
-	if reviewableApprovalKind(approvalQuestion["approvalKind"]) {
-		task.ApprovalState = "manual"
-		if task.AutoReview {
-			task.ApprovalState = "reviewing"
-		}
-	}
 	task.Status = "awaiting_clarification"
 	ch := make(chan string, 1)
 	task.AnswerCh = ch
-	var session *Session
-	for _, candidate := range a.sessions {
-		for _, run := range candidate.Runs {
-			if run == task && !candidate.Deleted {
-				session = candidate
-				break
-			}
-		}
-		if session != nil {
-			break
-		}
-	}
-	var persistErr error
+	session := a.approvalSessionLocked(task)
 	if sessionApprovalAutoReview(task, session) {
-		// Keep the serialized run state aligned with the authoritative session mode.
 		task.AutoReview = true
-		if reviewableApprovalKind(approvalQuestion["approvalKind"]) {
-			task.ApprovalState = "reviewing"
-		}
 	}
-	if session == nil {
+	background := preparePendingApproval(task, session)
+	var persistErr error
+	if session == nil || session.Deleted {
 		persistErr = errors.New("任务没有所属会话")
 	} else {
 		persistErr = a.save(session)
@@ -4038,13 +4045,13 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 		a.mu.Unlock()
 		return "(审批请求保存失败，未批准执行: " + persistErr.Error() + ")"
 	}
+	if !background {
+		a.publishManualQuestionLocked(task)
+	}
 	a.mu.Unlock()
-	a.publishStream(task.ID, streamEvent{Event: "clarification", Question: string(question)})
-	a.autoDeclineSessionQuestion(task)
-	// 系统续接 run 也要按会话模式处理审批；只有文件应用路径本身另有守卫。
-	go a.autoAnswerFullApproval(task)
-	go a.reviewPendingSurfaceAction(task)
-	go a.reviewPendingCommand(task)
+	if background {
+		go a.dispatchPendingApproval(task)
+	}
 	var answer string
 	waitStarted := time.Now()
 	// 等待期间每 60 秒推一次心跳：界面能持续更新"已等待 N 分钟"，避免看起来像卡死。
@@ -4058,7 +4065,14 @@ func (a *App) awaitUserAnswer(ctx context.Context, task *Task, question json.Raw
 			answer = "(用户已取消)"
 			finished = true
 		case <-timer.C:
-			a.publishStream(task.ID, streamEvent{Event: "approval-wait", StartedAt: waitStarted.UnixMilli(), Text: fmt.Sprintf("已等待人工处理 %d 分钟", int(time.Since(waitStarted).Minutes()))})
+			a.mu.Lock()
+			if task.AnswerCh == ch && !task.StopRequested && !backgroundApproval(task) && task.PendingSince != 0 {
+				seconds := (time.Now().UnixMilli() - task.PendingSince) / 1000
+				if seconds >= 60 {
+					a.publishStream(task.ID, streamEvent{Event: "approval-wait", StartedAt: task.PendingSince, Text: fmt.Sprintf("已等待人工处理 %d 分钟", seconds/60)})
+				}
+			}
+			a.mu.Unlock()
 		}
 		timer.Stop()
 		if finished {

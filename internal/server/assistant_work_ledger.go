@@ -13,6 +13,9 @@ func (a *App) sessionWorkEventLocked(s *Session) *assistantWatchEvent {
 		return nil
 	}
 	run := s.Runs[len(s.Runs)-1]
+	if run == nil || backgroundApproval(run) {
+		return nil
+	}
 	names := map[string]string{"running": "正在处理", "completed": "已完成", "failed": "执行失败", "stopped": "已停止", "cancelled": "已取消", "interrupted": "已中断", "paused": "已暂停", "awaiting_approval": "等待你的审批", "awaiting_clarification": "需要你的回答", "queued": "正在排队"}
 	status := names[run.Status]
 	if status == "" {

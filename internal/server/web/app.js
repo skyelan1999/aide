@@ -23,7 +23,8 @@ function renderAssistantEntry(s) {
 function sessionStatusPresentation(s, isSub = false) {
     if (!s?.status)
         return null;
-    const status = s.status === 'resumed' ? 'running' : s.status;
+    const status = s.status === 'resumed' || isBackgroundApproval(s) ? 'running'
+        : s.status === 'awaiting_clarification' && ['manual', 'aborted'].includes(s.approvalState) ? 'awaiting_approval' : s.status;
     if (status === 'completed') {
         if (!s.checked)
             return { key: 'completed-unread', label: '新结果', icon: '✓' };
@@ -42,6 +43,27 @@ function sessionStatusPresentation(s, isSub = false) {
         cancelled: { key: 'cancelled', label: '已停止', icon: '■' },
     };
     return meta[status] || null;
+}
+// The server may report a waiting run while its reviewer still owns the
+// decision. Policy preferences alone never hide a manual fallback. Session
+// summaries carry approvalState without the private question payload.
+function isBackgroundApproval(run, deny = false) {
+    if (run?.status !== 'awaiting_clarification' && run?.status !== 'awaiting_approval')
+        return false;
+    const automatic = ['reviewing', 'recommended', 'approved', 'applying', 'declined'].includes(run.approvalState);
+    if (!automatic && !deny)
+        return false;
+    if (run.status === 'awaiting_approval')
+        return true;
+    if (run.pendingQuestion == null)
+        return automatic;
+    try {
+        const q = typeof run.pendingQuestion === 'string' ? JSON.parse(run.pendingQuestion) : run.pendingQuestion;
+        return !!q?.approvalKind;
+    }
+    catch {
+        return false;
+    }
 }
 const SESSION_LIST_WINDOW = 40;
 let sessionListRequest = 0, sessionListPaintKey = '', sessionListScope = '';
@@ -170,7 +192,7 @@ function renderSessionList(snapshot) {
         const numberPrefix = s.number > 0 ? '#' + s.number + ' ' : '';
         item.dataset.sessionId = s.id;
         item.dataset.sessionTitle = title;
-        item.dataset.status = s.status || 'idle';
+        item.dataset.status = isBackgroundApproval(s) ? 'running' : s.status || 'idle';
         item.classList.toggle('loading', state.pendingSessionId === s.id);
         item.title = title + (status ? ' · ' + t(status.label) : '');
         if (highlight)
@@ -218,7 +240,7 @@ function renderSessionList(snapshot) {
             badge.append(icon, el('span', 'session-status-text', t(status.label)));
             badge.onclick = action(async () => {
                 await selectSession(s.id);
-                if (['awaiting_clarification', 'awaiting_approval'].includes(s.status)) {
+                if (['awaiting-clarification', 'awaiting-approval'].includes(status.key)) {
                     $('run-controls')?.scrollIntoView({ block: 'nearest' });
                     $('run-action-content')?.querySelector('button,summary,input')?.focus({ preventScroll: true });
                 }
@@ -298,7 +320,7 @@ function renderSessionList(snapshot) {
         return item;
     };
     // 签名只覆盖 buildItem 真正消费的字段：标题/编号/置顶/状态/未读/预览/归档/选中与加载态/语言。
-    const sessionRow = (s, isSub) => pushRow('session:' + s.id, [s.id, isSub, s.title, s.number, s.pinned, s.status, s.checked, s.autoArchived, s.preview, s.archived,
+    const sessionRow = (s, isSub) => pushRow('session:' + s.id, [s.id, isSub, s.title, s.number, s.pinned, s.status, s.approvalState, s.checked, s.autoArchived, s.preview, s.archived,
         activeId === s.id, state.pendingSessionId === s.id, lang], () => buildItem(s, isSub));
     const renderedMains = new Set(mains.map((m) => m.id));
     mains.forEach((m) => {
@@ -799,7 +821,7 @@ function sessionRunRenderSignature(run, view = {}) {
             ? [step.name, step.status]
             : [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
         run.files?.map((file) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied, file.historyPending]),
-        run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady,
+        run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady, view.approvalMode,
     ];
     return sessionValueFingerprint(rendered);
 }
@@ -877,7 +899,7 @@ function sessionRunRenderRevision(run, index, view) {
     const revision = sessionRevisionList(state.session)[index];
     const liveChat = run.mode === 'chat' && ['running', 'awaiting_clarification'].includes(run.status);
     if (revision?.id === run.id && !liveChat) {
-        return sessionValueFingerprint([revision.revision, view.language, view.ignoredProposal, view.markdownReady]);
+        return sessionValueFingerprint([revision.revision, view.language, view.ignoredProposal, view.markdownReady, view.approvalMode]);
     }
     // Only the active chat needs the legacy body-aware projection: its visible
     // text is owned by SSE live rendering, so persisted streaming chunks alone
@@ -1076,7 +1098,8 @@ function reconcileAvatarRun(runId) {
     if (!run)
         return;
     avatarRunCue(run.id, run.avatarCue);
-    avatarRunFeedback(run.id, run.status);
+    if (!isBackgroundApproval(run))
+        avatarRunFeedback(run.id, run.status);
 }
 const avatarRunStatuses = new Map();
 function avatarRunFeedback(runId, status) {
@@ -1127,7 +1150,8 @@ function openStream(run) {
             return;
         if (state.runPhase[run.id])
             state.runPhase[run.id].status = d.status;
-        avatarRunFeedback(run.id, d.status);
+        if (!['awaiting_clarification', 'awaiting_approval'].includes(d.status))
+            avatarRunFeedback(run.id, d.status);
         refreshSessionSoon();
     });
     es.addEventListener('step', (e) => {
@@ -1306,9 +1330,13 @@ function openStream(run) {
         if (isTerminalContextCompaction(d.phase))
             refreshSessionSoon();
     });
-    es.addEventListener('clarification', () => { if (state.stream !== es)
-        return; const ph = ensureRunPhase(run.id); const waitingRun = state.session?.runs?.find((r) => r.id === run.id); if (waitingRun)
-        waitingRun.status = 'awaiting_clarification'; ph.status = 'awaiting_clarification'; ph.stalled = false; renderRunStatus(run.id); avatarRunFeedback(run.id, 'awaiting_clarification'); refreshSessionSoon(); });
+    es.addEventListener('clarification', () => {
+        if (state.stream !== es)
+            return;
+        // Only a reconciled snapshot knows whether the action still needs input.
+        // Never turn a delayed event into a new question in the composer.
+        refreshSessionSoon();
+    });
     es.addEventListener('clarification-resolved', () => {
         if (state.stream !== es)
             return;
@@ -1378,7 +1406,8 @@ function openStream(run) {
             terminal = JSON.parse(e.data || '{}');
         }
         catch (_) { }
-        avatarRunFeedback(run.id, terminal.status);
+        if (!['awaiting_clarification', 'awaiting_approval'].includes(terminal.status))
+            avatarRunFeedback(run.id, terminal.status);
         if (state.runPhase[run.id])
             state.runPhase[run.id].done = terminal.status !== 'awaiting_clarification';
         closeStream();
@@ -2384,7 +2413,7 @@ function retryRunById(runId) {
 }
 function runWaitingForUser(runId) {
     const run = state.session?.runs?.find((r) => r.id === runId);
-    return (run?.status || state.runPhase[runId]?.status) === 'awaiting_clarification';
+    return (run?.status || state.runPhase[runId]?.status) === 'awaiting_clarification' && !isBackgroundApproval(run, sessionApprovalDenies());
 }
 function renderRunStatusInto(box, runId) {
     const ph = state.runPhase[runId];
@@ -2606,7 +2635,9 @@ setInterval(() => {
         const ph = state.runPhase[runId];
         if (!ph || ph.done)
             continue;
-        if (runWaitingForUser(runId)) {
+        // A review can legitimately take longer than the model inactivity timer.
+        const run = state.session?.runs?.find((item) => item.id === runId);
+        if ((run?.status || ph.status) === 'awaiting_clarification') {
             if (ph.stalled) {
                 ph.stalled = false;
                 renderRunStatus(runId);
@@ -2665,8 +2696,13 @@ function refreshSessionSoon() {
             return;
         const known = new Set((state.session?.runs || []).map((r) => r.id));
         const newLive = (s.runs || []).some((r) => ['running', 'awaiting_clarification'].includes(r.status) && !known.has(r.id));
-        if (adoptSessionIfChanged(s))
+        if (adoptSessionIfChanged(s)) {
             renderSession();
+            for (const item of s.runs || []) {
+                if (item.status === 'awaiting_clarification' && !isBackgroundApproval(item, sessionApprovalDenies()))
+                    avatarRunFeedback(item.id, item.status);
+            }
+        }
         if (newLive)
             schedulePoll();
     }), 250);
@@ -2683,7 +2719,7 @@ function schedulePoll() {
     // approval. Assisted review may resolve that wait without a user click; if
     // the page refreshed or its SSE disconnected, reconnect so the browser sees
     // clarification-resolved and the following tool/result events.
-    const pending = (r) => r.status === 'running' || r.status === 'awaiting_clarification' || (r.status === 'awaiting_approval' && ['reviewing', 'approved'].includes(r.approvalState));
+    const pending = (r) => r.status === 'running' || r.status === 'awaiting_clarification' || (r.status === 'awaiting_approval' && ['reviewing', 'recommended', 'approved', 'applying'].includes(r.approvalState));
     const running = state.session?.runs?.find(pending);
     if (running) {
         if (['running', 'awaiting_clarification'].includes(running.status) && !state.runPhase[running.id]?.done && (!state.stream || state.stream._runId !== running.id) && (!state.streamRetryAt || Date.now() >= state.streamRetryAt))
@@ -3216,18 +3252,21 @@ function fileApprovalExecutionIntent(files) {
 function approvalReviewHeadline(review) {
     if (review.source === 'session_assisted_reject' || review.source === 'session_reject_all' || review.status === 'declined')
         return '这次不执行';
+    if (review.status === 'confirmed' && review.source === 'session_full_auto')
+        return '已自动放行';
     if (review.status === 'approved')
         return review.source === 'remembered' ? '按你之前的授权执行' : '我看过了，可以执行';
-    const labels = { reviewing: '我来看看这一步', manual: '这一步需要你确认', aborted: '我没有自动放行', confirmed: '你已确认执行' };
+    const labels = { reviewing: '我来看看这一步', recommended: '我建议应用这些文件修改', applying: '正在按推荐方案执行…', manual: '这一步需要你确认', aborted: '我没有自动放行', confirmed: '你已确认执行' };
     return labels[review.status] || '这一步需要你确认';
 }
-function renderApprovalReviews(run, box) {
+function renderApprovalReviews(run, box, openDetails = new Set()) {
     const reviews = run.approvalReviews || [];
     if (!reviews.length)
         return;
     const details = el('details', 'approval-reviews');
+    details.dataset.key = run.id + ':approval-reviews';
+    details.open = openDetails.has(details.dataset.key);
     details.append(el('summary', '', t('我帮你把关 · {0} 项记录', reviews.length)));
-    details.append(el('p', 'approval-review-intro', t('常规操作我会直接处理；需要你决定时，我会告诉你。')));
     const appendReview = (container, review) => {
         const item = el('div', 'approval-review');
         item.append(el('strong', 'approval-review-headline', t(approvalReviewHeadline(review))));
@@ -3239,7 +3278,7 @@ function renderApprovalReviews(run, box) {
             audit.append(el('pre', '', review.command));
         if (review.at)
             audit.append(el('small', 'muted', new Date(review.at).toLocaleString()));
-        const sources = { assistant: '助理代审', model: '模型独立审核', human: '人工确认', remembered: '授权规则匹配', session_assisted_reject: '审批自动拒绝', session_reject_all: '拒绝所有' };
+        const sources = { system: '系统', assistant: '助理代审', model: '模型独立审核', human: '人工确认', session_full_auto: '全部通过 · 本会话', session_assisted_auto: '辅助通过 · 本会话', remembered: '授权规则匹配', session_assisted_reject: '审批自动拒绝', session_reject_all: '拒绝所有' };
         audit.append(el('small', 'muted', t(sources[review.source] || '历史来源未记录')));
         if (review.workspace)
             audit.append(el('p', 'muted', review.workspace + ' · ' + (review.root?.displayHost || review.root?.containerAbs || '—')));
@@ -3251,18 +3290,30 @@ function renderApprovalReviews(run, box) {
         item.append(audit);
         container.append(item);
     };
-    const recent = reviews.slice(-3).reverse();
-    for (const review of recent)
-        appendReview(details, review);
-    if (reviews.length > recent.length) {
-        const older = el('details', 'approval-review-older');
-        older.append(el('summary', '', t('查看更早 {0} 条记录', reviews.length - recent.length)));
-        for (const review of reviews.slice(0, -3).reverse())
-            appendReview(older, review);
-        details.append(older);
-    }
-    details.append(el('small', 'muted approval-review-note', t('审批结果不代表操作已成功，执行情况以任务回执为准。')));
+    // Polling updates the run repeatedly. Leave potentially large commands and
+    // file-purpose lists out of the DOM until the user asks for the record.
+    let rendered = false;
+    const reveal = () => {
+        if (rendered || !details.open)
+            return;
+        rendered = true;
+        details.append(el('p', 'approval-review-intro', t('常规操作我会直接处理；需要你决定时，我会告诉你。')));
+        const recent = reviews.slice(-3).reverse();
+        for (const review of recent)
+            appendReview(details, review);
+        if (reviews.length > recent.length) {
+            const older = el('details', 'approval-review-older');
+            older.append(el('summary', '', t('查看更早 {0} 条记录', reviews.length - recent.length)));
+            for (const review of reviews.slice(0, -3).reverse())
+                appendReview(older, review);
+            details.append(older);
+        }
+        details.append(el('small', 'muted approval-review-note', t('审批结果不代表操作已成功，执行情况以任务回执为准。')));
+    };
+    details.addEventListener('toggle', reveal);
+    reveal();
     box.append(details);
+    return details;
 }
 // 澄清卡片：在会话流中渲染单个交互问题（选项/输入/确认条），点击即作为应答
 const clarificationSubmissions = new Set();
@@ -3280,12 +3331,12 @@ function approvalValidityPicker(button, permanentLabel, timedLabel = '记住并�
     return { node: label, expiresAt: () => select.value ? new Date(Date.now() + Number(select.value) * 1000).toISOString() : '' };
 }
 function renderClarification(run, box, inTaskHub = false) {
-    if (!run.pendingQuestion || run.status !== "awaiting_clarification")
+    if (!run.pendingQuestion || run.status !== "awaiting_clarification" || isBackgroundApproval(run, sessionApprovalDenies()))
         return;
     const sessionId = state.session?.id;
     if (!sessionId)
         return;
-    if (!inTaskHub && $('run-action-content') && composerControlRun()?.id === run.id) {
+    if (!inTaskHub && $('run-action-content') && composerControlRun(true)?.id === run.id) {
         const link = el('button', 'quiet task-action-link', t('待你处理 · 前往任务操作区'));
         link.onclick = () => { $('run-controls').scrollIntoView({ block: 'nearest' }); $('run-action-content').querySelector('button,summary,input')?.focus(); };
         box.append(link);
@@ -3300,34 +3351,7 @@ function renderClarification(run, box, inTaskHub = false) {
     catch (e) {
         return;
     }
-    if (q.approvalKind && sessionApprovalDenies()) {
-        const status = el('div', 'approval-review');
-        status.setAttribute('role', 'status');
-        status.append(el('p', '', t(currentSessionApprovalMode() === 'assisted_reject' ? '辅助审核仅留痕，本次操作不会放行' : '当前会话拒绝所有审批，不执行此操作')));
-        renderApprovalPurpose(status, q.approvalPurpose, true);
-        box.append(status);
-        return;
-    }
     const shellCommand = q.approvalKind === 'shell' || q.approvalKind === 'environment-shell';
-    const assistedAction = shellCommand || ['browser-site', 'browser-action', 'computer-app', 'computer-action'].includes(q.approvalKind);
-    if (assistedAction && run.autoReview && ['reviewing', 'approved'].includes(run.approvalState)) {
-        const approved = run.approvalState === 'approved';
-        const status = el('div', 'approval-review assisted-approval-live');
-        status.setAttribute('role', 'status');
-        status.append(el('strong', '', t(approved ? '我看过了，可以执行' : '我来看看这一步')), el('p', '', t(approved ? '已放行，任务会继续。' : '确认安全后会自动继续，你不用等着操作。')));
-        const goal = typeof q.approvalPurpose?.goal === 'string' ? q.approvalPurpose.goal.trim() : '';
-        if (goal)
-            status.append(el('p', 'approval-assistant-goal', t('为了：{0}', goal)));
-        const operation = el('details', 'approval-live-details');
-        operation.append(el('summary', '', t('查看操作详情')));
-        if (shellCommand)
-            renderApprovalIntent(operation, shellApprovalExecutionIntentForUI(run, q));
-        renderApprovalPurpose(operation, q.approvalPurpose);
-        operation.append(el('pre', 'approval-command', shellCommand ? q.command : q.question));
-        status.append(operation);
-        box.append(status);
-        return;
-    }
     const card = el('div', shellCommand ? 'clarify-card shell-approval-card' : 'clarify-card');
     if (q.progressTotal)
         card.append(el('div', 'clarify-progress', t('澄清 {0}/{1}', q.progressCurrent || 1, q.progressTotal)));
@@ -3362,7 +3386,7 @@ function renderClarification(run, box, inTaskHub = false) {
         refreshSessionSoon(); schedulePoll(); };
     const answer = async (text, remember = false, expiresAt = '') => {
         const current = state.session?.runs?.find((item) => item.id === run.id);
-        if (q.approvalKind && state.session?.id === sessionId && sessionApprovalDenies()) {
+        if (q.approvalKind && state.session?.id === sessionId && isBackgroundApproval(current, sessionApprovalDenies())) {
             toast(t('问题状态已变化，正在同步会话'));
             refresh();
             return;
@@ -3920,7 +3944,7 @@ function buildGroupedFileAudit(run, sessionId, openDetails) {
         return section;
     }
     section.append(el('h5', '', t('分块审计')), el('p', 'muted', t('按文件类型查看 Aide 提交的提案差异。每块都批准后，才可按现有权限一次应用整个提案；不会执行 Git 提交或推送。')));
-    const pending = run.status === 'awaiting_approval';
+    const pending = run.status === 'awaiting_approval' && !isBackgroundApproval(run, sessionApprovalDenies());
     const labels = { approve: t('已批准'), rework: t('退回重改') };
     for (const group of audit.groups || []) {
         const block = el('details', 'grouped-audit-block');
@@ -4240,9 +4264,11 @@ function renderSession() {
             continue;
         if (['running', 'awaiting_clarification'].includes(run.status))
             state.busy = true;
+        const backgroundApproval = (run.status === 'awaiting_clarification' || run.status === 'awaiting_approval') && isBackgroundApproval(run, sessionApprovalDenies());
         const renderSignature = sessionRunRenderRevision(run, runIndex, {
             language: window.aideI18n?.language() || '',
             ignoredProposal: ignoredProposals.has(run.id),
+            approvalMode: ['awaiting_clarification', 'awaiting_approval'].includes(run.status) ? state.session.approvalMode : '',
             markdownReady: typeof window.marked?.parse === 'function',
         });
         if (appendCachedSessionRun(run, renderSignature, previousRuns, target)) {
@@ -4259,8 +4285,9 @@ function renderSession() {
         if (run.mode !== 'chat')
             renderSteerMessages(run, box);
         box.dataset.renderSignature = renderSignature;
+        const manualApproval = run.status === 'awaiting_clarification' && ['manual', 'aborted'].includes(run.approvalState);
         const meta = el('div', 'run-meta');
-        meta.append(el('span', '', run.mode === 'pw' ? '◈ PW WORKFLOW' : run.mode === 'workflow' ? t(run.steps?.some((step) => step.name === 'agent') ? "◈ AIDE WORKFLOW · 自主执行" : "◈ AIDE WORKFLOW · 规划 → 方案 → 审查") : '◌ AIDE ASSISTANT'), el('span', 'run-model', run.model || ''), el('span', 'run-status', t(statuses[run.status] || run.status)));
+        meta.append(el('span', '', run.mode === 'pw' ? '◈ PW WORKFLOW' : run.mode === 'workflow' ? t(run.steps?.some((step) => step.name === 'agent') ? "◈ AIDE WORKFLOW · 自主执行" : "◈ AIDE WORKFLOW · 规划 → 方案 → 审查") : '◌ AIDE ASSISTANT'), el('span', 'run-model', run.model || ''), el('span', 'run-status', t(backgroundApproval ? '运行中' : manualApproval ? '等待审批' : statuses[run.status] || run.status)));
         if (run.strategy)
             meta.append(el('span', 'run-strategy', run.strategy === 'auto' ? t("策略: 自动 → {0}", profileName(run.profile)) : t("策略: 手动 · {0}", profileName(run.profile))));
         const outputLimitPaused = run.status === 'paused' && run.canResume && run.outputLimitRecovery === 'paused';
@@ -4285,11 +4312,11 @@ function renderSession() {
         syncSessionDerivationControls(meta);
         const receiptSessionId = state.session.id;
         const receipt = window.AideTaskOutcome?.renderReceipt?.(run, {
-            t, ignored: ignoredProposals.has(run.id), openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
+            t, backgroundApproval, ignored: ignoredProposals.has(run.id), openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
         });
         if (receipt)
             box.append(receipt);
-        renderApprovalReviews(run, box);
+        const approvalLog = renderApprovalReviews(run, box, openDetails);
         if (['running', 'awaiting_clarification'].includes(run.status) && state.runPhase[run.id])
             renderRunStatusInto(box, run.id);
         renderClarification(run, box);
@@ -4455,7 +4482,7 @@ function renderSession() {
         if (run.files?.length) {
             const proposal = el('div', 'proposal');
             proposal.append(el('h4', '', t("文件修改 · {0} 个文件", run.files.length)));
-            if (run.status === 'awaiting_approval') {
+            if (run.status === 'awaiting_approval' && !backgroundApproval) {
                 if (postApplyFullAutoException(run)) {
                     proposal.append(el('p', 'approval-help', t('文件落盘后的系统核验不继承「全部通过」；这项操作仍需你确认。')));
                 }
@@ -4465,7 +4492,7 @@ function renderSession() {
                 }
                 renderApprovalIntent(proposal, fileApprovalExecutionIntent(run.files));
             }
-            if (run.fileAudit || run.status === 'awaiting_approval')
+            if (run.fileAudit || (run.status === 'awaiting_approval' && !backgroundApproval))
                 proposal.append(buildGroupedFileAudit(run, state.session.id, openDetails));
             if (!run.fileAudit)
                 for (const file of run.files) {
@@ -4480,16 +4507,26 @@ function renderSession() {
                     proposal.append(details);
                 }
             if (run.status === 'awaiting_approval' && !run.fileAudit) {
+                const recommended = run.approvalState === 'recommended' && !ignoredProposals.has(run.id) && !sessionApprovalDenies();
+                const current = () => {
+                    const active = state.session?.runs?.find((r) => r.id === run.id);
+                    return !state.pendingSessionId && state.session?.id === receiptSessionId && proposal.isConnected &&
+                        active?.status === 'awaiting_approval' && !active.fileAudit && !sessionApprovalDenies() &&
+                        (recommended ? active.approvalState === 'recommended' && active.approvalDeadline === run.approvalDeadline : !isBackgroundApproval(active));
+                };
                 const applyFiles = async (remember = false, expiresAt = '', button = null) => {
-                    if (button && button.disabled)
+                    if (!current() || button?.disabled)
                         return;
                     if (button)
                         button.disabled = true;
                     try {
-                        await api(`/sessions/${state.session.id}/runs/${run.id}/apply`, { method: 'POST', body: JSON.stringify({ remember, expiresAt }) });
+                        await api(`/sessions/${receiptSessionId}/runs/${run.id}/apply`, { method: 'POST', body: JSON.stringify({ remember, expiresAt }) });
+                        if (state.session?.id !== receiptSessionId || state.pendingSessionId)
+                            return;
                         toast(t("文件修改已写入各自的目标目录"));
-                        await selectSession(state.session.id);
-                        await loadFiles();
+                        await selectSession(receiptSessionId);
+                        if (state.session?.id === receiptSessionId)
+                            await loadFiles();
                     }
                     catch (e) {
                         toast(e.message || t("应用失败，请稍后重试"));
@@ -4499,62 +4536,58 @@ function renderSession() {
                             button.disabled = false;
                     }
                 };
-                const recommended = run.approvalState === 'recommended' && !ignoredProposals.has(run.id);
-                const review = [...(run.approvalReviews || [])].reverse().find((r) => r.recommendation === 'approve') || {};
-                if (sessionApprovalDenies()) {
-                    const status = el('p', 'muted', t(currentSessionApprovalMode() === 'assisted_reject' ? '辅助审核仅留痕，本次操作不会放行' : '当前会话拒绝所有审批，不执行此操作'));
-                    status.setAttribute('role', 'status');
-                    proposal.append(status);
-                }
-                else if (recommended) {
+                if (recommended && approvalLog) {
+                    // Keep the grace-period override available inside the review log.
+                    const review = [...(run.approvalReviews || [])].reverse().find((r) => r.recommendation === 'approve') || {};
                     const banner = el('div', 'approval-recommend');
-                    banner.append(el('h4', '', t('我建议应用这些文件修改')));
                     const meta = el('p', 'approval-recommend-meta');
                     meta.append(el('span', 'approval-risk', t("风险：{0}", review.risk || t("低"))));
                     const countdown = el('span', 'approval-countdown');
                     meta.append(countdown);
                     banner.append(meta);
-                    if (review.reason)
-                        banner.append(el('p', 'approval-reason', review.reason));
                     const deadline = Date.parse(String(run.approvalDeadline || '').replace(/\.(\d{3})\d+/, '.$1'));
+                    let timer = 0;
                     const tick = () => {
-                        if (!countdown.isConnected)
+                        clearTimeout(timer);
+                        if (!countdown.isConnected || !approvalLog.open)
                             return;
                         const left = Number.isNaN(deadline) ? 0 : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
                         countdown.textContent = left > 0 ? t("剩余 {0} 秒自动执行", left) : t("正在按推荐方案执行…");
                         if (left > 0)
-                            setTimeout(tick, 1000);
+                            timer = window.setTimeout(tick, 1000);
                     };
-                    tick();
+                    approvalLog.addEventListener('toggle', tick);
+                    if (approvalLog.open)
+                        requestAnimationFrame(tick);
                     const run_now = el('button', 'primary', t('按建议继续'));
                     run_now.onclick = () => applyFiles(false, '', run_now);
                     const decline = el('button', 'quiet', t('先不应用'));
                     decline.onclick = async () => {
+                        if (!current() || decline.disabled)
+                            return;
                         decline.disabled = true;
                         try {
-                            await api(`/sessions/${state.session.id}/runs/${run.id}/decline`, { method: 'POST', body: '{}' });
+                            await api(`/sessions/${receiptSessionId}/runs/${run.id}/decline`, { method: 'POST', body: '{}' });
+                            if (state.session?.id !== receiptSessionId || state.pendingSessionId)
+                                return;
                             toast(t("已转为手动确认"));
-                            await selectSession(state.session.id);
+                            await selectSession(receiptSessionId);
                         }
                         catch (e) {
                             toast(e.message || t("操作失败"));
                             decline.disabled = false;
                         }
                     };
-                    banner.append(run_now, decline);
-                    proposal.append(banner, el('p', 'muted', t('不做选择时会按建议继续；你也可以随时接管。')));
+                    const choices = el('div', 'approval-recommend-actions');
+                    choices.append(run_now, decline);
+                    banner.append(choices);
+                    banner.append(el('p', 'muted', t('不做选择时会按建议继续；你也可以随时接管。')));
+                    approvalLog.querySelector('summary')?.after(banner);
                 }
-                else if (run.autoReview && ['reviewing', 'approved'].includes(run.approvalState)) {
-                    const approved = run.approvalState === 'approved';
-                    const status = el('div', 'approval-review assisted-approval-live');
-                    status.setAttribute('role', 'status');
-                    status.append(el('strong', '', t(approved ? '这些修改可以继续' : '我在检查这些修改')), el('p', '', t(approved ? '已放行，任务会继续。' : '确认后会自动应用，你不用重复确认。')));
-                    proposal.append(status);
-                }
-                else if (ignoredProposals.has(run.id)) {
+                else if (!backgroundApproval && ignoredProposals.has(run.id)) {
                     proposal.append(el('p', 'muted', t("已忽略此提案，未写入磁盘。")));
                 }
-                else {
+                else if (!backgroundApproval) {
                     const apply = el('button', 'primary', t("应用这些文件修改"));
                     apply.textContent = t('仅本次应用');
                     apply.onclick = () => applyFiles(false, '', apply);
@@ -6965,8 +6998,12 @@ $('cp-toggle').onclick = () => {
     $('cp-toggle').setAttribute('aria-expanded', String(!open));
 };
 // The composer always owns run controls. Drafts can be sent while work continues.
-function composerControlRun() {
-    if (state.pendingSessionId || state.session?.kind === 'assistant')
+function composerControlRun(forTimeline = false) {
+    // selectSession renders the destination timeline before clearing its loading
+    // flag. Reserve its action slot now, but keep controls disabled until ready.
+    if (state.pendingSessionId && (!forTimeline || state.pendingSessionId !== state.session?.id))
+        return null;
+    if (state.session?.kind === 'assistant')
         return null;
     return [...(state.session?.runs || [])].reverse().find((run) => ['running', 'awaiting_clarification'].includes(run.status)) || null;
 }
@@ -6996,6 +7033,15 @@ function syncTaskActionHub(run) {
         const article = [...document.querySelectorAll('#timeline .run')].find((node) => node.dataset.run === run?.id);
         article?.scrollIntoView({ block: 'start', behavior: window.aideUI?.scrollBehavior?.() ?? 'instant' });
     };
+    if (isBackgroundApproval(run, sessionApprovalDenies())) {
+        // Clear the previous manual card immediately, without a fade, focus change
+        // or serialization of the command on every tool heartbeat.
+        if (slot.childElementCount)
+            slot.replaceChildren();
+        slot.hidden = true;
+        delete slot.dataset.signature;
+        return;
+    }
     const signature = JSON.stringify([typeof recoveryScope === 'function' ? recoveryScope() : '', typeof window !== 'undefined' ? window.aideI18n?.language() : '', state.session?.id, currentSessionApprovalMode(), run?.id, run?.status, run?.pendingQuestion, run?.approvalState, run?.autoReview]);
     if (slot.dataset.signature === signature)
         return;
@@ -7068,7 +7114,8 @@ function setSendMode(running) {
     btn.classList.toggle('stop-mode', stopMode);
     btn.dataset.action = stopMode ? 'stop' : resumable ? 'resume' : 'send';
     btn.hidden = stopMode; // The named stop action lives in the task strip; drafts reveal Send.
-    const label = stopMode ? (reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : t('停止本轮')) : resumable ? t(resumePending ? '正在检查任务并继续…' : '继续任务') : run ? t(run.status === 'awaiting_clarification' ? '发送回答' : state.queueMode ? '排队发送' : '发送插话') : t('发送任务');
+    const answering = run?.status === 'awaiting_clarification' && !isBackgroundApproval(run, sessionApprovalDenies());
+    const label = stopMode ? (reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : t('停止本轮')) : resumable ? t(resumePending ? '正在检查任务并继续…' : '继续任务') : run ? t(answering ? '发送回答' : state.queueMode ? '排队发送' : '发送插话') : t('发送任务');
     btn.title = label;
     btn.setAttribute('aria-label', label);
     // Context budget and submission only restrict sending; stopping remains available.
@@ -7078,7 +7125,7 @@ function setSendMode(running) {
     const controls = $('run-controls');
     if (controls) {
         controls.hidden = !run && !resumable;
-        $('run-control-status').textContent = reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : pausing ? t('正在暂停任务…') : resumePending ? t('正在检查任务并继续…') : resumable ? t('已暂停，可从检查点继续') : run?.status === 'awaiting_clarification' ? t('等待你的回答或审批') : run?.pw ? t('PW 流程运行中 · 等待节点状态') : t('正在运行 · 可随时插话');
+        $('run-control-status').textContent = reconciling ? t('正在同步结果…') : stopping ? t('正在停止本轮…') : pausing ? t('正在暂停任务…') : resumePending ? t('正在检查任务并继续…') : resumable ? t('已暂停，可从检查点继续') : answering ? t('等待你的回答或审批') : run?.status === 'awaiting_clarification' ? t('运行中') : run?.pw ? t('PW 流程运行中 · 等待节点状态') : t('正在运行 · 可随时插话');
         const stop = $('stop-active-run');
         stop.hidden = !run;
         stop.disabled = stopping || reconciling;
@@ -7090,7 +7137,7 @@ function setSendMode(running) {
         queue.textContent = t(state.queueMode ? '排队' : '插话');
         queue.title = t(state.queueMode ? '排队：当前回答完成后处理' : '插话：调整当前任务');
         queue.setAttribute('aria-pressed', String(state.queueMode));
-        queue.disabled = state.session?.kind === 'assistant' || run?.status === 'awaiting_clarification' || finishing;
+        queue.disabled = state.session?.kind === 'assistant' || answering || finishing;
     }
 }
 $('send').addEventListener('click', (event) => {
@@ -7481,7 +7528,8 @@ $('settings-form').onsubmit = action(async (event) => {
             idleSince = Date.now();
             return 'listening';
         }
-        const waitingStatus = running?.[1]?.status || latest?.status;
+        const trackedRun = running ? state.session?.runs?.find((item) => item.id === running[0]) : latest;
+        const waitingStatus = isBackgroundApproval(trackedRun, sessionApprovalDenies()) ? 'running' : running?.[1]?.status || latest?.status;
         if (['awaiting_approval', 'awaiting_clarification', 'paused'].includes(waitingStatus)) {
             idleSince = Date.now();
             return canonical(waitingStatus);

@@ -308,7 +308,7 @@ func TestAssistedAutoApprovesContinuationWithStaleFlag(t *testing.T) {
 	a.settings.BaseURL = model.URL
 	a.settings.Model = "test"
 	a.settings.SandboxMode = "danger-full-access"
-	parent := &Task{ID: "previous-run", Applied: true, FileApplyFollowupID: "continuation-stale-flag", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	parent := &Task{ID: "previous-run", Prompt: "在当前工程创建 continuation-reports 目录用于保存续接报告", Applied: true, FileApplyFollowupID: "continuation-stale-flag", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
 	task := &Task{ID: "continuation-stale-flag", Prompt: "在当前工程创建 continuation-reports 目录用于保存续接报告", Status: "running", AutoReview: false, FileAppliedFrom: parent.ID, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
 	s := &Session{ID: "continuation-stale-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{parent, task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
 	a.sessions[s.ID] = s

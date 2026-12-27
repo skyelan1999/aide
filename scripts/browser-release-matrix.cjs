@@ -27,33 +27,33 @@ fs.mkdirSync(out,{recursive:true});
     page.on('requestfailed',request=>row.failedRequests.push({path:new URL(request.url()).pathname,method:request.method(),error:request.failure()?.errorText,phase,documentGeneration}));
     await page.goto(base,{waitUntil:'networkidle'});
     const revealSession=async locator=>{for(let attempt=0;attempt<16&&!await locator.count();attempt++){await page.locator('#sessions').evaluate(node=>{node.scrollTop=node.scrollHeight;node.dispatchEvent(new Event('scroll'));});await page.waitForTimeout(120);}};
-    // Inspect a persisted assisted review above ordinary workbench overlays,
+    // Inspect the silent, persisted assisted review in its collapsed audit log,
     // then reject the separate manual approval through the product endpoint.
     if(width===390)await page.locator('#sidebar-toggle').click();
     const assistedSession=page.locator('[data-session-id="assisted-release-'+id+'"]');
     await revealSession(assistedSession);
     await assistedSession.waitFor();await assistedSession.click();
     if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
-    const assistedOverlay=page.locator('#run-action-content'),assistedCard=assistedOverlay.locator('.assisted-approval-live');
-    await assistedCard.waitFor();await page.waitForTimeout(220);
-    assert.equal(await assistedOverlay.evaluate(e=>getComputedStyle(e).zIndex),'1002','assisted approval is above ordinary workbench overlays');
-    assert.equal(await assistedCard.locator('button').count(),0,'assisted review exposes no manual approval action');
-    const assistedRect=await assistedCard.boundingBox(),assistedComposerRect=await page.locator('.composer-wrap').boundingBox();
-    assert(assistedRect&&assistedRect.x>=0&&assistedRect.x+assistedRect.width<=width+1,'assisted approval stays horizontally inside viewport');
-    assert(assistedComposerRect&&assistedRect.y>=0&&assistedRect.y+assistedRect.height<=assistedComposerRect.y+1,'assisted approval floats above the composer');
-    const assistedSummary=assistedCard.locator('summary').first(),assistedSummaryBox=await assistedSummary.boundingBox();
-    assert.ok(assistedSummaryBox,'assisted operation disclosure is visible');
-    const assistedPoint={x:assistedSummaryBox.x+assistedSummaryBox.width/2,y:assistedSummaryBox.y+assistedSummaryBox.height/2};
-    assert.ok(await page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.closest('.assisted-approval-live')!==null,assistedPoint),'assisted overlay receives the topmost pointer hit');
-    await page.mouse.click(assistedPoint.x,assistedPoint.y);assert.match(await assistedCard.innerText(),/printf release-confirmation/);
-    row.checks.push('assisted approval uses the highest ordinary overlay, stays viewport-bounded and exposes read-only operation details');
+    const assistedArticle=page.locator('#timeline article[data-run="assisted-approval-'+id+'"]');
+    const assistedLog=assistedArticle.locator('details.approval-reviews');
+    await assistedLog.waitFor();await page.waitForTimeout(220);
+    assert.equal(await page.locator('#run-action-content').isVisible(),false,'assisted reviews never occupy the task overlay');
+    assert.equal(await assistedArticle.locator('.task-action-link,.clarify-card').count(),0,'no spurious manual decision or locator in the timeline');
+    assert.equal(await assistedLog.evaluate(node=>node.open),false,'history is collapsed until requested');
+    await assistedLog.locator(':scope > summary').click();
+    const audit=assistedLog.locator('details.approval-review-detail').first();
+    await audit.locator('summary').click();
+    assert.match(await audit.innerText(),/printf release-confirmation/);
+    assert.equal(await assistedLog.locator('button').count(),0);
+    row.checks.push('assisted review remains silent, with operation details available in its audit record');
     if(width===390)await page.locator('#sidebar-toggle').click();
     const targetSession=page.locator('[data-session-id="release-'+id+'"]');
     await revealSession(targetSession);await targetSession.waitFor();await targetSession.click();
     if(width===390&&await page.locator('#sidebar-scrim').isVisible())await page.locator('#sidebar-scrim').click({position:{x:width-8,y:80}});
-    // The current run owns its actionable approval in the composer. An
-    // earlier timeline render can briefly still show a fallback card.
+    // The destination timeline must never cache a second decision card.
     const card=page.locator('#run-action-content .shell-approval-card');await card.waitFor();
+    assert.equal(await page.locator('.shell-approval-card').count(),1,'manual approval has a single owner after switching sessions');
+    assert.equal(await page.locator('#timeline .task-action-link').count(),1,'timeline points to the single action panel');
     assert.equal(await page.locator('#timeline .plugin-plans').count(),0,'plugin task graph stays out of the conversation body');
     const overlay=await page.evaluate(()=>{const slot=document.querySelector('#run-action-content'),composer=document.querySelector('.composer-wrap'),rect=slot.getBoundingClientRect(),parent=composer.getBoundingClientRect(),style=getComputedStyle(slot);return{directChild:slot.parentElement===composer,position:style.position,zIndex:style.zIndex,parentPosition:getComputedStyle(composer).position,offsetParent:String(slot.offsetParent?.className||slot.offsetParent?.tagName),top:rect.top,bottom:rect.bottom,composerTop:parent.top,viewportWidth:innerWidth,viewportHeight:innerHeight,left:rect.left,right:rect.right};});
     assert.ok(overlay.directChild,'approval slot is outside the compact run strip');assert.equal(overlay.position,'absolute');assert.equal(overlay.zIndex,'36','manual approval keeps its original overlay level');assert.ok(overlay.top>=0&&overlay.bottom<=overlay.viewportHeight,'approval overlay remains vertically within the viewport: '+JSON.stringify(overlay));assert.ok(overlay.bottom<=overlay.composerTop+1,'approval floats above the composer instead of consuming its layout');assert.ok(overlay.left>=0&&overlay.right<=overlay.viewportWidth+1,'approval stays within the viewport');

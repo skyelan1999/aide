@@ -288,7 +288,7 @@ func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
 
 func TestAssistedAutoReviewsFileApplyFollowupProposal(t *testing.T) {
 	a := testApp(t)
-	source := &Task{ID: "applied-source", FileApplyFollowupID: "original-followup", Status: "completed", Applied: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	source := &Task{ID: "applied-source", Prompt: "Create followup.txt after verifying the applied source", FileApplyFollowupID: "original-followup", Status: "completed", Applied: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
 	original := &Task{ID: "original-followup", FileAppliedFrom: source.ID, Status: "resumed", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
 	task := &Task{ID: "followup-review", ResumedFrom: original.ID, FileAppliedFrom: source.ID, FileApplyFollowupID: "already-dispatched",
 		Prompt: "Create followup.txt after verifying the applied source", Status: "awaiting_approval", AutoReview: true,
@@ -568,7 +568,7 @@ func TestAssistedAutoFilesApproveContinuationWithStaleFlag(t *testing.T) {
 	defer model.Close()
 	a.settings.BaseURL = model.URL
 	a.settings.Model = "test"
-	parent := &Task{ID: "previous-run", Applied: true, FileApplyFollowupID: "files-continuation-stale", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
+	parent := &Task{ID: "previous-run", Prompt: "Create continuation-result.txt containing verified", Applied: true, FileApplyFollowupID: "files-continuation-stale", WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision}
 	task := &Task{ID: "files-continuation-stale", Prompt: "Create continuation-result.txt containing verified", Status: "awaiting_approval", AutoReview: false, FileAppliedFrom: parent.ID, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, Files: []Change{{Path: "continuation-result.txt", Content: "verified"}}}
 	s := &Session{ID: "files-continuation-stale-owner", ApprovalMode: sessionApprovalAssistedAuto, Runs: []*Task{parent, task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
 	a.sessions[s.ID] = s

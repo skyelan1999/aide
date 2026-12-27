@@ -161,7 +161,7 @@ interface Window {
       const steps = el('ol'); for (const item of items) { const li = el('li'), link = el('button', 'plan-link', item.title + ' · ' + t(labels[item.status] || '待执行')); link.type = 'button'; link.onclick = () => focusStage(item.id); if (item === current) li.setAttribute('aria-current', 'step'); li.append(link); steps.append(li); } box.append(steps);
       if (current) {
         const run = runs.find((r: any) => r.id === current.runId), dependencies = (current.dependsOn || []).map((id: any) => plan.find((p: any) => p.id === id)).filter(Boolean), ready = dependencies.every(accepted);
-        const hint = current.status === 'awaiting_acceptance' ? '下一步：核对实际成果，再逐项记录验收。' : run?.status === 'awaiting_approval' ? '下一步：先处理本阶段待审批的文件。' : ['paused', 'interrupted'].includes(run?.status) ? '下一步：查看原执行记录，核查后从暂停处继续。' : current.status === 'in_progress' ? '当前阶段正在执行，可查看进度或插话。' : !ready ? '请先完成并验收前置阶段。' : '下一步：开始当前阶段。完成后核对成果，再逐项验收。';
+        const hint = current.status === 'awaiting_acceptance' ? '下一步：核对实际成果，再逐项记录验收。' : run?.status === 'awaiting_approval' && !(typeof isBackgroundApproval === 'function' && isBackgroundApproval(run)) ? '下一步：先处理本阶段待审批的文件。' : ['paused', 'interrupted'].includes(run?.status) ? '下一步：查看原执行记录，核查后从暂停处继续。' : current.status === 'in_progress' ? '当前阶段正在执行，可查看进度或插话。' : !ready ? '请先完成并验收前置阶段。' : '下一步：开始当前阶段。完成后核对成果，再逐项验收。';
         box.append(el('p', '', t(hint)));
         const action = el('button', 'primary', t(current.status === 'awaiting_acceptance' ? '查看并验收本阶段' : current.status === 'closed' ? '重新打开本阶段' : run && ['running', 'paused', 'interrupted', 'awaiting_approval'].includes(run.status) ? '查看本阶段执行' : ready ? '开始本阶段' : '查看前置阶段'));
         const error = el('p', 'project-error'); error.setAttribute('role', 'alert');
