@@ -1,0 +1,88 @@
+{
+  "id": "pp-license-qos-1228",
+  "request": "修复 macOS 本机授权组件高负载时响应超时，日用 Aide 验证，合并推送，Aide 不做 Release",
+  "baseline": "777f2862f946c766d47f8e24a2acac1b18a1266d",
+  "initial_status": "",
+  "acceptance": [
+    "高负载时工作台授权状态查询和合成项目计算可完成。",
+    "既有组件仅在业务队列空闲时切换调度配置，保留原设备授权与校验。",
+    "不发布 Aide 版本。"
+  ],
+  "scope": [
+    "macOS 用户级授权服务调度配置、迁移回归和启动说明"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "已安装的本机授权服务使用 Background 时，在编译负载下，合成项目创建及授权状态查询出现超时。观察到系统钥匙串子进程与服务均受低优先级调度。",
+      "核实已安装程序的签名及摘要、服务配置仅有调度字段差异、队列空闲。用本次启动脚本重新注册同一个已安装的服务，确认配置为 Standard，服务恢复健康。未重启 Aide。",
+      "三个商业插件客户端通过日用授权服务顺序执行六轮状态查询，18 次均有效，耗时 48 至 891 毫秒。日用 PP 0.5.16 的合成基准创建、三次计算及三次保存均成功，未使用工作区内的用户项目。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64 daily Aide / sha256:3c5f3146bfb3a225df495e9f69192c60d544452a0134f2ce03825e49c70ec8fd",
+    "native_health": {
+      "fingerprint": "8f184abe15299590f4c03858071952aa72c03f5e2ebb66cec58a23e86a9d0e2f",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T15:25:17.310756002Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "授权组件需要响应工作台的同步请求。",
+      "evidence": [
+        "高负载时日用组件响应超时。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用标准调度，保留原有空闲检查、配置比对与回滚。",
+      "evidence": [
+        "scripts/license_component.py"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "只调整 macOS LaunchAgent 的 ProcessType，补充旧配置迁移和幂等回归。",
+      "evidence": [
+        "scripts/test_license_component_control.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "组件校验、10 项启动与迁移测试、日用负载复测通过。",
+      "evidence": [
+        "python3 scripts/license_component.py verify-all",
+        "python3 -m unittest discover -s scripts -p test_license_component_control.py",
+        "合成基准含 100 项任务，创建耗时 2996 ms，计算和保存的中位耗时分别为 1547 ms 和 1664 ms。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明标准调度及队列忙时的处理。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅提交本任务的配置、测试、说明及验收记录。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅合并源码，按要求不发布 Aide。",
+      "evidence": [
+        "本次交付范围不包含 Aide Release。"
+      ]
+    }
+  },
+  "release_authorization": "仅合并推送 Aide 源码。",
+  "rollback": "回退本次调度改动后在服务空闲时重新应用启动配置，保留原设备状态与已安装组件。",
+  "handoff": "下次启动会在空闲时迁移 macOS 后台调度配置。Windows、Linux 的启动逻辑不变。"
+}
