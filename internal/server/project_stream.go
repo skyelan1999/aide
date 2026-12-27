@@ -267,10 +267,10 @@ func (a *App) writeProjectProposal(ctx context.Context, t proposalTarget, f Chan
 			return errPP365Conflict
 		}
 		d := &pluginDocumentBinding{SnapshotVersion: f.BaseHash, RemoteRevision: rev, RemoteReferenceVersion: output.ReferenceVersion}
-		if _, err = a.commitPP365Document(ctx, selection, stage, d, admit); err != nil {
+		if _, err = a.commitPP365Document(ctx, selection, stage, d, admit, false); err != nil {
 			return err
 		}
-		file, digest, revision, size, e := a.stagePP365Document(ctx, t.source, f.Path)
+		file, digest, revision, size, e := a.stagePP365Snapshot(ctx, t.source, f.Path, true)
 		if file != "" {
 			defer os.Remove(file)
 		}

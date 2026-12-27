@@ -154,7 +154,7 @@ func TestProjectStreamPP365(t *testing.T) {
 	doc, rev, next := strings.Repeat("d", 32), strings.Repeat("a", 32), strings.Repeat("b", 32)
 	grant, token := "v1."+strings.Repeat("A", 124), strings.Repeat("c", 64)
 	before, after := projectStreamSample(0), projectStreamSample(1)
-	var writes atomic.Int32
+	var writes, readbacks atomic.Int32
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" && r.URL.Path == "/v1/shares/exchange" && r.Header.Get("Authorization") == "Bearer "+grant {
 			json.NewEncoder(w).Encode(pp365Session{Token: token, Document: doc, Permission: "write", Name: "test.pp", Expires: time.Now().Unix() + 900})
@@ -165,14 +165,15 @@ func TestProjectStreamPP365(t *testing.T) {
 			return
 		}
 		switch {
-		case r.Method == "GET" && r.URL.Path == "/v1/documents/"+doc+"/download":
+		case (r.Method == "GET" || r.Method == "HEAD") && r.URL.Path == "/v1/documents/"+doc+"/download":
 			v, data := rev, before
 			if writes.Load() > 0 {
 				v, data = next, after
+				if r.Method == "GET" {
+					readbacks.Add(1)
+				}
 			}
-			w.Header().Set("ETag", `"`+v+`"`)
-			w.Header().Set("X-PP365-Revision", v)
-			w.Write(data)
+			servePP365Fixture(w, r, v, data, false)
 		case r.Method == "PUT" && r.URL.Path == "/v1/documents/"+doc+"/stream":
 			b, err := io.ReadAll(r.Body)
 			if err != nil || r.Header.Get("Expect") != "100-continue" || !bytes.Equal(b, after) || r.Header.Get("X-Content-SHA256") != hash(after) || r.Header.Get("If-Match") != `"`+rev+`"` || writes.Add(1) != 1 {
@@ -220,7 +221,7 @@ func TestProjectStreamPP365(t *testing.T) {
 		t.Fatal("remote written before approval")
 	}
 	requireStatus(t, request(a, "POST", "/api/sessions/doc-owner/runs/doc-run/apply", nil), 200)
-	if writes.Load() != 1 || !task.Files[0].verifiedProject() {
+	if writes.Load() != 1 || readbacks.Load() == 0 || !task.Files[0].verifiedProject() {
 		t.Fatal("missing verified remote write")
 	}
 }

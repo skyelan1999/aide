@@ -444,6 +444,8 @@ Terminal 将原 comm-ssh、comm-tcp、comm-udp、comm-serial 的35个工具注�
 
 短命 `call` handler 可使用 `await api.sources(request)`。宿主为每次已准入调用建立私有 Unix socket；不向插件传递 SSH/SFTP 密码或私钥，不开放公共 HTTP 路由。当前支持本地/SSH 工作区及已启用且允许 AI 访问的 local/skill/SFTP/workspace-sftp/pp365 引用。daemon 暂不提供此接口，其他协议来源需单独适配。
 
+宿主会在添加 pp365 引用后预取项目。工作台、工具和附件预览复用按授权隔离的加密缓存，命中前通过鉴权 HEAD 核对强 ETag 和 X-PP365-Revision。缓存和凭据均由宿主管理，插件无需持有访问链接或维护第二份远程文件缓存。附件快速预览在未命中时仍只读前缀。提案写回后的远端回读跳过缓存。
+
 对已有文件，先通过 `stage` 读取同一来源和路径，再用 `api.proposeWrite(rel, content, source)` 提出修改。宿主记录实际读取的文件哈希，审批时重新检查来源权限与版本；pp365 保存复用增量接口并读回核对。引用必须允许写入，发生冲突时需重新读取并生成提案。
 
 新增只读能力 `plugin-device-info-v1`：短命 handler 可调用 `await api.deviceInfo()`，返回 `{available:true,code:"ABC123"}`。`code` 与消息面板“我的设备码”相同，只用于设备申请等显示名称；不唯一，也不是身份认证或授权凭据。接口只返回这两个字段，不返回完整指纹、公钥、联系人、消息或密钥。它读取已存在的设备标识，不创建身份，不启用设备通信；尚无标识时返回 `{available:false,code:""}`。旧宿主可能没有此方法，调用方应明确提示并保留其既有名称策略。锁屏或调用失效时拒绝读取。此接口复用同次调用的私有 Unix 通道，daemon 暂不支持。

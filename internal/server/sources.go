@@ -16,10 +16,10 @@ import (
 // 登记记录存缓存目录 sources.json；密码/密钥存 /data/sources-secrets.json（0600）。
 
 const (
-	sourcesFileName  = "sources.json"
-	sourcesSecretsFN = "sources-secrets.json"
-	maxSources       = 20
-	systemDocsSource = "system-docs"
+	sourcesFileName    = "sources.json"
+	sourcesSecretsFN   = "sources-secrets.json"
+	maxSources         = 20
+	systemDocsSource   = "system-docs"
 	systemSkillsSource = "aide-system-skills"
 	// contextSource 是内置只读 /context 来源（AIDE_CONTEXT 常驻挂载）：
 	// 恒存在、不可移除、不被 Docs.Path/工作区切换覆盖。Config.Path 恒空，
@@ -90,6 +90,7 @@ func (a *App) sourcesPath() string {
 func (a *App) sourcesSecretsPath() string { return SourcesSecretsPath(a.dataPath) }
 
 func (a *App) loadSources() error {
+	defer a.sweepPP365CacheLocked(true)
 	a.sourceRegistry = sourcesRegistry{Version: 1, Sources: []Source{}}
 	a.sourceSecrets = sourcesSecrets{Secrets: map[string]sourceSecretEntry{}}
 	b, err := os.ReadFile(a.sourcesPath())

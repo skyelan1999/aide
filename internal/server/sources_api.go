@@ -505,6 +505,9 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	if ppRegistration != nil {
+		a.warmPP365Locked(ppID)
+	}
 	items := make([]map[string]any, 0, len(a.sourceRegistry.Sources))
 	for _, src := range a.sourceRegistry.Sources {
 		items = append(items, a.publicSourceLocked(src))

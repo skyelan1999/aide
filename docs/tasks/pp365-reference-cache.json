@@ -1,0 +1,91 @@
+{
+  "id": "pp365-reference-cache",
+  "request": "pp365添加到引用后会做缓存，每次打开之前会对齐缓存和云端使其无需每次都从云端拉取",
+  "baseline": "47d0c2f494bc8855a5e1808a25ba912a308211dd",
+  "initial_status": "",
+  "acceptance": [
+    "新增引用后异步预取，重复或并发打开相同版本只传输一次项目正文。",
+    "每次打开均在线验证授权与强版本，网络失败、失效、换绑时不能返回旧内容。",
+    "缓存加密落盘并跨重启复用，删除引用清除缓存，损坏或远端变更后重新下载。",
+    "保存保留条件写和独立回读，普通保存确认后刷新本地副本，大文件不依赖整文件内存。"
+  ],
+  "scope": [
+    "Aide pp365 引用注册、清理、读取、保存、预览和源版本校验",
+    "独立 pp365 服务的鉴权 HEAD 与元数据",
+    "合成数据测试、使用说明与验收记录"
+  ],
+  "native_aide_validation": {
+    "status": "not_run",
+    "evidence": [
+      "仅检查日用服务健康状态。日用检出正在进行另一项独立开发，没有替换运行中的构建，未用用户项目联调。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "daily Aide /healthz 2026-12-27T14:37:43.638905334Z, status ok, integrity pending, image sha256:d1d7f51edc91ef5dc83e1fbc10b2097c8a6beda120f9dd29cdba7f9d967be7df"
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "工作台、模型与附件预览共享缓存。只在核对远端后使用，无离线降级。",
+      "evidence": [
+        "docs/pp365-reference.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按引用保存一份加密副本，授权 HEAD 核对版本，GET 刷新，保留写入条件与提案独立回读。",
+      "evidence": [
+        "internal/server/source_pp365.go",
+        "internal/server/plugin_pp365_stream.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "浏览器及手动添加成功后异步预取，每个引用保留一个加密版本。在线核对授权和版本，同一引用串行刷新，失败或中断时丢弃临时文件。pp365 服务只读元数据响应 HEAD。",
+      "evidence": [
+        "internal/server/pp365_read.go",
+        "internal/server/pp365_cache.go",
+        "internal/server/plugin_pp365_stream.go",
+        "pp365 8f4b82f"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "代码级验收通过。17 MiB 合成项目从注册、打开到重启后再开仅下载一次。等长换版后三个并发打开合计新增一次下载。覆盖缓存损坏、下载截断、空间不足、不可写、停用、移除、撤销、离线、预览、保存和提案回读。未在日用客户端或公网环境验收。",
+      "evidence": [
+        "Aide go build ./internal/... and go vet ./internal/server passed",
+        "go test -race ./internal/server -run 'PP365|SourceImport|TestProjectStream|SourceIdleTimeout|AttachmentQuickPreview|SourceSecret|SourceAIVisibility|TestPluginSourceArea|TestSourceCredentials' -count=1 -timeout=180s passed 27 top-level tests in 78.421s",
+        "internal/server/pp365_cache_test.go",
+        "internal/server/plugin_staged_save_test.go",
+        "pp365 8f4b82f Docker Compose CI on tracked source: go test -count=1 -timeout=180s ./... passed 4.183s, go vet ./... passed"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录缓存生效条件、授权限制、删除行为、旧服务兼容与写回规则。",
+      "evidence": [
+        "docs/pp365-reference.md",
+        "docs/plugin-protocol.md",
+        "pp365 README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清除本次临时测试镜像、临时源文件副本和编译缓存。保留日用工作区与已有的未跟踪文件。",
+      "evidence": [
+        "git diff --cached --check",
+        "pp365 git diff --check HEAD^ HEAD"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅开发，未推送、发布或部署。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "未变更现网。可分别恢复 Aide 与 pp365 的上一版本，不涉及数据库或项目格式变更。已生成的缓存可在服务停止后删除。",
+  "handoff": "Aide 与 pp365 的本地分支均为 feat/pp365-reference-cache。日用验收待执行。使用专用测试引用检查重复打开、更新、保存与撤销，保留真实业务项目。"
+}

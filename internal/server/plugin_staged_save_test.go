@@ -97,6 +97,7 @@ func TestProfessionalProjectStagedPP365Save(t *testing.T) {
 	grant := "v1." + strings.Repeat("A", 124)
 	var mu sync.Mutex
 	content := []byte("original")
+	var downloads, checks int
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -109,10 +110,13 @@ func TestProfessionalProjectStagedPP365Save(t *testing.T) {
 			return
 		}
 		switch {
-		case r.Method == "GET" && r.URL.Path == "/v1/documents/"+doc+"/download":
-			w.Header().Set("ETag", `"`+revision+`"`)
-			w.Header().Set("X-PP365-Revision", revision)
-			_, _ = w.Write(content)
+		case (r.Method == "GET" || r.Method == "HEAD") && r.URL.Path == "/v1/documents/"+doc+"/download":
+			if r.Method == "GET" {
+				downloads++
+			} else {
+				checks++
+			}
+			servePP365Fixture(w, r, revision, content, false)
 		case r.Method == "PUT" && r.URL.Path == "/v1/documents/"+doc+"/stream":
 			if r.Header.Get("If-Match") != `"`+revision+`"` {
 				w.WriteHeader(http.StatusConflict)
@@ -189,7 +193,16 @@ func TestProfessionalProjectStagedPP365Save(t *testing.T) {
 	if !ok || !strings.HasSuffix(ref, "."+strings.Repeat("b", 32)) {
 		t.Fatal("missing updated pp365 reference version", saved)
 	}
+	// Verify a fresh selection without replacing the original binding, which
+	// must still reject the conflicting save below.
 	mu.Lock()
+	beforeChecks, beforeDownloads := checks, downloads
+	mu.Unlock()
+	reopened := result("reopen", "files.select", map[string]any{"action": "target", "mode": "open", "source": "source:pp-test", "path": "test.pp"})
+	mu.Lock()
+	if reopened["version"] != hash(data) || checks <= beforeChecks || downloads != beforeDownloads {
+		t.Error("saved version was not revalidated and reused on next open")
+	}
 	if !bytes.Equal(content, data) {
 		t.Error("remote content differs")
 	}

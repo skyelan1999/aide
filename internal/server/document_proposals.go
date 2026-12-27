@@ -197,7 +197,7 @@ func (a *App) writeProposalTarget(t proposalTarget, f Change) error {
 		if _, err = a.writePP365(context.Background(), t.source, f.Path, version, []byte(f.Content)); err != nil {
 			return err
 		}
-		actual, _, err := a.readPP365(context.Background(), t.source, f.Path, maxExternalTextFile)
+		actual, _, err := a.readPP365Text(context.Background(), t.source, f.Path, maxExternalTextFile, true)
 		if err != nil || hash(actual) != hash([]byte(f.Content)) {
 			return &documentReadbackError{errors.New("pp365 文件已写入，读回尚未确认，请重新打开核对")}
 		}

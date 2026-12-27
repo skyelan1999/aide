@@ -162,8 +162,13 @@ func (a *App) migrateLegacySourceSecretsLocked() {
 // sweepSourceCredentialsLocked 删除已不在注册表中的来源凭据（密文+明文）。
 // 调用方持有 a.mu，且 a.sourceRegistry 已更新为最新存活集合。
 func (a *App) sweepSourceCredentialsLocked(alive map[string]bool) {
+	a.sweepPP365CacheLocked(false)
 	for id, client := range a.pp365Clients {
-		if !alive[id] {
+		src, exists := a.findSource(id)
+		if !alive[id] || !exists || !src.Enabled || src.Type != "pp365" {
+			if client.stopWarm != nil {
+				client.stopWarm()
+			}
 			client.http.CloseIdleConnections()
 			delete(a.pp365Clients, id)
 		}
