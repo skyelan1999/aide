@@ -127,10 +127,40 @@ func TestSourceImportPP365(t *testing.T) {
 	doc, code, ticket := newID(), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	token := "v1." + strings.Repeat("A", 124)
 	second := "v1." + strings.Repeat("F", 124)
+	secondTicket, revision := strings.Repeat("e", 64), newID()
+	prefetched := make(chan string, 2)
+	awaitPrefetch := func(want string) {
+		t.Helper()
+		select {
+		case got := <-prefetched:
+			if got != want {
+				t.Fatal("wrong grant used to prefetch browser reference")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("browser reference was not prefetched before opening")
+		}
+	}
 	var handoffs atomic.Int32
 	a := testApp(t)
 	n := len(a.sourceRegistry.Sources)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.Method == "GET" || r.Method == "HEAD") && r.URL.Path == "/v1/documents/"+doc+"/download" && r.URL.RawQuery == "" {
+			auth := r.Header.Get("Authorization")
+			if auth != "Bearer "+ticket && auth != "Bearer "+secondTicket {
+				t.Error("missing download ticket")
+				w.WriteHeader(401)
+				return
+			}
+			servePP365Fixture(w, r, revision, []byte(`{"tasks":[]}`), true)
+			if r.Method == "GET" {
+				select {
+				case prefetched <- auth:
+				default:
+					t.Error("duplicate browser reference prefetch")
+				}
+			}
+			return
+		}
 		if r.Method != "POST" || r.URL.RawQuery != "" {
 			t.Error("unexpected method or query")
 			w.WriteHeader(400)
@@ -144,17 +174,17 @@ func TestSourceImportPP365(t *testing.T) {
 			}
 			json.NewEncoder(w).Encode(map[string]string{"access": token})
 		case "/v1/shares/exchange":
-			permission := "write"
+			permission, session := "write", ticket
 			switch r.Header.Get("Authorization") {
 			case "Bearer " + token:
 			case "Bearer " + second:
-				permission = "read"
+				permission, session = "read", secondTicket
 			default:
 				t.Error("wrong access grant")
 				w.WriteHeader(401)
 				return
 			}
-			json.NewEncoder(w).Encode(pp365Session{Token: ticket, Document: doc, Permission: permission, Name: "test.pp", Expires: time.Now().Unix() + 900})
+			json.NewEncoder(w).Encode(pp365Session{Token: session, Document: doc, Permission: permission, Name: "test.pp", Expires: time.Now().Unix() + 900})
 		default:
 			t.Error("unexpected path")
 			w.WriteHeader(404)
@@ -169,6 +199,7 @@ func TestSourceImportPP365(t *testing.T) {
 	if src.RW || !src.Config.PPWrite || src.Config.URL != base || src.Config.PPFile != "test.pp" || !a.vault.Has(sourceVaultID(src.ID)) {
 		t.Fatal("permission, public metadata or vault mismatch")
 	}
+	awaitPrefetch("Bearer " + ticket)
 	replay := request(a, "POST", sourceImportEndpoint, in)
 	requireStatus(t, replay, 400)
 	in.Mode = "write"
@@ -182,12 +213,13 @@ func TestSourceImportPP365(t *testing.T) {
 	if other.ID == src.ID || other.RW || other.Config.PPWrite || len(a.sourceRegistry.Sources) != n+2 {
 		t.Fatal("distinct grants were merged or readonly permission widened")
 	}
+	awaitPrefetch("Bearer " + secondTicket)
 	registry, err := os.ReadFile(a.sourcesPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	visible := string(registry) + result.Body.String() + replay.Body.String() + request(a, "GET", "/api/sources", nil).Body.String()
-	for _, secret := range []string{token, second, ticket, code, pin, "#access=", "#handoff="} {
+	for _, secret := range []string{token, second, ticket, secondTicket, code, pin, "#access=", "#handoff="} {
 		if strings.Contains(visible, secret) {
 			t.Fatal("credential visible outside vault")
 		}

@@ -18,6 +18,19 @@ import (
 	"time"
 )
 
+// HEAD exposes the same immutable revision and exact byte length as the GET.
+func servePP365Fixture(w http.ResponseWriter, r *http.Request, rev string, data []byte, delta bool) {
+	if delta {
+		w.Header().Set("Accept-Patch", "application/vnd.pp365.delta+json")
+	}
+	w.Header().Set("ETag", `"`+rev+`"`)
+	w.Header().Set("X-PP365-Revision", rev)
+	w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(data)
+	}
+}
+
 func TestPP365Reference(t *testing.T) {
 	t.Setenv("AIDE_PP365_LOCAL_HOST", "127.0.0.1")
 	doc, rev, next := strings.Repeat("d", 32), strings.Repeat("a", 32), strings.Repeat("b", 32)
@@ -32,17 +45,19 @@ func TestPP365Reference(t *testing.T) {
 			json.NewEncoder(w).Encode(pp365Session{Token: token, Document: doc, Permission: "write", Name: "test.pp", Expires: time.Now().Unix() + 900})
 			return
 		}
-		if r.URL.Path != "/v1/documents/"+doc || r.Header.Get("Authorization") != "Bearer "+token {
+		if r.Header.Get("Authorization") != "Bearer "+token {
 			w.WriteHeader(401)
 			return
 		}
-		switch r.Method {
-		case "GET":
-			w.Header().Set("Accept-Patch", "application/vnd.pp365.delta+json")
-			w.Header().Set("ETag", `"`+rev+`"`)
-			w.Header().Set("X-PP365-Revision", rev)
-			w.Write([]byte(`{"tasks":[]}`))
-		case "PATCH":
+		document := "/v1/documents/" + doc
+		switch {
+		case (r.Method == "GET" || r.Method == "HEAD") && (r.URL.Path == document || r.URL.Path == document+"/download"):
+			if saves.Load() > 0 && r.URL.RawQuery == "" {
+				servePP365Fixture(w, r, next, []byte(`{"tasks":[1]}`), true)
+			} else {
+				servePP365Fixture(w, r, rev, []byte(`{"tasks":[]}`), true)
+			}
+		case r.Method == "PATCH" && r.URL.Path == document:
 			if r.Header.Get("Content-Type") != "application/vnd.pp365.delta+json" {
 				t.Error("missing delta media type")
 			}
@@ -208,20 +223,16 @@ func TestPP365DeltaCompatibility(t *testing.T) {
 					json.NewEncoder(w).Encode(pp365Session{Token: token, Document: doc, Permission: "write", Name: "test.pp", Expires: time.Now().Unix() + 900})
 					return
 				}
-				if r.URL.Path != "/v1/documents/"+doc {
-					t.Error("unexpected path")
-					w.WriteHeader(404)
+				if r.Header.Get("Authorization") != "Bearer "+token {
+					t.Error("missing document ticket")
+					w.WriteHeader(401)
 					return
 				}
-				switch r.Method {
-				case "GET":
-					if supports {
-						w.Header().Set("Accept-Patch", "application/vnd.pp365.delta+json")
-					}
-					w.Header().Set("ETag", `"`+rev+`"`)
-					w.Header().Set("X-PP365-Revision", rev)
-					_, _ = w.Write(original)
-				case "PATCH":
+				document := "/v1/documents/" + doc
+				switch {
+				case (r.Method == "GET" || r.Method == "HEAD") && (r.URL.Path == document || r.URL.Path == document+"/download"):
+					servePP365Fixture(w, r, rev, original, supports)
+				case r.Method == "PATCH" && r.URL.Path == document:
 					n := patches.Add(1)
 					var d ppDelta
 					if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
@@ -257,7 +268,7 @@ func TestPP365DeltaCompatibility(t *testing.T) {
 					w.Header().Set("ETag", `"`+next+`"`)
 					json.NewEncoder(w).Encode(map[string]string{"id": next})
 				default:
-					t.Error("unexpected method", r.Method)
+					t.Error("unexpected method or path", r.Method, r.URL.Path)
 					w.WriteHeader(405)
 				}
 			}))

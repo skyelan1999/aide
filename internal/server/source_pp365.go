@@ -41,6 +41,8 @@ type pp365Session struct {
 }
 
 type pp365Client struct {
+	fetch                chan struct{} // one active transfer per grant
+	stopWarm             context.CancelFunc
 	mu                   sync.Mutex
 	cacheMu              sync.Mutex
 	cacheRevision        string
@@ -81,13 +83,14 @@ func dialPP365PinnedTLS(ctx context.Context, network, address string, dial func(
 }
 
 var (
-	pp365ID                = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	pp365Token             = regexp.MustCompile(`^(v1\.[a-zA-Z0-9_-]{124}|[0-9a-f]{64})$`)
-	errPP365Link           = errors.New("请粘贴完整的 pp365 HTTPS 访问链接，包含 #access 加密凭据")
-	errPP365Device         = errors.New("设备校验未通过，请在 pp365 设备页核对指纹，确认后重试")
-	errPP365Auth           = errors.New("pp365 访问已失效，请检查链接有效期、授权和设备状态")
-	errPP365Conflict       = errors.New("pp365 文件已有更新，请保留草稿，重新打开核对后再保存")
-	errPP365Representation = errors.New("pp365 无法重建原始压缩格式")
+	pp365ID                 = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	pp365Token              = regexp.MustCompile(`^(v1\.[a-zA-Z0-9_-]{124}|[0-9a-f]{64})$`)
+	errPP365Link            = errors.New("请粘贴完整的 pp365 HTTPS 访问链接，包含 #access 加密凭据")
+	errPP365Device          = errors.New("设备校验未通过，请在 pp365 设备页核对指纹，确认后重试")
+	errPP365Auth            = errors.New("pp365 访问已失效，请检查链接有效期、授权和设备状态")
+	errPP365HeadUnsupported = errors.New("pp365 服务不支持版本查询")
+	errPP365Conflict        = errors.New("pp365 文件已有更新，请保留草稿，重新打开核对后再保存")
+	errPP365Representation  = errors.New("pp365 无法重建原始压缩格式")
 )
 
 func parsePP365Link(raw string) (pp365Grant, error) {
@@ -191,7 +194,7 @@ func newPP365Client(g pp365Grant) (*pp365Client, error) {
 	}
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &pp365Client{http: client, origin: "https://" + u.Host, doc: strings.TrimPrefix(u.Path, "/share/"), binding: g.Device}, nil
+	return &pp365Client{fetch: make(chan struct{}, 1), http: client, origin: "https://" + u.Host, doc: strings.TrimPrefix(u.Path, "/share/"), binding: g.Device}, nil
 }
 
 func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, body []byte, base string) (*http.Response, error) {
@@ -200,6 +203,9 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 		return nil, errPP365Link
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
+	if method == http.MethodGet || method == http.MethodHead {
+		req.Header.Set("Cache-Control", "no-cache")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 		if method == http.MethodPatch {
@@ -211,15 +217,16 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 		req.Header.Set("Idempotency-Key", "aide-"+hash([]byte(c.binding+base+hash(body))))
 		req.Header.Set("X-PP365-Conflict-Policy", "reject")
 	}
-	client := c.http
+	var res *http.Response
 	if method == http.MethodGet && endpoint == "/v1/documents/"+c.doc+"/download" {
-		// Keep the dial/header budgets. A full project transfer is bounded by its
-		// operation context, not the short timeout used for metadata requests.
-		stream := *client
+		// Bound idle time, not total transfer time. A stalled warm download
+		// must not indefinitely block foreground opens waiting on this client.
+		stream := *c.http
 		stream.Timeout = 0
-		client = &stream
+		res, err = downloadWithIdleTimeout(&stream, req, sourceIdleTimeout)
+	} else {
+		res, err = c.http.Do(req)
 	}
-	res, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("无法连接 pp365，请检查地址、端口和证书指纹")
 	}
@@ -238,12 +245,18 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 		return nil, errors.New("pp365 增量保存失败，请检查文件格式")
 	}
 	res.Body.Close()
+	if method == http.MethodHead && (res.StatusCode == http.StatusMethodNotAllowed || res.StatusCode == http.StatusNotImplemented) {
+		return nil, errPP365HeadUnsupported
+	}
 	switch res.StatusCode {
 	case 401, 404:
 		return nil, errPP365Auth
 	case 403:
 		if endpoint == "/v1/shares/exchange" {
 			return nil, errPP365Device
+		}
+		if method == http.MethodGet || method == http.MethodHead {
+			return nil, errPP365Auth
 		}
 		return nil, errors.New("pp365 未授权写入或项目已归档")
 	case 409:
@@ -416,40 +429,15 @@ func (a *App) pp365Source(ctx context.Context, src Source, path string, write bo
 }
 
 func (a *App) readPP365(ctx context.Context, src Source, path string, limit int64) ([]byte, string, error) {
-	c, token, err := a.pp365Source(ctx, src, path, false)
+	return a.readPP365Text(ctx, src, path, limit, false)
+}
+
+func (a *App) readPP365Text(ctx context.Context, src Source, path string, limit int64, remoteOnly bool) ([]byte, string, error) {
+	r, err := a.openPP365(ctx, src, path, pp365ReadOptions{mode: pp365Text, limit: limit, remoteOnly: remoteOnly})
 	if err != nil {
 		return nil, "", err
 	}
-	res, err := c.do(ctx, http.MethodGet, "/v1/documents/"+c.doc, token, nil, "")
-	if err != nil {
-		return nil, "", err
-	}
-	defer res.Body.Close()
-	rev := res.Header.Get("X-PP365-Revision")
-	if !pp365ID.MatchString(rev) || res.Header.Get("ETag") != `"`+rev+`"` {
-		return nil, "", errors.New("pp365 未提供有效版本")
-	}
-	if res.ContentLength > limit {
-		return nil, "", errors.New("pp365 文件超过当前编辑器的大小限制")
-	}
-	var data []byte
-	if res.ContentLength >= 0 {
-		data = make([]byte, res.ContentLength)
-		_, err = io.ReadFull(res.Body, data)
-	} else {
-		data, err = io.ReadAll(io.LimitReader(res.Body, limit+1))
-	}
-	if err != nil {
-		return nil, "", errors.New("pp365 文件读取中断")
-	}
-	if int64(len(data)) > limit {
-		return nil, "", errors.New("pp365 文件超过当前编辑器的大小限制")
-	}
-	if !json.Valid(data) {
-		return nil, "", errors.New("pp365 文件格式无效")
-	}
-	c.rememberRevision(rev, data, res.Header.Get("Accept-Patch") == "application/vnd.pp365.delta+json")
-	return data, c.binding + "." + rev, nil
+	return r.data, r.version, nil
 }
 
 // Keep at most one immutable baseline per active source. Large files can be
@@ -538,6 +526,7 @@ func (a *App) writePP365(ctx context.Context, src Source, path, version string, 
 		return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
 	}
 	c.rememberRevision(result.ID, stored, true)
+	a.cachePP365Save(ctx, src, c, result.ID, int64(len(stored)), bytes.NewReader(stored), "")
 	return binding + "." + result.ID, nil
 }
 

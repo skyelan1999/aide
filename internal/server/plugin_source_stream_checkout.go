@@ -27,9 +27,9 @@ func (a *App) pluginFileInfo(ctx context.Context, ar knowledgeArea, name string)
 			return nil, err
 		}
 		defer res.Body.Close()
-		rev := res.Header.Get("X-PP365-Revision")
-		if res.StatusCode != http.StatusOK || !pp365ID.MatchString(rev) || res.Header.Get("ETag") != "\""+rev+"\"" {
-			return nil, errPP365Conflict
+		rev, err := pp365ResponseRevision(res)
+		if err != nil {
+			return nil, err
 		}
 		return map[string]any{"revision": c.binding + "." + rev, "size": res.ContentLength}, nil
 	}
@@ -176,7 +176,7 @@ func (a *App) commitPluginStreamCheckout(ctx context.Context, temp string, entry
 			}
 			if strings.HasPrefix(string(head[:n]), `{"format":"professional-project","schemaVersion":3,`) {
 				binding := &pluginDocumentBinding{SnapshotVersion: entry.hash, RemoteRevision: base, RemoteReferenceVersion: entry.revision}
-				next, err = a.commitPP365Document(ctx, s, stage, binding, admit)
+				next, err = a.commitPP365Document(ctx, s, stage, binding, admit, true)
 				version = binding.RemoteReferenceVersion
 			} else {
 				if stage.Size > maxExternalTextFile {

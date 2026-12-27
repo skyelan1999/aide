@@ -98,20 +98,8 @@ func (a *App) attachmentPreviewPrefix(ctx context.Context, r *http.Request) ([]b
 			defer f.Close()
 			b, err = readAttachmentPrefix(f)
 		case ar.kind == "pp365":
-			client, token, e := a.pp365Source(ctx, ar.src, p, false)
-			if e != nil {
-				return nil, e
-			}
-			res, e := client.do(ctx, http.MethodGet, "/v1/documents/"+client.doc+"/download", token, nil, "")
-			if e != nil {
-				return nil, e
-			}
-			defer res.Body.Close()
-			rev := res.Header.Get("X-PP365-Revision")
-			if !pp365ID.MatchString(rev) || res.Header.Get("ETag") != `"`+rev+`"` {
-				return nil, errors.New("pp365 文件版本无效")
-			}
-			b, err = readAttachmentPrefix(res.Body)
+			result, e := a.openPP365(ctx, ar.src, p, pp365ReadOptions{mode: pp365Prefix})
+			b, err = result.data, e
 		case ar.kind == "ssh" || ar.kind == "sftp" || ar.kind == "workspace-sftp" || ar.kind == "relay":
 			fs, e := a.streamTransferFS(ctx, checkoutSource(ar), false)
 			if e != nil {

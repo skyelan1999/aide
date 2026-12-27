@@ -2,63 +2,30 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
 
 // A selected pp365 file is staged locally, keeping remote credentials in the host.
 func (a *App) stagePP365Document(ctx context.Context, src Source, name string) (string, string, string, int64, error) {
-	c, token, err := a.pp365Source(ctx, src, name, false)
-	if err != nil {
-		return "", "", "", 0, err
-	}
-	res, err := c.do(ctx, http.MethodGet, "/v1/documents/"+c.doc+"/download", token, nil, "")
-	if err != nil {
-		return "", "", "", 0, err
-	}
-	defer res.Body.Close()
-	rev := res.Header.Get("X-PP365-Revision")
-	if !pp365ID.MatchString(rev) || res.Header.Get("ETag") != `"`+rev+`"` {
-		return "", "", "", 0, errPP365Conflict
-	}
-	dir := filepath.Join(a.dataPath, "plugin-document-staging")
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return "", "", "", 0, err
-	}
-	f, err := os.CreateTemp(dir, "remote-")
-	if err != nil {
-		return "", "", "", 0, err
-	}
-	nameOnDisk := f.Name()
-	ok := false
-	defer func() {
-		f.Close()
-		if !ok {
-			os.Remove(nameOnDisk)
-		}
-	}()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), res.Body)
-	if err != nil || res.ContentLength >= 0 && n != res.ContentLength {
-		return "", "", "", 0, errors.New("pp365 文件读取中断")
-	}
-	if err = f.Sync(); err != nil {
-		return "", "", "", 0, err
-	}
-	ok = true
-	return nameOnDisk, hex.EncodeToString(h.Sum(nil)), c.binding + "." + rev, n, nil
+	return a.stagePP365Snapshot(ctx, src, name, false)
 }
 
-func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection, stage *pluginDocumentStage, d *pluginDocumentBinding, admit func() error) (string, error) {
+func (a *App) stagePP365Snapshot(ctx context.Context, src Source, name string, remoteOnly bool) (string, string, string, int64, error) {
+	r, err := a.openPP365(ctx, src, name, pp365ReadOptions{mode: pp365Stage, remoteOnly: remoteOnly})
+	if err != nil {
+		return "", "", "", 0, err
+	}
+	return r.path, r.digest, r.version, r.size, nil
+}
+
+func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection, stage *pluginDocumentStage, d *pluginDocumentBinding, admit func() error, cacheOnSuccess bool) (string, error) {
 	if stage.Version != d.SnapshotVersion || !pp365ID.MatchString(d.RemoteRevision) {
 		return "", errPP365Conflict
 	}
@@ -90,7 +57,7 @@ func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection
 	if err = admit(); err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.origin+"/v1/documents/"+c.doc+"/stream", f)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.origin+"/v1/documents/"+c.doc+"/stream", io.NewSectionReader(f, 0, stage.Size))
 	if err != nil {
 		return "", err
 	}
@@ -137,6 +104,10 @@ func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection
 	a.mu.Unlock()
 	if old != stage.Path {
 		_ = os.Remove(old)
+	}
+	// Proposal writes perform their own independent remote readback.
+	if cacheOnSuccess {
+		a.cachePP365Save(ctx, src, c, revision.ID, stage.Size, io.NewSectionReader(f, 0, stage.Size), digest)
 	}
 	return digest, nil
 }

@@ -424,7 +424,7 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 		}
 		var version string
 		if d.Snapshot != "" {
-			version, e = a.commitPP365Document(ctx, s, stage, d, func() error { return admission(true) })
+			version, e = a.commitPP365Document(ctx, s, stage, d, func() error { return admission(true) }, true)
 		} else {
 			version, e = a.commitPluginDocument(ctx, s, stage, func() error { return admission(true) }, func() error {
 				live, err := a.workbenchBridgeLocked(id, key, true)

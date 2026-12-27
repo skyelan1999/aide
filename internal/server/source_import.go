@@ -204,6 +204,9 @@ func (a *App) importSource(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, errors.New("无法保存引用"))
 		return
 	}
+	if reg != nil {
+		a.warmPP365Locked(src.ID)
+	}
 	reg = nil // The registered client now belongs to a.pp365Clients.
 	jsonOut(w, 200, map[string]any{"source": a.publicSourceLocked(src), "existing": false})
 }
