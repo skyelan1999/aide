@@ -1,0 +1,98 @@
+{
+  "id": "bench-image-review-20261228",
+  "request": "修复 Terminal-Bench 图像查看回执未传给辅助审核以及重复查看循环",
+  "baseline": "7304cb2b9585b3b985f0b5c2bc5726046f4e9824",
+  "initial_status": "独立工作树，基线 main 7304cb2b；原仓库保留用户文档改动。",
+  "acceptance": [
+    "审核仅获得与命令相关且有边界的成功图像回执",
+    "重复相同图像证据时提示复用并有界暂停",
+    "保留裁剪、权限及状态变化边界"
+  ],
+  "scope": [
+    "internal/server",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-image-review-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生候选服务通过 gpt-6-luna max 真实会话，响应与用量已核验。",
+      "图像审核和重复调用的合成回归及竞态测试通过。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户已明确要求使用原生 AIDE 验证并授权本轮本机隔离候选。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 57b95ff4a7138816d53b18551df3f38c122f17320518436eaf766cc3145624fa",
+    "confirmed_native_url": "https://127.0.0.1:18385",
+    "native_endpoint_confirmation": "本轮本机原生候选服务。",
+    "native_health": {
+      "fingerprint": "eaed711e34045d1e62722678d60f4934c4f648c7210d053aa95d362d4be4bda8",
+      "url": "https://127.0.0.1:18385",
+      "instanceId": "2026-12-27T18:40:41.919675Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对真实暂停和审核缺失证据。",
+      "evidence": [
+        "本地 v159 账本和合成回归测试。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只提供成功工具回执及裁剪范围，独立保留权限审核。",
+      "evidence": [
+        "本地 v159 账本和合成回归测试。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充与命令相关的历史图像回执，限制版本和裁剪范围，并提示重复查看。",
+      "evidence": [
+        "保留独立命令审批和状态变化边界。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "编译、静态检查、Harbor 回归、竞态和桥测试通过。",
+      "evidence": [
+        "go build ./internal/...；go vet ./internal/server",
+        "go test ./internal/server -run ^Test(Bench|TerminalBench)；新增图像测试 race 通过。",
+        "Python 桥 50 项通过，1 项按配置跳过；Linux 文件桥和文档检查通过。",
+        "原生 gpt-6-luna max 会话完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 图像回执与重复查看说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md；文档检查通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止隔离候选服务并删除其复制的本机凭据。",
+      "evidence": [
+        "保留脱敏构建和验证记录。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR 和 CI。",
+      "evidence": [
+        "Issue #1416 已核验截图和作者。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后以最新 main 继续原生 AIDE 测试。"
+}
