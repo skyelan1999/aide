@@ -1,0 +1,107 @@
+{
+  "id": "market-gitee-large-bundle-20261227",
+  "request": "插件商店备用线路支持 Gitee 原始文件接口拒绝访问的商业完整包，保留固定提交和 SHA-256 校验",
+  "baseline": "4e093b385efc9824a9dce91acd14fe27e61db673",
+  "initial_status": "原基线 4f3cfd4b，提交后变基到最新 main 4e093b38；保留已合并的 #1398、#1400。",
+  "acceptance": [
+    "GitHub 下载失败时使用同提交 Gitee 备源，商业完整包原始接口 403 时使用公开 Git 对象。",
+    "校验目录路径、字节数、Git 对象摘要、SHA-256 和 ZIP 插件身份，复用现有安装流程。",
+    "Gitee 分支 API 限流时可通过公开 Git 引用读取 main；不接受任意下载地址。",
+    "通过定向测试、构建、静态检查和日用原生 Aide 验证。"
+  ],
+  "scope": [
+    "internal/server/market_gitee_blob.go",
+    "internal/server/market_gitee_blob_test.go",
+    "internal/server/market_install.go",
+    "internal/server/market_fetch.go",
+    "internal/server/plugin_market.go",
+    "internal/server/server_session_view.go",
+    "docs/architecture/plugin-market.md",
+    "docs/tasks/market-gitee-large-bundle-20261227.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "用户此前授权空闲时原生构建和重启。构建前检查 365 个会话，运行/排队 0。",
+      "bash build.command 退出 0，日用服务健康；运行镜像与当前源码指纹 7edd237b1725e9aaca401a94eb1852169d7b03933bfe9594dce0232b62c12424 一致。",
+      "日用市场 API 实际下载 Codex Bridge、PPCustomer、PPLeaderShip、ProfessionalProject，四包字节数和 SHA-256 全部匹配，目录来源 GitHub。",
+      "构建前后 365 个会话、36 个插件及插件状态摘要保持一致。",
+      "Gitee 强制回退通过受控 HTTP 测试；未在日用服务强制切断 GitHub。Gitee 匿名接口限流时的完整下载仍未通过。",
+      "变基到 4e093b38 后再次空闲构建并重启日用 Aide；运行镜像与源码指纹 8abef8ae1a7d80f493247c38b187ac9c5dbc414164a9e9515179c6f6ab6eb674 一致。",
+      "重新构建后日用市场 API 校验四包大小与 SHA-256；365 个会话和 36 个插件状态摘要不变。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64，Aide 0.1.19.0 RC6，源码镜像 8abef8ae1a7d80f493247c38b187ac9c5dbc414164a9e9515179c6f6ab6eb674",
+    "native_health": {
+      "fingerprint": "ebd41b356034cb8c3f391f92d6029e5a314f1c03d6fa398fe4d18da211125133",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T01:43:41.624369208Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认 GitHub/Gitee 原始包和完整商业包的实际下载差异。",
+      "evidence": [
+        "固定提交 40265651bafcfd1fa356b8c70e384e65c8a5e403：37 个原始包双源大小和 SHA-256 匹配；三个商业完整包 Gitee raw 均为 403。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在同提交公开 Git 树中定位文件，再下载 Git 对象；保持目录 SHA-256 与安装身份校验。",
+      "evidence": [
+        "固定 HTTPS 主机和路径；每提交复用一份 Git 树。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现 Gitee 大包回退、Git 树缓存和分支 API 限流时的公开 Git 引用回退。",
+      "evidence": [
+        "market_gitee_blob.go、market_fetch.go、market_install.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向市场回归、构建、静态检查和 367 项快速检查通过。真实 GitHub 主源与 Gitee Git 引用已验证。Gitee 匿名对象接口在重复实测后限流，最新一次完整备用下载未通过，不能保证限流期间可用。",
+      "evidence": [
+        "go build -mod=vendor ./internal/... PASS",
+        "go vet -mod=vendor ./internal/server PASS",
+        "go test -mod=vendor ./internal/server -run Test(Market|OfficialMarket|DownloadSource|PluginMarket|Bundled|PluginBundled) -count=1 PASS",
+        "agent-route verify quick：367 项 PASS，.agent-state/quick.json",
+        "scripts/check_docs.py PASS",
+        "真实 Go Git 对象测试通过 PPCustomer、PPLeaderShip；随后 Gitee API 403 Rate Limit Exceeded。此前独立读取三个完整包并核对 SHA-256 均匹配。",
+        "真实 Go Gitee Git 引用回退 PASS，main 为 40265651bafcfd1fa356b8c70e384e65c8a5e403。",
+        "最新 TestMarketGiteeBlobLive 因 Gitee Git 文件目录 HTTP 403 未通过，已记录限制。",
+        "变基后 go build、go vet 和市场及 TerminalBench 定向测试 PASS。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新市场架构说明，记录匿名接口限流边界。",
+      "evidence": [
+        "docs/architecture/plugin-market.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅清理本次 Aide 测试生成的可重建 Go 编译缓存以满足构建磁盘预检，保留用户项目与数据。",
+      "evidence": [
+        "清理 7 个本次生成的 Aide Go 编译缓存，约 2.45 GiB；原生构建磁盘预检通过。",
+        "git diff --check PASS；未删除工作区用户文件。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未提交、合并、推送或发布。",
+      "evidence": [
+        "本次请求没有发布授权。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本次市场下载代码及说明；保留插件缓存、设置与用户项目。",
+  "handoff": "本地日用 Aide 已验证主源下载与健康；Gitee 限流边界见 verification。变基后通过原生验收，按 PR 必需检查合并，不发布发行版。"
+}

@@ -23,6 +23,8 @@ type marketInstallReceipt struct {
 const marketGiteeRepository = "skyelan/aide-pkg-shop"
 const marketGiteeRef = "https://gitee.com/api/v5/repos/" + marketGiteeRepository + "/branches/main"
 const marketGiteeRaw = "https://gitee.com/" + marketGiteeRepository + "/raw/"
+const marketGiteeGitRefPath = "/" + marketGiteeRepository + ".git/info/refs"
+const marketGiteeGitRef = "https://gitee.com" + marketGiteeGitRefPath + "?" + marketGitRefQuery
 const marketRaw = "https://raw.githubusercontent.com/" + marketRepository + "/"
 const marketRESTRef = "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main"
 const marketGitRefPath = "/" + marketRepository + ".git/info/refs"
@@ -271,6 +273,18 @@ func officialMarketRequest(u *url.URL) bool {
 	}
 	if u.Host == "github.com" {
 		return u.Path == marketGitRefPath && u.RawQuery == marketGitRefQuery
+	}
+	if u.Host == "gitee.com" {
+		if u.Path == marketGiteeGitRefPath {
+			return u.RawQuery == marketGitRefQuery
+		}
+		prefix := "/api/v5/repos/" + marketGiteeRepository + "/git/"
+		if strings.HasPrefix(u.Path, prefix+"trees/") {
+			return marketRevision.MatchString(strings.TrimPrefix(u.Path, prefix+"trees/")) && u.RawQuery == "recursive=1"
+		}
+		if strings.HasPrefix(u.Path, prefix+"blobs/") {
+			return marketRevision.MatchString(strings.TrimPrefix(u.Path, prefix+"blobs/")) && u.RawQuery == ""
+		}
 	}
 	if u.RawQuery != "" {
 		return false
