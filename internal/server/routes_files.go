@@ -14,6 +14,7 @@ func (a *App) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/file/history/restore", a.markdownRestorePreviewAPI)
 	mux.HandleFunc("POST /api/file/history/restore", a.markdownRestoreAPI)
 	mux.HandleFunc("GET /api/sources", a.listSources)
+	mux.HandleFunc("POST /api/sources/import", a.importSource)
 	mux.HandleFunc("GET /api/sources/{id}/relay-script", a.downloadSourceRelay)
 	mux.HandleFunc("POST /api/sources/{id}/relay-probe", a.probeSourceRelay)
 	mux.HandleFunc("POST /api/sources/{id}/test", a.testMCPSource)

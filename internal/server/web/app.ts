@@ -2679,10 +2679,13 @@ async function openAttachmentPreview(a: SessionFileAttachment) {
     await openFile(a.path, target.source ? {source:target.source, attachment:true} : {workspace:true});
     return;
   }
+  await showFileDirectory(target.source, a.path);
+}
+async function showFileDirectory(source: string, path: string) {
   rememberFileLocation();
-  state.root = target.source ? 'context' : 'workspace';
-  state.source = target.source;
-  state.dir = a.path;
+  state.root = source ? 'context' : 'workspace';
+  state.source = source;
+  state.dir = path;
   state.fileSearch = '';
   $('file-search').value = '';
   document.querySelectorAll<HTMLElement>('[data-root]').forEach((b?: any) => b.classList.toggle('active', b.dataset.root === state.root));
@@ -13476,6 +13479,18 @@ async function initialize() {
   setupGlobalEvents(); // #60
 }
 async function finishStartup() {
+  window.AideReferenceIntake?.mount({
+    api, t, notice: toast,
+    blocked: () => lockScreen.locked || !state.token,
+    workspace: () => state.config?.workspaceId || '',
+    display: () => state.config?.workspaceDisplay || '',
+    show: async (id, workspace) => {
+      await loadSourcesList();
+      if (!lockScreen.locked && workspace === state.config?.workspaceId && state.sources.some((s: {id: string}) => s.id === id)) {
+        await showFileDirectory(id, '.');
+      }
+    }
+  });
   resetIdleTimer();
   await openRoutedPluginWorkbench();
   window.AideStartupProgress?.finish();
@@ -15988,6 +16003,7 @@ function applyLockVisual() {
   if (lockScreen.locked) { showLockModal(false); refreshLockStatus(); return; }
   cancelPendingRecoveryWrites();
   lockScreen.locked = true;
+  window.AideReferenceIntake?.suspend();
   clearAttachmentThumbnails();
   $('attachment-chips').replaceChildren();
   suspendLockedReads();
@@ -16017,6 +16033,7 @@ function releaseLockVisual() {
   veil.classList.remove('joining');
   if(!lockScreen.unlocking)lockScreen.wasVoiceListening=false;
   if(wasLocked){renderAttachments();resumeUnlockedState();void openRoutedPluginWorkbench();}
+  window.AideReferenceIntake?.resume();
 }
 /* 加入窗口期中性面纱：不露内容、不抢密码框。 */
 function showJoiningVeil() {

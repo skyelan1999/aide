@@ -106,6 +106,9 @@ func (a *App) knowledgeCurlCommand(ctx context.Context, ar knowledgeArea, p stri
 	if !a.knowledgeAreaCurrent(ar) {
 		return nil, fmt.Errorf("来源凭据已变化")
 	}
+	if isBrowserLink(ar.src) {
+		return a.browserLinkCommand(ctx, ar.src, transferOptions)
+	}
 	target := ar.src.Config.URL
 	if p != "" && p != "." && ar.kind != "link" && ar.kind != "smb" {
 		u, parseErr := url.Parse(target)
