@@ -24,15 +24,22 @@
     "docs/tasks/"
   ],
   "native_aide_validation": {
-    "status": "pending",
+    "status": "pass",
     "evidence": [
-      "日用原生 Aide 构建成功，容器健康，镜像源码指纹与当前源码一致。设置页交互待解锁后验证。"
+      "日用原生 Aide 构建成功，容器健康，镜像源码指纹与当前源码一致。",
+      "原生设置 → 系统 → 运行维护显示切换至 main 的说明；点击执行进入本机确认流程，取消后界面显示操作已取消。未在日用仓库执行拉取。",
+      "Git 临时仓库定向测试验证 main 切换、原分支保留、快进、分叉和未跟踪文件冲突、备份回退。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "sha256:820c3f4aa169a9a40684793e06fe698818b9ad9028dd7a20d18cc9d6e42e5d2d"
+    "runtime_identity": "sha256:820c3f4aa169a9a40684793e06fe698818b9ad9028dd7a20d18cc9d6e42e5d2d",
+    "native_health": {
+      "fingerprint": "eec52a3ec86e825bd7e854e0b1facec844a2236f66b0ca5724d4b0629fefaaab",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T03:33:44.549038799Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -60,13 +67,14 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "源码测试、前端检查与仓库快速检查通过，原生构建成功。设置页交互待验证。",
+      "summary": "源码测试、前端检查与仓库快速检查通过，原生构建及维护设置交互通过。",
       "evidence": [
         "go test ./cmd/aide-local-mounts -run TestSourceUpdate：通过。",
         "go build ./internal/...、go vet ./internal/server ./cmd/aide-local-mounts、附件定向测试：通过。",
         "npm run build:web、check:ts-sources、typecheck：通过。",
         "369 项 quick 检查全部通过，日志 .agent-state/verify-20261227T033142774459Z.log。",
-        "bash build.command：原生构建成功，运行镜像源码指纹一致。"
+        "bash build.command：原生构建成功，运行镜像源码指纹一致。",
+        "原生运行维护页确认提示及取消状态验证通过。"
       ]
     },
     "documentation": {
@@ -87,9 +95,11 @@
       ]
     },
     "release": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "not_run",
+      "summary": "本次仅请求合并并推送，不制作发行包。",
+      "evidence": [
+        "GitHub PR #1405 等待门禁与合并。"
+      ]
     }
   },
   "release_authorization": "用户明确要求合并并推送。",
