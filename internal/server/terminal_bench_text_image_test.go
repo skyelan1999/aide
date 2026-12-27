@@ -17,7 +17,7 @@ func TestBenchTextModelReceivesRasterEvidence(t *testing.T) {
 	a := testApp(t)
 	raw := imageViewFixturePNG(t, 12, 8)
 	var imageCalls, modelCalls atomic.Int32
-	var sawGrid, sawImage, sawCorrection atomic.Bool
+	var sawGrid, sawRegions, sawImage, sawCorrection atomic.Bool
 	trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Op, Path string }
 		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Op != "image" || req.Path != "/app/fixture.png" {
@@ -50,6 +50,7 @@ func TestBenchTextModelReceivesRasterEvidence(t *testing.T) {
 			msg = Message{Role: "assistant", ToolCalls: []ToolCall{call}}
 		} else if round == 2 {
 			sawGrid.Store(bytes.Contains(body.Bytes(), []byte("pixelGrid")))
+			sawRegions.Store(bytes.Contains(body.Bytes(), []byte("regionSummary")))
 			sawImage.Store(bytes.Contains(body.Bytes(), []byte("data:image/")))
 			msg.Content = "view_image returned: No execution environment is selected for this turn."
 		} else {
@@ -61,7 +62,7 @@ func TestBenchTextModelReceivesRasterEvidence(t *testing.T) {
 	cfg := Settings{BaseURL: model.URL, Model: "fixture-text",
 		Models: []ModelRef{{ID: "fixture-text", Capabilities: map[string]string{"vision": "unsupported"}}}}
 	_, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
-	if err != nil || imageCalls.Load() != 1 || !sawGrid.Load() || sawImage.Load() || !sawCorrection.Load() {
+	if err != nil || imageCalls.Load() != 1 || !sawGrid.Load() || !sawRegions.Load() || sawImage.Load() || !sawCorrection.Load() {
 		t.Fatalf("err=%v imageCalls=%d grid=%t image=%t correction=%t", err, imageCalls.Load(), sawGrid.Load(), sawImage.Load(), sawCorrection.Load())
 	}
 }
