@@ -1,0 +1,95 @@
+{
+  "id": "harbor-image-region-evidence-20261228",
+  "request": "为文本模型提供有界的图像连通区域坐标与颜色证据",
+  "baseline": "6634151aee9272a151d45a05baa33aea0cbd916b",
+  "initial_status": "独立工作树，基线 main 6634151a。保留原仓库的用户文档改动。",
+  "acceptance": [
+    "保留原始网格并提供零起点区域边界、格数及颜色",
+    "区域数量与计算范围有上限，标明背景估算和低对比度限制",
+    "合成测试覆盖空间坐标、八邻域、颜色阈值、上限和真实请求载荷"
+  ],
+  "scope": [
+    "internal/server",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/harbor-image-region-evidence-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "合成图像回归及工具到模型请求的集成测试通过。",
+      "本机隔离原生候选以 gpt-6-luna max 完成真实会话，零工具调用。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户已授权本轮原生 AIDE 测试及本机隔离候选。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 050ab289559ed2af136888ce038b938a0a34a7a820ebac31f054bf7f832e8c58",
+    "confirmed_native_url": "https://127.0.0.1:18385",
+    "native_endpoint_confirmation": "本轮本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "2659e36bdff3c4acbf6600f6e8dc9cb94342e5d7d5e042889b2f51f28f92ff4e",
+      "url": "https://127.0.0.1:18385",
+      "instanceId": "2026-12-27T23:05:38.741186Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "明确文本图像回执缺少直接可读空间坐标的场景。",
+      "evidence": [
+        "Issue #1418 的合成基线回归。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "基于有界网格估算背景，按八邻域汇总对比色区域。",
+      "evidence": [
+        "保留原始网格及来源坐标，标记阈值限制。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加确定性的区域边界、格数、主要颜色与省略计数。",
+      "evidence": [
+        "合成图像与模型请求路径均有回归覆盖。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "构建、静态检查、回归和原生候选验证完成。",
+      "evidence": [
+        "Go build/vet、Harbor 测试、图像 race、Python 50 项含 1 项跳过、Linux 文件桥及文档检查通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 文本图像证据说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md 与文档检查通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止候选服务并删除复制的本机凭据。",
+      "evidence": [
+        "保留脱敏的本地构建和验证记录。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR 和 CI。",
+      "evidence": [
+        "Issue #1418 已核验截图和作者。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后以最新 main 继续原生 AIDE 测试。"
+}
