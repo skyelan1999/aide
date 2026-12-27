@@ -300,8 +300,9 @@
 .group-audit-note { width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; }
 .grouped-audit-exact pre { max-height: 18rem; overflow: auto; white-space: pre; }
 
-.session-file-attachment{display:block;flex:1;cursor:default;min-width:0}
-.session-file-attachment:hover{background:none}
+.session-file-attachment{display:block;flex:1;min-width:0;width:100%;height:auto;border:0;background:transparent;text-align:start;color:inherit;font:inherit;cursor:pointer}
+.session-file-attachment:hover,.session-file-attachment:focus-visible{background:var(--selected-alt)}
+.session-file-attachment:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .session-file-attachment-icon{width:25px;height:25px;flex:none;padding:4px;box-sizing:border-box;border-radius:6px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;background:var(--selected-alt);color:var(--accent)}
 
 /* Keep system evidence distinct from the historically saved model answer. */
@@ -315,3 +316,25 @@
 .task-receipt-detail{flex:1 0 100%;margin:0;min-width:0}
 .task-receipt-detail>summary{cursor:pointer}
 .task-receipt-detail>p{margin:4px 0;white-space:pre-wrap}
+
+/* Composer attachments keep one row, with independent open and remove controls. */
+#attachment-chips.attachment-chips{display:flex;flex-flow:row nowrap;align-items:flex-start;gap:8px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;padding:2px 2px 6px;box-sizing:border-box;min-width:0}
+#attachment-chips:empty{display:none}
+#attachment-chips:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+#attachment-chips .composer-quote-chip{flex:0 0 250px}
+#attachment-chips .composer-quote-chip:has(details[open]){flex-basis:450px}
+#attachment-chips .composer-file-chip{position:relative;display:block;flex:0 0 164px;width:164px;max-width:none;padding:0;overflow:hidden}
+#attachment-chips .session-file-attachment{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:5px;text-align:start;box-sizing:border-box}
+#attachment-chips .session-file-attachment .quote-tile-content{padding:0 2px 2px;gap:5px}
+#attachment-chips .session-file-attachment-icon{width:20px;height:20px;padding:3px}
+#attachment-chips .composer-file-chip .quote-chip-remove{position:absolute;top:3px;right:3px;z-index:1;width:22px;height:22px;min-width:22px;min-height:22px;margin:0;border:1px solid var(--line);border-radius:6px;background:var(--bubble-bg);line-height:1}
+.attachment-thumbnail{height:82px;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid var(--line);border-radius:5px;background:var(--selected-alt);box-sizing:border-box}
+.attachment-thumbnail.loading,.attachment-thumbnail.unavailable{color:var(--muted);font-size:10px;text-align:center;padding:5px}
+.attachment-thumbnail>img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.attachment-thumbnail-paper{align-self:flex-start;box-sizing:border-box;width:calc(100% - 14px);min-height:100%;margin-top:6px;padding:6px 7px;background:#fff;color:#333;box-shadow:0 1px 4px #0003;border-radius:2px 2px 0 0;overflow:hidden;font:8px/1.32 system-ui,sans-serif;text-align:start}
+.attachment-thumbnail-title,.attachment-thumbnail-line{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.attachment-thumbnail-title,.attachment-thumbnail-line.heading{font-weight:700;font-size:9px;margin-bottom:3px}
+.attachment-thumbnail-line.code{font-family:ui-monospace,monospace}
+.attachment-thumbnail-table{border-top:1px solid #cbd0d5;border-left:1px solid #cbd0d5}
+.attachment-thumbnail-row{display:flex;min-width:0}
+.attachment-thumbnail-row>span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-right:1px solid #cbd0d5;border-bottom:1px solid #cbd0d5;padding:1px 2px}

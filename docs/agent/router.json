@@ -407,6 +407,14 @@
       ],
       [
         "node",
+        "scripts/attachment-preview.test.cjs"
+      ],
+      [
+        "node",
+        "scripts/attachment-thumbnails.test.cjs"
+      ],
+      [
+        "node",
         "scripts/markdown-history-writable.test.cjs"
       ],
       [

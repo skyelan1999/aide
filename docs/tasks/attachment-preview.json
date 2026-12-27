@@ -1,0 +1,95 @@
+{
+  "id": "attachment-preview",
+  "request": "附加文件需要支持预览，点击可以打开",
+  "baseline": "3fabbef6563e97e86847afd4be5f701fb91e4378",
+  "initial_status": "",
+  "acceptance": [
+    "点击输入框和会话中的文件附件，按原工作区或引用来源打开已有查看器。",
+    "移除按钮保持独立，键盘可操作；来源失效时提示且不打开其他文件。",
+    "目录附件进入对应目录，保留任务草稿与原有权限。"
+  ],
+  "scope": [
+    "internal/server/web/",
+    "scripts/",
+    "docs/user-guide.md",
+    "docs/tasks/attachment-preview.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生 Aide 中点击 pp365 附件卡片，ProfessionalProject 工作台显示项目已打开及任务与甘特图。",
+      "关闭本次验收工作台后，原工作台与附件草稿仍在。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Aide 0.1.19.0 RC6, aide.srcsha=715edd97cb59663713441802079233c464abf72b00168985680733c5def47ab1, image=sha256:d073386326cd4d1aa10fe5cc210b4f823d3dd6b9f9cdb11682bb6cd17cc9baa7",
+    "native_health": {
+      "fingerprint": "7a04f59f3481b966f394a363deb5f187b77844b6075bcb50ad512ec03205aa8c",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T02:40:09.061142505Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求附加文件支持点击打开预览。",
+      "evidence": [
+        "用户请求与附件卡片截图"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用现有文件查看器和插件文件处理；附件保留来源身份，目录进入文件面板。",
+      "evidence": [
+        "internal/server/web/app.ts: openFile、fileAttachmentTile、renderAttachments"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "附件卡片支持点击和键盘打开，复用现有文件查看器及 PP 工作台。保留来源身份与独立移除操作。",
+      "evidence": [
+        "internal/server/web/app.ts：attachmentPreviewTarget、openAttachmentPreview、fileAttachmentTile、openFile。",
+        "internal/server/web/conversation.css：悬停和键盘焦点样式。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、前端编译与类型检查、Go 检查、快速检查和日用原生工作台点击验收通过。",
+      "evidence": [
+        "npm run build:web；npm run typecheck：通过。",
+        "go build -p 4 -mod=vendor ./internal/...；go vet -p 4 -mod=vendor ./internal/server：通过。",
+        "node scripts/attachment-preview.test.cjs（6 项）；node scripts/attachment-source-label.test.cjs：通过。",
+        "python3 -B scripts/agent-route.py verify quick：368 项通过，源码指纹 7a04f59f3481b966f394a363deb5f187b77844b6075bcb50ad512ec03205aa8c。",
+        "bash build.command：日用服务健康；原生点击验证见 native_aide_validation。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "用户指南说明附件预览、目录导航和移除行为。",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 -B scripts/check_docs.py：通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审阅工作区差异和新增文件，保留用户草稿与日用服务。",
+      "evidence": [
+        "git diff --check：通过。",
+        "新增文件为附件回归测试和任务记录。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次未要求提交、推送或发布，源码变更保留在本地。",
+      "evidence": [
+        "git status --short --branch：变更未提交。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "如需撤销，审阅并还原本任务涉及的源码、生成文件、测试和文档，再按日用原生构建流程重建；保留用户数据与草稿。",
+  "handoff": "附件点击预览已在日用原生服务验证。其余文件类型复用既有查看器，未逐一进行原生界面验收。未提交、推送或发布。"
+}

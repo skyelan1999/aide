@@ -106,7 +106,7 @@ func sourceCheckout(root string) (branch, head string, err error) {
 	}
 	branch, e = sourceGit(root, 15*time.Second, "symbolic-ref", "--quiet", "HEAD")
 	if e != nil || !strings.HasPrefix(branch, "refs/heads/") {
-		return "", "", errors.New("当前处于游离提交，请先切换到有上游的分支")
+		return "", "", errors.New("当前处于游离提交，请先切换到本地分支")
 	}
 	head, e = sourceGit(root, 15*time.Second, "rev-parse", "--verify", "HEAD^{commit}")
 	if e != nil {
@@ -119,8 +119,33 @@ func sourceCheckout(root string) (branch, head string, err error) {
 	return branch, head, nil
 }
 
-// sourceUpdateCheckout performs a fast-forward only. The temporary ref avoids
-// depending on FETCH_HEAD while another Git operation is running.
+// Prefer main's configured remote, then origin, then the current branch's
+// remote. Custom repositories keep their configured remote.
+func sourceMainRemote(root, branch string) (string, string, error) {
+	names := []string{"branch.main.remote", "remote.origin.url", "branch." + strings.TrimPrefix(branch, "refs/heads/") + ".remote"}
+	for _, key := range names {
+		value, err := sourceGit(root, 15*time.Second, "config", "--get", key)
+		if err != nil || value == "" || value == "." {
+			continue
+		}
+		remote := value
+		if key == "remote.origin.url" {
+			remote = "origin"
+		}
+		if strings.HasPrefix(remote, "-") {
+			continue
+		}
+		address, err := sourceGit(root, 15*time.Second, "remote", "get-url", remote)
+		if err == nil && address != "" {
+			return remote, address, nil
+		}
+	}
+	return "", "", errors.New("无法找到可拉取 main 的远程仓库")
+}
+
+// sourceUpdateCheckout switches to main and permits only a fast-forward.
+// The temporary ref avoids depending on FETCH_HEAD while another Git
+// operation is running.
 func sourceUpdateCheckout(root string, notify func(string)) (string, error) {
 	return sourceUpdateCheckoutUsing(root, notify, sourceUpdateRemotes)
 }
@@ -130,21 +155,11 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 	if err != nil {
 		return "", err
 	}
-	upstream, err := sourceGit(root, 15*time.Second, "for-each-ref",
-		"--format=%(upstream:remotename)%00%(upstream:remoteref)", branch)
-	fields := strings.Split(upstream, "\x00")
-	if err != nil || len(fields) != 2 || fields[0] == "" || fields[0] == "." ||
-		!strings.HasPrefix(fields[1], "refs/heads/") {
-		return "", errors.New("当前分支没有可用的远程跟踪分支")
-	}
-	if _, err = sourceGit(root, 15*time.Second, "check-ref-format", fields[1]); err != nil {
-		return "", errors.New("远程分支名称无效")
-	}
-	address, err := sourceGit(root, 15*time.Second, "remote", "get-url", fields[0])
+	remote, address, err := sourceMainRemote(root, branch)
 	if err != nil {
-		return "", errors.New("无法读取当前分支的远程仓库")
+		return "", err
 	}
-	candidates := remotes(fields[0], address)
+	candidates := remotes(remote, address)
 	var random [16]byte
 	if _, err = rand.Read(random[:]); err != nil {
 		return "", errors.New("无法创建更新标识")
@@ -154,7 +169,7 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 	used := -1
 	for i, remote := range candidates {
 		if i == 0 {
-			notify("正在从主源拉取当前分支。")
+			notify("正在从主源拉取 main。")
 		} else {
 			notify("主源连接失败，正在从 Gitee 备份拉取。")
 		}
@@ -164,14 +179,14 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 		}
 		_, fetchErr := sourceGit(root, timeout, "-c", "http.lowSpeedTime=30", "-c", "http.lowSpeedLimit=1024",
 			"fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--",
-			remote, fields[1]+":"+ref)
+			remote, "refs/heads/main:"+ref)
 		if fetchErr == nil {
 			used = i
 			break
 		}
 	}
 	if used < 0 {
-		return "", errors.New("远程拉取失败，工作树未更新。请检查网络和跟踪分支")
+		return "", errors.New("远程拉取失败，工作树未更新。请检查网络和 main 分支")
 	}
 	target, err := sourceGit(root, 15*time.Second, "rev-parse", "--verify", ref+"^{commit}")
 	if err != nil {
@@ -181,21 +196,59 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 	if err != nil || againBranch != branch || againHead != head {
 		return "", errors.New("拉取期间本地分支或工作树发生变化，已停止更新")
 	}
-	// A lagging mirror or an unpublished local commit must never be reset.
-	behind, err := sourceAncestor(root, target, head)
-	if err != nil {
-		return "", err
+	const mainRef = "refs/heads/main"
+	mainHead, mainErr := sourceGit(root, 15*time.Second, "rev-parse", "--verify", mainRef+"^{commit}")
+	mainExists := mainErr == nil
+	forward := false
+	if mainExists && mainHead != target {
+		// A lagging mirror or an unpublished local commit must never be reset.
+		localAhead, err := sourceAncestor(root, target, mainHead)
+		if err != nil {
+			return "", err
+		}
+		if localAhead {
+			notify("远程 main 早于本地，已保留本地提交。")
+		} else {
+			forward, err = sourceAncestor(root, mainHead, target)
+			if err != nil || !forward {
+				return "", errors.New("本地与远程 main 历史已分叉，已保留本地提交")
+			}
+		}
 	}
-	if !behind {
-		forward, err := sourceAncestor(root, head, target)
-		if err != nil || !forward {
-			return "", errors.New("本地与远程历史已分叉，已保留本地提交")
+	if branch != mainRef {
+		notify("正在切换到 main，保留原分支及其提交。")
+		if mainExists {
+			_, err = sourceGit(root, 2*time.Minute, "switch", "--no-guess", "--no-overwrite-ignore", "main")
+		} else {
+			_, err = sourceGit(root, 2*time.Minute, "switch", "--no-guess", "--no-overwrite-ignore", "--no-track", "-c", "main", target)
+		}
+		if err != nil {
+			return "", errors.New("无法切换到 main，可能存在冲突文件或其他工作树正在使用该分支")
+		}
+		if !mainExists {
+			// Configure tracking without depending on a remote-tracking ref.
+			_, remoteErr := sourceGit(root, 15*time.Second, "config", "--local", "branch.main.remote", remote)
+			_, mergeErr := sourceGit(root, 15*time.Second, "config", "--local", "branch.main.merge", mainRef)
+			if remoteErr != nil || mergeErr != nil {
+				notify("已创建 main，但无法设置远程跟踪，请检查 Git 配置。")
+			}
+		}
+	}
+	if forward {
+		currentBranch, currentHead, err := sourceCheckout(root)
+		if err != nil || currentBranch != mainRef || currentHead != mainHead {
+			return "", errors.New("切换期间 main 或工作树发生变化，已停止更新")
 		}
 		if _, err = sourceGit(root, 2*time.Minute, "merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", target); err != nil {
+			// Restore the original branch only if it is still safe to do so.
+			currentBranch, currentHead, checkErr := sourceCheckout(root)
+			if branch != mainRef && checkErr == nil && currentBranch == mainRef && currentHead == mainHead {
+				if original, e := sourceGit(root, 15*time.Second, "rev-parse", "--verify", branch+"^{commit}"); e == nil && original == head {
+					_, _ = sourceGit(root, 2*time.Minute, "switch", "--no-guess", "--no-overwrite-ignore", strings.TrimPrefix(branch, "refs/heads/"))
+				}
+			}
 			return "", errors.New("Git 快进失败，可能存在冲突文件，请检查工作树")
 		}
-	} else if target != head {
-		notify("远程提交早于本地，已保留本地提交。")
 	}
 	if used > 0 {
 		return "Gitee 备份", nil

@@ -140,15 +140,101 @@ func TestSourceUpdateLaggingAndUnavailableSources(t *testing.T) {
 	}
 }
 
-func TestSourceUpdateRequiresTrackedBranch(t *testing.T) {
+func TestSourceUpdateRequiresAttachedHeadAndRemote(t *testing.T) {
 	_, checkout := sourceTestCheckout(t)
 	sourceTestGit(t, checkout, "checkout", "--detach", "HEAD")
 	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err == nil || !strings.Contains(err.Error(), "游离") {
 		t.Fatalf("detached HEAD accepted: %v", err)
 	}
 	sourceTestGit(t, checkout, "checkout", "-b", "untracked-branch")
-	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err == nil || !strings.Contains(err.Error(), "跟踪分支") {
-		t.Fatalf("branch without upstream accepted: %v", err)
+	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err != nil {
+		t.Fatalf("branch without upstream could not update main: %v", err)
+	}
+	if branch := sourceTestGit(t, checkout, "branch", "--show-current"); branch != "main" {
+		t.Fatalf("expected main, got %s", branch)
+	}
+	sourceTestGit(t, checkout, "remote", "remove", "origin")
+	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err == nil || !strings.Contains(err.Error(), "远程仓库") {
+		t.Fatalf("missing remote accepted: %v", err)
+	}
+}
+
+func TestSourceUpdateSwitchesToMainAndPreservesFeature(t *testing.T) {
+	origin, checkout := sourceTestCheckout(t)
+	sourceTestGit(t, checkout, "switch", "-c", "feature")
+	sourceTestWrite(t, checkout, "feature.txt", "local feature")
+	sourceTestGit(t, checkout, "add", "feature.txt")
+	sourceTestGit(t, checkout, "commit", "-m", "feature work")
+	feature := sourceTestGit(t, checkout, "rev-parse", "HEAD")
+	sourceTestWrite(t, origin, "tracked.txt", "new main")
+	sourceTestGit(t, origin, "commit", "-am", "main update")
+	main := sourceTestGit(t, origin, "rev-parse", "HEAD")
+	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sourceTestGit(t, checkout, "branch", "--show-current"); got != "main" {
+		t.Fatalf("built on %s instead of main", got)
+	}
+	if got := sourceTestGit(t, checkout, "rev-parse", "HEAD"); got != main {
+		t.Fatalf("main not updated: %s != %s", got, main)
+	}
+	if got := sourceTestGit(t, checkout, "rev-parse", "feature"); got != feature {
+		t.Fatal("feature commit changed")
+	}
+}
+
+func TestSourceUpdateCreatesMainAndTracksRemote(t *testing.T) {
+	origin, checkout := sourceTestCheckout(t)
+	sourceTestGit(t, checkout, "switch", "-c", "feature")
+	sourceTestGit(t, checkout, "branch", "-D", "main")
+	sourceTestWrite(t, origin, "tracked.txt", "new main")
+	sourceTestGit(t, origin, "commit", "-am", "main update")
+	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sourceTestGit(t, checkout, "rev-parse", "HEAD"); got != sourceTestGit(t, origin, "rev-parse", "HEAD") {
+		t.Fatal("new main does not match remote")
+	}
+	if got := sourceTestGit(t, checkout, "config", "branch.main.remote"); got != "origin" {
+		t.Fatalf("wrong upstream remote: %s", got)
+	}
+	if got := sourceTestGit(t, checkout, "config", "branch.main.merge"); got != "refs/heads/main" {
+		t.Fatalf("wrong upstream branch: %s", got)
+	}
+}
+
+func TestSourceUpdateDoesNotSwitchWhenMainDiverges(t *testing.T) {
+	origin, checkout := sourceTestCheckout(t)
+	sourceTestWrite(t, checkout, "tracked.txt", "local main")
+	sourceTestGit(t, checkout, "commit", "-am", "local main")
+	localMain := sourceTestGit(t, checkout, "rev-parse", "HEAD")
+	sourceTestGit(t, checkout, "switch", "-c", "feature")
+	sourceTestWrite(t, origin, "tracked.txt", "remote main")
+	sourceTestGit(t, origin, "commit", "-am", "remote main")
+	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err == nil || !strings.Contains(err.Error(), "分叉") {
+		t.Fatalf("divergent main accepted: %v", err)
+	}
+	if sourceTestGit(t, checkout, "branch", "--show-current") != "feature" ||
+		sourceTestGit(t, checkout, "rev-parse", "main") != localMain {
+		t.Fatal("divergent local branches changed")
+	}
+}
+
+func TestSourceUpdateRestoresBranchOnUntrackedCollision(t *testing.T) {
+	origin, checkout := sourceTestCheckout(t)
+	sourceTestGit(t, checkout, "switch", "-c", "feature")
+	sourceTestWrite(t, origin, "new.txt", "remote")
+	sourceTestGit(t, origin, "add", "new.txt")
+	sourceTestGit(t, origin, "commit", "-m", "new")
+	sourceTestWrite(t, checkout, "new.txt", "local")
+	if _, err := sourceUpdateCheckout(checkout, func(string) {}); err == nil {
+		t.Fatal("untracked collision accepted")
+	}
+	if sourceTestGit(t, checkout, "branch", "--show-current") != "feature" {
+		t.Fatal("original branch was not restored")
+	}
+	if data, _ := os.ReadFile(filepath.Join(checkout, "new.txt")); string(data) != "local" {
+		t.Fatal("untracked file changed")
 	}
 }
 

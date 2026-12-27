@@ -191,7 +191,7 @@ inline int nativeMaintenanceWorker(const fs::path& root,const std::string& id,co
  const wchar_t* message=action=="stop"?L"Stop Aide? Running tasks and calls will stop. Data and images are retained.":
   action=="docker-clean"?L"Remove this Aide installation's Docker environment? Aide will stop. Workspaces and persistent data are retained.":
   action=="clean"?L"Clean and rebuild Aide? The Docker environment will be removed first. Running tasks and calls will stop. Workspaces and persistent data are retained. The build may take a long time.":
-  action=="source-update"?L"Pull the current Git branch and build Aide? A successful build restarts the service and interrupts running tasks and calls. Uncommitted changes are preserved.":
+  action=="source-update"?L"Switch to main, pull the latest commits and build Aide? A successful build restarts the service and interrupts running tasks and calls. The original branch is retained. Uncommitted changes stop the operation.":
   L"Clear unused cache in the default Docker builder? Other projects share this cache. Containers, images and volumes are retained.";
  if(action!="verify"&&MessageBoxW(nullptr,message,L"Aide maintenance",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
   nativeMaintenanceResult(dir,id,action,"cancelled","Operation cancelled");return 0;
