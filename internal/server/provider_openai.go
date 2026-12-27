@@ -44,7 +44,7 @@ func modelReasoningEfforts(cfg Settings) []string {
 	if modelCapabilityStatus(cfg, "reasoning") == "unsupported" {
 		return []string{"auto"}
 	}
-	if deepSeekChatFamily(cfg) != "" {
+	if deepSeekChatFamily(cfg) != "" || tokenPlanDeepSeekFlash(cfg) || arkDeepSeekFlash(cfg) {
 		return []string{"auto", "off", "low", "high", "max"}
 	}
 	if providerUsesOpenAIReasoningEffort(cfg) {
@@ -65,7 +65,7 @@ func modelReasoningEfforts(cfg Settings) []string {
 }
 
 func adaptedReasoningEffort(cfg Settings, effort string) string {
-	if deepSeekChatFamily(cfg) != "" {
+	if deepSeekChatFamily(cfg) != "" || tokenPlanDeepSeekFlash(cfg) || arkDeepSeekFlash(cfg) {
 		switch effort {
 		case "minimal":
 			effort = "low"

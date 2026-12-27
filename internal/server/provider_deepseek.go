@@ -29,12 +29,66 @@ type deepSeekReasoning struct {
 	Text  string `json:"text"`
 }
 
+func tokenPlanDeepSeekFlash(cfg Settings) bool {
+	if usesGemini(cfg) || !modelcaps.TokenPlanDeepSeekFlash(cfg.Model) {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(cfg.BaseURL))
+	return err == nil && u.Scheme == "https" && u.User == nil &&
+		strings.EqualFold(u.Hostname(), "token-plan.cn-beijing.maas.aliyuncs.com") &&
+		(u.Port() == "" || u.Port() == "443") && u.RawQuery == "" && u.Fragment == "" &&
+		strings.TrimRight(u.EscapedPath(), "/") == "/compatible-mode/v1"
+}
+
+// Ark uses dated IDs distinct from DeepSeek and Token Plan. Never send
+// model continuation data to a generic proxy that reuses an Ark model name.
+func arkDeepSeekFlash(cfg Settings) bool {
+	switch strings.ToLower(strings.TrimSpace(cfg.Model)) {
+	case volcengineDeepSeekFlashModel, "deepseek-v4-1-flash-261214", "deepseek-v4-1-flash-economy-261214":
+		return !usesGemini(cfg) && isVolcengineArkEndpoint(cfg.BaseURL)
+	}
+	return false
+}
+
 func deepSeekThinking(cfg Settings) bool {
-	return deepSeekChatFamily(cfg) != "" && cfg.ReasoningEffort != "off" &&
+	return (deepSeekChatFamily(cfg) != "" || arkDeepSeekFlash(cfg)) && cfg.ReasoningEffort != "off" &&
 		modelCapabilityStatus(cfg, "reasoning") != "unsupported"
 }
 
 func adaptDeepSeekChatBody(cfg Settings, messages []Message, body map[string]any) {
+	if tokenPlanDeepSeekFlash(cfg) {
+		// Bailian Chat Completions uses enable_thinking, not the native
+		// DeepSeek thinking object. Do not forward native reasoning history.
+		delete(body, "thinking")
+		delete(body, "reasoning_effort")
+		if modelCapabilityStatus(cfg, "reasoning") == "unsupported" {
+			return
+		}
+		switch effort := adaptedReasoningEffort(cfg, cfg.ReasoningEffort); effort {
+		case "off":
+			body["enable_thinking"] = false
+		case "low", "high", "max":
+			body["enable_thinking"], body["reasoning_effort"] = true, effort
+		}
+		return
+	}
+	if arkDeepSeekFlash(cfg) {
+		delete(body, "reasoning_effort")
+		delete(body, "thinking")
+		if modelCapabilityStatus(cfg, "reasoning") == "unsupported" {
+			return
+		}
+		if cfg.ReasoningEffort == "off" {
+			body["thinking"] = map[string]string{"type": "disabled"}
+			return
+		}
+		body["thinking"] = map[string]string{"type": "enabled"}
+		if effort := adaptedReasoningEffort(cfg, cfg.ReasoningEffort); effort != "auto" {
+			body["reasoning_effort"] = effort
+		}
+		attachDeepSeekReasoning(cfg, messages, body)
+		return
+	}
 	family := deepSeekChatFamily(cfg)
 	if family == "" {
 		return
@@ -51,13 +105,8 @@ func adaptDeepSeekChatBody(cfg Settings, messages []Message, body map[string]any
 	}
 	// Auto deliberately leaves the upstream default effort intact.
 	body["thinking"] = map[string]string{"type": "enabled"}
-	switch cfg.ReasoningEffort {
-	case "minimal", "low":
-		body["reasoning_effort"] = "low"
-	case "medium", "high", "xhigh":
-		body["reasoning_effort"] = "high"
-	case "max", "ultra":
-		body["reasoning_effort"] = "max"
+	if effort := adaptedReasoningEffort(cfg, cfg.ReasoningEffort); effort != "auto" {
+		body["reasoning_effort"] = effort
 	}
 	delete(body, "temperature")
 	delete(body, "frequency_penalty")
@@ -67,6 +116,10 @@ func adaptDeepSeekChatBody(cfg Settings, messages []Message, body map[string]any
 	} else if top, ok := body["top_p"].(float64); ok && top < 0.95 {
 		body["top_p"] = 0.95
 	}
+	attachDeepSeekReasoning(cfg, messages, body)
+}
+
+func attachDeepSeekReasoning(cfg Settings, messages []Message, body map[string]any) {
 	if body["tools"] == nil {
 		return
 	}
@@ -86,6 +139,8 @@ func adaptDeepSeekChatBody(cfg Settings, messages []Message, body map[string]any
 				Message
 				ReasoningContent string `json:"reasoning_content"`
 			}{plain, reason}
+		} else if multimodal, ok := out[i].(map[string]any); ok {
+			multimodal["reasoning_content"] = reason
 		}
 	}
 }

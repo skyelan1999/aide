@@ -156,7 +156,16 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		}
 	}
 	if task.TerminalBenchBridgeRequired && call.Function.Name != "run_shell" && call.Function.Name != "update_plan" {
-		result, err := a.terminalBenchFile(ctx, task, call.Function.Name, args)
+		var result string
+		var err error
+		switch call.Function.Name {
+		case "trial_mcp":
+			result, err = a.reviewedTerminalBenchMCP(ctx, task, args)
+		case "search_text":
+			result, err = a.searchTerminalBench(ctx, task, args)
+		default:
+			result, err = a.terminalBenchFile(ctx, task, call.Function.Name, args)
+		}
 		if err != nil {
 			var suppressed *terminalBenchReadSuppressedError
 			if errors.As(err, &suppressed) && call.Function.Name == "read_file" {

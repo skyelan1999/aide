@@ -295,6 +295,32 @@ func providerRequestRetryDelayWithRouting(err error, attempt int, routing bool) 
 	return delays[attempt-1], limit
 }
 
+// Only isolated trials reserve prompt tokens up front. Model and budget
+// selection are fixed on admission. Estimate outside App.mu for long histories.
+func (task *Task) benchPromptReserve(cfg Settings, input []Message, tools []any) int {
+	if !task.TerminalBenchBridgeRequired || task.TokenBudget <= 0 {
+		return 0
+	}
+	return estimateProviderRequestPromptTokens(cfg, input, tools)
+}
+
+// Each new model call, including a retry, must use the current balance.
+// Always charge the actual usage returned by the provider, not this estimate.
+func (task *Task) outputBudgetLocked(requested, reserve int) (int, error) {
+	if task.TokenBudget <= 0 {
+		return requested, nil
+	}
+	remaining := task.TokenBudget - task.Usage.Total
+	if remaining <= reserve {
+		return 0, fmt.Errorf("token budget exhausted: used=%d budget=%d estimated_input=%d", task.Usage.Total, task.TokenBudget, reserve)
+	}
+	remaining -= reserve
+	if requested <= 0 || requested > remaining {
+		return remaining, nil
+	}
+	return requested, nil
+}
+
 // toolLoop 与模型交互并执行工具调用（≤10 轮）；写操作只生成提案（P2/P3 原则保留）。
 // 返回最终答复与该步骤的完整对话链（含工具调用与原始结果，R05 证据链跨步骤保留）。
 // 每轮实际发出的请求体以快照记录（R08-04：预览与真实请求的可比证据）。
@@ -504,6 +530,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		return ctx.Err()
 	}
+	fitCtx := a.withBenchCompaction(ctx, task)
 	budgetNoticeInInput := true // A resumed checkpoint may contain an old notice.
 	for round := 0; round < maxRounds; round++ {
 		if err := stopErr(); err != nil {
@@ -561,7 +588,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 		}
 		var contextErr error
-		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, requestTools, task)
+		input, contextErr = a.fitActiveContext(fitCtx, cfg, input, params, requestTools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
 		}
@@ -595,7 +622,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if !lengthRetryUsed {
 			cfg = a.routedModel(task, cfg, input, params, requestTools, stepName)
 		}
-		input, contextErr = a.fitActiveContext(ctx, cfg, input, params, requestTools, task)
+		input, contextErr = a.fitActiveContext(fitCtx, cfg, input, params, requestTools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
 		}
@@ -619,24 +646,21 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if qwenExpandedOutputModel(cfg) && task.Profile == "default" && requestParams.MaxTokens == maxTokensDefault {
 			requestParams.MaxTokens = expandedOutputBudget(cfg, requestParams.MaxTokens, requestWindow, input, requestTools)
 		}
-		a.mu.Lock()
-		tokenBudget, tokensUsed := task.TokenBudget, task.Usage.Total
-		a.mu.Unlock()
-		if tokenBudget > 0 {
-			remaining := tokenBudget - tokensUsed
-			if remaining <= 0 {
-				return partialResult(round, lastOut, input, fmt.Errorf("token budget exhausted: used=%d budget=%d", tokensUsed, tokenBudget))
-			}
-			if requestParams.MaxTokens <= 0 || requestParams.MaxTokens > remaining {
-				requestParams.MaxTokens = remaining
-			}
-		}
 		if expandRecoveryOutput {
 			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, requestTools)
-			if tokenBudget > 0 {
-				requestParams.MaxTokens = min(requestParams.MaxTokens, tokenBudget-tokensUsed)
-			}
 			expandRecoveryOutput = false
+		}
+		checkRequestBudget := func() error {
+			reserve := task.benchPromptReserve(cfg, input, requestTools)
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			var err error
+			requestParams.MaxTokens, err = task.outputBudgetLocked(requestParams.MaxTokens, reserve)
+			return err
+		}
+		if err := checkRequestBudget(); err != nil {
+			a.endSteerRound(task)
+			return partialResult(round, lastOut, input, err)
 		}
 		snapshotIndex := -1
 		activeRequestTools := requestTools
@@ -644,6 +668,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
 			a.mu.Lock()
+			task.benchRequestProfile(body, cfg.Model, requestParams.MaxTokens)
 			a.captureRequestEvidenceLocked(task, input, body, cfg.Model)
 			if task.Parallel != nil && hasParallelBriefing(input) {
 				task.Parallel.MainContext = requestContext(input, activeRequestTools, requestParams.MaxTokens, requestWindow)
@@ -710,6 +735,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			} else if emptyResponse {
 				outcome = "empty_response"
 			}
+			task.benchUsage("model", usage, completed.Sub(started))
 			a.appendOrchestrationEventLocked(task, "model_request", stepName, started, completed, outcome)
 			if snapshotIndex >= 0 && snapshotIndex < len(task.RequestSnapshots) {
 				snapshot := &task.RequestSnapshots[snapshotIndex]
@@ -759,12 +785,12 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		// A provider may report more usage than requested in a single response.
 		// Record it, but do not dispatch that response's tools after an overrun.
-		recordUsage := func(usage TokenUsage) error {
+		recordUsage := func(usage TokenUsage, moreWork bool) error {
 			a.mu.Lock()
 			task.Usage = addUsage(task.Usage, usage)
 			used, budget := task.Usage.Total, task.TokenBudget
 			a.mu.Unlock()
-			if budget > 0 && used > budget {
+			if budget > 0 && (used > budget || task.TerminalBenchBridgeRequired && moreWork && used == budget) {
 				return fmt.Errorf("token budget exhausted: used=%d budget=%d", used, budget)
 			}
 			return nil
@@ -777,7 +803,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if err != nil {
 			a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
 		}
-		usageErr := recordUsage(usage)
+		usageErr := recordUsage(usage, len(calls) > 0 || err != nil)
 		if stop := stopErr(); stop != nil {
 			a.endSteerRound(task)
 			return partialResult(round, out, input, stop)
@@ -902,10 +928,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				return partialResult(round, out, input, err)
 			}
-			// A recovery request has already spent its one automatic attempt.
-			// A different upstream error must not turn that into another blind
-			// retry or clear the otherwise usable checkpoint.
-			if lengthRetryUsed {
+			// Keep the provider and side-effect guards pinned after recovery.
+			// Only an unresolved stall should suppress normal transport retries:
+			// fresh, non-repeated tool progress resets the consecutive attempts.
+			if lengthRetryUsed && lengthRecoveryAttempts > 0 {
 				a.endSteerRound(task)
 				input = outputLimitInstruction(input)
 				a.mu.Lock()
@@ -969,6 +995,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					a.endSteerRound(task)
 					return partialResult(round, out, input, stop)
 				}
+				if budgetErr := checkRequestBudget(); budgetErr != nil {
+					cancelRetry()
+					a.endSteerRound(task)
+					return partialResult(round, out, input, budgetErr)
+				}
 				requestStarted = time.Now()
 				out, calls, usage, finish, err = requestModel(retryCtx)
 				retryErr := retryCtx.Err()
@@ -978,7 +1009,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if err != nil {
 					a.recordIncident(withIncidentTask(ctx, task), incident{Module: "provider", Phase: "stream"}, err, requestStarted)
 				}
-				usageErr := recordUsage(usage)
+				usageErr := recordUsage(usage, len(calls) > 0 || err != nil)
 				if stop := stopErr(); stop != nil {
 					a.endSteerRound(task)
 					return partialResult(round, out, input, stop)
@@ -1468,7 +1499,25 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				heartbeatStops[i] = startHeartbeat(call)
 			}
 			batchCtx := context.WithValue(ctx, semanticSearchBatchCacheKey{}, &semanticSearchBatchCache{})
+			var benchSlots chan struct{}
+			if task.TerminalBenchBridgeRequired {
+				benchSlots = make(chan struct{}, task.BenchReadParallelism)
+				a.mu.Lock()
+				if m := task.BenchMetrics; m != nil {
+					m.ReadBatches++
+					m.ParallelReads += len(calls)
+				}
+				a.mu.Unlock()
+			}
 			readBatchResults = executeIndexedToolResultBatch(batchCtx, calls, func(readCtx context.Context, call ToolCall) ToolResult {
+				if benchSlots != nil {
+					select {
+					case benchSlots <- struct{}{}:
+						defer func() { <-benchSlots }()
+					case <-readCtx.Done():
+						return ToolResult{CallID: call.ID, Content: "Harbor 只读批次已取消"}
+					}
+				}
 				if blocked := beforeToolBlocks[call.ID]; blocked != nil {
 					return hookBlockedToolResult(call, blocked)
 				}
@@ -1508,6 +1557,20 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		task.invalidToolCallStreak = 0
 		for callIndex, call := range calls {
+			// A preceding approval in this batch can exhaust the trial
+			// budget. Never run the following operation on a stale balance.
+			if task.TerminalBenchBridgeRequired && !parallelReadBatch && callIndex > 0 {
+				a.mu.Lock()
+				_, err := task.outputBudgetLocked(1, 0)
+				a.mu.Unlock()
+				if err != nil {
+					for _, skipped := range calls[callIndex:] {
+						input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "任务 token 预算已用尽，此调用未执行。"})
+					}
+					saveCheckpoint()
+					return "", input, err
+				}
+			}
 			toolCallsUsed += pluginPlanDispatchCost(call)
 			if len(checkpointEffects) > 0 && !outputLimitAlwaysFreshRead(call.Function.Name, call.Function.Arguments) {
 				if previous, ok := checkpointEffects[outputLimitCallKey(call.Function.Name, call.Function.Arguments)]; ok {
@@ -1609,7 +1672,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// #45：子任务记录的工具调用归属到对应子 Agent（带会话编号/标题），
 			// 主任务自身调用（含 spawn_subagent）归主 Agent。
 			recordedResult := result
-			if task.TerminalBenchBridgeRequired && (call.Function.Name == "read_file" || call.Function.Name == "view_image") && execution.OK {
+			if task.TerminalBenchBridgeRequired && (call.Function.Name == "read_file" || call.Function.Name == "write_file" || call.Function.Name == "view_image") && execution.OK {
 				// Keep the verified file receipt separate from model-facing guidance.
 				// Appending guidance to the receipt makes later snapshot checks
 				// compare the guidance against the actual file content.
@@ -1778,10 +1841,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return result, input, nil
 			}
 			if !benchReadRecoveryPending && a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
-				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, repeats)
-				a.mu.Lock()
-				task.Usage = addUsage(task.Usage, reflectionUsage)
-				a.mu.Unlock()
+				reflection, _ := a.reflectRepeatedTool(ctx, cfg, params, task, call, repeats)
 				reflectionAvoidKey = toolReflectionCallKey(call.Function.Name, call.Function.Arguments)
 				reflectionDiverged = false
 				input = append(input, Message{Role: "user", Content: reflection.instruction()})
@@ -1792,10 +1852,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					return "", input, ctx.Err()
 				}
 			} else if !benchReadRecoveryPending && a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
-				reflection, reflectionUsage := a.reflectRepeatedTool(ctx, cfg, params, task, call, 0)
-				a.mu.Lock()
-				task.Usage = addUsage(task.Usage, reflectionUsage)
-				a.mu.Unlock()
+				reflection, _ := a.reflectRepeatedTool(ctx, cfg, params, task, call, 0)
 				progressReviewBaseline = len(task.ToolUses)
 				input = append(input, Message{Role: "user", Content: reflection.instruction()})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "已生成可继续当前策略的进度提醒；建议：" + reflection.NextAction, Round: round})

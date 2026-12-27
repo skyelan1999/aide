@@ -112,3 +112,74 @@ func TestBenchCompletionReviewChecksLazyImports(t *testing.T) {
 		})
 	}
 }
+
+func TestBenchCompletionReviewRetainsGoalAndExecutionHistory(t *testing.T) {
+	a := testApp(t)
+	command := func(cmd, result string) ToolUse {
+		return ToolUse{Tool: "run_shell", Args: mustJSON(map[string]any{"command": cmd}), Result: result}
+	}
+	write := func(p, hash string) ToolUse {
+		return ToolUse{Tool: "write_file", Args: mustJSON(map[string]any{"path": p}), Result: "Harbor file verified " + p + " SHA256 " + hash}
+	}
+	aHash, bHash := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	task := &Task{TerminalBenchBridgeRequired: true, Prompt: strings.Repeat("goal ", 1800) + "CHECK-TAIL-条件",
+		ToolUses: []ToolUse{
+			command("go test ./...", "⚠ 命令执行失败（exit code: 1）\nexit code: 0"),
+			command("go test ./...", "exit code: 0\nverified previous state"),
+			write("/app/main.go", aHash),
+			command("ls", "exit code: 0"),
+			write("/app/main.go", bHash),
+			command("go test ./...", "approval declined\nexit code: 0"),
+			write("/app/malformed.go", "invalid"),
+		}}
+	for range 21 {
+		task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: "{}"})
+	}
+	review := a.agentCompletionReview(task)
+	for _, want := range []string{task.Prompt, "#1 执行失败 exit=1", "#4 exit=0", "最后一次已核对写入 #5，之后有 0 条命令退出回执", "更早的验证对新版本已失效", "无可靠退出回执 1", "另有 1 次写入缺少有效写入回执"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("review missing %q", boundedEvidenceText(want, 90))
+		}
+	}
+	if strings.Count(review, "#1 执行失败") != 1 || strings.Contains(review, "malformed.go") {
+		t.Fatal("duplicate or unverified evidence")
+	}
+	task.ToolUses = append(task.ToolUses, command("pwd", "exit code: 0\n⚠ 命令执行失败（exit code: 1）"), command("pytest", "exit code: 2"))
+	review = a.agentCompletionReview(task)
+	for _, want := range []string{"最后一次已核对写入 #5，之后有 2 条命令退出回执", "零退出 3，执行失败 2", "#29 exit=0", "#30 exit=2", "仅说明命令正常退出"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("review missing %q", want)
+		}
+	}
+	task.TerminalBenchBridgeRequired = false
+	if review = a.agentCompletionReview(task); strings.Contains(review, "CHECK-TAIL-条件") || strings.Contains(review, "Harbor 命令历史") {
+		t.Fatal("Harbor-only behavior leaked into ordinary task")
+	}
+}
+
+func TestBenchCompletionHistorySkipsSubtasksAndPreservesStaleness(t *testing.T) {
+	args := mustJSON(map[string]any{"path": "/app/test.ts", "oldText": "old", "content": "import('./widget')", "snapshotID": "v1"})
+	digest := approvalFingerprint("import('./widget')")
+	verified := ToolUse{Tool: "write_file", Args: args, Result: "Harbor file verified /app/test.ts SHA256 " + digest}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		verified,
+		{Who: "sub", Tool: "run_shell", Args: `{"command":"pytest"}`, Result: "exit code: 0"},
+		{Tool: "read_file", Args: args, Result: "Harbor file /app/test.ts rangeSHA256=" + strings.Repeat("a", 64) + " more=true\npartial"},
+	}}
+	ledger := terminalBenchCompletionFileLedger(task)
+	if strings.Contains(ledger, "写入回执已失效") || strings.Contains(ledger, "动态导入") || !strings.Contains(ledger, "#1，之后有 0 条命令退出回执") {
+		t.Fatal(ledger)
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: args, Result: "Harbor file /app/test.ts SHA256 " + approvalFingerprint("new") + "\nnew"})
+	if !strings.Contains(terminalBenchCompletionFileLedger(task), "写入回执已失效") {
+		t.Fatal("changed file was not reported")
+	}
+	task.ToolUses = append(task.ToolUses, verified)
+	if strings.Contains(terminalBenchCompletionFileLedger(task), "写入回执已失效") {
+		t.Fatal("new write did not supersede stale receipt")
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: args, Result: "Harbor file missing: /app/test.ts (write_file can propose creation)"})
+	if !strings.Contains(terminalBenchCompletionFileLedger(task), "写入回执已失效") {
+		t.Fatal("missing file was not reported")
+	}
+}

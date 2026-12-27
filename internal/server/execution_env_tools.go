@@ -385,6 +385,17 @@ func readCallForEnvironment(name, args string) ToolCall {
 
 // Caller holds a.mu. Normal 1X projects pay no extra tool-schema cost.
 func (a *App) executionToolsLocked(task *Task, tools []any) []any {
+	if task != nil && task.TerminalBenchBridgeRequired {
+		if !taskToolDenied(task, "trial_mcp") && !toolDeniedIn(a.settings.DisabledTools, "trial_mcp") {
+			for _, tool := range tools {
+				if pluginSchemaName(tool) == "trial_mcp" {
+					return tools
+				}
+			}
+			return append(append([]any(nil), tools...), terminalBenchMCPSchema())
+		}
+		return tools
+	}
 	if a.executionEnvironment == nil && (task == nil || task.Mode != "chat" || task.Parallelism <= 1 || task.Parallel != nil || task.WorkspaceMode == "ssh") {
 		return tools
 	}

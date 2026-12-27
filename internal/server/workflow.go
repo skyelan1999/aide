@@ -106,10 +106,13 @@ func (c *semanticSearchBatchCache) search(a *App, query string, wsRoot *os.Root)
 // 模式和参数校验都集中在 toolExecutionProfiles（tool_execution_profile.go）。
 // 本函数只负责批次级条件（长度、整批上限、环境标记）和逐调用校验。
 func parallelReadOnlyToolBatchEligible(task *Task, calls []ToolCall) bool {
-	if task == nil || task.TerminalBenchBridgeRequired || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls {
+	if task == nil || len(calls) < 2 || len(calls) > maxParallelReadOnlyToolCalls {
 		return false
 	}
 	mode := task.WorkspaceMode
+	if task.TerminalBenchBridgeRequired && !terminalBenchReadBatch(task, calls) {
+		return false
+	}
 	for _, call := range calls {
 		profile := toolExecutionProfileOf(call.Function.Name)
 		if !profile.ParallelReadOnly {
@@ -197,10 +200,13 @@ type AgentRoot struct {
 }
 
 type Task struct {
-	TerminalBenchBridgeRequired bool              `json:"terminalBenchBridgeRequired,omitempty"`
-	benchVersions               map[string]string // run-specific, never copied into a later trial
-	benchReadFull               map[string]bool   // an existing file must be fully read before write_file
-	benchRangeRestart           map[string]bool   // a changed file requires a new range sequence from offset zero
+	MCPServers                  string                `json:"-"` // Live trial binding only.
+	BenchReadParallelism        int                   `json:"benchReadParallelism,omitempty"`
+	BenchMetrics                *terminalBenchMetrics `json:"benchMetrics,omitempty"`
+	TerminalBenchBridgeRequired bool                  `json:"terminalBenchBridgeRequired,omitempty"`
+	benchVersions               map[string]string     // run-specific, never copied into a later trial
+	benchReadFull               map[string]bool       // an existing file must be fully read before write_file
+	benchRangeRestart           map[string]bool       // a changed file requires a new range sequence from offset zero
 
 	Spec                *TaskSpec                     `json:"spec,omitempty"`
 	TurnFileSnapshots   []TurnFileSnapshot            `json:"turnFileSnapshots,omitempty"`
@@ -426,25 +432,28 @@ var builtinTools = append(append(append([]any{
 
 func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ModelSelection   *SessionModelSelection `json:"modelSelection,omitempty"`
-		Prompt           string                 `json:"prompt"`
-		MCPDraftReviewed bool                   `json:"mcpDraftReviewed,omitempty"`
-		Parallelism      int                    `json:"parallelism"`
-		AvatarFeedback   bool                   `json:"avatarFeedback,omitempty"`
-		AutoReview       bool                   `json:"autoReview,omitempty"`
-		Mode             string                 `json:"mode"`
-		Attachments      []Attachment           `json:"attachments"`
-		Strategy         string                 `json:"strategy"`
-		Profile          string                 `json:"profile"`
-		Queued           bool                   `json:"queued"`
-		AllowedTools     []string               `json:"allowedTools,omitempty"`
-		MaxTurns         int                    `json:"maxTurns,omitempty"`
-		MaxTokens        int                    `json:"maxTokens,omitempty"`
-		TimeoutSec       int                    `json:"timeoutSec,omitempty"`
-		NetworkAccess    string                 `json:"networkAccess,omitempty"`
-		OutputSchema     json.RawMessage        `json:"outputSchema,omitempty"`
-		WorkflowPhase    string                 `json:"workflowPhase,omitempty"`
-		PlanTaskID       string                 `json:"planTaskId,omitempty"`
+		ModelSelection       *SessionModelSelection `json:"modelSelection,omitempty"`
+		Prompt               string                 `json:"prompt"`
+		MCPDraftReviewed     bool                   `json:"mcpDraftReviewed,omitempty"`
+		BenchReadParallelism int                    `json:"benchReadParallelism,omitempty"`
+		BenchModel           string                 `json:"benchModel,omitempty"`
+		BenchEffort          string                 `json:"benchEffort,omitempty"`
+		Parallelism          int                    `json:"parallelism"`
+		AvatarFeedback       bool                   `json:"avatarFeedback,omitempty"`
+		AutoReview           bool                   `json:"autoReview,omitempty"`
+		Mode                 string                 `json:"mode"`
+		Attachments          []Attachment           `json:"attachments"`
+		Strategy             string                 `json:"strategy"`
+		Profile              string                 `json:"profile"`
+		Queued               bool                   `json:"queued"`
+		AllowedTools         []string               `json:"allowedTools,omitempty"`
+		MaxTurns             int                    `json:"maxTurns,omitempty"`
+		MaxTokens            int                    `json:"maxTokens,omitempty"`
+		TimeoutSec           int                    `json:"timeoutSec,omitempty"`
+		NetworkAccess        string                 `json:"networkAccess,omitempty"`
+		OutputSchema         json.RawMessage        `json:"outputSchema,omitempty"`
+		WorkflowPhase        string                 `json:"workflowPhase,omitempty"`
+		PlanTaskID           string                 `json:"planTaskId,omitempty"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		fail(w, 400, err)
@@ -524,6 +533,10 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.TerminalBenchBridgeRequired {
+		if in.Parallelism > 1 || in.BenchReadParallelism < 0 || in.BenchReadParallelism > maxParallelReadOnlyToolCalls {
+			fail(w, 400, errors.New("Harbor 试次只能使用同一容器内的只读并发，范围 1 到 10"))
+			return
+		}
 		if _, ok := a.benchBridges[s.ID]; !ok || !benchClientAllowed(r) || s.ApprovalMode != sessionApprovalAssistedAuto || len(s.Runs) != 0 || in.Mode != "chat" || len(in.Attachments) > 0 {
 			fail(w, 409, errors.New("需要有效的独立 Harbor 辅助通过会话，每个 trial 只允许一个对话任务"))
 			return
@@ -689,6 +702,12 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, selectionErr)
 		return
 	}
+	if s.TerminalBenchBridgeRequired && (choice.ModelRouter == "auto" ||
+		(in.BenchModel != "" && cfg.Model != in.BenchModel) ||
+		(in.BenchEffort != "" && choice.ReasoningEffort != in.BenchEffort)) {
+		fail(w, 409, errors.New("Harbor 试次要求固定模型，所选模型或推理档位与评测配置不一致"))
+		return
+	}
 	choice.Model = cfg.Model
 	if cfg.Model == "" {
 		fail(w, 400, errors.New("请先打开模型设置，配置 API 和模型"))
@@ -739,6 +758,11 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	task := &Task{DiagnosticTraceID: incidentTrace(r.Context()), AssistantManaged: assistantManaged, AssistantAuthorization: assistantAuthorization, ModelSelection: cloneModelSelection(&choice), Parallelism: in.Parallelism, NetworkAccess: networkAccess, ID: newID(), PlanTaskID: in.PlanTaskID, PlanContext: a.planContextLocked(s, in.PlanTaskID, 6), AutoReview: a.sessionAutoReviewLocked(s, assistantManaged), WorkflowPhase: in.WorkflowPhase, AvatarFeedback: in.AvatarFeedback, Mode: in.Mode, Prompt: in.Prompt, Status: "running", Steer: make(chan string, 4), Created: time.Now().UTC().Format(time.RFC3339Nano), Steps: []Step{}, Files: []Change{}, Commands: []string{}, Attachments: in.Attachments, Strategy: strategy, Profile: profileID, Model: cfg.Model, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, WorkspaceMode: a.workspaceMode(), WorkspaceRemotePath: a.wsConfig.Workspace.Path, AgentRoot: a.snapshotAgentRootLocked()}
 	task.TerminalBenchBridgeRequired = s.TerminalBenchBridgeRequired
+	if s.TerminalBenchBridgeRequired {
+		task.MCPServers = a.benchBridges[s.ID].MCPServers
+		task.BenchReadParallelism = max(1, in.BenchReadParallelism)
+		task.BenchMetrics = &terminalBenchMetrics{}
+	}
 	task.AgentTools = append([]string(nil), in.AllowedTools...)
 	// An explicit empty allowlist denies all tools; an omitted or null list
 	// retains the default tool policy.
@@ -832,6 +856,11 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	preflightDeadline := time.Now().Add(contextCompactionTimeout)
 	for preview.OverLimit {
+		if task.TerminalBenchBridgeRequired {
+			// The trial must start empty. There is no prior conversation to compact.
+			fail(w, 400, errors.New("Harbor 试次首轮输入和输出预留超过所选模型上下文窗口"))
+			return
+		}
 		foldedBefore := s.CompactedMessages
 		compactCfg := cfg
 		if modelKey, keyErr := a.modelAPIKeyForConfigLocked(compactCfg); keyErr != nil {
@@ -1009,7 +1038,7 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 	// 主题总结改为并发执行：原先串行会阻塞首个回答 token（多一次完整模型调用延迟）。
 	// summarizeTopic 只读写 s.Title/task.Usage（均在 a.mu 内），与主流程无竞态。
 	// 标题总结用独立 ctx：不随主 run 结束被 cancel，否则短任务会把标题总结掐断
-	if len(task.Steps) == 0 {
+	if !task.TerminalBenchBridgeRequired && len(task.Steps) == 0 {
 		a.background(func() { a.summarizeTopic(context.WithoutCancel(ctx), s, task, cfg, params) })
 	}
 	defer func() {

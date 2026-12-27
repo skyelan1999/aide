@@ -38,27 +38,25 @@ func isEmptyOutputLimit(out string, calls []ToolCall, finish string, err error) 
 // Flash counts reasoning against max_tokens. Leave custom budgets untouched
 // and avoid compacting history solely to increase a recovery request.
 func supportsExpandedOutputRecovery(cfg Settings) bool {
-	if cfg.Model == "deepseek-flash" && cfg.ReasoningEffort == "high" {
-		return true
+	if tokenPlanDeepSeekFlash(cfg) || deepSeekChatFamily(cfg) == "flash" || arkDeepSeekFlash(cfg) {
+		// Flash defaults to high thinking. Only expand a default
+		// request on recovery, never an explicit low/off or custom budget.
+		if modelCapabilityStatus(cfg, "reasoning") == "unsupported" {
+			return false
+		}
+		switch adaptedReasoningEffort(cfg, cfg.ReasoningEffort) {
+		case "high", "max", "auto":
+			return true
+		}
+		return false
 	}
-	// Ark exposes this dated DeepSeek Flash ID separately from the official
-	// DeepSeek and Bailian aliases. Its high-thinking output shares max_tokens.
-	if strings.EqualFold(strings.TrimSpace(cfg.Model), volcengineDeepSeekFlashModel) &&
-		cfg.ReasoningEffort == "high" && isVolcengineArkEndpoint(cfg.BaseURL) {
+	// Preserve the legacy high-effort budget for compatible Flash proxies.
+	if cfg.Model == "deepseek-flash" && cfg.ReasoningEffort == "high" {
 		return true
 	}
 	// 百炼/Token Plan 的 qwen4-max 默认输出上限是 32768（思考与正文共享），
 	// Aide 的 8192 会让一次工具调用或总结就吃满预算；恢复时同样放大到默认上限。
-	if qwenExpandedOutputModel(cfg) {
-		return true
-	}
-	// Token Plan 暴露带日期的 Flash 别名，且不要求显式推理档位就会吃满输出上限。
-	if cfg.Model != "deepseek-v4.1-flash-1017" {
-		return false
-	}
-	u, err := url.Parse(cfg.BaseURL)
-	return err == nil && u.Scheme == "https" && u.User == nil &&
-		strings.EqualFold(u.Hostname(), "token-plan.cn-beijing.maas.aliyuncs.com")
+	return qwenExpandedOutputModel(cfg)
 }
 
 func isVolcengineArkEndpoint(raw string) bool {

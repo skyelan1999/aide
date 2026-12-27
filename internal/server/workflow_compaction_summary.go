@@ -210,6 +210,21 @@ func compactionRetryable(err error) bool {
 	return errors.As(err, &netErr) && (netErr.Timeout() || netErr.Temporary())
 }
 
+// Only a live trial owns this account. Manual/session compaction has no task
+// to charge. Account each batch, schema repair and transport attempt exactly once.
+type benchCompactionKey struct{}
+type benchCompactionAccount struct {
+	app  *App
+	task *Task
+}
+
+func (a *App) withBenchCompaction(ctx context.Context, task *Task) context.Context {
+	if task == nil || !task.TerminalBenchBridgeRequired {
+		return ctx
+	}
+	return context.WithValue(ctx, benchCompactionKey{}, benchCompactionAccount{a, task})
+}
+
 // Compaction has no tools or external writes. Retry only transient transport
 // and provider failures, with three bounded attempts per individual batch.
 // Cancellation is always honored and no conversation content enters callbacks.
@@ -223,6 +238,17 @@ func completeCompactionRequestWithBudget(ctx context.Context, cfg Settings, mess
 			return "", err
 		}
 		params := ProfileParams{MaxTokens: outputBudget}
+		account, bench := ctx.Value(benchCompactionKey{}).(benchCompactionAccount)
+		if bench {
+			var err error
+			reserve := account.task.benchPromptReserve(cfg, messages, nil)
+			account.app.mu.Lock()
+			params.MaxTokens, err = account.task.outputBudgetLocked(outputBudget, reserve)
+			account.app.mu.Unlock()
+			if err != nil {
+				return "", err
+			}
+		}
 		if modelCapabilityStatus(cfg, "structured_output") != "unsupported" {
 			// Compaction always validates JSON. Ask compatible providers to enforce
 			// that contract on the wire instead of relying on prompt wording alone;
@@ -230,7 +256,18 @@ func completeCompactionRequestWithBudget(ctx context.Context, cfg Settings, mess
 			params.ResponseFormat = "json_object"
 		}
 		var finish string
-		out, _, _, err := completeWithFinishReason(ctx, cfg, messages, params, nil, nil, &finish)
+		started := time.Now()
+		out, _, usage, err := completeWithFinishReason(ctx, cfg, messages, params, nil, nil, &finish)
+		if bench {
+			account.app.mu.Lock()
+			account.task.Usage = addUsage(account.task.Usage, usage)
+			account.task.benchUsage("compaction", usage, time.Since(started))
+			_, budgetErr := account.task.outputBudgetLocked(outputBudget, 0)
+			account.app.mu.Unlock()
+			if budgetErr != nil {
+				return "", budgetErr
+			}
+		}
 		if err == nil && (finish == "length" || finish == "content_filter") {
 			// Never validate a partial or filtered ledger as if it ended normally.
 			return "", &compactionOutputEndError{finish: finish}
@@ -631,7 +668,9 @@ func (a *App) maybeAutoCompact(ctx context.Context, s *Session, cfg Settings, ta
 	// 自动压缩按「剩余上下文比例 + 旧窗口阈值兜底」触发。窗口太小、放不下最近
 	// 消息预算时仍交给发送前预检，自动压缩在这里无法保留连续上下文。
 	a.mu.Lock()
-	if a.autoCompactionRetryAfterLocked(circuitKey, time.Now()) > 0 {
+	// A trial cannot be resumed. Do not spend tokens on its history after
+	// the runner can already see a terminal result and usage totals.
+	if s.TerminalBenchBridgeRequired || a.autoCompactionRetryAfterLocked(circuitKey, time.Now()) > 0 {
 		a.mu.Unlock()
 		return
 	}
