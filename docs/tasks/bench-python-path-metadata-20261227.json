@@ -28,13 +28,13 @@
     "isolated_actions_used": [
       "isolated-aide-validation"
     ],
-    "runtime_identity": "macOS arm64 native candidate SHA-256 c847b31e3f13eadd16a2433778f9a1303227e669f3158c61b7192b6dd07e0ef1",
-    "confirmed_native_url": "https://127.0.0.1:18371",
-    "native_endpoint_confirmation": "本轮本机回环原生候选服务。",
+    "runtime_identity": "macOS arm64 native candidate SHA-256 7a7f2f0a899461ed9397d83452d63c8df845ad050da69be910f0a56d519c6efd",
+    "confirmed_native_url": "https://127.0.0.1:18372",
+    "native_endpoint_confirmation": "合入最新 main 后本轮本机原生候选服务。",
     "native_health": {
-      "fingerprint": "0648cec612ba30defd31169465dd63738a9dc953d7bd5a85c552006f868f44e7",
-      "url": "https://127.0.0.1:18371",
-      "instanceId": "2026-12-27T03:40:30.590446Z"
+      "fingerprint": "fce1a0614db7c67c03b9d01fae62f16698dfb47fa647a5023be71b99f90c516c",
+      "url": "https://127.0.0.1:18372",
+      "instanceId": "2026-12-27T03:53:23.106686Z"
     }
   },
   "stages": {
@@ -66,7 +66,8 @@
         "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
         "go build ./internal/...；go vet ./internal/server",
         "go test -race ./internal/server -run ^TestTerminalBenchPythonPathsWithDataAssignments",
-        "原生 gpt-6-luna max 会话完成。"
+        "原生 gpt-6-luna max 会话完成。",
+        "合入最新 main 后重新构建并通过定向回归和原生会话。"
       ]
     },
     "documentation": {
