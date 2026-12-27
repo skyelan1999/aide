@@ -4,7 +4,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {readAppSource, sourceFunction} = require('./fixtures/app-source.cjs');
 const source = readAppSource();
-const functions = ['conversationLinkReference', 'attachmentSourceReference', 'attachmentPreviewTarget', 'openAttachmentPreview', 'fileAttachmentTile', 'renderAttachments']
+const functions = ['conversationLinkReference', 'attachmentSourceReference', 'attachmentPreviewTarget', 'openAttachmentPreview', 'showFileDirectory', 'fileAttachmentTile', 'renderAttachments']
   .map(name => sourceFunction(source, name)).join('\n');
 
 function fixture() {

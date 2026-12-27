@@ -1188,3 +1188,12 @@ button:has(> .icon) {
 .markdown-pdf-style-sample { padding: 18px; color: #243448; overflow-wrap: anywhere; }
 .markdown-pdf-style-sample table { width: 100%; border-collapse: collapse; }
 .markdown-pdf-style-sample :is(th,td) { text-align: left; vertical-align: top; }
+
+/* Incoming browser references use the same modal and controls as the workbench. */
+dialog.reference-intake { width: min(440px, calc(100vw - 32px)); }
+.reference-intake h2 { margin: 0 0 16px; }
+.reference-intake dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px 20px; font-size: 14px; line-height: 1.5; }
+.reference-intake dd { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; font-weight: 500; }
+.reference-intake dt, .reference-intake p { color: var(--muted); }
+.reference-intake p { font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
+.reference-intake footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }

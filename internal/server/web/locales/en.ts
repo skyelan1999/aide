@@ -1,6 +1,14 @@
 'use strict';
 // Product-owned interface strings only; never use this catalog on user content.
 window.aideEnglish = {
+  "无法识别此引用，请检查链接和权限。": "Unknown reference. Check the link and permissions.",
+  "添加到引用": "Add to references",
+  "访问权限": "Access",
+  "仅添加来自可信站点的引用。实际权限以分享方授权为限。": "Only add references from trusted sites. Access is limited to the permissions granted by the owner.",
+  "该引用已存在": "Reference already exists",
+  "已添加到引用": "Reference added",
+  "工作区已切换，请重新添加引用。": "Workspace changed. Add the reference again.",
+  "无法添加引用，请检查链接、设备权限与有效期，或重新生成分享。": "Could not add reference. Check the link, device permissions and expiration, or create a new share.",
   "使用 Aide 托管服务时，安装前会自动核验匹配的加密核心。已有有效授权可直接用于兼容更新，首次使用可在授权中心激活。": "Aide verifies the matching encrypted core before installation. Compatible upgrades keep your valid license. For first use, activate it in the license center.",
   "授权中心": "License center",
   "重新检测": "Check again",

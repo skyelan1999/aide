@@ -1,0 +1,106 @@
+{
+  "id": "browser-reference-1227",
+  "request": "在生成链接右边添加一个一键添加Aide按钮， A的会有一个公共接口用于承接浏览器的打开链接，然后会把不同的类型的引用，加入到引用里面",
+  "baseline": "3784114ba3938f065e38104f129ce88476cb306e",
+  "initial_status": "",
+  "acceptance": [
+    "从分享弹窗按当前权限生成一次分享，唤起日用 Aide 并在用户确认后定位到引用。",
+    "公开协议可区分 pp365 与只读 HTTPS 引用。拒绝未授权的管理调用和未知类型。",
+    "保留原有手动添加、工作区、已配置来源和分享，撤销联调分享。"
+  ],
+  "scope": [
+    "native/macos-desktop/main.swift",
+    "scripts/build-macos-desktop.py",
+    "internal/server/source_import*.go",
+    "internal/server/routes_files.go",
+    "internal/server/sources_api.go",
+    "internal/server/sources_io.go",
+    "internal/server/knowledge_read.go",
+    "internal/server/web",
+    "scripts/reference-intake.test.cjs",
+    "scripts/attachment-preview.test.cjs",
+    "docs/browser-references.md",
+    "docs/pp365-reference.md"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "2026-12-27 Safari 公网 pp365 0.1.3 管理页通过新按钮打开已运行的日用 Aide。主窗口显示当前工作区、站点、文件名和只读权限。确认后自动进入文件面板并选中新增来源。",
+      "本机已认证接口只列出指定联调文件，实际读取 9590 字节。原凭据未出现在来源响应。再次使用相同交接码未创建新的来源。",
+      "已撤销本次分享，再次读取返回 HTTP 400，提示访问失效且没有正文。普通 HTTPS 引用也从 Safari 打开，显示只读并定位到 resource.txt。",
+      "删除两条临时引用后，原有 7 条来源的标识、顺序、公开配置摘要与测试前完全一致。在用脚本及样式与本次源码构建逐字节一致。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS daily Aide 0.1.19.0 RC6 · HTTPS localhost 9999 · sha256:de47b72386e6fa7dc6b660bf73d5a93c700d98bdd284383df64c869e0f638a36",
+    "native_health": {
+      "fingerprint": "c94dd7f5eb3740bd24000ac2cbd0e2e014a2f3e1d57d2b576f5e7b6ed0b5146e",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T08:34:18.646890044Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "浏览器按类型交给用户正在使用的 Aide。保留普通分享方式。",
+      "evidence": [
+        "docs/browser-references.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "原生协议与本机 HTTPS 共用一个解析器。确认后才在当前工作区兑换授权并追加引用。",
+      "evidence": [
+        "docs/browser-references.md",
+        "docs/pp365-reference.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "处理启动和解锁，校验来源与访问范围，拒绝不支持的调用，使用现有文件面板。",
+      "evidence": [
+        "internal/server/web/reference-intake.ts",
+        "internal/server/source_import.go",
+        "native/macos-desktop/main.swift"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用 macOS 和公网 pp365 联调通过。Windows、Linux 和冷启动未做实机联调。",
+      "evidence": [
+        "npm run typecheck",
+        "31 Node tests passed across 9 suites including reference-intake and attachment-preview.",
+        "Go TestSourceImport, TestPP365 and source access regression subset passed.",
+        "pp365 Docker Compose tests and amd64 image smoke passed.",
+        "native_aide_validation"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "接入协议、到期处理、客户端确认和撤销说明。",
+      "evidence": [
+        "docs/browser-references.md",
+        "docs/pp365-reference.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已撤销本次测试分享，清理联调来源和临时浏览器标签，保留原配置及回退备份。",
+      "evidence": [
+        "撤销后原访问已被拒绝，来源对比无差异。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次未请求 Aide 发版。",
+      "evidence": [
+        "本次交付范围为两端合并推送及 pp365 公网部署。"
+      ]
+    }
+  },
+  "release_authorization": "允许 pp365 公网部署和测试。合并推送两端源码，不发布 Aide。",
+  "rollback": "撤销新建的测试分享并移除相应测试引用。服务端可恢复切换前备份中的镜像配置。Aide 可回退本次增量后在原安装位置重新构建。",
+  "handoff": "已部署 pp365 0.1.3，已更新日用原生 Aide。用户要求将两端改动合并推送到主分支，Aide 不发版。"
+}

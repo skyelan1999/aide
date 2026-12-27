@@ -162,6 +162,8 @@ def compile_app(root):
             info = {'CFBundleIdentifier': bundle_id(root), 'CFBundleName': 'Aide',
                     'CFBundleDisplayName': 'Aide', 'CFBundleExecutable': 'AideDesktop',
                     'CFBundleIconFile': 'AppIcon', 'CFBundlePackageType': 'APPL',
+                    'CFBundleURLTypes': [{'CFBundleURLName': bundle_id(root) + '.reference',
+                                          'CFBundleTypeRole': 'Viewer', 'CFBundleURLSchemes': ['aide']}],
                     'CFBundleVersion': match[1], 'CFBundleShortVersionString': match[1],
                     'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
                     'LSApplicationCategoryType': 'public.app-category.developer-tools',

@@ -219,6 +219,20 @@ enum DesktopPolicy {
             && url.user == nil && url.password == nil
     }
 
+    static func referenceLink(_ url: URL) -> Bool {
+        // Match the envelope literally. Leave the fragment encoded for the shared intake parser.
+        let raw = url.absoluteString, prefix = "aide://reference/add#"
+        return raw.utf8.count <= 8192 && raw.hasPrefix(prefix) && raw != prefix
+            && !raw.dropFirst(prefix.count).contains("#")
+    }
+
+    static func referenceTarget(_ url: URL, origin: URL) -> Bool {
+        guard biometric(url, origin: origin), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.percentEncodedPath == "/" else { return false }
+        let items = URLComponents(string: "?" + (parts.percentEncodedFragment ?? ""))?.queryItems ?? []
+        return !items.contains(where: { $0.name == "file" || $0.name == "pluginWorkbench" })
+    }
+
     static func pluginURL(_ url: URL, origin: URL) -> Bool {
         local(url, origin: origin) && url.path.range(of: "^/plugin-workbench/[a-f0-9]{64}$", options: .regularExpression) != nil
     }
@@ -327,6 +341,8 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     let smokeOutput: URL?
     var mainWindow: NSWindow!
     var views: [NSWindow: WKWebView] = [:]
+    private var pendingReferences: [String] = []
+    private var sendingReference = false
     var session: DesktopSession?
     var origin: URL?
     var startup: Process?
@@ -368,6 +384,51 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         connect()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where DesktopPolicy.referenceLink(url) {
+            if pendingReferences.count >= 8 { break }
+            if !pendingReferences.contains(url.absoluteString) { pendingReferences.append(url.absoluteString) }
+        }
+        // Launch Services can deliver the URL before applicationDidFinishLaunching.
+        guard !pendingReferences.isEmpty, let window = mainWindow else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.tabGroup?.selectedWindow = window
+        reopen()
+        if startup == nil && views[window] == nil {
+            showLoading("正在连接本地工作台…")
+            connect()
+        } else if views[window]?.isLoading == false {
+            deliverReference()
+        }
+    }
+
+    private func deliverReference(attempt: Int = 0) {
+        guard !sendingReference, let link = pendingReferences.first,
+              let web = views[mainWindow],
+              let origin = origin, let source = web.url, DesktopPolicy.referenceTarget(source, origin: origin) else { return }
+        sendingReference = true
+        // Recheck the page at execution time, without navigating or exposing the link in browser history.
+        web.callAsyncJavaScript("""
+        const route = new URLSearchParams(location.hash.slice(1));
+        if (window !== top || location.origin !== new URL(expectedOrigin).origin || location.pathname !== '/' ||
+            location.search || route.has('file') || route.has('pluginWorkbench')) return false;
+        if (typeof window.AideReferenceIntake?.open !== 'function') return 'waiting';
+        return window.AideReferenceIntake.open(url);
+        """, arguments: ["url": link, "expectedOrigin": origin.absoluteString], in: nil, in: .page) { [weak self] result in
+            guard let self else { return }
+            if case .success(let value) = result, value as? String == "waiting", attempt < 20 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    self.sendingReference = false
+                    self.deliverReference(attempt: attempt + 1)
+                }
+                return
+            }
+            self.pendingReferences.removeFirst()
+            self.sendingReference = false
+            self.deliverReference()
+        }
     }
 
     func startComputerControlHost() {
@@ -1032,6 +1093,7 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === views[mainWindow] { deliverReference() }
         if smokeOutput != nil && webView == views[mainWindow] { smokeProbe(webView) }
     }
 
@@ -1501,6 +1563,17 @@ func policyTests() {
     precondition(DesktopPolicy.external(URL(string: "https://example.com")!))
     precondition(!DesktopPolicy.external(URL(string: "file:///etc/passwd")!))
     precondition(!DesktopPolicy.external(URL(string: "ssh://host")!))
+    let prefix = "aide://reference/add#"
+    precondition(DesktopPolicy.referenceLink(URL(string: prefix + String(repeating: "a", count: 8192 - prefix.utf8.count))!))
+    for value in [prefix, prefix + String(repeating: "a", count: 8193 - prefix.utf8.count),
+                  "aide://reference/add?type=link#data", "aide://reference:80/add#data",
+                  "aide://user@reference/add#data", "aide://reference/%61dd#data", "https://reference/add#data"] {
+        precondition(!DesktopPolicy.referenceLink(URL(string: value)!))
+    }
+    precondition(DesktopPolicy.referenceTarget(URL(string: origin.absoluteString + "/")!, origin: origin))
+    for suffix in ["/#file=fixture", "/#pluginWorkbench=fixture", "/?test", "/plugin-window/fixture"] {
+        precondition(!DesktopPolicy.referenceTarget(URL(string: origin.absoluteString + suffix)!, origin: origin))
+    }
     precondition(DesktopPolicy.pluginURL(URL(string: "https://localhost:9999/plugin-workbench/" + String(repeating: "a", count: 64))!, origin: origin))
     let ticket = String(repeating: "a", count: 64)
     for path in ["/plugin-window/" + ticket, "/plugin-viewer/" + ticket + "/window"] {

@@ -242,7 +242,17 @@ func (a *App) curlReadSource(src Source, p string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), curlTimeout)
 	defer cancel()
-	out, err := knowledgeRun(ctx, exec.CommandContext(ctx, a.curlBin, a.curlArgs(src, p)...), maxExternalTextFile)
+	var cmd *exec.Cmd
+	if isBrowserLink(src) {
+		var err error
+		cmd, err = a.browserLinkCommand(ctx, src, nil)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		cmd = exec.CommandContext(ctx, a.curlBin, a.curlArgs(src, p)...)
+	}
+	out, err := knowledgeRun(ctx, cmd, maxExternalTextFile)
 	if err != nil {
 		return nil, fmt.Errorf("读取失败: %v", err)
 	}

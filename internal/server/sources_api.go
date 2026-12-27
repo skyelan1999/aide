@@ -13,18 +13,22 @@ import (
 
 // ===== 来源接口与名称解析（自 sources.go 拆出，内容与顺序不变）=====
 
+func (a *App) publicSourceLocked(s Source) map[string]any {
+	return map[string]any{
+		"id": s.ID, "name": s.Name, "type": s.Type, "enabled": s.Enabled, "rw": s.RW, "builtin": s.Builtin,
+		"aiVisible": sourceAIVisible(s, a.wsID()), "aiHiddenWorkspaces": s.AIHiddenWorkspaces,
+		"config": s.Config, "hasSecret": a.sourceHasSecretLocked(s.ID),
+	}
+}
+
 func (a *App) listSources(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	items := make([]map[string]any, 0, len(a.sourceRegistry.Sources))
 	for _, s := range a.sourceRegistry.Sources {
-		items = append(items, map[string]any{
-			"id": s.ID, "name": s.Name, "type": s.Type, "enabled": s.Enabled, "rw": s.RW, "builtin": s.Builtin,
-			"aiVisible": sourceAIVisible(s, a.wsID()), "aiHiddenWorkspaces": s.AIHiddenWorkspaces,
-			"config": s.Config, "hasSecret": a.sourceHasSecretLocked(s.ID),
-		})
+		items = append(items, a.publicSourceLocked(s))
 	}
-	jsonOut(w, 200, map[string]any{"sources": items})
+	jsonOut(w, 200, map[string]any{"sources": items, "workspace": a.wsID(), "workspaceRevision": a.wsRevision})
 }
 
 // manageSkillReference changes only a user-managed workspace Skill reference.
@@ -503,11 +507,7 @@ func (a *App) updateSources(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]map[string]any, 0, len(a.sourceRegistry.Sources))
 	for _, src := range a.sourceRegistry.Sources {
-		items = append(items, map[string]any{
-			"id": src.ID, "name": src.Name, "type": src.Type, "enabled": src.Enabled, "rw": src.RW, "builtin": src.Builtin,
-			"aiVisible": sourceAIVisible(src, a.wsID()), "aiHiddenWorkspaces": src.AIHiddenWorkspaces,
-			"config": src.Config, "hasSecret": a.sourceHasSecretLocked(src.ID),
-		})
+		items = append(items, a.publicSourceLocked(src))
 	}
 	jsonOut(w, 200, map[string]any{"sources": items})
 }
