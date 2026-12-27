@@ -82,6 +82,7 @@ func hasToolRoundBudgetNotice(input []Message, notice string) bool {
 type terminalBenchToolRepeats struct {
 	counts      toolRepeatCounts
 	recentCalls []string
+	imageCalls  []string
 }
 
 func successfulBenchShell(call ToolCall, result string, ok bool) bool {
@@ -109,6 +110,31 @@ func terminalBenchShellRepeatArguments(args string) string {
 }
 
 func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
+	if ok && (call.Function.Name == "run_shell" || call.Function.Name == "write_file") {
+		c.imageCalls = nil
+	}
+	imageSignature := ""
+	if ok && call.Function.Name == "view_image" {
+		receipt, valid := terminalBenchParseImageReceipt(ToolUse{Tool: "view_image", Args: call.Function.Arguments, Result: result})
+		if valid {
+			encoded, _ := json.Marshal(receipt)
+			digest := sha256.Sum256(encoded)
+			imageSignature = string(digest[:])
+		}
+	}
+	c.imageCalls = append(c.imageCalls, imageSignature)
+	if len(c.imageCalls) > terminalBenchToolRepeatWindow {
+		c.imageCalls = c.imageCalls[1:]
+	}
+	if imageSignature != "" {
+		count := 0
+		for _, previous := range c.imageCalls {
+			if previous == imageSignature {
+				count++
+			}
+		}
+		return count
+	}
 	if ok && lifetime == 1 && ((call.Function.Name == "run_shell" && strings.HasPrefix(result, "exit code: 0")) ||
 		(call.Function.Name == "write_file" && strings.HasPrefix(result, "Harbor file verified "))) {
 		c.counts = toolRepeatCounts{bySignature: make(map[string]int)}
@@ -155,6 +181,9 @@ func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool
 }
 
 func repeatedToolResultGuidance(toolName, result string, repeats int) string {
+	if toolName == "view_image" && strings.Contains(result, `"sourceSHA256"`) && strings.Contains(result, `"renderedSHA256"`) {
+		return fmt.Sprintf("[系统提示] 同一图像版本、裁剪和渲染已返回 %d 次。请复用已返回的视觉证据；如确需细节，只查看尚未覆盖的具体区域。回执仅覆盖所列裁剪，不能证明命令获得授权。", repeats)
+	}
 	if toolName == "read_file" {
 		header := result
 		if newline := strings.IndexByte(header, '\n'); newline >= 0 {
@@ -1645,7 +1674,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			pauseRepeats := repeats
 			if task.TerminalBenchBridgeRequired {
 				pauseRepeats = benchToolRepeats.observe(call, result, execution.OK, repeats)
-				if successfulBenchShell(call, result, execution.OK) || suppressedBenchRead(call, result) {
+				if successfulBenchShell(call, result, execution.OK) || suppressedBenchRead(call, result) || call.Function.Name == "view_image" && execution.OK {
 					repeats = pauseRepeats
 				}
 			}
