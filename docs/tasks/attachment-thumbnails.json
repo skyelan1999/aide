@@ -1,0 +1,102 @@
+{
+  "id": "attachment-thumbnails",
+  "request": "附加文件多了之后要横向滚动，然后附加的文件进行预加载，上面显示一个一个小小的预览框，能看到大致打开是什么样，不支持的格式就是暂不支持快速预览",
+  "baseline": "3fabbef6563e97e86847afd4be5f701fb91e4378",
+  "initial_status": "M docs/agent/router.json\n M docs/user-guide.md\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/conversation.css\n M internal/server/web/locales/en.js\n M internal/server/web/locales/en.ts\n M scripts/attachment-source-label.test.cjs\n?? docs/tasks/attachment-preview.json\n?? scripts/attachment-preview.test.cjs",
+  "acceptance": [
+    "附件卡片保持单行，溢出时可横向滚动，逐个移除和点击打开仍可用。",
+    "自动预加载只读缩略内容，支持常见图像、文档、表格和 PP 项目。",
+    "不支持、失效或超出限制时显示暂不支持快速预览；不改变文件或发送任务。",
+    "遵守工作区和来源权限，取消已移除或锁屏后的加载。"
+  ],
+  "scope": [
+    "internal/server/attachment_quick_preview*.go",
+    "internal/server/routes_files.go",
+    "internal/server/web/",
+    "scripts/attachment-*.test.cjs",
+    "docs/agent/router.json",
+    "scripts/lock-recovery.test.cjs",
+    "docs/user-guide.md",
+    "docs/tasks/attachment-thumbnails.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生 Aide 重建成功，服务健康，运行镜像源码标识与当前源码一致。",
+      "原生附件栏显示 Markdown 内容、PP 项目标题和旧格式的暂不支持提示。临时附加两份测试文件验证六卡片单行溢出与横向滚动，之后移除并恢复原四个附件。",
+      "点击采购清单.md 打开文件编辑器，关闭后原草稿保留。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "sha256:66a47bb8f2f99d6aa4cbb1c2603c1fb6d51fd507a6eb6d60d1b7e5a40577f7ae",
+    "native_health": {
+      "fingerprint": "d6925a0181c33d9124d271e092625a8c91df3f44bcd698ab9a63d3e539821cf8",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T03:18:08.326810755Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户要求提供可横向滚动的附件卡片和自动快速预览。",
+      "evidence": [
+        "用户请求及附件区截图"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "使用有界只读接口读取原来源；限制并发，文本使用安全摘要，图像和 PDF 本地渲染，Office 使用受限解析。",
+      "evidence": [
+        "internal/server/attachment_quick_preview.go",
+        "internal/server/web/attachment-thumbnails.ts"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现横向滚动、预加载、取消、类型提示及独立点击打开和移除。",
+      "evidence": [
+        "internal/server/web/app.ts",
+        "internal/server/web/conversation.css",
+        "internal/server/web/attachment-thumbnails.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、编译、类型检查和快速检查通过，日用原生 Aide 验证附件与滚动。",
+      "evidence": [
+        "go test -p 4 -mod=vendor ./internal/server -run ^TestAttachmentQuickPreview -count=1：通过。",
+        "go build -p 4 -mod=vendor ./internal/...；go vet -p 4 -mod=vendor ./internal/server；npm run build:web；npm run typecheck：通过。",
+        "附件预览、缩略图、来源与锁屏恢复测试通过；verify quick 共 369 项通过，结果见 .agent-state/quick.json。",
+        "bash build.command：日用原生服务健康，原生界面验证见 native_aide_validation。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "用户指南说明单行滚动、快速预览和不支持状态。",
+      "evidence": [
+        "docs/user-guide.md",
+        "python3 -B scripts/check_docs.py：通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审查差异并恢复原生验证时临时添加的附件。",
+      "evidence": [
+        "git diff --check：通过。",
+        "原生草稿保留原四个附件，未发送任务。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "未请求提交或发布，变更保留本地。",
+      "evidence": [
+        "git status --short：变更未提交。"
+      ]
+    }
+  },
+  "release_authorization": "未请求提交或发布。",
+  "rollback": "回退本任务新增的接口和前端预览改动，保留原附件打开功能。",
+  "handoff": "日用原生工作台已验证单行溢出和 Markdown 点击。旧版 PP 或超限文件显示暂不支持；PDF、图片和 Office 的解析通过自动检查覆盖，未逐一进行原生界面验收。未提交或发布。"
+}

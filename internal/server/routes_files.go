@@ -23,6 +23,7 @@ func (a *App) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/sources/ai-visibility", a.setSourceAIVisibility)
 	mux.HandleFunc("GET /api/files", a.listFiles)
 	mux.HandleFunc("GET /api/file/raw", a.readFileRaw)
+	mux.HandleFunc("GET /api/file/quick-preview", a.readAttachmentQuickPreview)
 	mux.HandleFunc("GET /api/file/dwg-preview", a.readDWGPreview)
 	mux.HandleFunc("GET /api/file/pdf-preview", a.readPDFPreview)
 	mux.HandleFunc("GET /api/file/download", a.downloadFile)
