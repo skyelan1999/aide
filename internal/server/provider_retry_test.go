@@ -214,10 +214,28 @@ func TestToolLoopDoesNotContinuePartialNonTransientStream(t *testing.T) {
 
 func TestProviderRequestRetryDelayRoutingBudget(t *testing.T) {
 	routing := errors.New("Codex: workspace routing discovery failed")
-	for attempt, want := range []time.Duration{time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second, 90 * time.Second, 3 * time.Minute, 5 * time.Minute, 5 * time.Minute, 0} {
-		delay, limit := providerRequestRetryDelay(routing, attempt+1)
-		if delay != want || limit != 8 {
-			t.Fatalf("routing attempt %d: delay=%v limit=%d", attempt+1, delay, limit)
+	for attempt := 1; attempt <= maxCodexRoutingRetries+1; attempt++ {
+		want := codexRoutingBackoffCap
+		switch attempt {
+		case 1:
+			want = time.Second
+		case 2:
+			want = 2 * time.Second
+		case 3:
+			want = 15 * time.Second
+		case 4:
+			want = 45 * time.Second
+		case 5:
+			want = 90 * time.Second
+		case 6:
+			want = 3 * time.Minute
+		}
+		if attempt > maxCodexRoutingRetries {
+			want = 0
+		}
+		delay, limit := providerRequestRetryDelay(routing, attempt)
+		if delay != want || limit != maxCodexRoutingRetries {
+			t.Fatalf("routing attempt %d: delay=%v limit=%d", attempt, delay, limit)
 		}
 	}
 	for _, err := range []error{
@@ -232,7 +250,7 @@ func TestProviderRequestRetryDelayRoutingBudget(t *testing.T) {
 	if delay, limit := providerRequestRetryDelay(errors.New("connection refused"), 3); delay != 0 || limit != 2 {
 		t.Fatalf("ordinary error: delay=%v limit=%d", delay, limit)
 	}
-	if delay, limit := providerRequestRetryDelayWithRouting(errors.New("connection refused"), 5, true); delay != 90*time.Second || limit != 8 {
+	if delay, limit := providerRequestRetryDelayWithRouting(errors.New("connection refused"), 5, true); delay != 90*time.Second || limit != maxCodexRoutingRetries {
 		t.Fatalf("routing recovery after a transient error: delay=%v limit=%d", delay, limit)
 	}
 	if delay, _ := providerRequestRetryDelayWithRouting(newProviderHTTPError(http.StatusUnauthorized, routing), 5, true); delay != 0 {

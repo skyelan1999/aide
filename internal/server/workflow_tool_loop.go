@@ -262,6 +262,11 @@ func retryableProviderFailure(err error) bool {
 }
 
 const codexRoutingRecoveryWindow = 45 * time.Minute
+const codexRoutingBackoffCap = 5 * time.Minute
+
+// The first six delays precede the capped backoff. This upper bound lets
+// the deadline govern recovery even when the upstream fails quickly.
+const maxCodexRoutingRetries = 6 + int(codexRoutingRecoveryWindow/codexRoutingBackoffCap)
 
 func codexRoutingFailure(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "codex: workspace routing discovery failed")
@@ -280,11 +285,11 @@ func providerRequestRetryDelayWithRouting(err error, attempt int, routing bool) 
 	}
 	delays := [...]time.Duration{
 		time.Second, 2 * time.Second, 15 * time.Second, 45 * time.Second,
-		90 * time.Second, 3 * time.Minute, 5 * time.Minute, 5 * time.Minute,
+		90 * time.Second, 3 * time.Minute, codexRoutingBackoffCap,
 	}
 	limit := maxProviderRequestRetries
 	if routing {
-		limit = len(delays)
+		limit = maxCodexRoutingRetries
 	}
 	if codexNativeToolStreamRejected(err) {
 		limit = 1
@@ -292,7 +297,11 @@ func providerRequestRetryDelayWithRouting(err error, attempt int, routing bool) 
 	if attempt < 1 || attempt > limit {
 		return 0, limit
 	}
-	return delays[attempt-1], limit
+	index := attempt - 1
+	if index >= len(delays) {
+		index = len(delays) - 1
+	}
+	return delays[index], limit
 }
 
 // Only isolated trials reserve prompt tokens up front. Model and budget
