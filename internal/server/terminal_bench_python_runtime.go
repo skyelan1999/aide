@@ -10,11 +10,18 @@ import (
 )
 
 // An unversioned alias is only a candidate. The bridge must resolve it to a verified versioned Python 3 ELF.
+// An explicit virtual environment path is only a candidate for static inspection.
+var terminalBenchPythonVenvPath = regexp.MustCompile(`^/opt/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/bin/python(?:3(?:\.[0-9]{1,2})?)?$`)
+
+func terminalBenchPythonVenvExecutable(executable string) bool {
+	return terminalBenchPythonVenvPath.MatchString(executable)
+}
+
 var terminalBenchPythonName = regexp.MustCompile(`^python(3(\.[0-9]{1,2})?)?$`)
 var terminalBenchPythonExportName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func terminalBenchPythonExecutable(executable string) bool {
-	return terminalBenchPythonName.MatchString(path.Base(executable)) &&
+	return terminalBenchPythonVenvExecutable(executable) || terminalBenchPythonName.MatchString(path.Base(executable)) &&
 		((path.IsAbs(executable) && path.Clean(executable) == executable && (path.Dir(executable) == "/usr/local/bin" || path.Dir(executable) == "/usr/bin")) ||
 			(!path.IsAbs(executable) && executable == path.Base(executable)))
 }

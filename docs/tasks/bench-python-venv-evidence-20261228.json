@@ -1,0 +1,104 @@
+{
+  "id": "bench-python-venv-evidence-20261228",
+  "request": "补全显式 Python 虚拟环境的只读元数据，保留独立审批",
+  "baseline": "fb5e78d54d6197296006782845df90549a079c2d",
+  "initial_status": "基线 fb5e78d5，独立工作副本。显式 /opt Python 虚拟环境无法取得运行时元数据。",
+  "acceptance": [
+    "限定路径的虚拟环境入口可收集解释器、配置、候选包与启动文件的只读证据。",
+    "拒绝跨环境链接、挂载边界和非限定路径，保持独立审批。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_venv_metadata_test.go",
+    "scripts/benchmarks/harbor/aide_terminal_bench.py",
+    "scripts/benchmarks/harbor/test_bridge.py",
+    "scripts/benchmarks/harbor/filebridge/executable_metadata.go",
+    "scripts/benchmarks/harbor/filebridge/python_runtime_metadata.go",
+    "scripts/benchmarks/harbor/filebridge/venv_python_metadata_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-python-venv-evidence-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生候选通过 gpt-6-luna max Codex Bridge 会话，零工具调用。",
+      "Linux 文件桥合成夹具验证虚拟环境链接、配置、包与挂载限制。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 修复并复测 Terminal-Bench，已确认本轮 Codex Bridge 和辅助审批。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 97caf7bb81a1645ff1e22b0f903b166ed8264cbc84aa88f4547281c6919fa26c",
+    "confirmed_native_url": "https://127.0.0.1:18382",
+    "native_endpoint_confirmation": "本轮本机原生候选服务。",
+    "native_health": {
+      "fingerprint": "78c56e2b78b21551c06fe5cd2ba28d2f04493a7693062b21360204aa9fe0fc7b",
+      "url": "https://127.0.0.1:18382",
+      "instanceId": "2026-12-27T18:05:32.456823Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对显式虚拟环境的静态证据缺口。",
+      "evidence": [
+        "Issue #1414，合成基线测试失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "限制 /opt 单级虚拟环境路径和解释器链接目标。",
+      "evidence": [
+        "仅收集静态证据，权限仍由独立审核决定。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充请求选择、文件桥及静态元数据。",
+      "evidence": [
+        "只读取受限配置、候选包和启动文件，保留挂载与链接边界。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "构建、静态检查、Harbor 回归、竞态和文件桥测试通过。",
+      "evidence": [
+        "go build ./internal/...；go vet ./internal/server",
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "定向 race、Linux 文件桥全量、Python 桥测试 32 项通过，其中 1 项按配置跳过。",
+        "原生 gpt-6-luna max 会话完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 运行时证据说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md；文档检查通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止候选服务并移除复制的凭据。",
+      "evidence": [
+        "本地非敏感验证收据已保留。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "经 PR 合并并跟踪 CI。",
+      "evidence": [
+        "Issue #1414 已核验作者和截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次变更。",
+  "handoff": "合并后以最新 main 原生 AIDE 继续测试。"
+}
