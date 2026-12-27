@@ -38,6 +38,8 @@ type request struct {
 	SkillsRoot   string
 	Version      string
 	Content      string
+	OldText      string
+	ExpectedHash string
 	Offset       *int64
 	Limit        *int64
 	ByteOffset   *int64
@@ -48,22 +50,25 @@ type snapshot struct {
 	Paths         []pathMetadata         `json:",omitempty"`
 	PythonRuntime *pythonRuntimeMetadata `json:",omitempty"`
 	// These facts describe the checks performed by the file helper.
-	Regular        bool   `json:"Regular,omitempty"`
-	LinkCount      uint64 `json:"LinkCount,omitempty"`
-	PathGuard      string `json:"PathGuard,omitempty"`
-	WriteDenied    bool   `json:"WriteDenied,omitempty"`
-	Image          []byte `json:"Image,omitempty"`
-	Exists         bool
-	Version        string
-	Hash           string
-	Content        string
-	FileSize       int64  `json:"FileSize,omitempty"`
-	RangeKind      string `json:"RangeKind,omitempty"`
-	NextOffset     int64  `json:"NextOffset,omitempty"`
-	NextByteOffset int64  `json:"NextByteOffset,omitempty"`
-	More           bool   `json:"More"`
-	Error          string
-	mode           uint32
+	Regular              bool   `json:"Regular,omitempty"`
+	LinkCount            uint64 `json:"LinkCount,omitempty"`
+	PathGuard            string `json:"PathGuard,omitempty"`
+	WriteDenied          bool   `json:"WriteDenied,omitempty"`
+	Image                []byte `json:"Image,omitempty"`
+	Exists               bool
+	Version              string
+	Hash                 string
+	Content              string
+	FileSize             int64  `json:"FileSize,omitempty"`
+	RangeKind            string `json:"RangeKind,omitempty"`
+	NextOffset           int64  `json:"NextOffset,omitempty"`
+	NextByteOffset       int64  `json:"NextByteOffset,omitempty"`
+	More                 bool   `json:"More"`
+	Error                string
+	FileHash, EditedHash string `json:",omitempty"`
+	ExcerptStart         int64  `json:",omitempty"`
+	rangeIdentity        string
+	mode                 uint32
 }
 
 func readAt(dir int, name string) (snapshot, error) { return loadAt(dir, name, false) }
@@ -234,6 +239,10 @@ func loadAt(dir int, name string, image bool) (snapshot, error) {
 	if image {
 		limit = 4 << 20
 	}
+	return loadBoundedAt(dir, name, image, limit)
+}
+
+func loadBoundedAt(dir int, name string, image bool, limit int64) (snapshot, error) {
 	fd, err := openBeneath(dir, name, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NOCTTY, Resolve: resolve})
 	if errors.Is(err, unix.ENOENT) {
 		return snapshot{Version: "missing"}, nil
@@ -260,13 +269,17 @@ func loadAt(dir int, name string, image bool) (snapshot, error) {
 		}
 		return snapshot{Exists: true, Image: b, Hash: fmt.Sprintf("%x", sha256.Sum256(b))}, nil
 	}
-	if len(b) > maxText || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+	var end unix.Stat_t
+	if err = unix.Fstat(fd, &end); err != nil || rangeVersion(&end) != rangeVersion(&st) || int64(len(b)) != st.Size {
+		return snapshot{}, errors.New("file changed during read")
+	}
+	if int64(len(b)) > limit || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 		return snapshot{}, errors.New("binary or oversized file")
 	}
 	hash := fmt.Sprintf("%x", sha256.Sum256(b))
 	// Exclude ctime: exchanging names changes ctime even for a matching file.
 	version := fmt.Sprintf("%d:%d:%d:%d:%o:%d:%d:%s", st.Dev, st.Ino, st.Uid, st.Gid, st.Mode, st.Mtim.Sec, st.Mtim.Nsec, hash)
-	return snapshot{Exists: true, Regular: true, LinkCount: uint64(st.Nlink), Version: version, Hash: hash, Content: string(b), mode: st.Mode & 0777}, nil
+	return snapshot{Exists: true, Regular: true, LinkCount: uint64(st.Nlink), Version: version, Hash: hash, Content: string(b), rangeIdentity: rangeVersion(&st), mode: st.Mode & 0777}, nil
 }
 
 // openBeneath uses openat2 when the kernel exposes it. Some container hosts
@@ -425,19 +438,39 @@ func operate(root int, r request) (snapshot, error) {
 		}
 		return readRangeAt(dir, name, r)
 	}
-	before, err := readAt(dir, name)
+	edit := r.Op == "preview_edit" || r.OldText != "" || r.ExpectedHash != ""
+	readText := readAt
+	if edit {
+		readText = func(dir int, name string) (snapshot, error) {
+			return loadBoundedAt(dir, name, false, maxEditFile)
+		}
+	}
+	before, err := readText(dir, name)
 	if err != nil {
 		return before, err
 	}
-	if r.Op == "read" {
+	if r.Op == "read" && !edit {
 		before.WriteDenied = fileWriteDenied(dir, name, before.Exists)
 		return before, nil
 	}
-	if r.Op != "write" || r.Version != before.Version {
-		return snapshot{}, errors.New("version mismatch; read_file again")
-	}
 	if len(r.Content) > maxText || strings.IndexByte(r.Content, 0) >= 0 || !utf8.ValidString(r.Content) {
 		return snapshot{}, errors.New("requires UTF-8 text up to 32 KiB")
+	}
+	if edit {
+		preview, updated, err := prepareEdit(before, r)
+		if err != nil {
+			return snapshot{}, err
+		}
+		if r.Op == "preview_edit" {
+			preview.WriteDenied = fileWriteDenied(dir, name, true)
+			return preview, nil
+		}
+		if r.Op != "write" || r.ExpectedHash != preview.EditedHash {
+			return snapshot{}, errors.New("edit no longer matches approved content")
+		}
+		r.Content = updated
+	} else if r.Op != "write" || r.Version != before.Version {
+		return snapshot{}, errors.New("version mismatch; read_file again")
 	}
 	if before.Exists {
 		if err = unix.Faccessat(dir, name, unix.W_OK, unix.AT_EACCESS|unix.AT_SYMLINK_NOFOLLOW); err != nil {
@@ -474,7 +507,7 @@ func operate(root int, r request) (snapshot, error) {
 	if err = f.Sync(); err != nil {
 		return snapshot{}, err
 	}
-	staged, err := readAt(dir, tmp)
+	staged, err := readText(dir, tmp)
 	if err != nil || staged.Content != r.Content {
 		return snapshot{}, errors.New("staged content changed")
 	}
@@ -482,10 +515,10 @@ func operate(root int, r request) (snapshot, error) {
 		if err = unix.Renameat2(dir, tmp, dir, name, unix.RENAME_EXCHANGE); err != nil {
 			return snapshot{}, err
 		}
-		displaced, err := readAt(dir, tmp)
+		displaced, err := readText(dir, tmp)
 		if err != nil || displaced.Version != before.Version {
 			cleanup = false
-			current, e := readAt(dir, name)
+			current, e := readText(dir, name)
 			if e != nil || current.Version != staged.Version || unix.Renameat2(dir, tmp, dir, name, unix.RENAME_EXCHANGE) != nil {
 				return snapshot{}, fmt.Errorf("concurrent update; inspect both target and %s before proceeding", tmp)
 			}
@@ -498,10 +531,15 @@ func operate(root int, r request) (snapshot, error) {
 		}
 		cleanup = false
 	}
-	after, err := readAt(dir, name)
+	after, err := readText(dir, name)
 	if err != nil || after.Version != staged.Version || after.Content != r.Content {
 		cleanup = false
 		return snapshot{}, errors.New("readback failed; inspect target before continuing")
+	}
+	if edit {
+		// The complete readback was verified locally. Never send the whole
+		// file over the bridge for an anchored edit.
+		after.FileSize, after.Content = int64(len(after.Content)), ""
 	}
 	return after, nil
 }

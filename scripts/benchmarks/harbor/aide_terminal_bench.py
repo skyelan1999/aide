@@ -18,10 +18,12 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from harbor.agents.base import BaseAgent
+from harbor.agents.installed.base import ApiInternalServerError, ApiRateLimitError, ApiOverloadedError
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext, ModelUsage
 from image_provenance import compare_image_tools
+from trial_mcp import TrialMCP
 
 _PASSWORD: str | None = None
 
@@ -298,15 +300,21 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class HarborCommandBroker:
     def __init__(self, environment: BaseEnvironment, session_id: str, token: str,
-                 skills_root: str | None = None):
+                 skills_root: str | None = None, mcp: TrialMCP | None = None,
+                 read_parallelism: int = 1):
+        if type(read_parallelism) is not int or not 1 <= read_parallelism <= 10:
+            raise ValueError("Invalid trial read parallelism")
         self.environment = environment
         self.session_id = session_id
         self.token = token
         self.skills_root = PurePosixPath(skills_root) if skills_root else None
+        self.mcp = mcp
         self.server: asyncio.AbstractServer | None = None
         self.port: int | None = None
         self.run_id: str | None = None
-        self._command_lock = asyncio.Lock()
+        self._admission = asyncio.Lock()
+        self._read_parallelism = read_parallelism
+        self._slots = asyncio.BoundedSemaphore(read_parallelism)
         self._helper_lock = asyncio.Lock()
         self._ready = asyncio.Event()
         self._closed = False
@@ -336,12 +344,15 @@ class HarborCommandBroker:
         self._ready.set()
         if self.server is not None:
             self.server.close()
-            await self.server.wait_closed()
-            self.server = None
         clients = list(self._clients)
         for client in clients:
             client.cancel()
         await asyncio.gather(*clients, return_exceptions=True)
+        if self.server is not None:
+            await self.server.wait_closed()
+            self.server = None
+        if self.mcp:
+            await self.mcp.close()
 
     def _blocked_mounts(self) -> list[str]:
         mounts = getattr(self.environment, "_host_mounts", None)
@@ -427,12 +438,23 @@ class HarborCommandBroker:
             data.update(ByteOffset=offset, ByteLimit=limit)
         elif line_range or byte_range:
             raise ValueError("ranges are supported only by read_file")
-        if data["Op"] == "write":
+        if data["Op"] in {"write", "preview_edit"}:
             content, version = payload.get("content"), payload.get("version")
             if (not isinstance(content, str) or len(content.encode()) > MAX_TEXT or "\0" in content
                     or not isinstance(version, str) or not 0 < len(version) < 256):
                 raise ValueError("invalid file proposal")
             data.update(Version=version, Content=content)
+            if data["Op"] == "preview_edit" or "oldText" in payload or "expectedHash" in payload:
+                old = payload.get("oldText")
+                if (not version.startswith("range:") or not isinstance(old, str) or not old
+                        or len(old.encode()) > MAX_RANGE_TEXT or "\0" in old or old == content):
+                    raise ValueError("invalid anchored edit")
+                data.update(OldText=old)
+                if data["Op"] == "write":
+                    digest = payload.get("expectedHash")
+                    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+                        raise ValueError("missing approved edit hash")
+                    data.update(ExpectedHash=digest)
         return await self._run_file_helper(data)
 
     async def _run_file_helper(self, data: dict) -> dict:
@@ -445,7 +467,7 @@ class HarborCommandBroker:
         cmd = (f"printf '%s  %s\\n' '{digest}' '{dest}' | sha256sum -c - >/dev/null"
                f" && '{dest}' '{encoded}'")
         result = await self.environment.exec(cmd, timeout_sec=(
-            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "image", "executable_metadata", "path_metadata", "python_runtime_metadata", "python_inline_runtime_metadata"} else 20))
+            FILE_HELPER_EXEC_SECONDS if data["Op"] in {"read", "preview_edit", "image", "executable_metadata", "path_metadata", "python_runtime_metadata", "python_inline_runtime_metadata"} else 20))
         limit = 6 * 1024 * 1024 if data["Op"] == "image" else 256 * 1024
         if result.return_code != 0 or not result.stdout or len(result.stdout) > limit:
             return {"Error": "trial file helper or integrity check failed"}
@@ -455,8 +477,11 @@ class HarborCommandBroker:
         if not snapshot.get("Error"):
             if data["Op"] == "image" and snapshot.get("Exists"):
                 self.stats["images"] += 1
-            elif data["Op"] == "read":
+            elif data["Op"] in {"read", "preview_edit"}:
                 self.stats["reads"] += 1
+            elif data["Op"] == "write" and "ExpectedHash" in data:
+                if snapshot.get("Exists") and snapshot.get("Hash") == data["ExpectedHash"]:
+                    self.stats["writes_verified"] += 1
             elif data["Op"] == "write" and snapshot.get("Exists") and snapshot.get("Content") == data["Content"] and snapshot.get("Hash") == hashlib.sha256(data["Content"].encode()).hexdigest():
                 self.stats["writes_verified"] += 1
         return snapshot
@@ -487,11 +512,32 @@ class HarborCommandBroker:
             return
 
     async def _dispatch(self, payload: dict) -> dict:
+        # FIFO admission prevents later reads from overtaking a queued write.
+        # Only known read operations take one slot. All others drain every
+        # slot before running, including shell, MCP and any future operation.
+        shared = payload.get("op") in ("read", "image")
+        acquired = 0
+        try:
+            async with self._admission:
+                for _ in range(1 if shared else self._read_parallelism):
+                    await self._slots.acquire()
+                    acquired += 1
+            return await self._execute_bound(payload)
+        finally:
+            for _ in range(acquired):
+                self._slots.release()
+
+    async def _execute_bound(self, payload: dict) -> dict:
         if self._closed or not self.run_id or payload.get("runId") != self.run_id or payload.get("sessionId") != self.session_id:
             raise ValueError("inactive bridge")
         timeout = payload.get("timeoutSec")
         if type(timeout) is not int or not 1 <= timeout <= 7200 or payload.get("protocol") != PROTOCOL:
             raise ValueError("invalid protocol or timeout")
+        if payload.get("op") == "mcp":
+            if not self.mcp:
+                raise ValueError("MCP not bound")
+            self.stats["mcp_requests"] = self.stats.get("mcp_requests", 0) + 1
+            return await self.mcp.dispatch(payload, timeout)
         if payload.get("op") == "executable_metadata":
             names = payload.get("names")
             dirs = {"/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"}
@@ -564,9 +610,9 @@ class HarborCommandBroker:
                     {"Op": "path_metadata", "Paths": paths, "BlockedRoots": blocked})
             except (RuntimeError, OSError):
                 return {"Error": "path metadata unavailable"}
-        if payload.get("op") in {"read", "write", "image"}:
+        if payload.get("op") in {"read", "preview_edit", "write", "image"}:
             try:
-                if payload["op"] in {"read", "image"}:
+                if payload["op"] in {"read", "preview_edit", "image"}:
                     # Reads can be retried safely after a transient Docker timeout.
                     # Writes must remain single-attempt because their outcome can be unknown.
                     async with asyncio.timeout(min(timeout, FILE_READ_REQUEST_SECONDS)):
@@ -705,8 +751,7 @@ class HarborCommandBroker:
             if self._closed or self.run_id is None or payload.get("runId") != self.run_id:
                 await self._reply(writer, 401, {"error": "wrong run"})
                 return
-            async with self._command_lock:
-                response = await self._dispatch(payload)
+            response = await self._dispatch(payload)
             await self._reply(writer, 200, response)
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError, ValueError, json.JSONDecodeError):
             try:
@@ -727,15 +772,51 @@ class HarborCommandBroker:
                 pass
 
 
+def _bench_choice(option: str | None, env: str | None, label: str) -> str:
+    option, env = (option or "").strip(), (env or "").strip()
+    if option and env and option != env:
+        raise ValueError(f"Harbor and AIDE {label} disagree")
+    return option or env
+
+
+def _bench_failure(status: str, error: str) -> RuntimeError:
+    # Never use shell output, a tool message or a user-supplied task as an API error.
+    message = f"AIDE run ended with status {status or 'unknown'}"
+    match = re.match(r"^模型 API 返回 HTTP (\d{3})\b", error.strip())
+    if match:
+        code = int(match[1])
+        message += f" (model HTTP {code})"
+        if code == 429:
+            return ApiRateLimitError(message)
+        if code in (503, 529):
+            return ApiOverloadedError(message)
+        if 500 <= code < 600:
+            return ApiInternalServerError(message)
+    return RuntimeError(message)
+
+
+def _bench_approval_counts(run: dict[str, Any]) -> dict[str, int]:
+    totals = dict.fromkeys(("declined", "approved", "manual", "aborted"), 0)
+    totals.update((run.get("benchMetrics") or {}).get("priorApprovals") or {})
+    for review in run.get("approvalReviews") or []:
+        state = review.get("status", "unknown")
+        totals[state] = totals.get(state, 0) + 1
+    return totals
+
+
 class TerminalBenchAideAgent(BaseAgent):
-    capabilities = AgentCapabilities(skills=True)
+    capabilities = AgentCapabilities(skills=True, mcp_servers=True, reasoning_effort=True)
+
+    def __init__(self, *args: Any, reasoning_effort: str | None = None, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.reasoning_effort = reasoning_effort
 
     @staticmethod
     def name() -> str:
         return "aide-terminal-bench"
 
     def version(self) -> str | None:
-        return "local-bridge-2"
+        return "local-bridge-3"
 
     async def setup(self, environment: BaseEnvironment) -> None:
         # Credentials and API access stay in this local Harbor process. Nothing is
@@ -835,8 +916,12 @@ class TerminalBenchAideAgent(BaseAgent):
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         bridge_host = _bench_bridge_host(self._get_env("AIDE_TERMINAL_BENCH_BRIDGE_HOST"))
-        model_name = (self._get_env("AIDE_TERMINAL_BENCH_MODEL") or "gpt-6.1-terra").strip()
-        reasoning_effort = (self._get_env("AIDE_TERMINAL_BENCH_REASONING_EFFORT") or "auto").strip()
+        model_name = _bench_choice(getattr(self, "model_name", None), self._get_env("AIDE_TERMINAL_BENCH_MODEL"), "model")
+        if not model_name:
+            raise ValueError("Set an explicit Harbor model or AIDE_TERMINAL_BENCH_MODEL")
+        read_parallelism = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_READ_PARALLELISM"), 1, 1, 10, "AIDE_TERMINAL_BENCH_READ_PARALLELISM")
+        reasoning_effort = _bench_choice(getattr(self, "reasoning_effort", None),
+                                         self._get_env("AIDE_TERMINAL_BENCH_REASONING_EFFORT"), "reasoning effort") or "auto"
         token_budget = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_TOKEN_BUDGET"), TASK_TOKEN_BUDGET, 0, 10_000_000, "AIDE_TERMINAL_BENCH_TOKEN_BUDGET")
         max_turns = _bench_limit(self._get_env("AIDE_TERMINAL_BENCH_MAX_TURNS"), TASK_MAX_TURNS, 1, 10_000, "AIDE_TERMINAL_BENCH_MAX_TURNS")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", model_name):
@@ -849,6 +934,21 @@ class TerminalBenchAideAgent(BaseAgent):
         if not self._api_token:
             raise RuntimeError("AIDE 本机 API token 不可用")
         skills_root, skills = await self._discover_skills(environment)
+        mcp = TrialMCP(environment, getattr(self, "mcp_servers", []))
+
+        # Reject a stale or disabled server before creating a session or asking for a grant.
+        preflight = await self._api("POST", "/api/terminal-bench/preflight", {
+            "model": model_name, "reasoningEffort": reasoning_effort, "mcpServers": mcp.names,
+        })
+        required = ["run_shell", "read_file", "search_text", "write_file", "view_image"]
+        if mcp.names:
+            required.append("trial_mcp")
+        if (preflight.get("protocol") != PROTOCOL or preflight.get("enabled") is not True or
+                preflight.get("model") != model_name or preflight.get("reasoningEffort") != reasoning_effort or
+                preflight.get("maxCommandSeconds") != 300 or
+                preflight.get("maxReadParallelism", 0) < read_parallelism or
+                not all(preflight.get("tools", {}).get(name) for name in required)):
+            raise RuntimeError("AIDE trial preflight failed: check bridge opt-in, model, tool permissions and server version")
 
         reuse_id = self._get_env("AIDE_REUSE_SESSION_ID")
         if reuse_id:
@@ -870,7 +970,8 @@ class TerminalBenchAideAgent(BaseAgent):
             )
             session_id = created["id"]
         bridge_token = secrets.token_urlsafe(48)
-        broker = HarborCommandBroker(environment, session_id, bridge_token, skills_root=skills_root)
+        broker = HarborCommandBroker(environment, session_id, bridge_token, skills_root=skills_root,
+                                     mcp=mcp, read_parallelism=read_parallelism)
         port = await broker.start()
         bridge_bound = False
         run_id = None
@@ -885,6 +986,8 @@ class TerminalBenchAideAgent(BaseAgent):
             "bridge_protocol": PROTOCOL,
             "approval_mode": "assisted_auto",
             "token_budget": token_budget,
+            "read_parallelism": read_parallelism,
+            "preflight_profiles": preflight.get("profiles", {}),
             "max_turns": max_turns,
             "score_source": "Harbor verifier only",
             "session_id": session_id,
@@ -916,7 +1019,8 @@ class TerminalBenchAideAgent(BaseAgent):
                 "PUT",
                 f"/api/sessions/{session_id}/terminal-bench-bridge",
                 {"url": _bench_bridge_url(bridge_host, port), "token": bridge_token,
-                 "protocol": PROTOCOL, **({"skillsRoot": skills_root} if skills_root else {})},
+                 "protocol": PROTOCOL, **({"skillsRoot": skills_root} if skills_root else {}),
+                 **({"mcpServers": mcp.names} if mcp.names else {})},
             )
             bridge_bound = True
             if binding.get("protocol") != PROTOCOL or binding.get("sessionId") != session_id or binding.get("ok") is not True:
@@ -927,7 +1031,8 @@ class TerminalBenchAideAgent(BaseAgent):
                 "若 read_file 已自动返回 range=... 的分段内容，不要重新读取首段；仅在 more=true 时使用回执的 nextByteOffset 继续读取。"
                 + _harbor_scope_summary(environment)
                 + self._skills_prompt(skills)
-                + "\n先确认工作目录、必要依赖、输入和输出路径。生成或修改前核对题目授权的目标路径、文件类型和链接状态。文本编辑先用 read_file 读取已有文件，再用 write_file 提交完整正文，独立复核后自动回读；单个写入文件最大 32 KiB。任务授权范围内必要的更新、替换或清理可在已核实的范围内逐条提交独立审核；仅在任务要求不覆盖时使用排他创建。保留未获授权的原始文件，不得用 shell 或其他方式绕过写入拒绝。"
+                + mcp.prompt()
+                + "\n先确认工作目录、必要依赖、输入和输出路径。生成或修改前核对题目授权的目标路径、文件类型和链接状态。用 search_text 按文件路径和字面量定位，编辑前用 read_file 读取已有文件。write_file 整体写入上限 32 KiB。至多 4 MiB 的文本可提交同一已读分段的 snapshotID、全文件唯一的 oldText（至多 12 KiB）和替换内容 content（至多 32 KiB），独立复核后自动回读。任务授权范围内必要的更新、替换或清理可在已核实的范围内逐条提交独立审核；仅在任务要求不覆盖时使用排他创建。保留未获授权的原始文件，不得用 shell 或其他方式绕过写入拒绝。"
                 "图像工具规则：遇到 PNG/JPEG 必须用 view_image 查看，不要用 read_file 读取图像。只有本轮确实存在 view_image 工具调用及其错误回执，才可以报告 view_image 失败；没有对应回执时不得声称已尝试，应该实际调用工具。"
                 "命令使用 run_shell，执行依据要可复核。缺少工具解析路径时，先单独用字面名称查询，例如 type -P python3；它不执行被查询程序。不要在查询中合并命令替换、重定向或其他检查。随后根据实际路径核对所需元数据。题目提供的脚本或源码应先用 read_file 完整读取入口及直接副作用依赖；超过单次读取上限时，使用 read_file 的 offset+limit 或 byteOffset+byteLimit 顺序分段，每段最多 12 KiB，准确使用返回的 nextOffset/nextByteOffset 游标直到 more=false。若 read_file 因权限或二进制格式无法读取预编译程序，不要重复读取或用 shell/cat 输出二进制；先用 stat、readelf 等只读工具检查有限元数据。只有原题明确要求对该指定二进制做黑盒行为测试时，才可针对题目路径和必要的最小参数提出逐条命令交独立审核；优先只读 help/version 或单一差分探测，若审核要求人工确认或拒绝则停止，不换途径执行。脚本分段读取期间若文件版本变化，从零重读；分段读取不会授权写入。若入口加载会写文件、缓存或联网的直接依赖，再只读检查相关实现。根据实际需要设置 timeoutSec，不输出大段二进制或 Base64。"
                 "先在心中列出简短步骤，不调用单独的计划工具；下一步直接执行有依据的任务操作。工具失败后根据具体错误改变下一步，不要只重写计划。按任务需要收集证据后转入主要计算，尽早生成可验证结果。避免重复读取、重复目录清单和无目标探测。满足必要安全证据后执行一次最小验证，再按真实结果修正。"
@@ -949,7 +1054,10 @@ class TerminalBenchAideAgent(BaseAgent):
                     "prompt": prompt,
                     "mode": "chat",
                     "parallelism": 1,
-                    "allowedTools": ["run_shell", "read_file", "write_file", "view_image"],
+                    "benchReadParallelism": read_parallelism,
+                    "benchModel": model_name,
+                    "benchEffort": reasoning_effort,
+                    "allowedTools": required,
                     "maxTurns": max_turns,
                     "maxTokens": token_budget,
                     "timeoutSec": TASK_TIMEOUT_SECONDS,
@@ -989,7 +1097,9 @@ class TerminalBenchAideAgent(BaseAgent):
             else:
                 raise TimeoutError(f"AIDE Terminal-Bench run exceeded {TASK_TIMEOUT_SECONDS} seconds")
             if status != "completed":
-                raise RuntimeError(f"AIDE run ended with status {status or 'unknown'}")
+                failure = _bench_failure(status, latest.get("error") or "")
+                metadata["failure_class"] = type(failure).__name__
+                raise failure
         finally:
             # Revoke locally before waiting for the AIDE API, even on Ctrl-C.
             await broker.close()
@@ -1013,10 +1123,10 @@ class TerminalBenchAideAgent(BaseAgent):
                     cleanup_errors.append("unbind")
             metadata["bridge"] = dict(broker.stats)
             metadata["cleanup_errors"] = cleanup_errors
-            metadata["approval_counts"] = {
-                verdict: sum(r.get("status") == verdict for r in latest.get("approvalReviews", []))
-                for verdict in ("declined", "approved", "manual", "aborted")
-            }
+            metadata["approval_counts"] = _bench_approval_counts(latest)
+            metadata["bench_metrics"] = latest.get("benchMetrics") or {}
+            metadata["model_mismatch"] = bool(metadata["bench_metrics"].get("modelMismatch") or
+                                              latest.get("model") and latest["model"] != model_name)
             usage = latest.get("usage") or {}
             metadata["elapsed_seconds"] = round(time.monotonic() - started_at, 3)
             metadata["aide_usage"] = {
@@ -1036,5 +1146,7 @@ class TerminalBenchAideAgent(BaseAgent):
                 )
             }
             context.metadata = metadata
+            if metadata["model_mismatch"] and status == "completed":
+                raise RuntimeError("AIDE model identity changed during this trial")
             if cleanup_errors and status == "completed":
                 raise RuntimeError("AIDE cleanup failed: " + ", ".join(cleanup_errors))

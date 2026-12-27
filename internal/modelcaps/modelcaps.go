@@ -112,6 +112,16 @@ func DeepSeekChatFamily(model string) string {
 	return deepSeekChatFamilies[normalize(model)]
 }
 
+// TokenPlanDeepSeekFlash identifies the snapshots served by Bailian Token Plan.
+// These are not model IDs for DeepSeek's own Chat Completions endpoint.
+func TokenPlanDeepSeekFlash(model string) bool {
+	switch normalize(model) {
+	case "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214":
+		return true
+	}
+	return false
+}
+
 // QwenImage reports whether the model is served by the synchronous Qwen Images
 // API rather than Chat Completions.
 func QwenImage(model string) bool {

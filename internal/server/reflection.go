@@ -139,7 +139,6 @@ func (a *App) reflectRepeatedTool(ctx context.Context, cfg Settings, params Prof
 		{Role: "system", Content: "你是谨慎的执行反思器。区分事实、假设和下一步，不调用工具，只输出指定 JSON。"},
 		{Role: "user", Content: prompt},
 	}
-	params.MaxTokens = toolReflectionMaxTokens
 	params.ResponseFormat = "json_object"
 	params.Stop = nil
 	// Qwen4 Max high thinking can consume this deliberately small JSON budget
@@ -147,6 +146,17 @@ func (a *App) reflectRepeatedTool(ctx context.Context, cfg Settings, params Prof
 	// not another long hidden-reasoning pass; keep the executor's settings intact.
 	if cfg.Model == "qwen4-max" || cfg.Model == "qwen4-max-preview" {
 		cfg.ReasoningEffort = "off"
+	}
+	params.MaxTokens = toolReflectionMaxTokens
+	if task.TerminalBenchBridgeRequired {
+		reserve := task.benchPromptReserve(cfg, messages, nil)
+		a.mu.Lock()
+		var err error
+		params.MaxTokens, err = task.outputBudgetLocked(params.MaxTokens, reserve)
+		a.mu.Unlock()
+		if err != nil {
+			return fallbackToolReflection(call, repeats), TokenUsage{}
+		}
 	}
 	started := time.Now()
 	out, _, usage, _, err := completeStream(ctx, cfg, messages, params, nil, nil, nil, nil)
@@ -187,6 +197,8 @@ func (a *App) reflectRepeatedTool(ctx context.Context, cfg Settings, params Prof
 		kind = "progress_review"
 	}
 	a.mu.Lock()
+	task.Usage = addUsage(task.Usage, usage)
+	task.benchUsage("reflection", usage, time.Since(started))
 	a.appendOrchestrationEventLocked(task, "tool_reflection", kind, started, time.Now(), outcome)
 	task.Reflections = append(task.Reflections, reflection)
 	a.mu.Unlock()

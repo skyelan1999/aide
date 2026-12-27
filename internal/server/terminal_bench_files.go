@@ -24,6 +24,8 @@ type benchFileSnapshot struct {
 	PathGuard                     string
 	Version, Hash, Content, Error string
 	FileSize                      int64
+	FileHash, EditedHash          string
+	ExcerptStart                  int64
 	RangeKind                     string
 	NextOffset, NextByteOffset    int64
 	More                          bool
@@ -231,9 +233,9 @@ func terminalBenchReadRanges(op string, args map[string]any) (map[string]any, er
 	for k, value := range args {
 		switch k {
 		case "path":
-		case "content":
+		case "content", "oldText", "snapshotID":
 			if op != "write_file" {
-				return nil, errors.New("read_file 不接受 content")
+				return nil, errors.New("read_file 不接受写入参数")
 			}
 		case "offset", "limit", "byteOffset", "byteLimit":
 			if op != "read_file" {
@@ -241,7 +243,7 @@ func terminalBenchReadRanges(op string, args map[string]any) (map[string]any, er
 			}
 			ranges[k] = value
 		default:
-			return nil, errors.New("仅支持 path、读取分段参数和写入时的完整 content")
+			return nil, errors.New("仅支持 path、读取分段参数和写入时的 content 或局部编辑参数")
 		}
 	}
 	_, hasOffset := ranges["offset"]
@@ -567,7 +569,22 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if op == "write_file" && (!ok || !utf8.ValidString(content) || len(content) > 32<<10 || strings.ContainsRune(content, 0)) {
 		return "", errors.New("请提供完整 UTF-8 文本，最大 32 KiB")
 	}
-	before, err := a.benchSnapshot(ctx, t, b, p, "", "", ranges)
+	_, hasOld := args["oldText"]
+	_, hasID := args["snapshotID"]
+	localEdit := hasOld || hasID
+	var edit benchExactEdit
+	var before benchFileSnapshot
+	if localEdit {
+		edit.oldText, _ = args["oldText"].(string)
+		edit.replacement = content
+		id, _ := args["snapshotID"].(string)
+		before, err = a.previewBenchEdit(ctx, t, b, p, id, edit)
+		if err == nil {
+			content = strings.Replace(before.Content, edit.oldText, edit.replacement, 1)
+		}
+	} else {
+		before, err = a.benchSnapshot(ctx, t, b, p, "", "", ranges)
+	}
 	if err != nil && op == "read_file" && len(ranges) == 0 && strings.Contains(err.Error(), "up to 32768 bytes") {
 		// Large input files are common in benchmark tasks. Start with one
 		// bounded chunk instead of making the model infer the retry parameters
@@ -591,7 +608,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	// A complete set of bounded reads can authorize the same review as a full
 	// read. Revalidate one range against the live whole-file identity first.
 	var coveredVersion string
-	if op == "write_file" && before.Exists {
+	if op == "write_file" && before.Exists && !localEdit {
 		a.mu.Lock()
 		version := t.benchVersions[p]
 		needsCoverage := !t.benchReadFull[p] && strings.HasPrefix(version, "range:")
@@ -670,7 +687,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		return "Harbor file " + p + " SHA256 " + before.Hash + "\n" + before.Content, nil
 	}
 	last, seen := t.benchVersions[p]
-	if before.Exists && !t.benchReadFull[p] {
+	if before.Exists && !t.benchReadFull[p] && !localEdit {
 		a.mu.Unlock()
 		return "", errors.New("现有文件仅做过分段读取；先 read_file 完整读取后再提交 write_file")
 	}
@@ -699,6 +716,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		return "", errors.New("审核模型不可用，文件未写入")
 	}
 	gen, ws, rev, mode := t.approvalGeneration, a.wsID(), a.wsRevision, a.settings.SandboxMode
+	reviewCtx := withBenchApprovalBudget(ctx, t)
 	previousShell := terminalBenchPreviousShellObservation(t, p)
 	snapshot := &Task{TerminalBenchBridgeRequired: true, Prompt: t.Prompt, ToolUses: append([]ToolUse(nil), t.ToolUses...)}
 	a.mu.Unlock()
@@ -710,20 +728,33 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		return a.revalidateTerminalBenchEvidence(readCtx, t, b, use)
 	})
 	stopReading()
-	approved, reason, risk, usage := reviewFileBatches(ctx, cfg, prompt, root, "workspace-write", "terminal-bench-container", nil, files, proof)
+	reviewStarted := time.Now()
+	approved, reason, risk, usage := reviewFileBatches(reviewCtx, cfg, prompt, root, "workspace-write", "terminal-bench-container", nil, files, proof)
 	a.mu.Lock()
 	t.Usage = addUsage(t.Usage, usage)
+	t.benchUsage("file_review", usage, time.Since(reviewStarted))
 	current, stillAuthorized := a.approvalAuthorizationLocked(t)
 	if !a.benchCurrentLocked(t, b) || !stillAuthorized || current != prompt || t.Status != "running" || !t.AutoReview || gen != t.approvalGeneration || ws != a.wsID() || rev != a.wsRevision || mode != a.settings.SandboxMode || ctx.Err() != nil {
 		a.mu.Unlock()
 		return "", errors.New("审批期间授权、任务或执行环境变更，文件未写入")
+	}
+	used, budget := t.Usage.Total, t.TokenBudget
+	if budget > 0 && used > budget {
+		approved = false
+		if !strings.HasPrefix(reason, "token budget exhausted") {
+			reason = fmt.Sprintf("token budget exhausted: used=%d budget=%d，文件未放行。审核意见：%s", used, budget, reason)
+		}
 	}
 	status := "declined"
 	if approved {
 		status = "approved"
 	}
 	scope := "terminal-bench-container:" + b.SessionID
-	fp := approvalFingerprint(scope + "\x00" + t.ID + "\x00" + before.Version + "\x00" + approvalFilesFingerprint(files))
+	versionProof := before.Version
+	if localEdit {
+		versionProof += "\x00" + before.FileHash + "\x00" + before.EditedHash
+	}
+	fp := approvalFingerprint(scope + "\x00" + t.ID + "\x00" + versionProof + "\x00" + approvalFilesFingerprint(files))
 	receipt := ApprovalReview{Kind: "files", Source: "model", Workspace: scope, Root: AgentRoot{ID: scope, ContainerAbs: root, DisplayHost: "Harbor trial"}, Command: "write_file: " + p, Status: status, Reason: reason, Risk: risk, Fingerprint: fp, At: time.Now().UTC().Format(time.RFC3339Nano), FilePurposes: proposedFilePurposes(files)}
 	err = a.approvalAudit.append(approvalAuditEntry{Action: "terminal_bench_file_" + status, SessionID: b.SessionID, RunID: t.ID, Mode: sessionApprovalAssistedAuto, Kind: "files", Fingerprint: fp})
 	if err == nil {
@@ -733,10 +764,18 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if err != nil {
 		return "", errors.New("审核记录保存失败，文件未写入")
 	}
+	if budget > 0 && used > budget {
+		return "", errors.New(reason)
+	}
 	if !approved {
 		return "", errors.New("独立审核未通过，文件未写入。请先理解审核理由；只有补足新的只读证据或实质修订完整内容后，才可再次用 read_file/write_file 复核。不得用 run_shell、脚本、重定向或其他写入方式绕过拒绝。若审核要求人工确认或指出操作超出范围，请停止并报告阻碍。审核理由：" + reason)
 	}
-	after, err := a.benchSnapshot(ctx, t, b, p, before.Version, content, nil)
+	var after benchFileSnapshot
+	if localEdit {
+		after, err = a.applyBenchEdit(ctx, t, b, p, before, edit)
+	} else {
+		after, err = a.benchSnapshot(ctx, t, b, p, before.Version, content, nil)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -745,7 +784,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	if t.benchReadFull == nil {
 		t.benchReadFull = map[string]bool{}
 	}
-	t.benchReadFull[p] = true
+	t.benchReadFull[p] = !localEdit
 	a.mu.Unlock()
 	return "Harbor file verified " + p + " SHA256 " + after.Hash, nil
 }
@@ -886,7 +925,7 @@ func benchRetryWithoutEvidence(t *Task, op string, args map[string]any) bool {
 		if u.Tool != op {
 			continue
 		}
-		var old struct{ Path, Command, Content string }
+		var old struct{ Path, Command, Content, OldText string }
 		if json.Unmarshal([]byte(u.Args), &old) != nil {
 			return false
 		}
@@ -899,7 +938,8 @@ func benchRetryWithoutEvidence(t *Task, op string, args map[string]any) bool {
 			name, _ := args["path"].(string)
 			p, e := benchPath(name)
 			prior, _ := benchPath(old.Path)
-			if e == nil && p == prior && args["content"] == old.Content {
+			anchor, _ := args["oldText"].(string)
+			if e == nil && p == prior && args["content"] == old.Content && anchor == old.OldText {
 				return true
 			}
 		}

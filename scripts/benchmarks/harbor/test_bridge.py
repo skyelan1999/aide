@@ -633,6 +633,10 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
 
                     async def _api(self, method, path, payload=None):
                         api_calls.append((method, path))
+                        if method == "POST" and path == "/api/terminal-bench/preflight":
+                            return {**payload, "protocol": 2, "enabled": True, "maxCommandSeconds": 300,
+                                    "maxReadParallelism": 10, "tools": dict.fromkeys(
+                                        ["run_shell", "read_file", "search_text", "write_file", "view_image"], True)}
                         if method == "PUT" and path.endswith("/model-selection"):
                             model_selections.append(payload)
                             return {}
@@ -644,7 +648,9 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
                             return {"ok": True, "sessionId": "s", "protocol": 1 if case == "old_server" else 2}
                         if method == "POST" and path.endswith("/runs"):
                             run_payloads.append(payload)
-                            assert set(payload["allowedTools"]) == {"run_shell", "read_file", "write_file", "view_image"}
+                            assert set(payload["allowedTools"]) == {"run_shell", "read_file", "search_text", "write_file", "view_image"}
+                            assert payload["benchReadParallelism"] == 1 and payload["parallelism"] == 1
+                            assert payload["benchModel"] == "gpt-6-luna" and payload["benchEffort"] == "max"
                             assert payload["networkAccess"] == "disabled"
                             assert "遇到 PNG/JPEG 必须用 view_image 查看" in payload["prompt"]
                             assert "没有对应回执时不得声称已尝试" in payload["prompt"]
@@ -706,7 +712,7 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
         env = LocalFixture()
         env.container = (await asyncio.to_thread(subprocess.check_output,
             ["docker", "run", "--rm", "--pull=never", "--network", "none", "-d", "-w", "/app",
-             "golang:1.26", "sleep", "180"], text=True)).strip()
+             os.getenv("AIDE_OFFLINE_DOCKER_IMAGE", "golang:1.26"), "sleep", "180"], text=True)).strip()
         self.addAsyncCleanup(asyncio.to_thread, subprocess.run, ["docker", "stop", "-t", "1", env.container],
                              check=True, capture_output=True)
         b = HarborCommandBroker(env, "s", "test-only")

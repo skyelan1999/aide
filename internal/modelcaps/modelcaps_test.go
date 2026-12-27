@@ -126,3 +126,16 @@ func TestDeepSeekChatFamily(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenPlanDeepSeekFlashExactIDs(t *testing.T) {
+	for _, id := range []string{"deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"} {
+		if !TokenPlanDeepSeekFlash(id) || DeepSeekChatFamily(id) != "" {
+			t.Errorf("expected Token Plan only for %s", id)
+		}
+	}
+	for _, id := range []string{"deepseek-flash", "deepseek-v4.1-flash-1214-preview", "other/deepseek-v4.1-flash-1017"} {
+		if TokenPlanDeepSeekFlash(id) {
+			t.Errorf("unrecognized alias %s", id)
+		}
+	}
+}

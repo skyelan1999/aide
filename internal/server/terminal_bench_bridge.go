@@ -25,6 +25,7 @@ type terminalBenchBridge struct {
 	URL        string
 	Token      string
 	SkillsRoot string
+	MCPServers string
 }
 
 // Only an opted-in server accepts local API clients with the workbench token.
@@ -96,15 +97,17 @@ func (a *App) putTerminalBenchBridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		URL        string `json:"url"`
-		Token      string `json:"token"`
-		Protocol   int    `json:"protocol"`
-		SkillsRoot string `json:"skillsRoot,omitempty"`
+		URL        string   `json:"url"`
+		Token      string   `json:"token"`
+		Protocol   int      `json:"protocol"`
+		SkillsRoot string   `json:"skillsRoot,omitempty"`
+		MCPServers []string `json:"mcpServers,omitempty"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		return
 	}
-	if in.Protocol != 2 || !validTerminalBenchBridgeURL(in.URL) || !validBenchSkillsRoot(in.SkillsRoot) || len(in.Token) < 32 || len(in.Token) > 256 || strings.ContainsAny(in.Token, "\r\n\x00") {
+	servers, serverErr := terminalBenchMCPNames(in.MCPServers)
+	if serverErr != nil || in.Protocol != 2 || !validTerminalBenchBridgeURL(in.URL) || !validBenchSkillsRoot(in.SkillsRoot) || len(in.Token) < 32 || len(in.Token) > 256 || strings.ContainsAny(in.Token, "\r\n\x00") {
 		fail(w, http.StatusBadRequest, errors.New("本地 Terminal-Bench 桥接地址或令牌无效"))
 		return
 	}
@@ -144,7 +147,7 @@ func (a *App) putTerminalBenchBridge(w http.ResponseWriter, r *http.Request) {
 	if a.benchBridges == nil {
 		a.benchBridges = make(map[string]terminalBenchBridge)
 	}
-	a.benchBridges[sessionID] = terminalBenchBridge{SessionID: sessionID, URL: strings.TrimSpace(in.URL), Token: in.Token, SkillsRoot: in.SkillsRoot}
+	a.benchBridges[sessionID] = terminalBenchBridge{SessionID: sessionID, URL: strings.TrimSpace(in.URL), Token: in.Token, SkillsRoot: in.SkillsRoot, MCPServers: servers}
 	a.mu.Unlock()
 	jsonOut(w, http.StatusOK, map[string]any{"ok": true, "protocol": 2, "scope": "session", "sessionId": sessionID})
 }
@@ -202,7 +205,7 @@ func (a *App) exchangeBenchRequest(parent context.Context, task *Task, bridge te
 		if command, ok := request["command"].(string); ok && !shellIsProvenReadOnly(command) {
 			current = false
 		}
-		if request["op"] == "write" {
+		if request["op"] == "write" || request["op"] == "mcp" {
 			current = false
 		}
 	}

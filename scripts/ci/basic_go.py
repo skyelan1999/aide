@@ -16,6 +16,7 @@ PATTERN = (r'^Test(BenchTrialTools|BenchToolScope|BenchChatLifecycle|BenchRetryE
            r'ReferenceRelayDeadlineOrdering|ReferenceRelayUntrustedPayloadAndCancellation|'
            r'VoiceModelBindings.*|SettingsAutoSavePermissionsPersistence|ExecutionScheduler.*|Incidents.*|ContextRecoverySummaryExtractsWrappedJSON|'
            r'UnverifiedOptimization.*|OptimizationObjective.*|TerminalBenchRelated.*|TerminalBenchFileReviewIncludesRelatedEvidence|TerminalBenchPackageEvidenceRequiresImport|TerminalBenchConditionalPackageImports|'
+           r'TerminalBench(MCP|Search|Preflight|Metrics|ApprovalBudget|ExactEdit).*|Bench(Auxiliary|Completion).*|EmptyLengthTransport.*|TokenPlanDeepSeek.*|DeepSeekFlash.*|DeepSeekTokenPlan.*|VolcengineFlash.*|'
            r'BenchWriteAfterCompleteSegmentedRead|BenchCompleteLineRangeCoverage|TerminalBenchImageRecovery.*|'
            r'ParallelReadOnlyToolBatchEligibility|OpenAI.*|AssistantOpenAI(Native.*|RealtimeRelayAndLock)|QwenTTSSettings|QwenCatalogReadOnly|OfficialMarketEnvironmentProxyScope|PluginCommerceCatalogKeepsPublicEntriesAndIntegratesComputerControl|ReleasePublicPluginEvidenceHandoff|NativeMediaSaveFirstVideoInFreshWorkspace|ShellPathGuard.*)$')
 COMMANDS = [

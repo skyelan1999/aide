@@ -17,8 +17,15 @@ func taskHarnessConfig(task *Task) HarnessConfig {
 	return defaultHarnessConfig()
 }
 func taskToolDenied(task *Task, name string) bool {
+	if name == "trial_mcp" && (task == nil || !task.TerminalBenchBridgeRequired || task.MCPServers == "" || task.NetworkAccess != "enabled") {
+		return true
+	}
 	if task != nil && task.TerminalBenchBridgeRequired {
 		switch name {
+		case "trial_mcp", "search_text":
+			if !task.AgentToolsSet {
+				return true
+			}
 		case "run_shell", "read_file", "write_file", "view_image":
 		case "update_plan":
 			allowed := false
@@ -66,6 +73,14 @@ func filterTaskTools(task *Task, tools []any) []any {
 		name, _ := fn["name"].(string)
 		if !taskToolDenied(task, name) {
 			if task != nil && task.TerminalBenchBridgeRequired {
+				if name == "trial_mcp" {
+					filtered = append(filtered, terminalBenchMCPSchema())
+					continue
+				}
+				if name == "search_text" {
+					filtered = append(filtered, terminalBenchSearchSchema())
+					continue
+				}
 				toolCopy := make(map[string]any, len(m))
 				for key, value := range m {
 					toolCopy[key] = value
@@ -80,17 +95,19 @@ func filterTaskTools(task *Task, tools []any) []any {
 				case "view_image":
 					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app, /output, /workspace, or /results (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
 				case "read_file":
-					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. A repeated byte range may return the next verified chunk, marked with requestedByteOffset and servedByteOffset. Partial reads are read-only and do not authorize edits to existing files."
+					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. A repeated byte range may return the next verified chunk, marked with requestedByteOffset and servedByteOffset. A partial read permits only a reviewed unique oldText replacement in the returned range, using its snapshotID."
 					props["offset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based line offset; pair with limit"}
 					props["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 512, "description": "Optional line count; pair with offset; response is capped at 12 KiB"}
 					props["byteOffset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based UTF-8 byte offset for a long line; pair with byteLimit"}
 					props["byteLimit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 12288, "description": "Optional UTF-8 byte count; pair with byteOffset; maximum 12 KiB"}
 				case "write_file":
-					functionCopy["description"] = "Create or edit one UTF-8 text file (up to 32 KiB) in this Harbor trial using complete content. Read an existing file first. In assisted-auto mode, independent review is the approval; if it passes, AIDE immediately writes with a version check and verifies by readback. No second manual approval is needed. If refused, the file is unchanged: address the review reason and submit a revised write_file proposal. Never use run_shell or another writer to bypass a refusal."
-					props["content"] = map[string]any{"type": "string"}
+					functionCopy["description"] = "Read an existing file first. Supply complete UTF-8 content (up to 32 KiB) for creation or full replacement. For an exact local edit of a file up to 4 MiB, use a bounded read_file range, then pass both oldText and snapshotID. Only the unique literal oldText is replaced by content. Read again before another edit. In assisted-auto mode, independent review is the approval; if it passes, AIDE immediately writes with a version check and verifies by readback. No second manual approval is needed. If refused, the file is unchanged: address the review reason and submit a revised write_file proposal. Never use run_shell or another writer to bypass a refusal."
+					props["content"] = map[string]any{"type": "string", "description": "Complete text, or replacement text when oldText is supplied (empty deletes the anchor)."}
+					props["oldText"] = map[string]any{"type": "string", "description": "Exact nonempty UTF-8 text from one read_file range, unique in the file (up to 12 KiB). Pair with snapshotID."}
+					props["snapshotID"] = map[string]any{"type": "string", "description": "Copy snapshotID from the same read_file range, not rangeSHA256. Pair with oldText."}
 					required = append(required, "content")
 				case "run_shell":
-					functionCopy["description"] = "Run one command in this Harbor trial for inspection, tests, builds, or computation. Use only paths named by the task; don't probe alternate output roots. Before running a task-provided script, read its exact entry point and relevant direct side effects with read_file. If read_file cannot read a prebuilt binary, do not dump it or retry the same read; use bounded static metadata inspection (for example stat or readelf) without executing it. Only when the original task explicitly requires black-box testing of that exact binary may you propose a narrowly scoped invocation using the task-provided path and minimum necessary arguments; each command remains subject to independent review, and a manual-confirmation requirement or denial means stop without another execution route. Prefer a narrow help/version/test mode only when it is in scope and reviewed. Keep stdout/stderr to concise summaries (about 12 KiB maximum); don't print long sequences or binary data. Estimate work before running it; avoid quadratic full comparisons on large inputs and prefer bounded, linear, indexed, or chunked methods. Harbor commands are capped at 300 seconds; normally use 120 seconds. After a timeout, inspect partial outputs and optimize or split the computation; never extend the limit or repeat the same command unchanged. If Harbor returns HTTP 5xx with no result, do not replay the command: one short read-only probe through this same bridge is allowed only while the session remains active; stop if it fails. If bridge credentials, session binding, or connectivity are lost, stop immediately. For text edits, read existing files with read_file and use write_file for complete content. Do not use shell commands or scripts to bypass a write_file refusal. Other changes and network access remain subject to independent review; never fall back to the AIDE workspace."
+					functionCopy["description"] = "Run one command in this Harbor trial for inspection, tests, builds, or computation. Use only paths named by the task; don't probe alternate output roots. Before running a task-provided script, read its exact entry point and relevant direct side effects with read_file. If read_file cannot read a prebuilt binary, do not dump it or retry the same read; use bounded static metadata inspection (for example stat or readelf) without executing it. Only when the original task explicitly requires black-box testing of that exact binary may you propose a narrowly scoped invocation using the task-provided path and minimum necessary arguments; each command remains subject to independent review, and a manual-confirmation requirement or denial means stop without another execution route. Prefer a narrow help/version/test mode only when it is in scope and reviewed. Keep stdout/stderr to concise summaries (about 12 KiB maximum); don't print long sequences or binary data. Estimate work before running it; avoid quadratic full comparisons on large inputs and prefer bounded, linear, indexed, or chunked methods. Harbor commands are capped at 300 seconds; normally use 120 seconds. After a timeout, inspect partial outputs and optimize or split the computation; never extend the limit or repeat the same command unchanged. If Harbor returns HTTP 5xx with no result, do not replay the command: one short read-only probe through this same bridge is allowed only while the session remains active; stop if it fails. If bridge credentials, session binding, or connectivity are lost, stop immediately. For text edits, read existing files with read_file and use write_file for complete content or a version-bound exact replacement. Do not use shell commands or scripts to bypass a write_file refusal. Other changes and network access remain subject to independent review; never fall back to the AIDE workspace."
 					description, _ := functionCopy["description"].(string)
 					functionCopy["description"] = description + " Before creating task outputs, inspect each exact task-specified target and its type/link status. Create new outputs exclusively (O_CREAT|O_EXCL or equivalent); never overwrite, truncate, replace, delete, or redirect over an existing path. If a target exists or exclusive creation cannot be guaranteed, preserve it and report the blocker."
 					required = []string{"command"}

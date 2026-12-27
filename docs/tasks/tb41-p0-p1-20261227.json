@@ -1,0 +1,101 @@
+{
+  "id": "tb41-p0-p1-20261227",
+  "request": "可以，先把P0和P1的问题全部解决，使用原生aide进行编译测试，测试通过后合并到main并推送",
+  "baseline": "e1dad4aebeba29e6deb21536fedefb20701d8db4",
+  "initial_status": "main 干净，快进至 #1406 后新建分支。gh 操作账号 skyelan1999。",
+  "acceptance": [
+    "输出恢复后新瞬断可恢复，保留防重复执行及审批，模型和思考档准确，统一命令时限",
+    "任务范围 MCP 可用，受审局部编辑支持大文件，按版本复核测试和进度",
+    "审批及使用量全程记录，评测可用受控并发，默认兼容",
+    "日用原生构建、联调、定向回归和 CI 通过后合并 main 并推送"
+  ],
+  "scope": [
+    "internal/server 与 internal/modelcaps 的工具循环、模型请求、审批和完成复核",
+    "scripts/benchmarks/harbor 评测桥、工具与本次测试及说明"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "两轮 bash build.command。首轮预检发现方舟 261214 max 被拒，修复后重建。日用服务健康，容器内 /usr/local/bin/aide.sha256 校验通过。",
+      "日用服务认证 POST /api/terminal-bench/preflight 核对 deepseek-v4-1-flash-261214 high 和 max，分别带和不带 Playwright。四组均返回匹配的模型、思考档、工具集、协议 2、300 秒命令上限及并发读上限 10。",
+      "错误模型和思考档均返回 409，非法 MCP 配置返回 400。保持日用实例的评测执行开关关闭，未发起付费模型请求。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64 build.command, localhost:9999, aide-aide-1, image sha256:8c2a4f76cf7147f79b1ad641fbbfcc3d08aff9eb1910829eaa28c4487fe5f325",
+    "confirmed_native_url": "https://127.0.0.1:9999",
+    "native_endpoint_confirmation": "日用 Aide 桌面窗口和本安装的端口均为 9999。重建前核对任务空闲，未处理待审批事项。",
+    "native_health": {
+      "fingerprint": "715a4696d891313d825afc7c3be42b16b08331f187ac7b65f0a03580062414c3",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T06:02:21.584258421Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按上一轮 Terminal-Bench 4.1 的 P0、P1 实施，覆盖真实日用服务和离线确定性用例。",
+      "evidence": [
+        "AGENTS.md",
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "将试次工具、审批及预算绑定到当前试次，使用实际请求配置做预检。按读到的版本执行精确编辑，用写入与命令记录复核完成情况。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md",
+        "internal/server/terminal_bench_preflight.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "覆盖截断与瞬断恢复、模型适配、独立审批与用量统计、试次 MCP、精确编辑和搜索、受控并发读、任务复核。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/terminal_bench_completion_ledger.go",
+        "internal/server/terminal_bench_mcp_review.go",
+        "scripts/benchmarks/harbor/filebridge/edit.go",
+        "scripts/benchmarks/harbor/aide_terminal_bench.py"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用原生重建和预检、定向回归及隔离工具链测试通过。没有用其他 Aide 实例。",
+      "evidence": [
+        "go build -mod=vendor ./internal/... 和 go vet -mod=vendor ./internal/server",
+        "internal/modelcaps 与 internal/server 定向测试 276 项顶层用例通过，定向 go test -race 通过",
+        "Harbor 49 项测试通过，含断网 Docker 工具测试。Docker Compose 合成 SSE 服务另验服务发现、过滤、调用与关闭。",
+        "scripts/ci 单元测试 50 项通过。Harbor 0.28.0 对 66 项任务做静态预检，未做实际判分。",
+        "python3 scripts/agent-route.py verify quick 共 369 项通过，指纹与 native-source-check 一致。",
+        "macOS 默认临时路径下两个插件错误堆栈检查和一个 Unix 套接字检查失败。使用短的真实路径 TMPDIR=/private/tmp 后三项单独重测及 python3 scripts/ci/basic_go.py 整体通过，包括 go vet ./... 和本地挂载竞态测试。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明准备条件、权限、试次 MCP 支持范围、预检与成绩解释。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "临时 Compose 服务和网络已清理。原生构建按安装脚本回收旧运行镜像，保留用户数据。",
+      "evidence": [
+        "git diff --cached --check",
+        "Docker Compose 验后核对容器与网络"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "仅请求合并主分支，未进行版本发行。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权编译测试，测试通过后合并推送 main。无版本发行或付费全榜授权。",
+  "rollback": "回退本次变更并通过日用原生 build 入口重建，保留用户数据。",
+  "handoff": "日用服务完成构建与认证预检。真实 Playwright 题、模型调用、同模对照和全榜分数未验证。本机 Docker 静态检查发现 31 题超内存、2 题超 CPU、3 题需要 H100，限制有重叠。合并状态以 GitHub 为准。"
+}

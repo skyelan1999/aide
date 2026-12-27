@@ -57,13 +57,21 @@ func (a *App) persistApprovalReceiptLocked(task *Task, record ApprovalReview) er
 		return errors.New("审批任务会话不可用，未放行")
 	}
 	previous := task.ApprovalReviews
+	var evicted []ApprovalReview
 	next := append([]ApprovalReview(nil), previous...)
 	if len(next) >= 50 {
+		evicted = next[:len(next)-49]
 		next = next[len(next)-49:]
 	}
 	task.ApprovalReviews = append(next, record)
+	task.benchEvictReviews(evicted)
 	if err := a.save(s); err != nil {
 		task.ApprovalReviews = previous
+		if task.BenchMetrics != nil {
+			for _, r := range evicted {
+				task.BenchMetrics.PriorApprovals[r.Status]--
+			}
+		}
 		return err
 	}
 	return nil
@@ -113,7 +121,20 @@ func (v approvalVerdict) approves(requireWorkspace bool) bool {
 	return v.Decision == "approve" && strings.TrimSpace(v.Reason) != "" && (v.Risk == "low" || v.Risk == "medium") && (!requireWorkspace || v.WithinWorkspace) && v.Authorized
 }
 
+type benchApprovalBudgetKey struct{}
+
+// Caller holds App.mu. Snapshot the remaining balance without passing a
+// mutable task to the provider. Reviewers also check the live total under
+// the lock before they release a command, file write or MCP request.
+func withBenchApprovalBudget(ctx context.Context, t *Task) context.Context {
+	if t == nil || !t.TerminalBenchBridgeRequired || t.TokenBudget <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, benchApprovalBudgetKey{}, t.TokenBudget-t.Usage.Total)
+}
+
 func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Message) (approvalVerdict, TokenUsage) {
+	available, limited := ctx.Value(benchApprovalBudgetKey{}).(int)
 	var usage TokenUsage
 	reason := "审核响应无效，请手动确认"
 	transientRetried := false
@@ -132,9 +153,27 @@ func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Messag
 		var calls []ToolCall
 		var err error
 		for {
+			maxOutput := budget
+			if limited {
+				// A malformed reply adds a message to the next prompt. Account
+				// for that new input, as well as every response already billed.
+				remaining := available - usage.Total
+				input := estimateProviderRequestPromptTokens(cfg, messages, nil)
+				if remaining <= input {
+					return approvalVerdict{Reason: fmt.Sprintf("token budget exhausted: remaining=%d estimated_input=%d，未发送新的审核请求", remaining, input)}, usage
+				}
+				maxOutput = min(maxOutput, remaining-input)
+			}
 			var u TokenUsage
-			out, calls, u, err = complete(ctx, cfg, messages, ProfileParams{MaxTokens: budget, Temperature: fp(0)}, nil, nil)
+			out, calls, u, err = complete(ctx, cfg, messages, ProfileParams{MaxTokens: maxOutput, Temperature: fp(0)}, nil, nil)
 			usage = addUsage(usage, u)
+			if limited && usage.Total > available {
+				// Retain a reported reason, but no decision or recovery
+				// instruction from an over-budget response may authorize work.
+				var report approvalVerdict
+				_ = json.Unmarshal(approvalDecisionJSON(out), &report)
+				return approvalVerdict{Reason: fmt.Sprintf("token budget exhausted: review_used=%d available=%d，未放行。%s", usage.Total, available, report.Reason)}, usage
+			}
 			if err == nil || transientRetried || ctx.Err() != nil || !retryableProviderFailure(err) {
 				break
 			}

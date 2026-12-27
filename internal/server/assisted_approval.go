@@ -1416,6 +1416,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 		delegatedTask = worker.assignment
 		authorizationOK = authorizationOK && worker.current(a, task)
 	}
+	reviewStarted := time.Now()
 	var benchBridge terminalBenchBridge
 	terminalBench := false
 	if task.TerminalBenchBridgeRequired && s != nil {
@@ -1425,6 +1426,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	benchScope := ""
 	if terminalBench {
+		ctx = withBenchApprovalBudget(ctx, task)
 		reviewCwd = "/app"
 		reviewSandbox = "danger-full-access"
 		reviewWorkspaceMode = "terminal-bench-container"
@@ -1437,6 +1439,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 		record.Source = "assistant"
 	}
 	if len(task.ApprovalReviews) >= 50 {
+		task.benchEvictReviews(task.ApprovalReviews[:len(task.ApprovalReviews)-49])
 		task.ApprovalReviews = task.ApprovalReviews[len(task.ApprovalReviews)-49:]
 	}
 	task.ApprovalReviews = append(task.ApprovalReviews, record)
@@ -1580,6 +1583,13 @@ func (a *App) reviewPendingCommand(task *Task) {
 	}
 	a.mu.Lock()
 	task.Usage = addUsage(task.Usage, usage)
+	if task.TerminalBenchBridgeRequired {
+		task.benchUsage("shell_review", usage, time.Since(reviewStarted))
+		if task.TokenBudget > 0 && task.Usage.Total > task.TokenBudget {
+			approved = false
+			reason = "审核后超出任务 token 预算，命令未放行"
+		}
+	}
 	current := s != nil && !s.Deleted && a.sessionLocked(s.ID) == s && a.approvalSessionLocked(task) == s && task.answerRound == round && task.approvalGeneration == gen && task.AutoReview && !task.approvalAnswered && task.Status == "awaiting_clarification" && task.AnswerCh != nil && ctx.Err() == nil && a.wsID() == workspaceID && a.wsRevision == workspaceRevision && sandboxMode(a.settings.SandboxMode) == parentSandbox && a.workspaceMode() == parentMode && (worker.env == nil || worker.current(a, task))
 	if task.TerminalBenchBridgeRequired {
 		current = current && terminalBench && a.benchCurrentLocked(task, benchBridge)
