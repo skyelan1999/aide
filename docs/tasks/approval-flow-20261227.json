@@ -18,17 +18,18 @@
     "evidence": [
       "空闲时执行 bash build.command，日用服务健康，二进制通过 sha256sum -c，8 份脚本和样式与本地一致。",
       "日用服务原有 17 个待审批会话保留，均为 manual。未批准、拒绝或发送真实用户任务。",
-      "WebKit 与 Chromium 加载日用服务资源，以合成会话和拦截的业务 API 验证后台审批不弹窗、记录展开、跨会话唯一操作卡、接管、普通澄清、草稿与焦点。见 .agent-state/approval-flow-20261227/ui-check.json。"
+      "WebKit 与 Chromium 加载日用服务资源，以合成会话和拦截的业务 API 验证后台审批不弹窗、记录展开、跨会话唯一操作卡、接管、普通澄清、草稿与焦点。",
+      "同步 main 的 PP365 缓存改动后，重新构建日用 Aide，复测桌面和窄屏审批、同轮人工接管和恢复后台。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "macOS AideDesktop · 日用 Aide v0.1.19.0 RC6 · sha256:a445b2fdafa2854abd003f6985452d994936f4aa4ab2643899f516ba391d02d9 · /usr/local/bin/aide sha256 a29fb4f46a1fb9aa919eb406f46438bc54facb0803b2df360e7b3049825124e2",
+    "runtime_identity": "macOS AideDesktop · 日用 Aide v0.1.19.0 RC6 · sha256:3c5f3146bfb3a225df495e9f69192c60d544452a0134f2ce03825e49c70ec8fd · /usr/local/bin/aide sha256 7836b7c102256e05537e18d0e64577cf6efc030eec262718ec1e75a5d7706f8d",
     "native_health": {
-      "fingerprint": "e6736922bb3ef58b7dc0190d75d2960f9b02f1dc5e455279ec5615255451c271",
+      "fingerprint": "a7ae227a9323446ee60cdbc5497e999b3b282225f393353affbede3aa3fd5c06",
       "url": "https://127.0.0.1:9999",
-      "instanceId": "2026-12-27T14:44:04.817713136Z"
+      "instanceId": "2026-12-27T15:25:17.310756002Z"
     }
   },
   "stages": {
@@ -69,7 +70,8 @@
         "go test -race ./internal/server（审批、会话、命令、澄清等定向用例；166 项顶层通过；另补测 Linux 内核沙箱、SSH 临时主目录、插件工坊和签名工作流运行时）",
         "BenchmarkApprovalIntentLongSession：10000 条历史消息下，普通任务的本地意图判断 6917 ns/op，不含模型、网络和持久化。",
         "bash build.command",
-        "日用 WebKit 1340×865、390×844 和 Chromium 1280×820 交互检查，另验证审批状态轮询切换。"
+        "日用 WebKit 1340×865、390×844 和 Chromium 1280×820 交互检查，另验证审批状态轮询切换。",
+        "集成基线 13902811 上额外通过 25 项 Go 顶层竞态测试，覆盖审批流、用户意图、会话模式和 PP365 缓存。"
       ]
     },
     "documentation": {
@@ -91,7 +93,7 @@
     },
     "release": {
       "status": "not_run",
-      "summary": "本次仅请求改进审批。未执行远程合并、推送或发行。",
+      "summary": "授权范围为提交、合并到 main 并推送。未请求版本发行。",
       "evidence": [
         "feat/approval-flow-20261227"
       ]
@@ -99,5 +101,5 @@
   },
   "release_authorization": "",
   "rollback": "保留当前分支和本地改动，必要时在确认服务空闲后从原基线重新构建。新增的澄清时间和重试来源字段可选，无需迁移或清空已有会话。",
-  "handoff": "审批模型调用以可控响应测试。日用 Aide 界面以合成数据验收，不代替用户确认真实待审批操作。"
+  "handoff": "审批模型调用以可控响应测试。日用 Aide 界面以合成数据验收，不代替用户确认真实待审批操作。提交及合并结果以 GitHub PR 与主分支记录为准。"
 }
