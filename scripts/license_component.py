@@ -127,8 +127,10 @@ def configuration(root, program, previous):
     # copy can still answer health checks but macOS may deny it access to iCloud
     # manifests. Detect replacement even when the path and pinned hash match.
     executable = program.stat()
+    # The workbench waits for these calls. Background throttling also affects
+    # the Keychain helper and can exhaust the caller's deadline under load.
     return {'Label': LABEL, 'ProgramArguments': command, 'RunAtLoad': True,
-            'KeepAlive': True, 'ThrottleInterval': 5, 'ProcessType': 'Background',
+            'KeepAlive': True, 'ThrottleInterval': 5, 'ProcessType': 'Standard',
             'WorkingDirectory': str(BASE), 'Umask': 0o077,
             'EnvironmentVariables': {'AIDE_COMPONENT_SHA256': RUNTIMES[program.name],
                                      'AIDE_COMPONENT_FILE_ID': f'{executable.st_dev}:{executable.st_ino}'},

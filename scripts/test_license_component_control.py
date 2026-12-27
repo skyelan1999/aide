@@ -144,6 +144,21 @@ class MacLicenseRebindTests(unittest.TestCase):
         self.ctl = self.launch.start()
         self.addCleanup(self.launch.stop)
 
+    def test_background_agent_migrates_only_when_idle_and_only_once(self):
+        legacy = dict(self.prior, ProcessType='Background')
+        self.plist.write_bytes(plistlib.dumps(legacy))
+        self.ctl.side_effect = [True, True, False, True, True]
+        with patch.object(client, 'healthy', side_effect=[False, True, True]) as probe, \
+                patch.object(client.time, 'sleep'):
+            client.activate_mac(self.root, self.helper)
+            client.activate_mac(self.root, self.helper)
+        self.assertEqual([c.kwargs.get('require_idle') for c in probe.call_args_list],
+                         [True, True, None])
+        self.assertEqual([c.args[0] for c in self.ctl.call_args_list],
+                         ['print', 'bootout', 'print', 'bootstrap', 'print'])
+        self.assertEqual(plistlib.loads(self.plist.read_bytes()), dict(legacy, ProcessType='Standard'))
+        self.assertEqual(plistlib.loads((self.base / 'previous-service.plist').read_bytes()), legacy)
+
     def test_same_file_keeps_service_replaced_file_rebinds_once(self):
         with patch.object(client, 'healthy') as probe:
             client.activate_mac(self.root, self.helper)
