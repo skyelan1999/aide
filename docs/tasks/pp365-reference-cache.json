@@ -15,15 +15,23 @@
     "合成数据测试、使用说明与验收记录"
   ],
   "native_aide_validation": {
-    "status": "not_run",
+    "status": "pass",
     "evidence": [
-      "仅检查日用服务健康状态。日用检出正在进行另一项独立开发，没有替换运行中的构建，未用用户项目联调。"
+      "在原日用安装中保留既有开发改动并加入 9e53da91 的缓存实现。核对原服务构建输入、切换前后数据挂载及新程序校验和，未另启实例。",
+      "从日用客户端的 pp365 引用双击打开同一个真实项目，首次缓存为空，关闭工作台后重新从引用打开。首次及最终复测均显示项目已打开和已保存到文件，未编辑或保存。",
+      "首次打开期间 pp365 容器总发送量约 18.52 MiB，最终重开约 3.29 KiB。两次重开的独立临时快照摘要一致，加密缓存的修改时间、摘要与云端版本均未变化。",
+      "中间一次重开遇到插件 pp_status 超时，关闭该测试页后重新打开成功，未更换授权。该次未计为界面验收成功。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "daily Aide /healthz 2026-12-27T14:37:43.638905334Z, status ok, integrity pending, image sha256:d1d7f51edc91ef5dc83e1fbc10b2097c8a6beda120f9dd29cdba7f9d967be7df"
+    "runtime_identity": "Daily native macOS Aide 0.1.19.0 RC6, image sha256:08ea564eab058da84ecb108964ff9ed0a831784cfa8de52c5bcd8d8f67c7659f, ProfessionalProject 0.5.16, production pp365 6316bea",
+    "native_health": {
+      "fingerprint": "666622a791a2d86b92c93cad68eec2be1fa41a760d97fe15aeef18248fe951e4",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-27T14:57:00.311252259Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -53,13 +61,14 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "代码级验收通过。17 MiB 合成项目从注册、打开到重启后再开仅下载一次。等长换版后三个并发打开合计新增一次下载。覆盖缓存损坏、下载截断、空间不足、不可写、停用、移除、撤销、离线、预览、保存和提案回读。未在日用客户端或公网环境验收。",
+      "summary": "代码级验收通过。17 MiB 合成项目从注册、打开到重启后再开仅下载一次。等长换版后三个并发打开合计新增一次下载。覆盖缓存损坏、下载截断、空间不足、不可写、停用、移除、撤销、离线、预览、保存和提案回读。日用原生客户端与公网 pp365 完成实际重复打开验证。",
       "evidence": [
         "Aide go build ./internal/... and go vet ./internal/server passed",
         "go test -race ./internal/server -run 'PP365|SourceImport|TestProjectStream|SourceIdleTimeout|AttachmentQuickPreview|SourceSecret|SourceAIVisibility|TestPluginSourceArea|TestSourceCredentials' -count=1 -timeout=180s passed 27 top-level tests in 78.421s",
         "internal/server/pp365_cache_test.go",
         "internal/server/plugin_staged_save_test.go",
-        "pp365 8f4b82f Docker Compose CI on tracked source: go test -count=1 -timeout=180s ./... passed 4.183s, go vet ./... passed"
+        "pp365 8f4b82f Docker Compose CI on tracked source: go test -count=1 -timeout=180s ./... passed 4.183s, go vet ./... passed",
+        "Daily native read-only cache miss and hit verified against production pp365; see native_aide_validation."
       ]
     },
     "documentation": {
@@ -81,11 +90,11 @@
     },
     "release": {
       "status": "not_run",
-      "summary": "本次仅开发，未推送、发布或部署。",
+      "summary": "按要求仅合并推送 Aide，不创建 Aide Release。pp365 由独立仓库部署。",
       "evidence": []
     }
   },
   "release_authorization": "",
-  "rollback": "未变更现网。可分别恢复 Aide 与 pp365 的上一版本，不涉及数据库或项目格式变更。已生成的缓存可在服务停止后删除。",
-  "handoff": "Aide 与 pp365 的本地分支均为 feat/pp365-reference-cache。日用验收待执行。使用专用测试引用检查重复打开、更新、保存与撤销，保留真实业务项目。"
+  "rollback": "日用安装和公网服务均保留切换前的镜像。pp365 有部署前的数据及配置备份。缓存无项目格式或数据库迁移。",
+  "handoff": "公网 pp365 已部署 6316bea，日用 Aide 已启用并实测缓存。未将日用检出的其他开发改动纳入本次合并。"
 }
