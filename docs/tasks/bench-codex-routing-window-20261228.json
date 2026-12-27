@@ -1,0 +1,99 @@
+{
+  "id": "bench-codex-routing-window-20261228",
+  "request": "修复 Codex 路由发现故障导致原生 AIDE 在恢复窗口结束前暂停的问题",
+  "baseline": "d5dc8fbc1c7fb895510fb3d0cb2ba60a79ff951c",
+  "initial_status": "基线 d5dc8fbc，独立工作副本。两个原生任务因 Codex 路由重试次数耗尽而暂停。",
+  "acceptance": [
+    "路由临时错误的退避预算覆盖 45 分钟恢复窗口。",
+    "保留取消、任务时限和永久错误的立即终止行为。"
+  ],
+  "scope": [
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/provider_retry_test.go",
+    "internal/server/provider_routing_window_test.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-codex-routing-window-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生候选的 gpt-6-luna max Codex Bridge 会话完成，零工具调用。",
+      "原生候选经本地合成提供方注入 9 次路由失败，第 10 次恢复成功，零工具调用。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 修复并复测 Terminal-Bench，已确认本轮 Codex Bridge 和辅助审批。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 08da3df5d9afb7188636629fa92550a9847a90fac13438ff73768fb49f4cb3bc",
+    "confirmed_native_url": "https://127.0.0.1:18378",
+    "native_endpoint_confirmation": "本轮本机原生候选服务。",
+    "native_health": {
+      "fingerprint": "f681c11068de03c4c6a603c6e568873b44463ff2c8a8412da577af97d7d1bd52",
+      "url": "https://127.0.0.1:18378",
+      "instanceId": "2026-12-27T17:09:56.614171Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对恢复窗口和重试次数不一致。",
+      "evidence": [
+        "Issue #1412，合成基线回归失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "以现有 45 分钟截止时间约束路由恢复，保留 5 分钟退避上限。",
+      "evidence": [
+        "普通错误和永久错误的限制保持不变。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "扩展路由重试预算并复用上限退避。",
+      "evidence": [
+        "覆盖第 9 次及之后的重试和总预算。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "构建、静态检查、Harbor 回归与定向竞态检查通过。",
+      "evidence": [
+        "go build ./internal/...；go vet ./internal/server",
+        "go test ./internal/server -run ^Test(Bench|TerminalBench) -count=1",
+        "路由回归与定向 race 测试通过；原生 Luna max 会话完成。",
+        "原生合成路由恢复验证完成，实际等待 1459 秒。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Codex 路由恢复说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止本轮候选服务并移除复制的凭据。",
+      "evidence": [
+        "保留本地非敏感验证收据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "经 PR 合并并跟踪 CI。",
+      "evidence": [
+        "Issue #1412 已核验作者和截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退本次变更。",
+  "handoff": "合并后以最新 main 原生 AIDE 继续测试。"
+}
