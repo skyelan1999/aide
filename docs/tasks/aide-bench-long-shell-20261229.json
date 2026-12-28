@@ -15,20 +15,36 @@
     "docs/tasks/aide-bench-long-shell-20261229.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "原生 macOS 候选以 Codex Bridge gpt-6-luna max 验证超长命令被拒并给出文件工具指导，随后完成合成脚本写入。",
+      "另一次原生会话完成短命令执行，输出及文件已核验。首个试次的模拟桥拒绝诊断请求后主动停止。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权修复 AIDE 并使用本机隔离原生候选验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 原生候选 198127bbe4d84868bbdda9abbc91a2a156f1f982，SHA-256 45d836664db1c62d0b742925d515f52cb3dec99f4f6a95de87ad28208db85da4",
+    "confirmed_native_url": "https://127.0.0.1:18410",
+    "native_endpoint_confirmation": "本次用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "88f5b046c45229fdbb748bc8e22c2e7a1cab957185701810889a8cbb342dbf51",
+      "url": "https://127.0.0.1:18410",
+      "instanceId": "2026-12-28T22:23:14.09941Z"
+    }
   },
   "stages": {
     "requirements": {
       "status": "pass",
       "summary": "超长命令被系统拒绝后原提示未给出文件工具恢复方法。",
       "evidence": [
-        "合成基线回归已复现。"
+        "#1438 附合成基线截图。"
       ]
     },
     "design": {
@@ -47,9 +63,10 @@
     },
     "verification": {
       "status": "pass",
-      "summary": "定向测试、竞态检查和 vet 已通过。",
+      "summary": "定向回归、竞态、vet 和原生候选验证通过。",
       "evidence": [
-        "原生候选验收待完成。"
+        "原生 Codex Bridge 拒绝超长命令后验证文件写入，另一会话验证短命令执行。",
+        "#1438 附合成基线截图。"
       ]
     },
     "documentation": {
@@ -60,9 +77,11 @@
       ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "停止隔离原生候选并清除临时凭据。",
+      "evidence": [
+        "保留本地合成验证摘要。"
+      ]
     },
     "release": {
       "status": "pending",
