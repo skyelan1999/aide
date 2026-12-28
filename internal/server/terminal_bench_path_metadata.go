@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"path"
+	"sort"
 	"strings"
 
 	"aide/internal/shellcmd"
@@ -218,6 +219,65 @@ func terminalBenchLocalExecutablePaths(command string) []string {
 	return nil
 }
 
+// The task may name output files below a literal output directory passed to
+// the command. Inspect only those named files as metadata candidates. The
+// observations do not establish what the command will write or authorize it.
+func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []string {
+	if prompt == "" || len(paths) >= 16 {
+		return paths
+	}
+	commands, joins, ok := shellcmd.LiteralCommands(command)
+	if !ok || len(commands) != 1 || len(joins) != 0 {
+		return paths
+	}
+	words := commands[0]
+	var dirs []string
+	for i := 1; i < len(words); i++ {
+		if words[i] == "--" {
+			break
+		}
+		switch words[i] {
+		case "--output", "--output-dir", "--outdir", "--output-directory", "-o":
+			if i+1 >= len(words) {
+				continue
+			}
+			i++
+			raw := words[i]
+			if raw == "" || strings.HasPrefix(raw, "-") || strings.ContainsAny(raw, "\\\x00\r\n") {
+				continue
+			}
+			if dir, err := benchPath(raw); err == nil && !terminalBenchReadOnlyPath(dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	if len(dirs) == 0 {
+		return paths
+	}
+	named := terminalBenchPromptFiles(prompt)
+	candidates := make([]string, 0, len(named))
+	for p := range named {
+		for _, dir := range dirs {
+			if strings.HasPrefix(p, dir+"/") && !terminalBenchReadOnlyPath(p) {
+				candidates = append(candidates, p)
+				break
+			}
+		}
+	}
+	sort.Strings(candidates)
+	seen := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		seen[p] = true
+	}
+	for _, p := range candidates {
+		if !seen[p] && len(paths) < 16 {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
 // terminalBenchReviewPathsWithDiagnostics refreshes paths from successful
 // literal diagnostics when the same Python entry was previously refused.
 // These are bounded metadata candidates only; the current command still
@@ -225,6 +285,7 @@ func terminalBenchLocalExecutablePaths(command string) []string {
 func terminalBenchReviewPathsWithDiagnostics(task *Task, command string) []string {
 	paths := terminalBenchReviewPaths(command)
 	if task != nil && task.TerminalBenchBridgeRequired {
+		paths = terminalBenchPromptOutputPaths(task.Prompt, command, paths)
 		local := terminalBenchLocalExecutablePaths(command)
 		if len(local) > 0 {
 			seen := make(map[string]bool, len(local)+len(paths))
