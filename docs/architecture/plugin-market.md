@@ -54,6 +54,12 @@ RC6 候选的离线目录和冻结清单锁定至市场 `5d8971fdadb58a0e7b57044
 - `GET /api/plugin-market/{id}/download?revision=<sha>&version=<version>&sha256=<digest>` 下载时返回 ZIP 与 `X-Content-SHA256`。目录刷新后，当前官方目录的插件 ID、版本和包摘要均与已核对的包一致时，仍可下载。仅提供目录修订号的客户端沿用原有的严格修订号匹配。
 - `POST /api/plugin-market/{id}/install`：请求包含 `revision/version/sha256/workspace/workspaceRevision`，不接受外部下载 URL。服务端重新匹配目录及工作空间，执行下载、校验与安装/更新。
 
+### 安装和升级进度
+
+市场安装、已安装插件升级和本地 ZIP 上传都显示进度条。下载与上传按实际传输字节更新，无法取得总长度时显示不确定进度。校验、授权准备、文件暂存、启动检查和应用变更按服务端阶段显示。阶段百分比为界面估算，只有服务端返回成功结果后才显示 100%。使用缓存时可直接进入校验阶段。
+
+支持进度的客户端对安装、升级和 ZIP 上传请求发送 `Accept: application/x-ndjson`。响应逐行发送 `progress` 事件，最终发送包含原 HTTP 状态与 JSON 结果的 `result` 事件。没有此请求头时保持原 JSON 接口。连接中断后应刷新插件列表核对状态，客户端不会自动重试写入。
+
 ## Skill 引用管理
 
 插件/Skill 侧栏的 Skill 已安装页同时显示 Aide 随附的系统 Skill 和当前工作空间的 Skill 引用。系统 Skill 是只读项，不提供状态切换或删除操作；工作空间 Skill 可通过启停开关控制是否启用，也可移除引用。移除引用只更新来源注册表，不删除引用路径上的原目录或文件。

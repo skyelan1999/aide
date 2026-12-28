@@ -1,0 +1,89 @@
+{
+  "id": "plugin-market-install-progress-1228",
+  "request": "插件的更新安装需要显示进度条",
+  "baseline": "a638444ceb77c23bee050a6f90b9897bfa8c19c7",
+  "initial_status": "原工作分支 fix/windows-device-request-20261228 的进度条改动迁至最新 origin/main 的独立功能分支；原 Windows 修复提交保留。",
+  "acceptance": [
+    "市场安装、已有插件升级和本地 ZIP 上传显示进度与当前处理阶段。",
+    "下载和上传使用实际字节数，长度未知时显示不确定进度，成功后才显示 100%。",
+    "失败或连接中断显示可核对的状态，不自动重试写入。原 JSON API 保持兼容。",
+    "运行相关 Go 构建、静态检查、接口及前端回归，并核实日用原生界面。"
+  ],
+  "scope": [
+    "插件市场安装、插件升级和 ZIP 上传的进度事件与界面",
+    "相关测试、文档与生成的前端运行文件",
+    "用户授权推送本次源码，并在确认空闲后重启更新日用 Aide，不做 Release。"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [
+      "已获授权在空闲后重启日用 Aide。重启前检查运行中会话及未保存工作。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "为插件安装和升级补充可见进度。",
+      "evidence": [
+        "用户要求：插件的更新安装需要显示进度条。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按需协商 NDJSON 进度流，保留现有 JSON 接口；传输显示字节数，处理显示实际阶段。",
+      "evidence": [
+        "internal/server/market_install.go",
+        "internal/server/plugin_upgrade_apply.go",
+        "internal/server/plugins_install.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现市场、单个及批量升级、本地 ZIP 上传的进度界面和服务端阶段事件。",
+      "evidence": [
+        "internal/server/plugin_install_progress.go",
+        "internal/server/web/plugin-install-progress.ts",
+        "internal/server/web/app-runtime.ts"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "最新主分支基线的 Go 构建、vet、定向测试、前端与 372 项快速检查和文档检查通过；日用界面验收待完成。",
+      "evidence": [
+        "Go 1.26 Linux arm64：go build ./internal/...、go vet ./internal/server 和插件进度、市场、升级定向测试通过。",
+        "npm run typecheck、npm run check:ts-sources、python3 scripts/check_docs.py 通过。",
+        "verify quick 372/372 通过，日志 .agent-state/verify-20261228T062319290525Z.log。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充进度协议、缓存和中断处理说明。",
+      "evidence": [
+        "docs/architecture/plugin-market.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查差异，保留既有工作区文件。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "用户要求测试、推送、发布。确认 Aide Release 范围后按门禁交付。",
+      "evidence": [
+        "当前分支基于最新 origin/main，单独包含本次进度条改动。"
+      ]
+    }
+  },
+  "release_authorization": "用户明确选择“仅推送并更新日用 Aide，允许空闲后重启，不做 Release”。",
+  "rollback": "撤销本次进度相关源码与对应生成文件即可恢复旧版接口与界面。现有插件安装事务和备份机制保持不变。",
+  "handoff": "更新日用并验证进度界面后推送源码，不执行 Release。",
+  "delivery_request": "测试推送发布"
+}

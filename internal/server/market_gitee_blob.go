@@ -73,7 +73,7 @@ func (c *marketGiteeTreeCache) blob(ctx context.Context, client *http.Client, re
 	}
 	// Allow JSON framing and line breaks while bounding the encoded response.
 	encoded := int64(base64.StdEncoding.EncodedLen(int(p.Bytes)))
-	raw, err := pluginFetch(ctx, client, marketGiteeGitAPI+"blobs/"+object, encoded+encoded/8+65536)
+	raw, err := pluginFetch(withPluginDownloadProgress(ctx, 0), client, marketGiteeGitAPI+"blobs/"+object, encoded+encoded/8+65536)
 	if err != nil {
 		return nil, fmt.Errorf("读取国内市场 Git 包失败：%w", err)
 	}

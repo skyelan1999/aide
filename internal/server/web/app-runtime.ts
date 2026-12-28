@@ -129,9 +129,54 @@ function requestMasterAuth({ reason, assistantSessionId, authBody }: any = {}) {
     input.focus();
   });
 }
+// XHR exposes upload byte counts. Stream its response as well so installation
+// stages remain visible after the browser has sent a local ZIP.
+function pluginUploadResponse(path: string, options: any, headers: Record<string,string>, onProgress: (done:number,total:number,complete:boolean)=>void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(), encoder = new TextEncoder();
+    let stream: ReadableStreamDefaultController<Uint8Array>, exposed = false, offset = 0;
+    const responseBody = new ReadableStream<Uint8Array>({start(controller) { stream = controller; }, cancel() { xhr.abort(); }});
+    const signal: AbortSignal | undefined = options.signal;
+    const abort = () => xhr.abort();
+    const cleanup = () => signal?.removeEventListener('abort', abort);
+    function expose() {
+      if (exposed || xhr.readyState < 2 || !xhr.status) return;
+      const responseHeaders = new Headers();
+      for (const line of xhr.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const colon = line.indexOf(':');
+        if (colon > 0) responseHeaders.append(line.slice(0, colon), line.slice(colon + 1).trim());
+      }
+      exposed = true;
+      resolve(new Response(responseBody, {status:xhr.status, statusText:xhr.statusText, headers:responseHeaders}));
+    }
+    function forward(final = false) {
+      const content = xhr.responseText;
+      // Avoid splitting a UTF-16 surrogate pair across response chunks.
+      let end = content.length;
+      if (!final && end > offset && /[\uD800-\uDBFF]/.test(content[end - 1])) end--;
+      if (end > offset) { stream.enqueue(encoder.encode(content.slice(offset, end))); offset = end; }
+    }
+    function failed(error: Error) {
+      cleanup();
+      if (exposed) stream.error(error); else reject(error);
+    }
+    xhr.open(String(options.method || 'POST'), '/api' + path);
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.onreadystatechange = expose;
+    xhr.upload.onprogress = event => onProgress(event.loaded, event.lengthComputable ? event.total : 0, false);
+    xhr.upload.onload = event => onProgress(event.loaded, event.lengthComputable ? event.total : 0, true);
+    xhr.onprogress = () => { expose(); if (exposed) forward(); };
+    xhr.onload = () => { expose(); if (exposed) { forward(true); stream.close(); } cleanup(); };
+    xhr.onerror = () => failed(new TypeError('Network request failed'));
+    xhr.onabort = () => failed(new DOMException('Aborted', 'AbortError'));
+    if (signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+    signal?.addEventListener('abort', abort, {once:true});
+    xhr.send(options.body);
+  });
+}
 // @ts-expect-error -- independent classic pages keep their own API helper.
 async function api(path: any, options: any = {}) {
-  const {raw = false, ...requestOptions} = options;
+  const {raw = false, onUploadProgress, ...requestOptions} = options;
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = { 'Authorization': 'Bearer ' + state.token, ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...options.headers };
   const method = String(options.method || 'GET').toUpperCase();
@@ -142,7 +187,9 @@ async function api(path: any, options: any = {}) {
   // retried: a replay could duplicate a run or a file change.
   for (let attempt = 0; ; attempt++) {
     try {
-      response = await fetch('/api' + path, { ...requestOptions, headers });
+      response = onUploadProgress && isForm
+        ? await pluginUploadResponse(path, requestOptions, headers, onUploadProgress)
+        : await fetch('/api' + path, { ...requestOptions, headers });
       break;
     } catch (cause: any) {
       if (cause?.name === 'AbortError' || cause?.name === 'TimeoutError') throw cause;

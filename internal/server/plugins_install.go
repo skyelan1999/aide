@@ -251,6 +251,7 @@ func parsePluginBundle(raw []byte) (PluginManifest, map[string][]byte, error) {
 // uploadPluginBundle installs a self-contained ZIP package with a manifest, JS
 // entry point, and optional resources such as Python scripts. It never runs pip.
 func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
+	reportPluginProgress(r.Context(), "waiting", 0, 0)
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
 	a.mu.Lock()
@@ -279,6 +280,7 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("插件 ZIP 包超过 96 MiB"))
 		return
 	}
+	reportPluginProgress(r.Context(), "verifying", 0, 0)
 	pkg, err := parseInstallArchive(raw)
 	manifest, packageFiles := pkg.manifest, pkg.files
 	if err != nil {
@@ -301,6 +303,7 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	reportPluginProgress(r.Context(), "staging", 0, 0)
 	stage, err := os.MkdirTemp(a.pluginsPath, ".install-")
 	if err != nil {
 		fail(w, 500, err)
@@ -335,6 +338,7 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		manifest.UpdateURL = marketUpdatePrefix + manifest.ID
 	}
 	_, marketInstall := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt)
+	reportPluginProgress(r.Context(), "preparing", 0, 0)
 	if err = pkg.prepare(r.Context(), &manifest, marketInstall, archiveHash(raw)); err != nil {
 		fail(w, 409, err)
 		return
@@ -350,6 +354,7 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, market := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt); market {
+		reportPluginProgress(r.Context(), "checking", 0, 0)
 		probe, err := os.MkdirTemp("", "aide-market-probe-")
 		if err != nil {
 			fail(w, 500, err)
@@ -392,6 +397,7 @@ func (a *App) uploadPluginBundle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	reportPluginProgress(r.Context(), "applying", 0, 0)
 	destination := filepath.Join(a.pluginsPath, manifest.ID)
 	if err := os.Rename(stage, destination); err != nil {
 		a.mu.Unlock()

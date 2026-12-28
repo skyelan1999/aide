@@ -350,12 +350,13 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		raw, err = pluginFetch(downloadCtx, client, source, pluginDownloadLimit(id))
+		raw, err = pluginFetch(withPluginDownloadProgress(downloadCtx, 0), client, source, pluginDownloadLimit(id))
 	}
 	if err != nil {
 		fail(w, 502, err)
 		return
 	}
+	reportPluginProgress(ctx, "verifying", 0, 0)
 	digest := sha256.Sum256(raw)
 	sum := hex.EncodeToString(digest[:])
 	if expected != "" && expected != sum {
@@ -385,10 +386,12 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, marketInstall := r.Context().Value(marketInstallReceipt{}).(marketInstallReceipt)
+	reportPluginProgress(ctx, "preparing", 0, 0)
 	if err = pkg.prepare(ctx, &manifest, marketInstall || !hasLocalBundle && source == marketUpdatePrefix+id, sum); err != nil {
 		fail(w, 409, err)
 		return
 	}
+	reportPluginProgress(ctx, "waiting", 0, 0)
 	a.pluginLifecycle.Lock()
 	defer a.pluginLifecycle.Unlock()
 	release, err := a.pluginResources.acquire(ctx, pluginFootprint{exclusive: true})
@@ -447,6 +450,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 			_ = a.daemons.StartWithSettings(id, filepath.Join(scope, id, old.Main), old.Settings)
 		}
 	}
+	reportPluginProgress(ctx, "staging", 0, 0)
 	stage, err := os.MkdirTemp(scope, ".upgrade-stage-")
 	if err != nil {
 		restartOld()
@@ -483,6 +487,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 	beforeSurface := append([]byte(nil), a.pluginSurface...)
 	a.mu.Unlock()
 	entries[index] = manifest
+	reportPluginProgress(ctx, "checking", 0, 0)
 	surface, err := a.probePluginUpgrade(ctx, stage, id, entries)
 	if err == nil {
 		err = validatePluginUpgradeDependents(beforeSurface, surface, id)
@@ -538,6 +543,7 @@ func (a *App) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("工作区已变化，原插件未替换"))
 		return
 	}
+	reportPluginProgress(ctx, "applying", 0, 0)
 	if err = os.Rename(destination, backup); err == nil {
 		err = atomicJSON(filepath.Join(backup, ".aide-upgrade-registry.json"), json.RawMessage(registrySnapshot))
 	}

@@ -98,3 +98,11 @@ dialog.market-dialog{width:min(640px,calc(100vw - 28px));max-height:86dvh;overfl
   #plugin-license-center{width:28px}
 }
 @container plugin-header (max-width:150px){#plugin-count{display:none}}
+
+.plugin-install-progress{display:grid;gap:8px;margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.plugin-install-progress[hidden]{display:none}
+.plugin-install-progress-label{font-size:13px;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
+.plugin-install-progress progress{display:block;width:100%;height:10px;accent-color:var(--accent,#168775)}
+.plugin-install-progress progress[hidden]{display:none}
+.plugin-install-progress.failed .plugin-install-progress-label{color:var(--danger,#c53b42)}
+.plugin-progress-dialog{width:min(440px,calc(100vw - 28px))}

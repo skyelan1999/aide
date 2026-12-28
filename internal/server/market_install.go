@@ -39,6 +39,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		return int64(len(b)) == p.Bytes && hex.EncodeToString(sum[:]) == p.SHA256
 	}
 	if b, e := skillReadCache(root, name, limit); e == nil && matches(b) {
+		reportPluginProgress(ctx, "verifying", 0, 0)
 		if err := validateMarketPackage(b, p); err != nil {
 			return nil, err
 		}
@@ -69,7 +70,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		b, err = pluginFetch(ctx, client, base+s.Revision+"/"+p.Package, limit)
+		b, err = pluginFetch(withPluginDownloadProgress(ctx, p.Bytes), client, base+s.Revision+"/"+p.Package, limit)
 		if base == marketGiteeRaw {
 			var status pluginFetchHTTPStatus
 			if errors.As(err, &status) && status == http.StatusForbidden {
@@ -86,6 +87,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	if err != nil {
 		return nil, err
 	}
+	reportPluginProgress(ctx, "verifying", 0, 0)
 	if err := validateMarketPackage(b, p); err != nil {
 		return nil, err
 	}
@@ -293,6 +295,7 @@ func (a *App) marketInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Distribution == "private" {
+		reportPluginProgress(ctx, "verifying", 0, 0)
 		sum := sha256.Sum256(raw)
 		p.SHA256 = hex.EncodeToString(sum[:])
 		p.Bytes = int64(len(raw))

@@ -521,6 +521,9 @@
             close.type = 'button';
             close.setAttribute('aria-label', t('关闭对话框'));
             close.onclick = () => modal.close();
+            let installing = false;
+            modal.addEventListener('cancel', (event) => { if (installing)
+                event.preventDefault(); });
             heading.append(icon(p.category, node), title, close);
             modal.append(heading, node('p', '', p.description));
             const facts = node('dl', 'market-facts');
@@ -545,6 +548,8 @@
             if (p.distribution === 'private') {
                 const commerce = p.commerce || {}, notice = node('p', 'market-status'), actions = node('div', 'dialog-actions');
                 notice.setAttribute('role', 'status');
+                const progress = window.AidePluginInstallProgress.view(modal, t);
+                progress.element.hidden = true;
                 modal.append(node('p', '', t(commerce.priceLabel || '价格待公布')), node('p', 'muted', t('一次购买可永久使用已购版本；大版本升级单独授权。')));
                 if (commerce.status === 'available' && commerce.purchaseURL && /^https:\/\//.test(commerce.purchaseURL)) {
                     const link = node('a', 'primary', t('前往购买'));
@@ -580,8 +585,11 @@
                             return;
                         }
                         busy = true;
+                        installing = true;
+                        close.disabled = true;
                         install.disabled = true;
-                        notice.textContent = t('正在核对签名、设备与安装包…');
+                        notice.textContent = '';
+                        progress.reset();
                         const controller = new AbortController(), poll = setInterval(() => { if (blocked())
                             controller.abort(); }, 300);
                         try {
@@ -591,21 +599,25 @@
                             const form = new FormData();
                             form.append('review', JSON.stringify({ revision: reviewed.revision, version: p.version, sha256: p.sha256 || '', workspace: reviewed.workspace, workspaceRevision: reviewed.workspaceRevision, license: signed }));
                             form.append('bundle', pack);
-                            const response = await raw('/plugin-market/' + encodeURIComponent(p.id) + '/install', { method: 'POST', body: form, signal: controller.signal });
-                            if (!response.ok) {
-                                const result = await response.json();
-                                throw Error(result.error || t('安装失败'));
+                            await window.AidePluginInstallProgress.request(api, '/plugin-market/' + encodeURIComponent(p.id) + '/install', { method: 'POST', body: form, signal: controller.signal }, progress.update);
+                            progress.done();
+                            try {
+                                await refreshInstalled();
+                                await load(false);
+                                modal.close();
                             }
-                            await refreshInstalled();
-                            await load(false);
-                            modal.close();
+                            catch (_) {
+                                notice.textContent = t('插件已安装，列表刷新失败，请手动刷新');
+                            }
                         }
                         catch (e) {
-                            notice.textContent = e.message;
+                            progress.fail(e.name === 'AbortError' ? t('请求已中断，请刷新核对安装状态') : e.message);
                         }
                         finally {
                             clearInterval(poll);
                             busy = false;
+                            installing = false;
+                            close.disabled = false;
                             install.disabled = !p.compatible || !!p.newerInstalled;
                         }
                     };
@@ -624,6 +636,8 @@
             const actions = node('div', 'dialog-actions'), download = node('button', 'quiet', t('下载 ZIP')), install = node('button', 'primary', t(stateOf(p))), notice = node('p', 'market-status');
             notice.setAttribute('role', 'status');
             notice.setAttribute('aria-live', 'polite');
+            const progress = window.AidePluginInstallProgress.view(modal, t);
+            progress.element.hidden = true;
             const source = node('a', 'market-source', t('查看源码 ↗'));
             if (/^https:\/\/github\.com\/skyelan1999\//.test(p.source)) {
                 source.href = p.source;
@@ -634,10 +648,10 @@
             install.disabled = !p.compatible || !!p.installedVersion && !p.updateAvailable;
             install.type = download.type = 'button';
             install.onclick = async () => { if (busy || blocked())
-                return; busy = true; install.disabled = download.disabled = true; notice.textContent = t('正在下载、校验并安装…'); const controller = new AbortController(), poll = setInterval(() => { if (blocked())
+                return; busy = true; installing = true; close.disabled = true; install.disabled = download.disabled = true; notice.textContent = ''; progress.reset(); const controller = new AbortController(), poll = setInterval(() => { if (blocked())
                 controller.abort(); }, 300); try {
-                await api('/plugin-market/' + encodeURIComponent(p.id) + '/install', { method: 'POST', signal: controller.signal, body: JSON.stringify({ revision: reviewed.revision, version: p.version, sha256: p.sha256, workspace: reviewed.workspace, workspaceRevision: reviewed.workspaceRevision }) });
-                notice.textContent = t('安装完成');
+                await window.AidePluginInstallProgress.request(api, '/plugin-market/' + encodeURIComponent(p.id) + '/install', { method: 'POST', signal: controller.signal, body: JSON.stringify({ revision: reviewed.revision, version: p.version, sha256: p.sha256, workspace: reviewed.workspace, workspaceRevision: reviewed.workspaceRevision }) }, progress.update);
+                progress.done();
                 try {
                     await refreshInstalled();
                     await load(false);
@@ -649,12 +663,14 @@
                 }
             }
             catch (e) {
-                notice.textContent = e.name === 'AbortError' ? t('请求已中断，请刷新核对安装状态') : e.message;
+                progress.fail(e.name === 'AbortError' ? t('请求已中断，请刷新核对安装状态') : e.message);
                 install.disabled = false;
             }
             finally {
                 clearInterval(poll);
                 busy = false;
+                installing = false;
+                close.disabled = false;
                 download.disabled = false;
             } };
             download.onclick = async () => { if (busy || blocked())

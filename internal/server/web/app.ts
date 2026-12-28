@@ -9632,7 +9632,12 @@ $('plugin-settings-form').onsubmit = action(async (event?: any) => {
   await loadPluginsPanel();
   toast(result.restartError ? t("插件设置已保存，但重启失败：{0}", result.restartError) : t("插件设置已保存"));
 });
-$('plugin-upload').onclick = () => { $('plugin-upload-form').reset(); $('plugin-file-name').textContent = ''; $('plugin-upload-dialog').showModal(); };
+let pluginUploadProgress: any = null, pluginUploading = false;
+$('plugin-upload-dialog').addEventListener('cancel',(event: Event)=>{if(pluginUploading)event.preventDefault();});
+$('plugin-upload').onclick = () => {
+  pluginUploadProgress?.element.remove(); pluginUploadProgress=null;
+  $('plugin-upload-form').reset(); $('plugin-file-name').textContent = ''; $('plugin-upload-dialog').showModal();
+};
 $('plugin-file-pick').addEventListener('change', () => {
   const file = $('plugin-file-pick').files[0];
   const isBundle = !!file && file.name.toLowerCase().endsWith('.zip');
@@ -9641,18 +9646,26 @@ $('plugin-file-pick').addEventListener('change', () => {
 });
 $('plugin-upload-form').onsubmit = action(async (event?: any) => {
   event.preventDefault();
+  if(pluginUploading)return;
   const file = $('plugin-file-pick').files[0];
   if (!file) { toast(t("请选择插件文件")); return; }
   const isBundle = file.name.toLowerCase().endsWith('.zip');
+  if(isBundle&&file.size > 96 * 1024 * 1024){toast(t("插件 ZIP 包超过 96 MiB 限制"));return;}
+  if(!isBundle&&file.size > 256 * 1024){toast(t("插件文件超过 256 KiB 限制"));return;}
+  const form=$('plugin-upload-form'),close=form.querySelector('[data-close]'),submit=form.querySelector('[type=submit]');
+  if(!pluginUploadProgress)pluginUploadProgress=window.AidePluginInstallProgress!.view(form,t);
+  pluginUploadProgress.reset();pluginUploading=true;close.disabled=submit.disabled=true;
+  try {
   if (isBundle) {
-    if (file.size > 96 * 1024 * 1024) { toast(t("插件 ZIP 包超过 96 MiB 限制")); return; }
     const body = new FormData(); body.append('bundle', file);
-    await api('/plugins/bundle', { method: 'POST', body });
+    await window.AidePluginInstallProgress!.request(api,'/plugins/bundle',{method:'POST',body},pluginUploadProgress.update);
   } else {
-    if (file.size > 256 * 1024) { toast(t("插件文件超过 256 KiB 限制")); return; }
   const code = await new Promise<any>((resolve?: any, reject?: any) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error(t("读取文件失败"))); reader.readAsText(file); });
   await api('/plugins', { method: 'POST', body: JSON.stringify({ name: $('plugin-name').value.trim() || file.name.replace(/\.js$/, ''), description: $('plugin-desc').value.trim(), code }) });
   }
+  pluginUploadProgress.done();
+  } catch(error: any) {pluginUploadProgress.fail(error.message||t('插件操作失败'));throw error;}
+  finally {pluginUploading=false;close.disabled=submit.disabled=false;}
   $('plugin-upload-dialog').close();
   await loadPluginsPanel();
   toast(t("插件已上传并启用"));

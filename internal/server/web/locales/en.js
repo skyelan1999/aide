@@ -1,6 +1,22 @@
 'use strict';
 // Product-owned interface strings only; never use this catalog on user content.
 window.aideEnglish = {
+    "升级插件": "Upgrade plugins",
+    "插件操作进度": "Plugin operation progress",
+    "正在获取插件信息…": "Getting plugin information…",
+    "正在上传插件包…": "Uploading plugin package…",
+    "上传完成，正在处理插件包…": "Upload complete. Processing package…",
+    "正在下载插件包…": "Downloading plugin package…",
+    "正在校验插件包…": "Verifying plugin package…",
+    "正在准备插件与授权…": "Preparing plugin and license…",
+    "正在等待插件操作结束…": "Waiting for plugin operations to finish…",
+    "正在准备插件文件…": "Preparing plugin files…",
+    "正在检查插件能否启动…": "Checking that the plugin can start…",
+    "正在应用插件变更…": "Applying plugin changes…",
+    "插件操作已完成": "Plugin operation completed",
+    "插件操作失败": "Plugin operation failed",
+    "插件操作进度连接中断，请刷新列表核对状态": "The progress connection was interrupted. Refresh the list to check the operation status.",
+    "插件操作进度响应无效": "The plugin progress response was invalid.",
     "无法识别此引用，请检查链接和权限。": "Unknown reference. Check the link and permissions.",
     "添加到引用": "Add to references",
     "访问权限": "Access",

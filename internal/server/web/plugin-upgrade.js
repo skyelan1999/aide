@@ -15,11 +15,12 @@
             button.textContent = t(value ? '升级中…' : '升级');
         }
     }
-    async function upgrade(plugin, services, options = {}) {
+    async function upgrade(plugin, services, options = {}, onProgress) {
         if (busyPlugins.has(plugin.id))
             return false;
         const { api, refresh, toast, t } = services;
         setBusy(plugin.id, true, t);
+        const progress = onProgress ? null : window.AidePluginInstallProgress.dialog(t('插件升级：{0}', plugin.name), t);
         try {
             let body = JSON.stringify(options);
             if (options.bundle) {
@@ -27,7 +28,9 @@
                 body.append('bundle', options.bundle);
                 body.append('sha256', options.sha256 || '');
             }
-            const result = await api('/plugins/' + encodeURIComponent(plugin.id) + '/upgrade', { method: 'POST', body });
+            const result = await window.AidePluginInstallProgress.request(api, '/plugins/' + encodeURIComponent(plugin.id) + '/upgrade', { method: 'POST', body }, onProgress || progress.update);
+            progress?.done();
+            progress?.close();
             try {
                 await refresh();
             }
@@ -41,6 +44,8 @@
         catch (error) {
             if (!error.status)
                 error.message = t('升级请求未完成，请刷新列表核对状态');
+            progress?.fail(error.message);
+            progress?.finish();
             toast(error.message || t('插件升级失败'));
             throw error;
         }
@@ -91,6 +96,11 @@
         const status = el('p', 'muted');
         status.setAttribute('role', 'status');
         status.setAttribute('aria-live', 'polite');
+        const progress = window.AidePluginInstallProgress.view(form, t);
+        progress.element.hidden = true;
+        let submitting = false;
+        dialog.addEventListener('cancel', (event) => { if (submitting)
+            event.preventDefault(); });
         const actions = el('div', 'dialog-actions'), cancel = el('button', 'quiet', t('取消')), submit = el('button', 'primary', t('保存来源并升级'));
         cancel.type = 'button';
         cancel.onclick = () => dialog.close();
@@ -112,15 +122,22 @@
             input.disabled = true;
             hash.disabled = true;
             local.disabled = true;
-            status.textContent = t('正在下载、校验并替换插件…');
+            submitting = true;
+            close.disabled = cancel.disabled = true;
+            status.textContent = '';
+            progress.reset();
             try {
-                if (await upgrade(plugin, services, selected ? { bundle: selected, sha256: hash.value.trim() } : { url: input.value.trim(), sha256: hash.value.trim() }))
+                if (await upgrade(plugin, services, selected ? { bundle: selected, sha256: hash.value.trim() } : { url: input.value.trim(), sha256: hash.value.trim() }, progress.update)) {
+                    progress.done();
                     dialog.close();
+                }
             }
             catch (error) {
-                status.textContent = error.message || t('插件升级失败');
+                progress.fail(error.message || t('插件升级失败'));
             }
             finally {
+                submitting = false;
+                close.disabled = cancel.disabled = false;
                 submit.disabled = false;
                 input.disabled = !!local.files?.length;
                 hash.disabled = false;
@@ -173,14 +190,27 @@
     }
     async function upgradeAll(updates, services) {
         const succeeded = [], failures = [];
-        for (const update of updates) {
+        if (!updates.length)
+            return { succeeded, failures, refreshError: '' };
+        const { t } = services, progress = window.AidePluginInstallProgress.dialog(t('升级插件'), t);
+        for (const [index, update] of updates.entries()) {
+            progress.title(t('插件升级：{0}', update.name || update.id) + ' · ' + (index + 1) + ' / ' + updates.length);
+            progress.reset();
             try {
-                const result = await services.api('/plugins/' + encodeURIComponent(update.id) + '/upgrade', { method: 'POST', body: '{}' });
+                const result = await window.AidePluginInstallProgress.request(services.api, '/plugins/' + encodeURIComponent(update.id) + '/upgrade', { method: 'POST', body: '{}' }, progress.update);
                 succeeded.push({ ...update, result });
             }
             catch (error) {
                 failures.push({ ...update, message: error.message });
             }
+        }
+        if (failures.length) {
+            progress.fail(t('{0} 个插件升级失败，请单独重试', failures.length));
+            progress.finish();
+        }
+        else {
+            progress.done();
+            progress.close();
         }
         let refreshError = '';
         if (succeeded.length) {

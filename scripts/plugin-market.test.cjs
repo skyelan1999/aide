@@ -5,6 +5,8 @@ class Element {
  append(...nodes){for(const n of nodes){this.children.push(n);n.parent=this;}}
  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
  setAttribute(k,v){this.attributes[k]=v;}
+ removeAttribute(k){delete this.attributes[k];}
+ get classList(){return {add:k=>{this.className+=' '+k;},remove:k=>{this.className=this.className.split(' ').filter(x=>x!==k).join(' ');}};}
  getAttribute(k){return this.attributes[k];}
  addEventListener(k,v){this.listeners[k]=v;}
  showModal(){this.open=true;}
@@ -21,9 +23,10 @@ async function fixture(privateStatus){
  if(privateStatus){plugin.distribution='private';plugin.commerce={status:privateStatus,priceLabel:'价格待公布',publicKeys:{}};plugin.sha256='';plugin.bytes=0;}
  const snapshot=()=>({plugins:[{...plugin,installedVersion:flags.version}],workspace:'ws-a',workspaceRevision:7,revision:flags.revision,stale:flags.stale,fetched:flags.fetched,refreshError:flags.refreshError,retryAfter:flags.retryAfter});
  const api=async(path,o={})=>{calls.push({path,...o});if(path==='/plugin-routing'){if(o.method==='PUT'){const data=JSON.parse(o.body);flags.autoInstall=data.autoInstall;}return {autoInstall:!!flags.autoInstall,generation:1};}if(path.startsWith('/plugin-routing/search?'))return {matches:[{id:'fixture',name:'Fixture',reasons:['test'],installed:false,autoInstallable:true}],autoInstall:!!flags.autoInstall};if(path.startsWith('/plugin-market?')||path==='/plugin-market'){if(flags.failRefresh&&path.includes('refresh=1'))throw Error('Offline fixture');return snapshot();}if(path.endsWith('/install')){if(flags.failInstall)throw Error('Rejected fixture');flags.version='2.0.0';return {ok:true};}throw Error(path);};
- const context={window,document:{getElementById:id=>ids[id],body,activeElement:new Element('button'),addEventListener:(name,fn)=>{events[name]=fn;}},setInterval:(fn,ms)=>{const timer={fn,ms};intervals.push(timer);return timer;},clearInterval:()=>{},setTimeout,AbortController,Blob,URL,URLSearchParams,crypto:require('node:crypto').webcrypto,console};
+ const context={window,document:{getElementById:id=>ids[id],createElement:tag=>new Element(tag),body,activeElement:new Element('button'),addEventListener:(name,fn)=>{events[name]=fn;}},setInterval:(fn,ms)=>{const timer={fn,ms};intervals.push(timer);return timer;},clearInterval:()=>{},setTimeout,AbortController,Blob,URL,URLSearchParams,console};
+ vm.runInNewContext(fs.readFileSync('internal/server/web/plugin-install-progress.js','utf8'),context);
  vm.runInNewContext(fs.readFileSync('internal/server/web/plugin-market.js','utf8'),context);
- window.AidePluginMarket.mount({api,raw:async path=>{calls.push({path});return {ok:false,json:async()=>({error:'Download fixture'})};},t:s=>s,el:(...args)=>new Element(...args),refreshInstalled:async()=>{},paintInstalled:()=>{},blocked:()=>flags.locked});
+ window.AidePluginMarket.mount({api:async(path,options)=>{const data=await api(path,options);return options?.raw?{headers:{get:()=> 'application/json'},json:async()=>data}:data;},raw:async path=>{calls.push({path});return {ok:false,json:async()=>({error:'Download fixture'})};},t:s=>s,el:(...args)=>new Element(...args),refreshInstalled:async()=>{},paintInstalled:()=>{},blocked:()=>flags.locked});
  ids['plugin-mode-market'].onclick();await flush();return {window,ids,body,flags,calls,plugin,intervals,events};
 }
 const walk=e=>[e,...e.children.flatMap(walk)];

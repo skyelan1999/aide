@@ -145,7 +145,16 @@ func pluginFetch(ctx context.Context, client *http.Client, raw string, limit int
 	if resp.ContentLength > limit {
 		return nil, errors.New("插件下载超过大小限制")
 	}
-	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	var body io.Reader = resp.Body
+	if expected, ok := ctx.Value(pluginDownloadProgressKey{}).(int64); ok {
+		total := resp.ContentLength
+		if total <= 0 {
+			total = expected
+		}
+		reportPluginProgress(ctx, "downloading", 0, total)
+		body = &pluginProgressReader{Reader: resp.Body, ctx: ctx, total: total, last: time.Now()}
+	}
+	rawBytes, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
 		return nil, errors.New("插件下载中断")
 	}
