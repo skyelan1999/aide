@@ -1,0 +1,67 @@
+{
+  "id": "aide-bench-image-reuse-20261229",
+  "request": "修复文本模型重复查看同一张 Harbor 图像导致暂停，复用已核验图像回执，保留变更和裁剪检查，增加测试和原生验收。",
+  "baseline": "e782ea6cd1aa01e4d5b78d6094b7f52680c41efe",
+  "initial_status": "从已合并的 main 创建独立工作树，主工作区原有改动未触碰。",
+  "acceptance": [
+    "文本模型对同版本同裁剪的第四次查看复用已核验回执，避免重复发送像素网格。",
+    "文件变化、不同裁剪和可能修改文件的工具之后允许重新读取，视觉模型不受影响。",
+    "完成合成回归、原生 AIDE 验收和 CI。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_image_loop.go",
+    "internal/server/terminal_bench_image_reuse_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-image-reuse-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "design": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}
