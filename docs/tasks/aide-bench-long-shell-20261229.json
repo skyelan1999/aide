@@ -1,0 +1,76 @@
+{
+  "id": "aide-bench-long-shell-20261229",
+  "request": "修复 Harbor 超长命令被拒绝后缺少安全的文件工具恢复指导，保留长度和审批限制并验证。",
+  "baseline": "368bd1a5386e941a57b2cd053f9b7cda208eb041",
+  "initial_status": "从最新 main 的独立工作树修复，保留主工作区原有改动。",
+  "acceptance": [
+    "超长 Harbor 命令继续被拒绝且绝不执行。",
+    "拒绝结果提供读取目标、独立审核写入脚本和短命令恢复指导。",
+    "普通会话审批规则保持不变，完成定向回归、原生验证和 CI。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_long_shell_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-long-shell-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "超长命令被系统拒绝后原提示未给出文件工具恢复方法。",
+      "evidence": [
+        "合成基线回归已复现。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅为已绑定 Harbor 的超长 run_shell 增加恢复提示。",
+      "evidence": [
+        "保留长度限制和独立审批。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加针对性的拒绝提示与安全边界回归。",
+      "evidence": [
+        "普通 shell 策略未改变。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、竞态检查和 vet 已通过。",
+      "evidence": [
+        "原生候选验收待完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录拒绝与安全恢复流程。",
+      "evidence": [
+        "已更新会话审批文档。"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后以最新 main 原生 AIDE 继续测试。"
+}
