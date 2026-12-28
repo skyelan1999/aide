@@ -14,8 +14,11 @@
     "docs/tasks/aide-harbor-inline-python-evidence-20261228.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
+    "status": "pass",
+    "evidence": [
+      "原生 AIDE 使用 Codex Bridge gpt-6-luna max 完成合成内联 Python 检查，独立审核通过并实际执行。",
+      "三个本地模块均被重新读取核验，命令执行成功。Go 回归另覆盖证据预算挤出、失效导入链和字符串边界。"
+    ],
     "isolated_used": true,
     "isolated_authorization": "用户要求修正 AIDE 并使用原生 AIDE 进行测试，授权本机隔离候选构建与验证。",
     "isolated_authorized_actions": [
@@ -26,9 +29,14 @@
       "isolated-aide-build",
       "isolated-aide-validation"
     ],
-    "runtime_identity": "",
-    "confirmed_native_url": "https://127.0.0.1:18400",
-    "native_endpoint_confirmation": "本次用户授权的本机隔离原生候选服务。"
+    "runtime_identity": "macOS arm64 隔离原生候选 0a062381，SHA-256 dc249ef96cc024a4628f5feef8d43f8f8c62a483bc337c74da767bfd5761dd3a",
+    "confirmed_native_url": "https://127.0.0.1:18401",
+    "native_endpoint_confirmation": "本次用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "7d00660bf8a60ecc671fc9ff17de83c139ebf100eb9cbe2a9d03419f05c327b8",
+      "url": "https://127.0.0.1:18401",
+      "instanceId": "2026-12-28T12:16:10.410559Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -53,9 +61,14 @@
       ]
     },
     "verification": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "定向回归及原生候选验收通过。",
+      "evidence": [
+        "Go build ./internal/...、go vet ./internal/server、Python 定向与 race 回归通过。",
+        "Harbor Python 测试 51 项通过，1 项跳过。",
+        "原生 AIDE gpt-6-luna max 合成内联命令完成，真实复核三个模块并执行成功。",
+        "完整跨平台测试由 PR CI 核验。"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -65,14 +78,18 @@
       ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "关闭本轮隔离候选并清除复制的凭据。",
+      "evidence": [
+        "保留脱敏原生验收结果及源码工作树。"
+      ]
     },
     "release": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "not_run",
+      "summary": "等待 PR CI 与合并。",
+      "evidence": [
+        "Issue #1430 已核验截图和作者。"
+      ]
     }
   },
   "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
