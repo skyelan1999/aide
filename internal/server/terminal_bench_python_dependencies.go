@@ -259,3 +259,104 @@ func terminalBenchPythonEvidenceDepths(entry string, sources map[string]string) 
 	}
 	return found
 }
+
+// Split a single literal Python command into candidate statements. Quoted
+// semicolons and comments must not introduce apparent imports. Unsupported
+// quoting leaves the source unselected.
+func terminalBenchPythonInlineStatements(source string) (string, bool) {
+	var out strings.Builder
+	var quote byte
+	escaped := false
+	for i := 0; i < len(source); i++ {
+		c := source[i]
+		if quote != 0 {
+			out.WriteByte(c)
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			if i+2 < len(source) && source[i+1] == c && source[i+2] == c {
+				return "", false
+			}
+			quote = c
+			out.WriteByte(c)
+		case '#':
+			return out.String(), true
+		case ';':
+			out.WriteByte('\n')
+		default:
+			out.WriteByte(c)
+		}
+	}
+	if quote != 0 {
+		return "", false
+	}
+	return out.String(), true
+}
+
+// Inline commands have no entry file. Traverse only previously observed
+// sources and, when supplied, require a fresh receipt at each import. The
+// synthetic parent supplies the trial root for absolute imports only.
+func terminalBenchPythonInlineEvidenceDepths(source string, sources map[string]string, valid func(string) bool) map[string]int {
+	found := map[string]int{}
+	statements, ok := terminalBenchPythonInlineStatements(source)
+	if !ok {
+		return found
+	}
+	type parent struct {
+		path, content string
+		depth         int
+	}
+	queue := []parent{{"/app/__aide_inline__.py", statements, 0}}
+	seen := map[string]bool{}
+	checked := 0
+	for len(queue) > 0 && checked < terminalBenchRelatedMaxFiles {
+		current := queue[0]
+		queue = queue[1:]
+		if current.depth >= 4 {
+			continue
+		}
+		var refs map[string]bool
+		if current.depth == 0 {
+			// Relative imports have no package context in a -c invocation.
+			var absolute []string
+			for _, statement := range strings.Split(current.content, "\n") {
+				match := terminalBenchPythonFromImport.FindStringSubmatch(statement)
+				if len(match) > 1 && strings.HasPrefix(match[1], ".") {
+					continue
+				}
+				absolute = append(absolute, statement)
+			}
+			refs = terminalBenchPythonImportPathsMatching(current.path, strings.Join(absolute, "\n"), sources)
+		} else {
+			refs = terminalBenchPythonReferencePathsMatching(current.path, current.content, sources)
+		}
+		var paths []string
+		for p := range refs {
+			if _, exists := sources[p]; exists && !seen[p] {
+				paths = append(paths, p)
+			}
+		}
+		sort.Strings(paths)
+		for _, p := range paths {
+			if seen[p] || checked >= terminalBenchRelatedMaxFiles {
+				continue
+			}
+			seen[p] = true
+			checked++
+			if valid != nil && !valid(p) {
+				continue
+			}
+			found[p] = current.depth + 1
+			queue = append(queue, parent{p, sources[p], current.depth + 1})
+		}
+	}
+	return found
+}
