@@ -526,6 +526,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	planStagnationNudged := false
 	readFileStagnationNudged := false
 	benchReadRecoveryPending := false
+	benchImageRecoveryPending := false
 	partialResult := func(round int, out string, chain []Message, err error) (string, []Message, error) {
 		if errors.Is(err, errIncompleteProviderStream) {
 			err = errors.Join(errDeliveryIncomplete, err)
@@ -615,6 +616,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		benchReadRecoveryPending = false
 		if readRecoveryThisRound {
 			requestTools, _ = withoutTerminalBenchReadTool(requestTools)
+		}
+		imageRecoveryThisRound := benchImageRecoveryPending && task.TerminalBenchBridgeRequired
+		benchImageRecoveryPending = false
+		if imageRecoveryThisRound {
+			requestTools, _ = withoutTerminalBenchImageTool(requestTools)
 		}
 		if err := a.checkpointExecution(task, stepName, input, "model_request", nil, ""); err != nil {
 			return "", input, err
@@ -1212,6 +1218,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			saveCheckpoint()
 			continue
 		}
+		if imageRecoveryThisRound && len(calls) == 0 && terminalBenchRequestsImageAfterRecovery(out) && round+1 < maxRounds {
+			if strings.TrimSpace(out) != "" {
+				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
+			}
+			input = append(input, Message{Role: "user", Content: terminalBenchImageRestoredInstruction})
+			saveCheckpoint()
+			continue
+		}
 		if readRecoveryThisRound && len(calls) == 0 && strings.HasPrefix(strings.TrimSpace(out), terminalBenchReadNeededPrefix) && round+1 < maxRounds {
 			// A model may need a different file. Restore read_file before
 			// accepting a final answer or asking for that new input.
@@ -1479,7 +1493,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
 		}
 		imageSink := &pluginImageSink{textOnly: modelExplicitlyTextOnly(cfg)}
-		parallelReadBatch := !readRecoveryThisRound && len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
+		parallelReadBatch := !readRecoveryThisRound && !imageRecoveryThisRound && len(checkpointEffects) == 0 && reflectionAvoidKey == "" && parallelReadOnlyToolBatchEligible(task, calls)
 		var readBatchResults []ToolResult
 		beforeToolBlocks := make(map[string]*HarnessHookBlockError)
 		heartbeatStops := make([]chan struct{}, len(calls))
@@ -1568,7 +1582,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 		}
 		if reason, bad := invalidToolCallReason(calls, requestTools); bad {
-			if readRecoveryThisRound {
+			if readRecoveryThisRound || imageRecoveryThisRound {
 				// Close the rejected tool exchange before the next provider
 				// request. Without IDs the exchange cannot be represented.
 				hasIDs := true
@@ -1579,7 +1593,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 					input = input[:len(input)-1]
 				} else {
 					for _, call := range calls {
-						input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：本轮未声明该工具；读取工具将在下一轮恢复。"})
+						input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：本轮未声明该工具；工具将在下一轮恢复。"})
 					}
 				}
 			}
@@ -1748,6 +1762,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			toolMessageIndex := len(input)
 			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, result)})
 			input = append(input, execution.ContextMessages...)
+			recoverImage := callIndex == len(calls)-1 && execution.OK && terminalBenchShouldRecoverImage(task, call, execution.Content, pauseRepeats, modelExplicitlyTextOnly(cfg))
+			if recoverImage {
+				if _, available := withoutTerminalBenchImageTool(tools); available {
+					benchImageRecoveryPending = true
+					input = append(input, Message{Role: "user", Content: terminalBenchImageRecoveryInstruction})
+					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提示模型复用图像回执，下一轮恢复图像工具", Round: round})
+				}
+			}
 			if recoverRead {
 				if _, available := withoutTerminalBenchReadTool(tools); available {
 					benchReadRecoveryPending = true
@@ -1878,7 +1900,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 				return result, input, nil
 			}
-			if !benchReadRecoveryPending && a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
+			if !benchReadRecoveryPending && !benchImageRecoveryPending && a.shouldReflectRepeatedTool(task, call, repeats, callIndex == len(calls)-1, repeatCounts.emptyCollections) {
 				reflection, _ := a.reflectRepeatedTool(ctx, cfg, params, task, call, repeats)
 				reflectionAvoidKey = toolReflectionCallKey(call.Function.Name, call.Function.Arguments)
 				reflectionDiverged = false
@@ -1889,7 +1911,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if ctx.Err() != nil {
 					return "", input, ctx.Err()
 				}
-			} else if !benchReadRecoveryPending && a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
+			} else if !benchReadRecoveryPending && !benchImageRecoveryPending && a.shouldReflectToolProgress(task, len(task.ToolUses)-progressReviewBaseline, callIndex == len(calls)-1) {
 				reflection, _ := a.reflectRepeatedTool(ctx, cfg, params, task, call, 0)
 				progressReviewBaseline = len(task.ToolUses)
 				input = append(input, Message{Role: "user", Content: reflection.instruction()})
