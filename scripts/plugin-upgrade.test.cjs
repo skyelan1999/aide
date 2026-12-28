@@ -1,6 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const buttons=[];const document={querySelectorAll:()=>buttons};const window={};
+const buttons=[];const document={querySelectorAll:()=>buttons};
+const window={AidePluginInstallProgress:{
+ request:(api,path,options)=>api(path,options),
+ dialog:()=>({update:()=>{},reset:()=>{},done:()=>{},fail:()=>{},finish:()=>{},close:()=>{},title:()=>{}})
+}};
 vm.runInNewContext(fs.readFileSync('internal/server/web/plugin-upgrade.js','utf8'),{window,document});
 const api=window.AidePluginUpgrade;
 const t=(text,...args)=>text.replace(/\{(\d+)\}/g,(_,i)=>args[+i]);

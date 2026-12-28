@@ -131,7 +131,7 @@ type App struct {
 	pluginRoutingRefresh      time.Time
 	pluginRoutingRunning      bool
 	marketMu                  sync.Mutex
-	marketGiteeTree           marketGiteeTreeCache
+	marketAtomGitTree         marketAtomGitTreeCache
 	marketInstallMu           sync.Mutex
 	pluginCalls               pluginCallQueues
 	voiceSampleMutations      pluginCallQueues  // independent FIFO per voice profile

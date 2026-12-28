@@ -39,6 +39,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		return int64(len(b)) == p.Bytes && hex.EncodeToString(sum[:]) == p.SHA256
 	}
 	if b, e := skillReadCache(root, name, limit); e == nil && matches(b) {
+		reportPluginProgress(ctx, "verifying", 0, 0)
 		if err := validateMarketPackage(b, p); err != nil {
 			return nil, err
 		}
@@ -65,15 +66,15 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	cacheHasRoom := count < 64 && used+p.Bytes <= 256<<20
 	client := a.marketClient()
 	var b []byte
-	for _, base := range []string{marketRaw, marketGiteeRaw} {
+	for _, base := range []string{marketRaw, marketAtomGitRaw} {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		b, err = pluginFetch(ctx, client, base+s.Revision+"/"+p.Package, limit)
-		if base == marketGiteeRaw {
+		b, err = pluginFetch(withPluginDownloadProgress(ctx, p.Bytes), client, marketFileURL(base, s.Revision, p.Package), limit)
+		if base == marketAtomGitRaw {
 			var status pluginFetchHTTPStatus
-			if errors.As(err, &status) && status == http.StatusForbidden {
-				b, err = a.marketGiteeTree.blob(ctx, client, s.Revision, p)
+			if errors.As(err, &status) && (status == http.StatusForbidden || status == http.StatusTooManyRequests) {
+				b, err = a.marketAtomGitTree.blob(ctx, client, s.Revision, p)
 			}
 		}
 		if err == nil && !matches(b) {
@@ -86,6 +87,7 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	if err != nil {
 		return nil, err
 	}
+	reportPluginProgress(ctx, "verifying", 0, 0)
 	if err := validateMarketPackage(b, p); err != nil {
 		return nil, err
 	}
@@ -293,6 +295,7 @@ func (a *App) marketInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Distribution == "private" {
+		reportPluginProgress(ctx, "verifying", 0, 0)
 		sum := sha256.Sum256(raw)
 		p.SHA256 = hex.EncodeToString(sum[:])
 		p.Bytes = int64(len(raw))

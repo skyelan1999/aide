@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	githubReleases    = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=20"
-	giteeReleases     = "https://gitee.com/api/v5/repos/skyelan/aide/releases?per_page=20"
-	githubReleaseRoot = "https://github.com/skyelan1999/aide/releases"
-	giteeReleaseRoot  = "https://gitee.com/skyelan/aide/releases"
+	githubReleases     = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=20"
+	atomgitReleases    = "https://api.atomgit.com/api/v5/repos/skyelan/aide/releases?per_page=20"
+	githubReleaseRoot  = "https://github.com/skyelan1999/aide/releases"
+	atomgitReleaseRoot = "https://atomgit.com/skyelan/aide/releases"
 )
 
 type releaseAsset struct {
@@ -47,7 +47,7 @@ func (a *App) releaseClient() *http.Client {
 			if via[0].URL.Host != "github.com" {
 				return errors.New("升级包来源无效")
 			}
-		case "gitee.com", "github.com":
+		case "atomgit.com", "github.com":
 			if u.Host != via[0].URL.Host || u.Path != via[0].URL.Path {
 				return errors.New("升级包地址不匹配")
 			}
@@ -66,7 +66,7 @@ func (a *App) releaseClient() *http.Client {
 // A slower or differently dated mirror must never change the selected version.
 func (a *App) officialReleases(ctx context.Context) ([]githubRelease, error) {
 	client := a.releaseClient()
-	endpoints := []string{githubReleases, giteeReleases}
+	endpoints := []string{githubReleases, atomgitReleases}
 	if a.updateAPIBase != "" {
 		endpoints = []string{a.updateAPIBase}
 	}
@@ -82,7 +82,7 @@ func (a *App) officialReleases(ctx context.Context) ([]githubRelease, error) {
 			failures = errors.Join(failures, err)
 			continue
 		}
-		releases := verifiedReleases(list, endpoint == giteeReleases)
+		releases := verifiedReleases(list, endpoint == atomgitReleases)
 		if len(releases) > 0 {
 			return releases, nil
 		}
@@ -93,7 +93,7 @@ func (a *App) officialReleases(ctx context.Context) ([]githubRelease, error) {
 func verifiedReleases(list []githubRelease, domestic bool) []githubRelease {
 	root := githubReleaseRoot
 	if domestic {
-		root = giteeReleaseRoot
+		root = atomgitReleaseRoot
 	}
 	var out []githubRelease
 	seen := make(map[string]bool)
@@ -123,7 +123,7 @@ func verifiedReleases(list []githubRelease, domestic bool) []githubRelease {
 			}
 			// A backup download of an upstream asset must match GitHub's digest.
 			if !domestic && asset.Digest != "" {
-				asset.backup = giteeReleaseRoot + path
+				asset.backup = atomgitReleaseRoot + path
 			}
 			r.Assets = append(r.Assets, asset)
 		}

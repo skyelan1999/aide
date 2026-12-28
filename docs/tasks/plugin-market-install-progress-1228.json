@@ -1,0 +1,97 @@
+{
+  "id": "plugin-market-install-progress-1228",
+  "request": "插件的更新安装需要显示进度条",
+  "baseline": "a638444ceb77c23bee050a6f90b9897bfa8c19c7",
+  "initial_status": "原工作分支 fix/windows-device-request-20261228 的进度条改动迁至最新 origin/main 的独立功能分支；原 Windows 修复提交保留。",
+  "acceptance": [
+    "市场安装、已有插件升级和本地 ZIP 上传显示进度与当前处理阶段。",
+    "下载和上传使用实际字节数，长度未知时显示不确定进度，成功后才显示 100%。",
+    "失败或连接中断显示可核对的状态，不自动重试写入。原 JSON API 保持兼容。",
+    "运行相关 Go 构建、静态检查、接口及前端回归，并核实日用原生界面。"
+  ],
+  "scope": [
+    "插件市场安装、插件升级和 ZIP 上传的进度事件与界面",
+    "相关测试、文档与生成的前端运行文件",
+    "用户授权推送本次源码，并在确认空闲后重启更新日用 Aide，不做 Release。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "用户授权空闲后重启日用 Aide。重启前核对任务无运行、排队或待澄清，界面输入为空，保留旧镜像以便回退。重建并启动后容器健康。",
+      "日用原生 Aide 使用专用合成 ZIP 上传启用 1.0.0，随后从本地 ZIP 升级到 1.0.1。原生界面实际显示“正在检查插件能否启动 · 92%”进度条，随后显示升级成功及 1.0.1 已启用。",
+      "测试插件及其升级备份已按唯一测试 ID 核对并清理。市场安装与批量升级的进度逻辑由自动化测试覆盖，未在日用市场安装其他插件。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily Aide container aide-aide-1, image sha256:993e9ff94d6cd91a5269e8af6b0ce565b235ae83f85bf1ddffa4ac90c95d6f1b, source tag aide:source-0653b625c3392f1386bd; code tree f4ba6c6f1f355c9c358961fe4faaa8c2c810c63b",
+    "native_health": {
+      "fingerprint": "13cbc9630a45432d18a297626c7e80e35ae03b48bac2d63109ec0c15f117cc5b",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T06:29:21.364502834Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "为插件安装和升级补充可见进度。",
+      "evidence": [
+        "用户要求：插件的更新安装需要显示进度条。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按需协商 NDJSON 进度流，保留现有 JSON 接口；传输显示字节数，处理显示实际阶段。",
+      "evidence": [
+        "internal/server/market_install.go",
+        "internal/server/plugin_upgrade_apply.go",
+        "internal/server/plugins_install.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现市场、单个及批量升级、本地 ZIP 上传的进度界面和服务端阶段事件。",
+      "evidence": [
+        "internal/server/plugin_install_progress.go",
+        "internal/server/web/plugin-install-progress.ts",
+        "internal/server/web/app-runtime.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "自动化检查通过，日用原生 Aide 完成本地 ZIP 安装和升级验收，并观察到 92% 处理阶段进度条。",
+      "evidence": [
+        "Go 1.26 Linux arm64：go build ./internal/...、go vet ./internal/server 和插件进度、市场、升级定向测试通过。",
+        "npm run typecheck、npm run check:ts-sources、python3 scripts/check_docs.py 通过。",
+        "verify quick 372/372 通过，日志 .agent-state/verify-20261228T062319290525Z.log。",
+        "日用原生 Aide 通过专用测试插件 1.0.0 → 1.0.1 验收，进度条与完成状态已核对。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充进度协议、缓存和中断处理说明。",
+      "evidence": [
+        "docs/architecture/plugin-market.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查差异，保留既有工作区文件。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户授权仅推送源码并更新日用 Aide，明确不做 Release。",
+      "evidence": [
+        "未创建标签或 Release。"
+      ]
+    }
+  },
+  "release_authorization": "用户明确选择“仅推送并更新日用 Aide，允许空闲后重启，不做 Release”。",
+  "rollback": "撤销本次进度相关源码与对应生成文件即可恢复旧版接口与界面。现有插件安装事务和备份机制保持不变。",
+  "handoff": "源码推送到功能分支并核对远端；日用 Aide 已更新且完成本地 ZIP 安装升级验收。按用户要求不做 Release。",
+  "delivery_request": "测试推送发布"
+}

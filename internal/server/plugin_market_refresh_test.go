@@ -92,7 +92,7 @@ func TestPluginMarketOversizedReadmeExplainsBytesAndRecovers(t *testing.T) {
 		switch r.URL.String() {
 		case "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main":
 			return upgradeResponse([]byte(`{"object":{"sha":"` + next + `"}}`)), nil
-		case marketGiteeRaw + next + "/catalog.json":
+		case marketFileURL(marketAtomGitRaw, next, "catalog.json"):
 			return nil, fmt.Errorf("mirror offline")
 		case marketRaw + next + "/catalog.json":
 			entry.Readme = readme

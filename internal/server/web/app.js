@@ -9789,7 +9789,7 @@ function renderSystemMaintenance() {
         ['clean-cache', '清理构建缓存', '清除默认 Docker 构建器中未使用的缓存，其他项目共享的缓存也会清除。'],
         ['clean', '清理并重新构建 Aide', '清理本安装的 Docker 环境后重新构建并启动。运行中的任务与通话会中断。仅适用于源码安装。'],
         ['verify', '检查 Aide 环境', '检查 Docker、配置和运行状态。源码安装还会检查 Git 和 Buildx。'],
-        ['source-update', '拉取最新并重新编译', '切换到 main 并拉取最新提交，优先使用 GitHub，连接失败时尝试 Gitee 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
+        ['source-update', '拉取最新并重新编译', '切换到 main 并拉取最新提交，优先使用 GitHub，连接失败时尝试 AtomGit 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
     ];
     let selected = '', submitted = 0, timer, disposed = false, busy = false, started = false, refreshing = false, submitting = false;
     let sourceAvailable = false, gitUpdateAvailable = false;
@@ -13085,7 +13085,16 @@ $('plugin-settings-form').onsubmit = action(async (event) => {
     await loadPluginsPanel();
     toast(result.restartError ? t("插件设置已保存，但重启失败：{0}", result.restartError) : t("插件设置已保存"));
 });
-$('plugin-upload').onclick = () => { $('plugin-upload-form').reset(); $('plugin-file-name').textContent = ''; $('plugin-upload-dialog').showModal(); };
+let pluginUploadProgress = null, pluginUploading = false;
+$('plugin-upload-dialog').addEventListener('cancel', (event) => { if (pluginUploading)
+    event.preventDefault(); });
+$('plugin-upload').onclick = () => {
+    pluginUploadProgress?.element.remove();
+    pluginUploadProgress = null;
+    $('plugin-upload-form').reset();
+    $('plugin-file-name').textContent = '';
+    $('plugin-upload-dialog').showModal();
+};
 $('plugin-file-pick').addEventListener('change', () => {
     const file = $('plugin-file-pick').files[0];
     const isBundle = !!file && file.name.toLowerCase().endsWith('.zip');
@@ -13094,28 +13103,47 @@ $('plugin-file-pick').addEventListener('change', () => {
 });
 $('plugin-upload-form').onsubmit = action(async (event) => {
     event.preventDefault();
+    if (pluginUploading)
+        return;
     const file = $('plugin-file-pick').files[0];
     if (!file) {
         toast(t("请选择插件文件"));
         return;
     }
     const isBundle = file.name.toLowerCase().endsWith('.zip');
-    if (isBundle) {
-        if (file.size > 96 * 1024 * 1024) {
-            toast(t("插件 ZIP 包超过 96 MiB 限制"));
-            return;
-        }
-        const body = new FormData();
-        body.append('bundle', file);
-        await api('/plugins/bundle', { method: 'POST', body });
+    if (isBundle && file.size > 96 * 1024 * 1024) {
+        toast(t("插件 ZIP 包超过 96 MiB 限制"));
+        return;
     }
-    else {
-        if (file.size > 256 * 1024) {
-            toast(t("插件文件超过 256 KiB 限制"));
-            return;
+    if (!isBundle && file.size > 256 * 1024) {
+        toast(t("插件文件超过 256 KiB 限制"));
+        return;
+    }
+    const form = $('plugin-upload-form'), close = form.querySelector('[data-close]'), submit = form.querySelector('[type=submit]');
+    if (!pluginUploadProgress)
+        pluginUploadProgress = window.AidePluginInstallProgress.view(form, t);
+    pluginUploadProgress.reset();
+    pluginUploading = true;
+    close.disabled = submit.disabled = true;
+    try {
+        if (isBundle) {
+            const body = new FormData();
+            body.append('bundle', file);
+            await window.AidePluginInstallProgress.request(api, '/plugins/bundle', { method: 'POST', body }, pluginUploadProgress.update);
         }
-        const code = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error(t("读取文件失败"))); reader.readAsText(file); });
-        await api('/plugins', { method: 'POST', body: JSON.stringify({ name: $('plugin-name').value.trim() || file.name.replace(/\.js$/, ''), description: $('plugin-desc').value.trim(), code }) });
+        else {
+            const code = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error(t("读取文件失败"))); reader.readAsText(file); });
+            await api('/plugins', { method: 'POST', body: JSON.stringify({ name: $('plugin-name').value.trim() || file.name.replace(/\.js$/, ''), description: $('plugin-desc').value.trim(), code }) });
+        }
+        pluginUploadProgress.done();
+    }
+    catch (error) {
+        pluginUploadProgress.fail(error.message || t('插件操作失败'));
+        throw error;
+    }
+    finally {
+        pluginUploading = false;
+        close.disabled = submit.disabled = false;
     }
     $('plugin-upload-dialog').close();
     await loadPluginsPanel();

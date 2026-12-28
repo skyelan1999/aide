@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -56,53 +55,45 @@ func TestSourceIdleTimeout(t *testing.T) {
 
 func TestMarketDomesticScope(t *testing.T) {
 	rev := strings.Repeat("1", 40)
-	for _, s := range []string{marketGiteeRef, marketGiteeRaw + rev + "/catalog.json", marketGiteeRaw + rev + "/packages/p/test.zip"} {
-		u, _ := url.Parse(s)
+	for _, raw := range []string{marketAtomGitRef, marketFileURL(marketAtomGitRaw, rev, "catalog.json"), marketFileURL(marketAtomGitRaw, rev, "packages/p/test.zip")} {
+		u, _ := url.Parse(raw)
 		if !officialMarketRequest(u) {
-			t.Fatalf("blocked %s", s)
+			t.Fatalf("blocked %s", raw)
 		}
-		for _, raw := range []string{strings.Replace(s, "gitee.com", "gitee.com.invalid", 1), s + "?user=x", strings.Replace(s, "gitee.com/skyelan/", "gitee.com/other/", 1), strings.Replace(s, rev, "main", 1), strings.Replace(s, "https://", "https://user@", 1), s + "/../catalog.json"} {
-			bad, _ := url.Parse(raw)
-			if raw != s && officialMarketRequest(bad) {
-				t.Fatalf("allowed %s", raw)
+		for _, bad := range []string{
+			strings.Replace(raw, "api.atomgit.com", "api.atomgit.com.invalid", 1),
+			strings.Replace(raw, "skyelan/", "other/", 1),
+			strings.Replace(raw, "https://", "https://user@", 1),
+			strings.Replace(raw, rev, "main", 1),
+			raw + "&user=x", raw + "/../catalog.json",
+		} {
+			if bad == raw {
+				continue
+			}
+			u, _ := url.Parse(bad)
+			if officialMarketRequest(u) {
+				t.Fatalf("allowed %s", bad)
 			}
 		}
 	}
 }
 
-func TestMarketDomesticFileRedirect(t *testing.T) {
+func TestMarketDomesticRedirectRejected(t *testing.T) {
 	rev := strings.Repeat("1", 40)
-	for _, file := range []string{"catalog.json", "packages/codex-bridge/pkg.zip"} {
-		origin := marketGiteeRaw + rev + "/" + file
-		signed := strings.Replace(origin, "gitee.com", "raw.giteeusercontent.com", 1) + "?signature=demo%3D"
-		u, _ := url.Parse(signed)
-		if officialMarketRequest(u) || !pluginResolvedIPAllowed(u.Host, net.ParseIP("198.18.7.1")) {
-			t.Fatal("CDN requires a redirect and must support the official TUN policy")
-		}
-		for _, target := range []string{signed, origin, strings.Split(signed, "?")[0], signed + "&user=1", signed + "&signature=x",
-			strings.Replace(signed, rev, strings.Repeat("2", 40), 1), strings.Replace(signed, file, "packages/different.zip", 1),
-			strings.Replace(signed, "https:", "http:", 1), strings.Replace(signed, "raw.", "other.", 1)} {
-			calls := 0
-			rt := pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
-				calls++
-				res := upgradeResponse([]byte("ok"))
-				res.Request = r
-				if calls == 1 {
-					res.StatusCode = 302
-					res.Header = http.Header{"Location": []string{target}}
-				}
-				return res, nil
-			})
-			tr := officialMarketTransport{direct: rt, proxied: rt, proxy: func(*http.Request) (*url.URL, error) { return nil, nil }}
-			a := &App{pluginUpdateClient: &http.Client{Transport: tr}}
-			body, err := pluginFetch(context.Background(), a.marketClient(), origin, 10)
-			if target == signed {
-				if err != nil || calls != 2 || string(body) != "ok" {
-					t.Fatalf("official redirect: %d calls, %v", calls, err)
-				}
-			} else if err == nil || calls != 1 {
-				t.Fatalf("unexpected redirect followed %s", target)
-			}
+	origin := marketFileURL(marketAtomGitRaw, rev, "catalog.json")
+	for _, target := range []string{"https://evil.example/file", origin + "&other=1", marketFileURL(marketAtomGitRaw, strings.Repeat("2", 40), "catalog.json")} {
+		calls := 0
+		rt := pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			res := upgradeResponse(nil)
+			res.Request = r
+			res.StatusCode = 302
+			res.Header = http.Header{"Location": []string{target}}
+			return res, nil
+		})
+		a := &App{pluginUpdateClient: &http.Client{Transport: rt}}
+		if _, err := pluginFetch(t.Context(), a.marketClient(), origin, 10); err == nil || calls != 1 {
+			t.Fatalf("unexpected redirect %s, calls %d, err %v", target, calls, err)
 		}
 	}
 }
@@ -121,11 +112,11 @@ func TestMarketDomesticFallbackKeepsRevision(t *testing.T) {
 			return upgradeResponse([]byte(fmt.Sprintf(`{"object":{"sha":%q}}`, s.Revision))), nil
 		case marketRaw + s.Revision + "/catalog.json":
 			return upgradeResponse([]byte("<html>login</html>")), nil
-		case marketGiteeRaw + s.Revision + "/catalog.json":
+		case marketFileURL(marketAtomGitRaw, s.Revision, "catalog.json"):
 			return upgradeResponse(catalog), nil
 		case marketRaw + s.Revision + "/" + p.Package:
 			return upgradeResponse(make([]byte, len(zip))), nil
-		case marketGiteeRaw + s.Revision + "/" + p.Package:
+		case marketFileURL(marketAtomGitRaw, s.Revision, p.Package):
 			if corrupt {
 				return upgradeResponse([]byte("bad")), nil
 			}
@@ -136,7 +127,7 @@ func TestMarketDomesticFallbackKeepsRevision(t *testing.T) {
 	})}
 	a.pluginUpdateClient = client
 	actual, err := fetchOfficialCatalog(t.Context(), client, marketSnapshot{})
-	if err != nil || actual.Revision != s.Revision || !actual.GitHubConfirmed || actual.Source != "gitee.com" {
+	if err != nil || actual.Revision != s.Revision || !actual.GitHubConfirmed || actual.Source != "atomgit.com" {
 		t.Fatalf("%v, calls %v", err, calls)
 	}
 	if _, err = a.marketPackage(t.Context(), actual, p); err == nil {
@@ -149,8 +140,8 @@ func TestMarketDomesticFallbackKeepsRevision(t *testing.T) {
 			t.Fatalf("%v, calls %v", err, calls)
 		}
 	}
-	paths := []string{marketRaw + s.Revision + "/" + p.Package, marketGiteeRaw + s.Revision + "/" + p.Package}
-	want := []string{marketRESTRef, marketRaw + s.Revision + "/catalog.json", marketGiteeRaw + s.Revision + "/catalog.json"}
+	paths := []string{marketRaw + s.Revision + "/" + p.Package, marketFileURL(marketAtomGitRaw, s.Revision, p.Package)}
+	want := []string{marketRESTRef, marketRaw + s.Revision + "/catalog.json", marketFileURL(marketAtomGitRaw, s.Revision, "catalog.json")}
 	want = append(append(want, paths...), paths...)
 	if !slices.Equal(calls, want) {
 		t.Fatal(calls)
@@ -177,8 +168,8 @@ func TestReleaseSourcesMatchTagPlatformAndDigest(t *testing.T) {
 					} else if mode != "upstream empty" {
 						return nil, errors.New("offline")
 					}
-				case giteeReleases:
-					entries = []githubRelease{release(giteeReleaseRoot, old, digest)}
+				case atomgitReleases:
+					entries = []githubRelease{release(atomgitReleaseRoot, old, digest)}
 					entries[0].HTMLURL = ""
 					if mode == "untrusted mirror" {
 						entries[0].Assets[0].BrowserDownloadURL = "https://other.invalid/pkg.zip"
@@ -199,19 +190,19 @@ func TestReleaseSourcesMatchTagPlatformAndDigest(t *testing.T) {
 				}
 				asset := got[0].Assets[0]
 				path := "/download/" + latest + "/" + asset.Name
-				if asset.Digest != digest || !slices.Equal(releaseDownloadURLs(asset), []string{githubReleaseRoot + path, giteeReleaseRoot + path}) {
+				if asset.Digest != digest || !slices.Equal(releaseDownloadURLs(asset), []string{githubReleaseRoot + path, atomgitReleaseRoot + path}) {
 					t.Fatal(asset)
 				}
 				return
 			}
-			if !slices.Equal(calls, []string{githubReleases, giteeReleases}) {
+			if !slices.Equal(calls, []string{githubReleases, atomgitReleases}) {
 				t.Fatal(calls)
 			}
 			if mode == "untrusted mirror" || mode == "bad digest" {
 				if len(got) != 0 {
 					t.Fatal(got)
 				}
-			} else if err != nil || len(got) != 1 || got[0].TagName != old || !strings.HasPrefix(got[0].Assets[0].BrowserDownloadURL, giteeReleaseRoot) {
+			} else if err != nil || len(got) != 1 || got[0].TagName != old || !strings.HasPrefix(got[0].Assets[0].BrowserDownloadURL, atomgitReleaseRoot) {
 				t.Fatalf("%v %+v", err, got)
 			}
 		})
@@ -229,9 +220,9 @@ func TestMarketMirrorCannotReplaceConfirmedSnapshot(t *testing.T) {
 		switch r.URL.String() {
 		case marketRESTRef:
 			return nil, errors.New("github offline")
-		case marketGiteeRef:
-			return upgradeResponse([]byte(fmt.Sprintf(`{"commit":{"sha":%q}}`, mirror))), nil
-		case marketGiteeRaw + mirror + "/catalog.json":
+		case marketAtomGitRef:
+			return upgradeResponse([]byte(fmt.Sprintf(`{"commit":{"id":%q}}`, mirror))), nil
+		case marketFileURL(marketAtomGitRaw, mirror, "catalog.json"):
 			raw, _ := json.Marshal(s.Catalog)
 			return upgradeResponse(raw), nil
 		default:
@@ -240,12 +231,12 @@ func TestMarketMirrorCannotReplaceConfirmedSnapshot(t *testing.T) {
 		}
 	})}
 	got, stale, err := a.loadMarket(t.Context(), true)
-	if err != nil || !stale || got.Revision != s.Revision || got.RefreshError == "" || !slices.Equal(calls, []string{marketRESTRef, marketGiteeRef}) {
+	if err != nil || !stale || got.Revision != s.Revision || got.RefreshError == "" || !slices.Equal(calls, []string{marketRESTRef, marketAtomGitRef}) {
 		t.Fatalf("stale=%v err=%v calls=%v", stale, err, calls)
 	}
 	// A first-time user without a confirmed snapshot can still use the mirror.
 	first, err := fetchOfficialCatalog(t.Context(), a.marketClient(), marketSnapshot{})
-	if err != nil || first.Source != "gitee.com" || first.GitHubConfirmed || first.Revision != mirror {
+	if err != nil || first.Source != "atomgit.com" || first.GitHubConfirmed || first.Revision != mirror {
 		t.Fatalf("first mirror refresh: %v %s", err, first.Revision)
 	}
 }

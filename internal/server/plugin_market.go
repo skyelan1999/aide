@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -20,11 +21,21 @@ type marketInstallReceipt struct {
 	ID     string
 }
 
-const marketGiteeRepository = "skyelan/aide-pkg-shop"
-const marketGiteeRef = "https://gitee.com/api/v5/repos/" + marketGiteeRepository + "/branches/main"
-const marketGiteeRaw = "https://gitee.com/" + marketGiteeRepository + "/raw/"
-const marketGiteeGitRefPath = "/" + marketGiteeRepository + ".git/info/refs"
-const marketGiteeGitRef = "https://gitee.com" + marketGiteeGitRefPath + "?" + marketGitRefQuery
+const marketAtomGitRepository = "skyelan/aide-pkg-shop"
+const marketAtomGitAPI = "https://api.atomgit.com/api/v5/repos/" + marketAtomGitRepository + "/"
+const marketAtomGitRef = marketAtomGitAPI + "branches/main"
+const marketAtomGitRaw = marketAtomGitAPI + "raw/"
+const marketAtomGitRefPath = "/" + marketAtomGitRepository + ".git/info/refs"
+const marketAtomGitGitRef = "https://atomgit.com" + marketAtomGitRefPath + "?" + marketGitRefQuery
+
+// AtomGit serves files through its API, with the commit supplied as a ref.
+func marketFileURL(base, revision, file string) string {
+	if base == marketAtomGitRaw {
+		return base + file + "?ref=" + revision
+	}
+	return base + revision + "/" + file
+}
+
 const marketRaw = "https://raw.githubusercontent.com/" + marketRepository + "/"
 const marketRESTRef = "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main"
 const marketGitRefPath = "/" + marketRepository + ".git/info/refs"
@@ -267,6 +278,11 @@ func (a *App) marketRoot() (*os.Root, error) {
 // market only, where HTTPS hosts and repository paths are fixed.
 const marketUseEnvProxy = "AIDE_OFFICIAL_MARKET_USE_ENV_PROXY"
 
+func marketFileAllowed(file string) bool {
+	return path.Clean(file) == file && (file == "catalog.json" ||
+		(strings.HasPrefix(file, "packages/") && strings.HasSuffix(file, ".zip")))
+}
+
 func officialMarketRequest(u *url.URL) bool {
 	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" || u.ForceQuery || u.RawPath != "" {
 		return false
@@ -274,54 +290,50 @@ func officialMarketRequest(u *url.URL) bool {
 	if u.Host == "github.com" {
 		return u.Path == marketGitRefPath && u.RawQuery == marketGitRefQuery
 	}
-	if u.Host == "gitee.com" {
-		if u.Path == marketGiteeGitRefPath {
-			return u.RawQuery == marketGitRefQuery
-		}
-		prefix := "/api/v5/repos/" + marketGiteeRepository + "/git/"
-		if strings.HasPrefix(u.Path, prefix+"trees/") {
-			return marketRevision.MatchString(strings.TrimPrefix(u.Path, prefix+"trees/")) && u.RawQuery == "recursive=1"
-		}
-		if strings.HasPrefix(u.Path, prefix+"blobs/") {
-			return marketRevision.MatchString(strings.TrimPrefix(u.Path, prefix+"blobs/")) && u.RawQuery == ""
-		}
+	if u.Host == "atomgit.com" {
+		return u.Path == marketAtomGitRefPath && u.RawQuery == marketGitRefQuery
 	}
-	if u.RawQuery != "" {
-		return false
+	if u.Host == "api.github.com" {
+		return u.Path == "/repos/"+marketRepository+"/git/ref/heads/main" && u.RawQuery == ""
 	}
-	switch u.Host {
-	case "api.github.com":
-		return u.Path == "/repos/"+marketRepository+"/git/ref/heads/main"
-	case "raw.githubusercontent.com", "gitee.com":
+	if u.Host == "raw.githubusercontent.com" && u.RawQuery == "" {
 		prefix := "/" + marketRepository + "/"
-		if u.Host == "gitee.com" {
-			if u.Path == "/api/v5/repos/"+marketGiteeRepository+"/branches/main" {
-				return true
-			}
-			prefix = "/" + marketGiteeRepository + "/raw/"
-		}
-		if !strings.HasPrefix(u.Path, prefix) || path.Clean(u.Path) != u.Path {
+		if !strings.HasPrefix(u.Path, prefix) {
 			return false
 		}
-		revision, file, ok := strings.Cut(strings.TrimPrefix(u.Path, prefix), "/")
-		return ok && marketRevision.MatchString(revision) && (file == "catalog.json" ||
-			(strings.HasPrefix(file, "packages/") && strings.HasSuffix(file, ".zip")))
+		rev, file, ok := strings.Cut(strings.TrimPrefix(u.Path, prefix), "/")
+		return ok && marketRevision.MatchString(rev) && marketFileAllowed(file)
+	}
+	if u.Host != "api.atomgit.com" {
+		return false
+	}
+	prefix := "/api/v5/repos/" + marketAtomGitRepository + "/"
+	if !strings.HasPrefix(u.Path, prefix) {
+		return false
+	}
+	route := strings.TrimPrefix(u.Path, prefix)
+	if route == "branches/main" {
+		return u.RawQuery == ""
+	}
+	if strings.HasPrefix(route, "raw/") {
+		q, err := url.ParseQuery(u.RawQuery)
+		return err == nil && len(q) == 1 && len(q["ref"]) == 1 &&
+			marketRevision.MatchString(q.Get("ref")) && marketFileAllowed(strings.TrimPrefix(route, "raw/"))
+	}
+	if strings.HasPrefix(route, "git/blobs/") {
+		return u.RawQuery == "" && marketRevision.MatchString(strings.TrimPrefix(route, "git/blobs/"))
+	}
+	if strings.HasPrefix(route, "git/trees/") {
+		if !marketRevision.MatchString(strings.TrimPrefix(route, "git/trees/")) {
+			return false
+		}
+		q, err := url.ParseQuery(u.RawQuery)
+		page, e := strconv.Atoi(q.Get("page"))
+		return err == nil && e == nil && page >= 1 && page <= 100 &&
+			len(q) == 3 && len(q["page"]) == 1 && len(q["recursive"]) == 1 && len(q["per_page"]) == 1 &&
+			q.Get("recursive") == "1" && q.Get("per_page") == "100"
 	}
 	return false
-}
-
-// Gitee issues a signed redirect for raw files. Never accept the CDN as a
-// starting URL, or allow that redirect to change the pinned revision or file.
-func marketFileRedirect(from, to *url.URL) bool {
-	if !officialMarketRequest(from) || from.Host != "gitee.com" || !strings.HasPrefix(from.Path, "/"+marketGiteeRepository+"/raw/") {
-		return false
-	}
-	if to == nil || to.Scheme != "https" || to.Host != "raw.giteeusercontent.com" || to.User != nil ||
-		to.Fragment != "" || to.RawPath != "" || to.Path != from.Path || len(to.RawQuery) > 1536 {
-		return false
-	}
-	q, err := url.ParseQuery(to.RawQuery)
-	return err == nil && len(q) == 1 && len(q["signature"]) == 1 && q.Get("signature") != ""
 }
 
 type officialMarketTransport struct {
@@ -330,8 +342,7 @@ type officialMarketTransport struct {
 }
 
 func (t officialMarketTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	signed := req.Response != nil && req.Response.Request != nil && marketFileRedirect(req.Response.Request.URL, req.URL)
-	if req.Method != http.MethodGet || (!officialMarketRequest(req.URL) && !signed) {
+	if req.Method != http.MethodGet || !officialMarketRequest(req.URL) {
 		return nil, errors.New("官方市场代理请求超出官方 HTTPS 目录")
 	}
 	proxy, err := t.proxy(req)

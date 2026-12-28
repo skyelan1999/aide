@@ -31,18 +31,9 @@ func (a *App) marketClient() *http.Client {
 	if a.pluginUpdateClient == nil && os.Getenv(marketUseEnvProxy) == "1" {
 		c.Transport = officialMarketTransport{direct: c.Transport, proxied: officialMarketProxyTransport, proxy: http.ProxyFromEnvironment}
 	}
-	prior := base.CheckRedirect
+	// The official API and raw endpoints serve pinned files directly.
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) != 1 || !marketFileRedirect(via[0].URL, req.URL) {
-			return errors.New("市场下载不能离开官方目录主机")
-		}
-		if prior != nil {
-			return prior(req, via)
-		}
-		if len(via) > 4 {
-			return errors.New("重定向次数过多")
-		}
-		return nil
+		return errors.New("市场下载不能离开官方目录地址")
 	}
 	return &c
 }
@@ -84,15 +75,18 @@ func marketGitMainRef(raw []byte) (string, error) {
 
 func marketMirrorRevision(ctx context.Context, client *http.Client) (string, error) {
 	var branch struct {
-		Commit struct{ SHA string }
+		Commit struct {
+			ID  string `json:"id"`
+			SHA string `json:"sha"`
+		}
 	}
-	ref, err := pluginFetch(ctx, client, marketGiteeRef, 1<<20)
+	ref, err := pluginFetch(ctx, client, marketAtomGitRef, 1<<20)
 	if err != nil {
 		var status pluginFetchHTTPStatus
 		if errors.As(err, &status) && (status == http.StatusForbidden || status == http.StatusTooManyRequests) {
 			// The public Git ref advertisement can remain available when the
 			// anonymous REST quota is exhausted. It never fetches packfiles.
-			fallback, backupErr := pluginFetch(ctx, client, marketGiteeGitRef, 512<<10)
+			fallback, backupErr := pluginFetch(ctx, client, marketAtomGitGitRef, 512<<10)
 			if backupErr == nil {
 				if sha, parseErr := marketGitMainRef(fallback); parseErr == nil {
 					return sha, nil
@@ -102,7 +96,13 @@ func marketMirrorRevision(ctx context.Context, client *http.Client) (string, err
 		}
 		return "", err
 	}
-	if json.Unmarshal(ref, &branch) != nil || !marketRevision.MatchString(branch.Commit.SHA) {
+	if json.Unmarshal(ref, &branch) != nil {
+		return "", errors.New("国内市场快照无效")
+	}
+	if branch.Commit.ID != "" {
+		branch.Commit.SHA = branch.Commit.ID
+	}
+	if !marketRevision.MatchString(branch.Commit.SHA) {
 		return "", errors.New("国内市场快照无效")
 	}
 	return branch.Commit.SHA, nil
@@ -144,10 +144,10 @@ func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marke
 		var snapshot marketSnapshot
 		snapshot.Revision = revision
 		snapshot.Source = "github.com"
-		if base == marketGiteeRaw {
-			snapshot.Source = "gitee.com"
+		if base == marketAtomGitRaw {
+			snapshot.Source = "atomgit.com"
 		}
-		b, err := pluginFetch(c, client, base+revision+"/catalog.json", 2<<20)
+		b, err := pluginFetch(c, client, marketFileURL(base, revision, "catalog.json"), 2<<20)
 		if err == nil {
 			err = json.Unmarshal(b, &snapshot.Catalog)
 		}
@@ -179,12 +179,12 @@ func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marke
 		}
 		if cached.GitHubConfirmed || cached.Source == "github.com" {
 			if cached.Revision != rev {
-				return marketSnapshot{}, errors.New("无法确认 GitHub 最新提交，Gitee 版本与已验证目录不同，保留原目录")
+				return marketSnapshot{}, errors.New("无法确认 GitHub 最新提交，AtomGit 版本与已验证目录不同，保留原目录")
 			}
 			confirmed = true
 		}
 	}
-	snapshot, mirrorErr := read(ctx, marketGiteeRaw, rev)
+	snapshot, mirrorErr := read(ctx, marketAtomGitRaw, rev)
 	if mirrorErr != nil {
 		// Keep the upstream validation diagnostic when both sources fail.
 		return marketSnapshot{}, err

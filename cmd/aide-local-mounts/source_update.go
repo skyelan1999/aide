@@ -38,12 +38,47 @@ func sourceBuildCommand(platform string) ([]string, error) {
 	case "linux":
 		return []string{"bash", "build.sh"}, nil
 	case "windows":
-		// Only the fixed filename is interpreted by cmd. The root is passed as
-		// the process working directory, including when it contains shell syntax.
-		return []string{"cmd.exe", "/d", "/c", "call", "build.bat"}, nil
+		// Prefer the user's configured command processor. Windows desktop
+		// launchers may inherit a trimmed PATH that omits System32.
+		shell := strings.Trim(strings.TrimSpace(os.Getenv("COMSPEC")), "\"")
+		if shell == "" {
+			if systemRoot := strings.TrimSpace(os.Getenv("SystemRoot")); systemRoot != "" {
+				shell = filepath.Join(systemRoot, "System32", "cmd.exe")
+			} else {
+				shell = "cmd.exe"
+			}
+		}
+		return []string{shell, "/d", "/c", "call", "build.bat"}, nil
 	default:
 		return nil, errors.New("当前平台不支持源码构建")
 	}
+}
+
+// Preflight the Windows shell and entry point before fetching. This avoids
+// changing branches when the current installation cannot invoke its builder.
+func sourceBuildPreflight(root, platform string) error {
+	if platform != "windows" {
+		return nil
+	}
+	script, err := os.Stat(filepath.Join(root, "build.bat"))
+	if err != nil || !script.Mode().IsRegular() {
+		return errors.New("Windows 源码工作树缺少 build.bat，尚未拉取提交")
+	}
+	command, err := sourceBuildCommand(platform)
+	if err != nil {
+		return err
+	}
+	if _, err = exec.LookPath(command[0]); err != nil {
+		return errors.New("找不到 Windows 命令处理器，请检查 COMSPEC 或 SystemRoot，尚未拉取提交")
+	}
+	return nil
+}
+
+func sourceBuildFailureMessage(platform string) string {
+	if platform == "windows" {
+		return "原生构建未完成，请查看 .aide-data/native/maintenance-worker.log。已保留拉取后的源码"
+	}
+	return "原生构建未完成，请查看本机维护日志。已保留拉取后的源码"
 }
 
 // Use the official mirror only for the official repository. A fork or a
@@ -62,8 +97,9 @@ func sourceUpdateRemotes(remote, address string) []string {
 	}
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	if (strings.EqualFold(host, "github.com") && strings.EqualFold(path, "skyelan1999/aide")) ||
-		(strings.EqualFold(host, "gitee.com") && strings.EqualFold(path, "skyelan/aide")) {
-		return []string{"https://github.com/skyelan1999/aide.git", "https://gitee.com/skyelan/aide.git"}
+		(strings.EqualFold(host, "gitee.com") && strings.EqualFold(path, "skyelan/aide")) ||
+		(strings.EqualFold(host, "atomgit.com") && strings.EqualFold(path, "skyelan/aide")) {
+		return []string{"https://github.com/skyelan1999/aide.git", "https://atomgit.com/skyelan/aide.git"}
 	}
 	return []string{remote}
 }
@@ -171,7 +207,7 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 		if i == 0 {
 			notify("正在从主源拉取 main。")
 		} else {
-			notify("主源连接失败，正在从 Gitee 备份拉取。")
+			notify("主源连接失败，正在从 AtomGit 备份拉取。")
 		}
 		timeout := 2 * time.Minute
 		if len(candidates) > 1 && i == 0 {
@@ -251,7 +287,7 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 		}
 	}
 	if used > 0 {
-		return "Gitee 备份", nil
+		return "AtomGit 备份", nil
 	}
 	return "主源", nil
 }
@@ -262,6 +298,9 @@ func runSourceUpdate(root, docker, id string, notify func(string)) (string, erro
 	}
 	command, err := sourceBuildCommand(runtime.GOOS)
 	if err != nil {
+		return "", err
+	}
+	if err := sourceBuildPreflight(root, runtime.GOOS); err != nil {
 		return "", err
 	}
 	source, err := sourceUpdateCheckout(root, notify)
@@ -277,7 +316,7 @@ func runSourceUpdate(root, docker, id string, notify func(string)) (string, erro
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err = cmd.Run(); err != nil {
-		return source, errors.New("原生构建未完成，请查看本机维护日志。已保留拉取后的源码")
+		return source, errors.New(sourceBuildFailureMessage(runtime.GOOS))
 	}
 	return source, nil
 }
@@ -321,8 +360,8 @@ func executeSourceUpdate(root, docker, id string) error {
 		return err
 	}
 	message = "源码已核对，原生构建已完成。"
-	if source == "Gitee 备份" {
-		message = "已使用 Gitee 备份核对源码并完成构建，备份站可能尚未同步最新提交。"
+	if source == "AtomGit 备份" {
+		message = "已使用 AtomGit 备份核对源码并完成构建，备份站可能尚未同步最新提交。"
 	}
 	return maintenanceResult(dir, id, "source-update", "done", message)
 }
