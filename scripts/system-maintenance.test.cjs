@@ -95,10 +95,10 @@ async function tick() {
   await buttons[5].onclick();
   assert.deepEqual(JSON.parse(calls.at(-1).options.body), {action: 'source-update'});
   response = {hostReady: true, sourceAvailable: true, gitUpdateAvailable: true, result: {
-    id: 'test-request', action: 'source-update', state: 'running', message: '主源连接失败，正在从 Gitee 备份拉取。'
+    id: 'test-request', action: 'source-update', state: 'running', message: '主源连接失败，正在从 AtomGit 备份拉取。'
   }};
   await tick();
-  assert.match(status.textContent, /Gitee/);
+  assert.match(status.textContent, /AtomGit/);
   response.result = {id: 'test-request', action: 'source-update', state: 'error', message: '工作树有已跟踪的未提交改动'};
   await tick();
   assert.match(status.textContent, /未提交/);

@@ -133,10 +133,10 @@ func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
 	var primaryAttempts, mirrorAttempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v5/repos/skyelan/aide/releases" {
-			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"assets":[{"name":%q,"browser_download_url":%q}]}]`, tag, assetName, giteeReleaseRoot+"/download/"+tag+"/"+assetName)
+			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"assets":[{"name":%q,"browser_download_url":%q}]}]`, tag, assetName, atomgitReleaseRoot+"/download/"+tag+"/"+assetName)
 			return
 		}
-		if "https://gitee.com"+r.URL.Path == giteeReleaseRoot+"/download/"+tag+"/"+assetName {
+		if "https://atomgit.com"+r.URL.Path == atomgitReleaseRoot+"/download/"+tag+"/"+assetName {
 			mirrorAttempts.Add(1)
 			if primaryAttempts.Load() != 1 {
 				t.Error("mirror requested before upstream failure")

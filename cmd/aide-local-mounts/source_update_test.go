@@ -48,11 +48,11 @@ func sourceTestCheckout(t *testing.T) (origin, checkout string) {
 func TestSourceUpdateRemoteAndBuildSelection(t *testing.T) {
 	for _, address := range []string{
 		"https://github.com/skyelan1999/aide.git", "git@github.com:skyelan1999/aide.git",
-		"ssh://git@gitee.com/skyelan/aide.git",
+		"ssh://git@gitee.com/skyelan/aide.git", "git@atomgit.com:skyelan/aide.git",
 	} {
 		remotes := sourceUpdateRemotes("origin", address)
 		if len(remotes) != 2 || !strings.Contains(remotes[0], "github.com/skyelan1999/aide") ||
-			!strings.Contains(remotes[1], "gitee.com/skyelan/aide") {
+			!strings.Contains(remotes[1], "atomgit.com/skyelan/aide") {
 			t.Fatalf("unexpected official sources for %q: %v", address, remotes)
 		}
 	}
@@ -63,15 +63,62 @@ func TestSourceUpdateRemoteAndBuildSelection(t *testing.T) {
 		}
 	}
 	for platform, expected := range map[string]string{
-		"darwin": "bash build.command", "linux": "bash build.sh", "windows": "cmd.exe /d /c call build.bat",
+		"darwin": "bash build.command", "linux": "bash build.sh",
 	} {
 		cmd, err := sourceBuildCommand(platform)
 		if err != nil || strings.Join(cmd, " ") != expected {
 			t.Fatalf("%s: %v, %v", platform, cmd, err)
 		}
 	}
+	t.Setenv("COMSPEC", "")
+	t.Setenv("SystemRoot", "")
+	cmd, err := sourceBuildCommand("windows")
+	if err != nil || strings.Join(cmd, " ") != "cmd.exe /d /c call build.bat" {
+		t.Fatalf("windows fallback command: %v, %v", cmd, err)
+	}
 	if _, err := sourceBuildCommand("unknown"); err == nil {
 		t.Fatal("unsupported platform accepted")
+	}
+}
+
+func TestWindowsSourceBuildPreflightUsesComspecBeforeFetch(t *testing.T) {
+	root := t.TempDir()
+	shell := filepath.Join(t.TempDir(), "cmd path", "cmd.exe")
+	if err := os.MkdirAll(filepath.Dir(shell), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shell, []byte("windows command processor fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "build.bat"), []byte("@echo off\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMSPEC", "\""+shell+"\"")
+	t.Setenv("SystemRoot", "")
+	if err := sourceBuildPreflight(root, "windows"); err != nil {
+		t.Fatalf("valid Windows builder rejected: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, "build.bat")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sourceBuildPreflight(root, "windows"); err == nil || !strings.Contains(err.Error(), "build.bat") {
+		t.Fatalf("missing Windows build entry point not reported before fetch: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "build.bat"), []byte("@echo off\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMSPEC", filepath.Join(t.TempDir(), "missing-cmd.exe"))
+	if err := sourceBuildPreflight(root, "windows"); err == nil || !strings.Contains(err.Error(), "命令处理器") {
+		t.Fatalf("missing Windows command processor not reported before fetch: %v", err)
+	}
+}
+
+func TestWindowsSourceBuildFailureShowsNativeLog(t *testing.T) {
+	if got := sourceBuildFailureMessage("windows"); !strings.Contains(got, ".aide-data/native/maintenance-worker.log") {
+		t.Fatalf("Windows build failure has no usable log path: %q", got)
+	}
+	if got := sourceBuildFailureMessage("darwin"); !strings.Contains(got, "本机维护日志") {
+		t.Fatalf("non-Windows build failure changed: %q", got)
 	}
 }
 
@@ -83,7 +130,7 @@ func TestSourceUpdateFastForwardsWithFallback(t *testing.T) {
 	var messages []string
 	source, err := sourceUpdateCheckoutUsing(checkout, func(m string) { messages = append(messages, m) },
 		func(_, _ string) []string { return []string{filepath.Join(origin, "missing"), origin} })
-	if err != nil || source != "Gitee 备份" || len(messages) != 2 {
+	if err != nil || source != "AtomGit 备份" || len(messages) != 2 {
 		t.Fatalf("fallback: %q, %v, %v", source, err, messages)
 	}
 	if got := sourceTestGit(t, checkout, "rev-parse", "HEAD"); got != want {
@@ -125,7 +172,7 @@ func TestSourceUpdateLaggingAndUnavailableSources(t *testing.T) {
 	// A mirror that has not yet caught up must not roll back local commits.
 	source, err := sourceUpdateCheckoutUsing(checkout, func(string) {},
 		func(_, _ string) []string { return []string{filepath.Join(origin, "missing"), origin} })
-	if err != nil || source != "Gitee 备份" || sourceTestGit(t, checkout, "rev-parse", "HEAD") != head {
+	if err != nil || source != "AtomGit 备份" || sourceTestGit(t, checkout, "rev-parse", "HEAD") != head {
 		t.Fatalf("lagging mirror changed local history: %q, %v", source, err)
 	}
 	_, err = sourceUpdateCheckoutUsing(checkout, func(string) {},

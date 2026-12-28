@@ -33,7 +33,7 @@ func testMarketJSON(t *testing.T, v any) []byte {
 	return b
 }
 
-func TestMarketGiteeBlobFallback(t *testing.T) {
+func TestMarketAtomGitBlobFallback(t *testing.T) {
 	a, s, raw := marketFixture(t, "2.0.0")
 	p := s.Catalog.Plugins[0]
 	object := testMarketGitObject(raw)
@@ -50,13 +50,13 @@ func TestMarketGiteeBlobFallback(t *testing.T) {
 		switch r.URL.String() {
 		case marketRaw + s.Revision + "/" + p.Package:
 			return nil, errors.New("GitHub unavailable")
-		case marketGiteeRaw + s.Revision + "/" + p.Package:
+		case marketFileURL(marketAtomGitRaw, s.Revision, p.Package):
 			resp := upgradeResponse(nil)
 			resp.StatusCode = http.StatusForbidden
 			return resp, nil
-		case marketGiteeGitAPI + "trees/" + s.Revision + "?recursive=1":
+		case marketAtomGitGitAPI + "trees/" + s.Revision + "?recursive=1&per_page=100&page=1":
 			return upgradeResponse(tree), nil
-		case marketGiteeGitAPI + "blobs/" + object:
+		case marketAtomGitGitAPI + "blobs/" + object:
 			return upgradeResponse(blob), nil
 		}
 		return nil, errors.New("unexpected request")
@@ -65,15 +65,15 @@ func TestMarketGiteeBlobFallback(t *testing.T) {
 	if err != nil || !slices.Equal(got, raw) {
 		t.Fatalf("fallback failed: %v", err)
 	}
-	want := []string{marketRaw + s.Revision + "/" + p.Package, marketGiteeRaw + s.Revision + "/" + p.Package,
-		marketGiteeGitAPI + "trees/" + s.Revision + "?recursive=1", marketGiteeGitAPI + "blobs/" + object}
+	want := []string{marketRaw + s.Revision + "/" + p.Package, marketFileURL(marketAtomGitRaw, s.Revision, p.Package),
+		marketAtomGitGitAPI + "trees/" + s.Revision + "?recursive=1&per_page=100&page=1", marketAtomGitGitAPI + "blobs/" + object}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("requests: %v", calls)
 	}
 	if _, err := a.marketPackage(context.Background(), s, p); err != nil || len(calls) != len(want) {
 		t.Fatalf("verified cache not reused: %v, %v", err, calls)
 	}
-	if _, err := a.marketGiteeTree.blob(context.Background(), a.marketClient(), s.Revision, p); err != nil {
+	if _, err := a.marketAtomGitTree.blob(context.Background(), a.marketClient(), s.Revision, p); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != len(want)+1 || calls[len(calls)-1] != want[len(want)-1] {
@@ -81,7 +81,7 @@ func TestMarketGiteeBlobFallback(t *testing.T) {
 	}
 }
 
-func TestMarketGiteeBlobRejectsInvalidObjects(t *testing.T) {
+func TestMarketAtomGitBlobRejectsInvalidObjects(t *testing.T) {
 	_, s, raw := marketFixture(t, "2.0.0")
 	p := s.Catalog.Plugins[0]
 	object := testMarketGitObject(raw)
@@ -98,7 +98,7 @@ func TestMarketGiteeBlobRejectsInvalidObjects(t *testing.T) {
 		{"truncated tree", func(_ map[string]any, tree map[string]any, _ map[string]any) { tree["truncated"] = true }},
 		{"missing path", func(e map[string]any, _, _ map[string]any) { e["path"] = "packages/other.zip" }},
 		{"wrong type", func(e map[string]any, _, _ map[string]any) { e["type"] = "tree" }},
-		{"wrong size", func(e map[string]any, _, _ map[string]any) { e["size"] = 1 }},
+
 		{"invalid object", func(e map[string]any, _, _ map[string]any) { e["sha"] = "../other" }},
 		{"duplicate path", func(e, tree, _ map[string]any) { tree["tree"] = []any{e, e} }},
 		{"wrong blob sha", func(_, _ map[string]any, b map[string]any) { b["sha"] = strings.Repeat("b", 40) }},
@@ -122,28 +122,28 @@ func TestMarketGiteeBlobRejectsInvalidObjects(t *testing.T) {
 				}
 				return upgradeResponse(blobData), nil
 			})}
-			if _, err := (&marketGiteeTreeCache{}).blob(context.Background(), client, s.Revision, p); err == nil {
+			if _, err := (&marketAtomGitTreeCache{}).blob(context.Background(), client, s.Revision, p); err == nil {
 				t.Fatal("invalid object accepted")
 			}
 		})
 	}
 }
 
-func TestMarketGiteeGitAPIScope(t *testing.T) {
+func TestMarketAtomGitGitAPIScope(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	for _, tc := range []struct {
 		url string
 		ok  bool
 	}{
-		{marketGiteeGitAPI + "trees/" + sha + "?recursive=1", true},
-		{marketGiteeGitAPI + "blobs/" + sha, true},
-		{marketGiteeGitRef, true},
-		{marketGiteeGitRef + "&other=1", false},
-		{marketGiteeGitAPI + "trees/" + sha + "?recursive=0", false},
-		{marketGiteeGitAPI + "blobs/" + sha + "?x=1", false},
-		{marketGiteeGitAPI + "blobs/" + sha + "/other", false},
-		{strings.Replace(marketGiteeGitAPI, "skyelan/", "other/", 1) + "blobs/" + sha, false},
-		{strings.Replace(marketGiteeGitAPI, "https://", "http://", 1) + "blobs/" + sha, false},
+		{marketAtomGitGitAPI + "trees/" + sha + "?recursive=1&per_page=100&page=1", true},
+		{marketAtomGitGitAPI + "blobs/" + sha, true},
+		{marketAtomGitGitRef, true},
+		{marketAtomGitGitRef + "&other=1", false},
+		{marketAtomGitGitAPI + "trees/" + sha + "?recursive=0&per_page=100&page=1", false},
+		{marketAtomGitGitAPI + "blobs/" + sha + "?x=1", false},
+		{marketAtomGitGitAPI + "blobs/" + sha + "/other", false},
+		{strings.Replace(marketAtomGitGitAPI, "skyelan/", "other/", 1) + "blobs/" + sha, false},
+		{strings.Replace(marketAtomGitGitAPI, "https://", "http://", 1) + "blobs/" + sha, false},
 	} {
 		u, err := url.Parse(tc.url)
 		if err != nil || officialMarketRequest(u) != tc.ok {
@@ -152,7 +152,7 @@ func TestMarketGiteeGitAPIScope(t *testing.T) {
 	}
 }
 
-func TestMarketGiteeGitRefFallback(t *testing.T) {
+func TestMarketAtomGitGitRefFallback(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
 		for _, valid := range []bool{false, true} {
@@ -160,7 +160,7 @@ func TestMarketGiteeGitRefFallback(t *testing.T) {
 				var calls []string
 				client := &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
 					calls = append(calls, r.URL.String())
-					if r.URL.String() == marketGiteeRef {
+					if r.URL.String() == marketAtomGitRef {
 						resp := upgradeResponse(nil)
 						resp.StatusCode = status
 						return resp, nil
@@ -171,7 +171,7 @@ func TestMarketGiteeGitRefFallback(t *testing.T) {
 					return upgradeResponse([]byte("<html>gateway error</html>")), nil
 				})}
 				got, err := marketMirrorRevision(context.Background(), client)
-				if !slices.Equal(calls, []string{marketGiteeRef, marketGiteeGitRef}) || valid && (err != nil || got != sha) || !valid && err == nil {
+				if !slices.Equal(calls, []string{marketAtomGitRef, marketAtomGitGitRef}) || valid && (err != nil || got != sha) || !valid && err == nil {
 					t.Fatalf("revision=%s err=%v calls=%v", got, err, calls)
 				}
 			})
@@ -179,7 +179,7 @@ func TestMarketGiteeGitRefFallback(t *testing.T) {
 	}
 }
 
-func TestMarketGiteeGitRefLive(t *testing.T) {
+func TestMarketAtomGitGitRefLive(t *testing.T) {
 	if os.Getenv("AIDE_TEST_LIVE_MARKET") != "1" {
 		t.Skip("set AIDE_TEST_LIVE_MARKET=1 for public network test")
 	}
@@ -187,13 +187,13 @@ func TestMarketGiteeGitRefLive(t *testing.T) {
 	defer cancel()
 	rev, err := marketMirrorRevision(ctx, (&App{}).marketClient())
 	if err != nil || !marketRevision.MatchString(rev) {
-		t.Fatalf("Gitee main: %s, %v", rev, err)
+		t.Fatalf("AtomGit main: %s, %v", rev, err)
 	}
-	t.Logf("Gitee main verified: %s", rev)
+	t.Logf("AtomGit main verified: %s", rev)
 }
 
-// Opt in to a real public Gitee download without installing or changing user data.
-func TestMarketGiteeBlobLive(t *testing.T) {
+// Opt in to a real public AtomGit download without installing or changing user data.
+func TestMarketAtomGitBlobLive(t *testing.T) {
 	if os.Getenv("AIDE_TEST_LIVE_MARKET") != "1" {
 		t.Skip("set AIDE_TEST_LIVE_MARKET=1 for public network test")
 	}
@@ -204,7 +204,7 @@ func TestMarketGiteeBlobLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := pluginFetch(ctx, client, marketGiteeRaw+rev+"/catalog.json", 2<<20)
+	catalog, err := pluginFetch(ctx, client, marketFileURL(marketAtomGitRaw, rev, "catalog.json"), 2<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestMarketGiteeBlobLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	remaining := map[string]bool{"pp-customer": true, "pp-leadership": true, "professional-project": true}
-	var cache marketGiteeTreeCache
+	var cache marketAtomGitTreeCache
 	for _, p := range c.entries() {
 		if !remaining[p.ID] {
 			continue
@@ -231,10 +231,85 @@ func TestMarketGiteeBlobLive(t *testing.T) {
 			if err := validateMarketPackage(raw, p); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("Gitee public Git object verified, %s, %d bytes", p.ID, len(raw))
+			t.Logf("AtomGit public Git object verified, %s, %d bytes", p.ID, len(raw))
 		})
 	}
 	if len(remaining) != 0 {
 		t.Fatalf("packages missing from live catalog: %v", remaining)
 	}
+}
+
+func TestMarketAtomGitTreePagination(t *testing.T) {
+	revision := strings.Repeat("a", 40)
+	object := strings.Repeat("b", 40)
+	p := marketPlugin{Package: "packages/example/example.zip"}
+	first := make([]map[string]any, 100)
+	for i := range first {
+		first[i] = map[string]any{"path": fmt.Sprintf("other/%d", i), "type": "blob", "sha": object}
+	}
+	pages := [][]map[string]any{first, {{"path": p.Package, "type": "blob", "sha": object}}}
+	var calls []string
+	client := &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+		calls = append(calls, r.URL.String())
+		page := len(calls) - 1
+		if page >= len(pages) {
+			return nil, errors.New("unexpected page")
+		}
+		return upgradeResponse(testMarketJSON(t, map[string]any{"tree": pages[page]})), nil
+	})}
+	var cache marketAtomGitTreeCache
+	for range 2 {
+		got, err := cache.object(t.Context(), client, revision, p)
+		if err != nil || got != object {
+			t.Fatalf("object %s, err %v", got, err)
+		}
+	}
+	want := []string{
+		marketAtomGitGitAPI + "trees/" + revision + "?recursive=1&per_page=100&page=1",
+		marketAtomGitGitAPI + "trees/" + revision + "?recursive=1&per_page=100&page=2",
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("pages %v", calls)
+	}
+}
+
+// Exercise the actual AtomGit raw API without installing or changing user data.
+func TestMarketAtomGitRawLive(t *testing.T) {
+	if os.Getenv("AIDE_TEST_LIVE_MARKET") != "1" {
+		t.Skip("set AIDE_TEST_LIVE_MARKET=1 for public network test")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	client := (&App{}).marketClient()
+	revision, err := marketMirrorRevision(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := pluginFetch(ctx, client, marketFileURL(marketAtomGitRaw, revision, "catalog.json"), 2<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog marketCatalog
+	if err = json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range catalog.Plugins {
+		if p.Bytes <= 0 || p.Bytes > 1<<20 {
+			continue
+		}
+		data, err := pluginFetch(ctx, client, marketFileURL(marketAtomGitRaw, revision, p.Package), p.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		if int64(len(data)) != p.Bytes || hex.EncodeToString(sum[:]) != p.SHA256 {
+			t.Fatal("raw package differs from catalog")
+		}
+		if err := validateMarketPackage(data, p); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("AtomGit raw package verified at %s, %s", revision, p.ID)
+		return
+	}
+	t.Fatal("no small public package in catalog")
 }

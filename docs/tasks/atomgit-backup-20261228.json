@@ -1,0 +1,114 @@
+{
+  "id": "atomgit-backup-20261228",
+  "request": "把 Aide 与插件商店的备用源切换到 AtomGit，并检查和修复 Windows 拉取最新后编译功能",
+  "baseline": "fa344764cde237cccd479e81495d7bb8e0957c22",
+  "initial_status": "起始工作树干净。分支 feat/plugin-install-progress-20261228，HEAD fa344764cde237cccd479e81495d7bb8e0957c22，保留其相对 origin/main 的 2 个已有提交。",
+  "acceptance": [
+    "Aide Git 源码维护和软件更新保持 GitHub 优先，失败时使用指定 AtomGit 仓库。",
+    "插件市场使用指定 AtomGit 仓库作为备用，固定提交并验证包长度、Git 对象和 SHA-256。",
+    "保留已有工作和旧 Gitee 源码检出的迁移识别，更新设置说明与构建脚本。",
+    "Windows 源码维护在拉取前检查 COMSPEC/SystemRoot 和 build.bat，拉取后能给出可定位的构建日志提示。",
+    "验证原生 Aide 运行状态和相关功能，明确发行附件是否可用。"
+  ],
+  "scope": [
+    "cmd/aide-local-mounts/source_update*.go",
+    "internal/server/market_*.go、plugin_market*.go、plugin_upgrade.go",
+    "internal/server/release_sources.go、updates*.go、server_session_view.go",
+    "internal/server/web/、native/windows-launcher/、scripts/ 构建及下载源相关文件",
+    "docs/architecture/、docs/installation.md、本任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生 Aide 构建前检查无运行中任务。AIDE_OPEN_BROWSER=0 bash build.command 退出码 0，服务重启后健康。",
+      "运行镜像源码指纹 7872ee5933c2fd80f66505292393d9a5e3508ac4084ed1e98decab3a583a228b 与当前源码一致。",
+      "原生设置 → 系统 → 运行维护已打开，显示 GitHub 优先及 AtomGit 备份说明。未点击实际拉取按钮。",
+      "在真实 AtomGit 对端验证市场引用、目录、小包及三个商业插件大包的对象和 SHA-256。",
+      "Windows 启动器数据检查 48 项通过（2 项跳过），Windows amd64/arm64 的 aide-local-mounts 测试二进制交叉编译通过；尚未在真实 Windows 主机运行。",
+      "Windows 拉取编译新增 COMSPEC/SystemRoot 解析、build.bat 和命令处理器拉取前检查，以及 maintenance-worker.log 指引。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS 日用原生 Aide v0.1.19.0 RC6；Docker 镜像 sha256:e3e6f2d904a62e72f1eb0ece567ae0d51f18944674fbd9962867ab52436475eb",
+    "native_health": {
+      "fingerprint": "8dc6cffe21ac49f4949424d71ac37ec1dd45efa2fd5e0672c3e3ff27e4fc8b86",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T08:14:04.004839756Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "切换指定的 Aide 和插件市场备用源，保留 GitHub 主源。",
+      "evidence": [
+        "用户请求及现有源策略"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "源码、市场和发行下载分别切换，保留固定版本、摘要和本地工作保护。",
+      "evidence": [
+        "cmd/aide-local-mounts/source_update.go",
+        "internal/server/market_atomgit_blob.go",
+        "internal/server/release_sources.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "更新 AtomGit 地址、市场 API 适配、更新下载与本机启动脚本。",
+      "evidence": [
+        "internal/server/plugin_market.go",
+        "internal/server/market_install.go",
+        "scripts/latest-release-runtime.py",
+        "native/windows-launcher/release_sources.hpp"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向测试、Windows Go 交叉编译、文档和日用原生 Aide 验证通过。Windows 原生 C++ 编译及 Windows 主机运行未实测。全量 Go 测试在 macOS 环境超时。",
+      "evidence": [
+        "go build ./internal/...、go vet ./internal/server 通过",
+        "市场和源码更新定向 Go 测试通过",
+        "AtomGit 实际引用、小包及三个大包的校验测试通过",
+        "下载源脚本测试、前端构建与类型检查通过",
+        "原生 Aide build.command 和运行维护页面验证通过",
+        "python3 scripts/test_launcher_data.py：48 项通过，2 项跳过；之前出现的一次失败重跑未复现",
+        "GOOS=windows GOARCH=amd64 和 arm64 的 cmd/aide-local-mounts 测试二进制交叉编译通过",
+        "Windows 原生启动器编译脚本在 macOS 报告需要 Windows SDK 编译器，未运行；下载源脚本检查通过。",
+        "完整 go test ./cmd/aide-local-mounts ./internal/server 超时；macOS 缺少内核沙箱且 SFTP 测试等待未结束，不能报告全量 Go 检查通过",
+        "python3 scripts/agent-route.py verify quick 通过；结果日志为 .agent-state/verify-20261228T082559649733Z.log"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新安装、启动器和插件市场说明。",
+      "evidence": [
+        "docs/installation.md",
+        "docs/architecture/launcher-contract.md",
+        "docs/architecture/plugin-market.md",
+        "python3 scripts/check_docs.py 通过"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "审查差异并保留已有分支和未跟踪内容。",
+      "evidence": [
+        "git diff --check 通过",
+        "未执行重置、清理、提交或推送"
+      ]
+    },
+    "release": {
+      "status": "in_progress",
+      "summary": "已获用户授权提交、推送并合入 main；先推送功能分支并等待必需 CI。",
+      "evidence": [
+        "GitHub 操作账号经 gh api user 确认为 skyelan1999",
+        "main 要求 gate 检查和一名代码所有者审批；CODEOWNERS 将所有文件指定给 skyelan1999"
+      ]
+    }
+  },
+  "release_authorization": "用户原话：合并 push。授权提交当前任务改动、推送功能分支并通过 PR 合入 main；未授权创建 Release 或发布软件包。",
+  "rollback": "按本次文件差异进行正常 Git 回退，保留已有分支和用户工作。",
+  "handoff": "日用 Aide 与快速门禁通过。当前已进入提交和 PR 合并流程；不创建 Release。AtomGit 发行附件尚未同步。"
+}

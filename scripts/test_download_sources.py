@@ -31,15 +31,15 @@ def fixture(root, rc, sha='sha256:' + digest):
 
 class DownloadTests(unittest.TestCase):
     def select(self, mirror, upstream):
-        mapping = {releases.GITEE_API: mirror, releases.API: upstream}
+        mapping = {releases.ATOMGIT_API: mirror, releases.API: upstream}
         with patch.object(releases, 'release_index', side_effect=mapping.__getitem__) as fetch:
             result = releases.latest_full('arm64')
-        expected = [releases.API] if result[3][0].startswith(releases.GITHUB_DOWNLOAD) else [releases.API, releases.GITEE_API]
+        expected = [releases.API] if result[3][0].startswith(releases.GITHUB_DOWNLOAD) else [releases.API, releases.ATOMGIT_API]
         self.assertEqual([call.args[0] for call in fetch.call_args_list], expected)
         return result
 
     def test_exact_asset_may_reuse_upstream_digest(self):
-        domestic = fixture(releases.GITEE_DOWNLOAD, 10, None)
+        domestic = fixture(releases.ATOMGIT_DOWNLOAD, 10, None)
         upstream = fixture(releases.GITHUB_DOWNLOAD, 10)
         tag, name, sha, urls = self.select([domestic], [upstream])
         self.assertEqual(tag, upstream['tag_name'])
@@ -51,13 +51,13 @@ class DownloadTests(unittest.TestCase):
 
     def test_mirror_lag_offline_foreign_and_digest_conflict(self):
         upstream = fixture(releases.GITHUB_DOWNLOAD, 10)
-        mirror = fixture(releases.GITEE_DOWNLOAD, 6)
-        self.assertTrue(self.select([mirror], [])[3][0].startswith(releases.GITEE_DOWNLOAD))
-        for invalid in [mirror, fixture(releases.GITEE_DOWNLOAD, 15), fixture('https://invalid.example/', 11),
-                        fixture(releases.GITEE_DOWNLOAD, 10, 'sha256:' + '0'*64)]:
+        mirror = fixture(releases.ATOMGIT_DOWNLOAD, 6)
+        self.assertTrue(self.select([mirror], [])[3][0].startswith(releases.ATOMGIT_DOWNLOAD))
+        for invalid in [mirror, fixture(releases.ATOMGIT_DOWNLOAD, 15), fixture('https://invalid.example/', 11),
+                        fixture(releases.ATOMGIT_DOWNLOAD, 10, 'sha256:' + '0'*64)]:
             tag, name, sha, urls = self.select([invalid], [upstream])
             self.assertEqual(sha, digest)
-            self.assertEqual(urls, [root + tag + '/' + name for root in (releases.GITHUB_DOWNLOAD, releases.GITEE_DOWNLOAD)])
+            self.assertEqual(urls, [root + tag + '/' + name for root in (releases.GITHUB_DOWNLOAD, releases.ATOMGIT_DOWNLOAD)])
         with self.assertRaises(ValueError):
             self.select([fixture('https://invalid.example/', 11)], [])
 
@@ -67,11 +67,11 @@ class DownloadTests(unittest.TestCase):
             path.write_bytes(b'prior')
             with patch.object(releases, 'request', side_effect=[TimeoutError(), io.BytesIO(b'broken')]):
                 with self.assertRaises(ValueError):
-                    releases.download_package(['github', 'gitee'], path, digest)
+                    releases.download_package(['github', 'atomgit'], path, digest)
             self.assertEqual(list(path.parent.iterdir()), [path])
             self.assertEqual(path.read_bytes(), b'prior')
             with patch.object(releases, 'request', side_effect=[io.BytesIO(b'bad'), io.BytesIO(data)]):
-                releases.download_package(['github', 'gitee'], path, digest)
+                releases.download_package(['github', 'atomgit'], path, digest)
             self.assertEqual(path.read_bytes(), data)
 
     def test_binary_download_probes_fastest_then_checks_bytes(self):

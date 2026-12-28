@@ -24,7 +24,7 @@ int main(int argc,char** argv){
    auto input=nlohmann::json::parse(std::cin);
    nlohmann::json calls=nlohmann::json::array();
    auto selected=aide_releases::latest([&](const std::string& url){
-    const auto* source=url==aide_releases::githubApi?"github":"gitee";
+    const auto* source=url==aide_releases::githubApi?"github":"atomgit";
     calls.push_back(source);
     return input.at(source);
    },input.at("arch").get<std::string>());

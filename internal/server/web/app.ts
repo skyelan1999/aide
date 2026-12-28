@@ -7146,7 +7146,7 @@ function renderSystemMaintenance() {
     ['clean-cache', '清理构建缓存', '清除默认 Docker 构建器中未使用的缓存，其他项目共享的缓存也会清除。'],
     ['clean', '清理并重新构建 Aide', '清理本安装的 Docker 环境后重新构建并启动。运行中的任务与通话会中断。仅适用于源码安装。'],
     ['verify', '检查 Aide 环境', '检查 Docker、配置和运行状态。源码安装还会检查 Git 和 Buildx。'],
-    ['source-update', '拉取最新并重新编译', '切换到 main 并拉取最新提交，优先使用 GitHub，连接失败时尝试 Gitee 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
+    ['source-update', '拉取最新并重新编译', '切换到 main 并拉取最新提交，优先使用 GitHub，连接失败时尝试 AtomGit 备份。随后调用本机 build 脚本，构建成功后重启服务。'],
   ];
   let selected = '', submitted = 0, timer: ReturnType<typeof setTimeout> | undefined, disposed = false, busy = false, started = false, refreshing = false, submitting = false;
   let sourceAvailable = false, gitUpdateAvailable = false;

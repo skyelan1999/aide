@@ -62,7 +62,7 @@ POSIX 源码 `build` 优先使用宿主 Node.js 24/npm 编译 TypeScript；宿�
 
 「设置 → 系统 → 运行维护 → 拉取最新并重新编译」仅在 Git 管理的源码工作树和支持该操作的本机维护服务同时存在时显示。Release 包和无 `.git` 的源码归档不提供此操作，服务端也拒绝请求。切换到 main 并快进至远程 main，保留原分支及其提交，成功核对后调用本机 `build.command`、`build.sh` 或 `build.bat`。构建和服务切换沿用对应脚本的现有流程，运行任务和通话可能中断，操作前需要在本机确认。
 
-官方 Aide 仓库优先从 GitHub 拉取。主源在 30 秒内未完成或拉取失败时，尝试 Gitee 备份，备份拉取最多等待 120 秒。Gitee 同步可能有延迟，使用备份完成后会提示这一点。其他仓库使用 main 配置的远程地址，未配置时依次尝试 origin 和当前分支的远程地址。没有本地 main 时从远程 main 创建并设置跟踪。更新只允许快进，已跟踪文件有未提交改动、分支分叉或未跟踪文件会被覆盖时停止；本地领先提交保留。更新不会自动提交、推送、重置或暂存。编译失败时保留已拉取的源码，具体构建输出见本机维护日志。
+官方 Aide 仓库优先从 GitHub 拉取。主源在 30 秒内未完成或拉取失败时，尝试 AtomGit 备份，备份拉取最多等待 120 秒。AtomGit 同步可能有延迟，使用备份完成后会提示这一点。其他仓库使用 main 配置的远程地址，未配置时依次尝试 origin 和当前分支的远程地址。没有本地 main 时从远程 main 创建并设置跟踪。更新只允许快进，已跟踪文件有未提交改动、分支分叉或未跟踪文件会被覆盖时停止；本地领先提交保留。更新不会自动提交、推送、重置或暂存。Windows 会在拉取前确认 `build.bat` 与命令处理器可用，命令处理器优先取 `COMSPEC`，否则尝试 `SystemRoot\System32\cmd.exe`。Windows 构建失败时，日志位于 `.aide-data/native/maintenance-worker.log`。其他平台构建失败时保留已拉取的源码，具体构建输出见本机维护日志。
 
 ### 构建后切换
 
@@ -108,10 +108,10 @@ POSIX 与原生 Windows 构建在镜像身份核验通过后才沿用既有启�
 
 ### 插件市场与软件更新
 
-- Aide 自有内容以 GitHub 为准。Gitee 是单向同步的备用源，镜像更新可能有延迟。主源请求成功时不查询 Gitee，公共依赖继续独立测速。
-- 市场先向 GitHub 的 `skyelan1999/aide-pkg-shop` 查询主分支和目录，共用 6 秒。已获得 GitHub 提交号时，目录或 ZIP 下载失败只重试 Gitee 同一提交、同一路径。GitHub 无法提供提交号时才查询镜像分支。若镜像提交与本机已获 GitHub 确认的目录不同，保留本机目录，显示刷新失败。首次使用可以读取有效的镜像目录。
-- Gitee 的原始文件只允许一次签名跳转到 `raw.giteeusercontent.com`，仓库、提交和文件路径必须保持一致。ZIP 经过长度、SHA-256、插件 ID 和版本校验后才写入缓存。`catalogSource` 记录实际取得目录的主机。
-- 软件更新先读取 GitHub Releases，主源无法提供有效发行列表时才查询 Gitee 发行页。日用服务为每次索引请求预留 5 秒。已从 GitHub 确定版本和摘要的附件下载失败后，Gitee 只能提供相同标签和文件名，且必须通过原摘要校验。Git 镜像同步不包含发行附件。保留 A/B 非活动槽、清单、平台、镜像校验和手动激活流程。
+- Aide 源码、插件市场和软件更新以 GitHub 为主。AtomGit 是对应仓库的备用源，镜像更新可能有延迟。主源请求成功时不查询 AtomGit，公共依赖继续独立测速。Codex Bridge 的独立仓库仍按其专用配置处理。
+- 市场先向 GitHub 的 `skyelan1999/aide-pkg-shop` 查询主分支和目录，共用 6 秒。已获得 GitHub 提交号时，目录或 ZIP 下载失败只重试 AtomGit 同一提交、同一路径。GitHub 无法提供提交号时才查询镜像分支。若镜像提交与本机已获 GitHub 确认的目录不同，保留本机目录，显示刷新失败。首次使用可以读取有效的镜像目录。
+- AtomGit 文件通过固定仓库和提交的 API 读取，拒绝重定向。原始包接口被限流时可从同一提交的分页 Git 树定位对象，核验 Git 对象摘要。ZIP 经过长度、SHA-256、插件 ID 和版本校验后才写入缓存。 `catalogSource` 记录实际取得目录的主机。
+- 软件更新先读取 GitHub Releases，主源无法提供有效发行列表时才查询 AtomGit 发行页。日用服务为每次索引请求预留 5 秒。已从 GitHub 确定版本和摘要的附件下载失败后，AtomGit 只能提供相同标签和文件名，且必须通过原摘要校验。Git 镜像同步不包含发行附件。保留 A/B 非活动槽、清单、平台、镜像校验和手动激活流程。
 - 市场包和在线升级在连接或传输连续 25 秒没有进度时取消本次请求，收到数据即重新计时，父任务取消时立即停止。大文件总耗时可以超过 30 秒。公开构建依赖按工具设置 8 至 25 秒的连接、单请求或停滞超时。Docker 引擎、系统 DNS 和包管理器的多项操作可能另外排队，30 秒目标针对单次网络异常。
 
 来源与路径按维护方文档核对：[DaoCloud](https://github.com/DaoCloud/public-image-mirror)、[TUNA PyPI](https://mirrors.tuna.tsinghua.edu.cn/help/pypi/)、[TUNA Debian](https://mirrors.tuna.tsinghua.edu.cn/help/debian/)、[华为 PyPI](https://support.huaweicloud.com/mirrors_faq/mirrors_faq_0010.html)、[阿里云 Debian](https://developer.aliyun.com/mirror/debian)。实际检查和未验证范围见[任务记录](../tasks/build-cn-source-fallback-20261115.json)。

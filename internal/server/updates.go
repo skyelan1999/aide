@@ -185,7 +185,7 @@ func fetchReleases(ctx context.Context, client *http.Client, endpoint string) ([
 	if err != nil {
 		return nil, err
 	}
-	if endpoint == giteeReleases {
+	if endpoint == atomgitReleases {
 		req.Header.Set("Accept", "application/json")
 	} else {
 		req.Header.Set("Accept", "application/vnd.github+json")

@@ -65,16 +65,16 @@ class SourcePlanTests(unittest.TestCase):
             return dict(tag_name=tag, published_at='2026-11-30', assets=[dict(
                 name=name, digest='sha256:' + 'd'*64,
                 browser_download_url=f'{root}/releases/download/{tag}/{name}')])
-        mirror = release('https://gitee.com/skyelan/aide', 6)
+        mirror = release('https://atomgit.com/skyelan/aide', 6)
         upstream = release('https://github.com/skyelan1999/aide', 10)
         invalid = release('https://example.com/skyelan/aide', 11)
-        newer = release('https://gitee.com/skyelan/aide', 12)
+        newer = release('https://atomgit.com/skyelan/aide', 12)
         for gh, expected in [([upstream], upstream), ([], mirror)]:
             result = subprocess.run([str(self.binary), 'release-sources'],
-                input=json.dumps(dict(arch='arm64', github=gh, gitee=[mirror, invalid, newer] if gh else [mirror, invalid])),
+                input=json.dumps(dict(arch='arm64', github=gh, atomgit=[mirror, invalid, newer] if gh else [mirror, invalid])),
                 capture_output=True, text=True, check=True)
             selection = json.loads(result.stdout)
-            self.assertEqual(selection['calls'], ['github'] if gh else ['github', 'gitee'])
+            self.assertEqual(selection['calls'], ['github'] if gh else ['github', 'atomgit'])
             self.assertEqual(selection['url'], expected['assets'][0]['browser_download_url'])
 
     def test_source_stalls_do_not_abort_local_work(self):

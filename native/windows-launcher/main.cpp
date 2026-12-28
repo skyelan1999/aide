@@ -338,8 +338,8 @@ public:
    downloadFileOnce(destination,url,expected,budget,member);
   } catch(const std::exception&) {
    if(nativeInterrupted() || url.rfind(aide_releases::github,0)!=0)throw;
-   say("GitHub Release unavailable or unverifiable, trying Gitee.");
-   downloadFileOnce(destination,aide_releases::gitee+url.substr(aide_releases::github.size()),expected,budget,member);
+   say("GitHub Release unavailable or unverifiable, trying AtomGit.");
+   downloadFileOnce(destination,aide_releases::atomgit+url.substr(aide_releases::github.size()),expected,budget,member);
   }
  }
  void downloadFileOnce(const fs::path& destination,const std::string& url,const std::string& expected,uint64_t budget,const std::string& member){
