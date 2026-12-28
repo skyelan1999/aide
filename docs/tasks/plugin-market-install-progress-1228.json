@@ -15,15 +15,22 @@
     "用户授权推送本次源码，并在确认空闲后重启更新日用 Aide，不做 Release。"
   ],
   "native_aide_validation": {
-    "status": "pending",
+    "status": "pass",
     "evidence": [
-      "已获授权在空闲后重启日用 Aide。重启前检查运行中会话及未保存工作。"
+      "用户授权空闲后重启日用 Aide。重启前核对任务无运行、排队或待澄清，界面输入为空，保留旧镜像以便回退。重建并启动后容器健康。",
+      "日用原生 Aide 使用专用合成 ZIP 上传启用 1.0.0，随后从本地 ZIP 升级到 1.0.1。原生界面实际显示“正在检查插件能否启动 · 92%”进度条，随后显示升级成功及 1.0.1 已启用。",
+      "测试插件及其升级备份已按唯一测试 ID 核对并清理。市场安装与批量升级的进度逻辑由自动化测试覆盖，未在日用市场安装其他插件。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": ""
+    "runtime_identity": "Daily Aide container aide-aide-1, image sha256:993e9ff94d6cd91a5269e8af6b0ce565b235ae83f85bf1ddffa4ac90c95d6f1b, source tag aide:source-0653b625c3392f1386bd; code tree f4ba6c6f1f355c9c358961fe4faaa8c2c810c63b",
+    "native_health": {
+      "fingerprint": "13cbc9630a45432d18a297626c7e80e35ae03b48bac2d63109ec0c15f117cc5b",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T06:29:21.364502834Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -52,12 +59,13 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "最新主分支基线的 Go 构建、vet、定向测试、前端与 372 项快速检查和文档检查通过；日用界面验收待完成。",
+      "status": "pass",
+      "summary": "自动化检查通过，日用原生 Aide 完成本地 ZIP 安装和升级验收，并观察到 92% 处理阶段进度条。",
       "evidence": [
         "Go 1.26 Linux arm64：go build ./internal/...、go vet ./internal/server 和插件进度、市场、升级定向测试通过。",
         "npm run typecheck、npm run check:ts-sources、python3 scripts/check_docs.py 通过。",
-        "verify quick 372/372 通过，日志 .agent-state/verify-20261228T062319290525Z.log。"
+        "verify quick 372/372 通过，日志 .agent-state/verify-20261228T062319290525Z.log。",
+        "日用原生 Aide 通过专用测试插件 1.0.0 → 1.0.1 验收，进度条与完成状态已核对。"
       ]
     },
     "documentation": {
@@ -75,15 +83,15 @@
       ]
     },
     "release": {
-      "status": "pending",
-      "summary": "用户要求测试、推送、发布。确认 Aide Release 范围后按门禁交付。",
+      "status": "not_run",
+      "summary": "用户授权仅推送源码并更新日用 Aide，明确不做 Release。",
       "evidence": [
-        "当前分支基于最新 origin/main，单独包含本次进度条改动。"
+        "未创建标签或 Release。"
       ]
     }
   },
   "release_authorization": "用户明确选择“仅推送并更新日用 Aide，允许空闲后重启，不做 Release”。",
   "rollback": "撤销本次进度相关源码与对应生成文件即可恢复旧版接口与界面。现有插件安装事务和备份机制保持不变。",
-  "handoff": "更新日用并验证进度界面后推送源码，不执行 Release。",
+  "handoff": "源码推送到功能分支并核对远端；日用 Aide 已更新且完成本地 ZIP 安装升级验收。按用户要求不做 Release。",
   "delivery_request": "测试推送发布"
 }
