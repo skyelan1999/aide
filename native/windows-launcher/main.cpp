@@ -527,6 +527,10 @@ public:
    privateDirectory(base);privateDirectory(bridge);privateDirectory(core);
    realPath(descriptor);
    auto runtime=embeddedHelper("license-runtime");
+   // Keep an older live service intact while it may be serving work. A reboot
+   // retires it safely; a fresh launch then uses the newly embedded helper.
+   if(aide_license::ready(descriptor)&&!aide_license::matchesRuntime(descriptor,embedded_license_runtime_sha256))
+    say("An older license runtime is still running. Save your work and restart Windows to load the bundled update.");
    if(!aide_license::ready(descriptor)){
     auto pid=spawn(runtime,{L"--plugins-dir",(root/L"plugins").wstring(),L"--bundle-dir",core.wstring(),
                            L"--connection",descriptor.wstring(),L"--listen",L"127.0.0.1:0"},base/L"service.log");

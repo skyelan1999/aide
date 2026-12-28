@@ -49,4 +49,12 @@ inline bool ready(const fs::path& descriptor){
   return reply.value("ok",false)&&reply.at("result").value("managedProtocol",0)==1;
  }catch(const std::exception&){return false;}
 }
+
+inline bool matchesRuntime(const fs::path& descriptor,const std::string& expected){
+ try{
+  realPath(descriptor);
+  auto meta=parseJson(read(descriptor,16384));
+  return meta.value("runtimeSHA256",std::string{})==expected;
+ }catch(const std::exception&){return false;}
+}
 }

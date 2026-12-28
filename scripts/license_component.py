@@ -29,8 +29,8 @@ RUNTIMES = {
     'pp-core-darwin-arm64': 'a08c1d57cc96256435a1b39fb038924c3e09d8a7ae92e8dd869585c65b77d969',
     'pp-core-linux-amd64': '433d9db2bd9898910df2a86115219b698dd39f11bccee5c6e2f54ad9d1a3d005',
     'pp-core-linux-arm64': '3eddbd2c61d976e8bc4117eee98e1598186b79116ee2a83d93c2219b7d1378f0',
-    'pp-core-windows-amd64.exe': 'e9600b413ef83d0dd7fd2be63690a43f3079623c4952c84137323e80ef454c35',
-    'pp-core-windows-arm64.exe': '747162412d5ef56386ee1c1770fb65e85fe6b2bc642b7d3fb3f1f4d17fd8b524',
+    'pp-core-windows-amd64.exe': '5b5fb9934cdd3d6c9e56e79f5aa7d75f96f48deabc69edd855f98c16aeea40d8',
+    'pp-core-windows-arm64.exe': '4d4af0c34ec02422d68c8f65f74f5acd6495c1310a55c17a61e2914b753a1f0e',
 }
 
 
