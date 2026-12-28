@@ -311,7 +311,7 @@ func approvalIntentRestriction(t *Task, prompt string) string {
 	}
 	switch t.Status {
 	case "awaiting_approval":
-		if approvalNoWrite.MatchString(prompt) {
+		if fileIntentRestricted(t, prompt) {
 			return "用户要求只读或限制修改，未自动批准文件写入"
 		}
 	case "awaiting_clarification":

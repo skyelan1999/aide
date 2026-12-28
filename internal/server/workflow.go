@@ -268,6 +268,7 @@ type Task struct {
 	approvalReviewRound       int64
 	approvalReviewGeneration  uint64
 	approvalAnswered          bool
+	shellConfirmation         *shellConfirmation
 	surfaceApprovalInput      *surfaceApprovalInput
 	computerSnapshots         map[string]computerSnapshotReference
 

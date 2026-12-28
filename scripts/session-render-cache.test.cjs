@@ -60,7 +60,7 @@ assert.notEqual(context.signature(sameLengthEdit), original, 'same-length answer
 const phaseChange = structuredClone(base); phaseChange.status = 'failed';
 assert.notEqual(context.signature(phaseChange), original, 'run state changes invalidate the rendered card');
 assert.notEqual(context.signature(base, {language:'en'}), context.signature(base, {language:'zh-CN'}), 'language changes invalidate translated card labels');
-assert.notEqual(context.signature(base, {ignoredProposal:false}), context.signature(base, {ignoredProposal:true}), 'local proposal dismissal changes invalidate the rendered card');
+assert.notEqual(context.signature(base, {ignoreSnapshot:'first'}), context.signature(base, {ignoreSnapshot:'other'}), 'server dismissal snapshot changes invalidate the rendered card');
 
 const node = {id:'run-1'}, timeline = {children:[], append(value){this.children.push(value);}};
 assert.equal(context.reuse(base, original, new Map([['run-1',{node,signature:original}]]), timeline), true);

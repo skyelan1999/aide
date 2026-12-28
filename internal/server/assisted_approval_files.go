@@ -509,7 +509,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		record.Source = "assistant"
 	}
 	routineDocument := eligible && directlyRequestedDocument(prompt, files)
-	if routineDocument {
+	if routineDocument || intentReason != "" {
 		record.Source = "system"
 	}
 	if len(task.ApprovalReviews) >= 50 {
@@ -532,6 +532,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		reason = intentReason
 	} else if routineDocument && statePersisted {
 		approved = true
+		risk = "low"
 		reason = "已启用辅助审批；仅创建绑定的本地读写目录中的新 Markdown 文档，目标与版本在应用时再次校验"
 	} else if eligible && keyErr == nil {
 		approved, reason, risk, usage = reviewFileBatches(ctx, cfg, prompt, cwd, sandbox, workspaceMode, specs, files)
@@ -568,7 +569,7 @@ func (a *App) reviewPendingFiles(parent context.Context, task *Task) {
 		a.broadcastSessionsChanged(s.ID)
 		return
 	}
-	grace := a.approvalGracePeriod()
+	grace := a.approvalGracePeriod(risk)
 	if s.ApprovalMode == sessionApprovalAssistedAuto {
 		grace = 0
 	}
@@ -678,9 +679,12 @@ func (w *approvalApplyResult) Write(b []byte) (int, error) {
 	return w.body.Write(b)
 }
 
-// approvalGracePeriod 返回推荐方案等待用户操作的时间；0 表示立即按推荐执行
-// （仅用于测试或特殊部署）。
-func (a *App) approvalGracePeriod() time.Duration {
+// Only shorten the window when the whole proposal is low risk. Preserve
+// shorter limits, including zero for immediate application.
+func (a *App) approvalGracePeriod(risk string) time.Duration {
+	if risk == "low" {
+		return min(a.approvalGrace, 3*time.Second)
+	}
 	return a.approvalGrace
 }
 

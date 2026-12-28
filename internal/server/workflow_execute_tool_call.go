@@ -45,6 +45,8 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		}
 	}
 	a.mu.Lock()
+	confirmation := task.shellConfirmation
+	task.shellConfirmation = nil
 	// A missing per-run marker must never route a trial to the host.
 	if a.unmarkedTrialLocked(task) {
 		a.mu.Unlock()
@@ -651,6 +653,9 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 			}
 			resourceCtx = context.WithValue(resourceCtx, pinnedPythonRuntimeKey{}, true)
 		}
+		if confirmation != nil && confirmation.command == rawStr("command") && args["pythonRuntime"] == nil {
+			resourceCtx = context.WithValue(resourceCtx, shellConfirmationKey{}, confirmation)
+		}
 		result, ok := a.approvedShell(resourceCtx, task, str("command"), 0)
 		if !ok {
 			return failure(result)
@@ -810,6 +815,10 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		if correction := a.researchQuestionPreflight(task, question, qtype); correction != "" {
 			return correction
 		}
+		var binding *shellConfirmation
+		if qtype == "confirm" {
+			question, binding = a.shellConfirmationQuestion(task, question)
+		}
 		pc, _ := args["progressCurrent"].(float64)
 		pt, _ := args["progressTotal"].(float64)
 		qb, _ := json.Marshal(map[string]any{
@@ -817,6 +826,13 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 			"progressCurrent": int(pc), "progressTotal": int(pt),
 		})
 		answer := a.awaitUserAnswer(ctx, task, qb)
+		if binding != nil && answer == "确认" && ctx.Err() == nil {
+			a.mu.Lock()
+			if task.approvalAnswered && task.answerRound == binding.round {
+				task.shellConfirmation = binding
+			}
+			a.mu.Unlock()
+		}
 		return "用户回答：" + strings.TrimSpace(answer)
 	case "change_impact":
 		return a.taskChangeImpact(task, args)

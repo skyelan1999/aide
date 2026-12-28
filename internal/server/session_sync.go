@@ -15,8 +15,9 @@ import (
 // streaming SHA-256 covers large mutable payloads so same-length edits cannot
 // be mistaken for an unchanged run.
 type sessionRunRev struct {
-	ID       string `json:"id"`
-	Revision string `json:"revision"`
+	ID             string `json:"id"`
+	Revision       string `json:"revision"`
+	IgnoreSnapshot string `json:"ignoreSnapshot,omitempty"`
 }
 
 type sessionStepRev struct {
@@ -239,7 +240,7 @@ func decorateSessionSync(view *sessionHistoryView, source *Session) {
 		if run == nil {
 			continue
 		}
-		view.RunRevisions = append(view.RunRevisions, sessionRunRev{ID: run.ID, Revision: sessionRunRevision(run)})
+		view.RunRevisions = append(view.RunRevisions, sessionRunRev{ID: run.ID, Revision: sessionRunRevision(run), IgnoreSnapshot: ignoreFileSnapshot(source, run)})
 	}
 	view.MessageRevisions = make([]string, 0, len(view.Messages))
 	for _, message := range view.Messages {

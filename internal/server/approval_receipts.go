@@ -254,13 +254,7 @@ func (a *App) recordFileApplicationResult(task *Task, automatic bool) {
 	if s == nil || s.Deleted || (!task.AutoReview && !automatic) || len(task.Files) == 0 {
 		return
 	}
-	existing := -1
-	for i, step := range task.Steps {
-		if step.Name == "file_application_receipt" {
-			existing = i
-			break
-		}
-	}
+	existing := fileApplicationReceiptIndex(task)
 	if existing >= 0 && !task.Applied {
 		return
 	}
@@ -292,12 +286,29 @@ func (a *App) recordFileApplicationResult(task *Task, automatic bool) {
 		lines = append(lines, "\n前置文件已保存；目标制品尚未生成或核验。文件应用不等于制品交付，请继续实际执行与验收。")
 	}
 	content := "### 系统应用回执（模型回复后的实际状态）\n\n" + strings.Join(lines, "\n")
+	setFileApplicationReceiptLocked(s, task, existing, status, content)
+	if err := a.save(s); err != nil {
+		task.Error = "应用回执保存失败：" + err.Error()
+	}
+}
+
+func fileApplicationReceiptIndex(task *Task) int {
+	for i, step := range task.Steps {
+		if step.Name == "file_application_receipt" {
+			return i
+		}
+	}
+	return -1
+}
+
+func setFileApplicationReceiptLocked(s *Session, task *Task, existing int, status, content string) {
 	step := Step{Name: "file_application_receipt", Status: status, Content: content}
 	if existing >= 0 {
 		old := task.Steps[existing].Content
 		task.Steps[existing] = step
 		for i := len(s.Messages) - 1; i >= 0; i-- {
-			if s.Messages[i].Role == "assistant" && s.Messages[i].Content == old {
+			if s.Messages[i].Role == "assistant" && s.Messages[i].Content == old &&
+				(s.Messages[i].SourceRunID == task.ID || s.Messages[i].SourceRunID == "") {
 				s.Messages[i].Content = content
 				break
 			}
@@ -305,8 +316,5 @@ func (a *App) recordFileApplicationResult(task *Task, automatic bool) {
 	} else {
 		task.Steps = append(task.Steps, step)
 		s.Messages = append(s.Messages, Message{Role: "assistant", Content: content, SourceRunID: task.ID})
-	}
-	if err := a.save(s); err != nil {
-		task.Error = "应用回执保存失败：" + err.Error()
 	}
 }
