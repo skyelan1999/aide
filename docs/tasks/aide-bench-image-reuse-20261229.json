@@ -16,52 +16,82 @@
     "docs/tasks/aide-bench-image-reuse-20261229.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "原生 macOS 候选使用 Codex Bridge gpt-6-luna max 完成合成图像测试。",
+      "四次真实桥接读取中第四次复用回执，未重复发送网格。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权修复 AIDE 并使用本机隔离原生候选验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 原生候选 d87d55a1，SHA-256 bdf18c4789d807d1cb25ec4f1b3f936af72c7150bc93ebf32607a9014cc43cb9",
+    "confirmed_native_url": "https://127.0.0.1:18408",
+    "native_endpoint_confirmation": "本次用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "6dcc06bb072f614424ef241fb994769e023d627b40a5dc24b7e7933a3d3a1b85",
+      "url": "https://127.0.0.1:18408",
+      "instanceId": "2026-12-28T20:02:30.377035Z"
+    }
   },
   "stages": {
     "requirements": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "基线合成测试复现第四次重复发送。",
+      "evidence": [
+        "Issue #1436 已附合成回归截图。"
+      ]
     },
     "design": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "仅对文本模型同版本同裁剪复用已核验回执。",
+      "evidence": [
+        "源摘要和潜在写入边界继续核验。"
+      ]
     },
     "implementation": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "实现重复回执复用并覆盖不同裁剪和修改边界。",
+      "evidence": [
+        "视觉模型保留原行为。"
+      ]
     },
     "verification": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "定向回归、竞态、静态检查和原生测试通过。",
+      "evidence": [
+        "原生四次桥接读取中一次复用回执。"
+      ]
     },
     "documentation": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "记录复用条件与证据限制。",
+      "evidence": [
+        "已更新会话审批文档。"
+      ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "隔离测试容器已停止。",
+      "evidence": [
+        "原生候选服务将在健康检查后关闭并清理凭据。"
+      ]
     },
     "release": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "not_run",
+      "summary": "等待 PR CI 和合并。",
+      "evidence": [
+        "Issue #1436 已核验截图和作者。"
+      ]
     }
   },
-  "release_authorization": "",
-  "rollback": "",
-  "handoff": ""
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 继续测试。"
 }
