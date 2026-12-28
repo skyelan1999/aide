@@ -16,15 +16,30 @@
     "相关文档与任务记录"
   ],
   "native_aide_validation": {
-    "status": "not_run",
+    "status": "pass",
     "evidence": [
-      "当前环境为 macOS，无法进行 Windows 真机验收。未启动或构建隔离 Aide。"
+      "macOS ARM64 原生 AIDE 通过插件授权中心 API，连接仅监听回环地址的合成授权服务，验证 7 种错误映射及未知细节脱敏。",
+      "原生桌面编译签名通过，gpt-6-luna max 经 Codex Bridge 完成真实会话。",
+      "Windows amd64/arm64 编译和原生 UI CI 已通过。Windows 真机升级与既有授权使用仍待单独验证。"
     ],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "isolated_used": true,
+    "isolated_authorization": "用户要求“记得在操作的时候保持main最新并使用原生aide进行测试”，并授权自主修复、推送及跟踪 CI。范围为本机隔离原生构建和验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native AIDE 9c4e2fb6a992d306dd1c4b704ee336cabc8eef93，授权服务为本机合成模拟",
+    "confirmed_native_url": "https://127.0.0.1:18394",
+    "native_endpoint_confirmation": "本次已授权的本机隔离原生 AIDE 实例。",
+    "native_health": {
+      "fingerprint": "4659243f4cb81fd00486d428d3197726f98b832af7ae9bd650f94c8019fec3ff",
+      "url": "https://127.0.0.1:18394",
+      "instanceId": "2026-12-28T09:57:49.466273Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -59,7 +74,8 @@
         "Windows 启动器授权头文件使用固定 Zig 工具链双架构编译；主机身份分类 C++ 测试通过。",
         "Aide 授权中心定向 Go 测试、license_component.py verify-all 和 test_license_component_control.py 通过。",
         "check_docs.py 和 test_windows_native_host.py 通过。",
-        "Windows 真机启动、升级和原有授权实测未执行。"
+        "Windows 真机启动、升级和原有授权实测未执行。",
+        "macOS 原生 AIDE 授权中心经本机模拟服务验证 7 种错误映射与脱敏。Windows 真机升级和既有授权仍待验证。"
       ]
     },
     "documentation": {
