@@ -527,12 +527,30 @@ public:
    privateDirectory(base);privateDirectory(bridge);privateDirectory(core);
    realPath(descriptor);
    auto runtime=embeddedHelper("license-runtime");
-   if(!aide_license::ready(descriptor)){
+   using aide_license::RuntimeState;
+   auto state=aide_license::inspect(descriptor,embedded_license_runtime_sha256);
+   if(state==RuntimeState::Legacy){
+    say("Legacy license service detected; restart Windows after saving work.");
+    MessageBoxW(nullptr,L"检测到旧版授权服务，无法安全切换。请保存工作并重启 Windows，再启动 Aide。请勿删除设备凭据。",L"Aide 授权服务更新",MB_OK|MB_ICONWARNING);
+    return;
+   }
+   if(state==RuntimeState::Retirable){
+    if(!aide_license::retire(descriptor,embedded_license_runtime_sha256))
+     throw std::runtime_error("Cannot safely retire the previous license runtime");
+    auto deadline=GetTickCount64()+95000;
+    while(fs::exists(descriptor)&&aide_license::inspect(descriptor,embedded_license_runtime_sha256)!=RuntimeState::Current){
+     if(nativeInterrupted()||GetTickCount64()>=deadline)
+      throw std::runtime_error("Previous license service is still draining");
+     Sleep(250);
+    }
+    state=aide_license::inspect(descriptor,embedded_license_runtime_sha256);
+   }
+   if(state!=RuntimeState::Current){
     auto pid=spawn(runtime,{L"--plugins-dir",(root/L"plugins").wstring(),L"--bundle-dir",core.wstring(),
                            L"--connection",descriptor.wstring(),L"--listen",L"127.0.0.1:0"},base/L"service.log");
     Handle child(OpenProcess(SYNCHRONIZE,FALSE,pid));
     auto deadline=GetTickCount64()+60000;
-    while(!aide_license::ready(descriptor)){
+    while(aide_license::inspect(descriptor,embedded_license_runtime_sha256)!=RuntimeState::Current){
      if(nativeInterrupted()||GetTickCount64()>=deadline||(child.valid()&&WaitForSingleObject(child.h,0)==WAIT_OBJECT_0))
       throw std::runtime_error("License runtime not ready");
      Sleep(250);
