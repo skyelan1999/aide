@@ -90,6 +90,38 @@ func pythonStaticImports(source string) []string {
 	return names
 }
 
+// Literal dotted imports can name a module inside a package. Keep only
+// bounded identifiers and use them as static candidates, never as access grants.
+func pythonStaticSubmodules(source string) []string {
+	var modules []string
+	seen := map[string]bool{}
+	add := func(name string) {
+		parts := strings.Split(name, ".")
+		if len(modules) >= 8 || len(parts) < 2 || len(parts) > 6 || seen[name] {
+			return
+		}
+		for _, part := range parts {
+			if !pythonIdentifier.MatchString(part) {
+				return
+			}
+		}
+		seen[name] = true
+		modules = append(modules, name)
+	}
+	for _, match := range pythonImportLine.FindAllStringSubmatch(source, -1) {
+		if match[1] != "" {
+			add(match[1])
+		} else {
+			for _, item := range strings.Split(match[2], ",") {
+				if fields := strings.Fields(item); len(fields) > 0 {
+					add(fields[0])
+				}
+			}
+		}
+	}
+	return modules
+}
+
 // Observe only a canonical path below the trial root, without following
 // symlinks or crossing mounts. Missing and inaccessible paths stay distinct.
 func pythonPathMetadata(root int, p string, blocked []string) pythonPathFact {
@@ -274,6 +306,25 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 			*dst = append(*dst, fact)
 		}
 	}
+	// Literal submodules take priority over package initializers in the
+	// excerpt budget. Restrict reads to the same scoped package roots used
+	// for initializer evidence and revalidate every file through the helpers.
+	directModules := map[string]bool{}
+	for _, dir := range roots {
+		if !strings.HasSuffix(dir, "/site-packages") && !strings.HasSuffix(dir, "/dist-packages") {
+			continue
+		}
+		if !strings.HasPrefix(dir, "/usr/") && dir != venvSite {
+			continue
+		}
+		for _, name := range pythonStaticSubmodules(source) {
+			base := path.Join(dir, strings.ReplaceAll(name, ".", "/"))
+			for _, p := range []string{base + ".py", path.Join(base, "__init__.py")} {
+				directModules[p] = true
+				add(&result.Candidates, p)
+			}
+		}
+	}
 	for _, dir := range roots {
 		for _, name := range result.Imports {
 			add(&result.Candidates, path.Join(dir, name+".py"))
@@ -315,7 +366,7 @@ func inspectPythonRuntimeSource(root int, executable, entry, kind, source, diges
 		}
 		if !(strings.HasPrefix(fact.Path, "/usr/") || (venvSite != "" && strings.HasPrefix(fact.Path, venvSite+"/"))) ||
 			(!strings.Contains(fact.Path, "/site-packages/") && !strings.Contains(fact.Path, "/dist-packages/")) ||
-			!strings.HasSuffix(fact.Path, "/__init__.py") {
+			(!strings.HasSuffix(fact.Path, "/__init__.py") && !directModules[fact.Path]) {
 			continue
 		}
 		if excerpt := pythonSourceMetadata(root, fact, blocked, 8192); excerpt != nil {
