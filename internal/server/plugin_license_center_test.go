@@ -45,6 +45,30 @@ func TestPluginLicenseScope(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginLicenseDeviceStateErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want string
+	}{
+		{"DEVICE_STATE_INVALID", "保留现有授权与设备状态"},
+		{"DEVICE_STORE_UNAVAILABLE", "系统凭据管理器"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			rpc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": tc.code})
+			}))
+			defer rpc.Close()
+			bridge := localLicenseBridge{Endpoint: rpc.URL, Token: strings.Repeat("t", 64)}
+			err := bridge.post(context.Background(), "request", map[string]string{"name": "fixture"}, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("unexpected guidance: %v", err)
+			}
+		})
+	}
+}
+
 func TestPluginLicensePreflight(t *testing.T) {
 	const product = "professional-project"
 	digest := strings.Repeat("b", 64)

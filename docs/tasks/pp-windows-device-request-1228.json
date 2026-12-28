@@ -1,0 +1,102 @@
+{
+  "id": "pp-windows-device-request-1228",
+  "request": "Windows 激活后开始使用，导出设备申请提示 device status invalid，修复授权组件并验证",
+  "baseline": "5464a1f8e9c0985b5e073ca8e15a5a6ec129a08e",
+  "initial_status": "",
+  "acceptance": [
+    "Windows 正确读取现有加密设备状态，不因合成 Unix 权限位拒绝。",
+    "导出设备申请沿用原设备身份和有效许可，不重置凭据。",
+    "Aide 内置 Windows x64 和 ARM64 客户运行时并校验摘要，识别仍运行的旧服务。",
+    "记录 Windows 真机验证状态。"
+  ],
+  "scope": [
+    "aide-pp-offline-license 的设备状态文件、Windows 路径发现和测试",
+    "Aide 内置 Windows 授权运行时、启动器、错误提示及文档"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "空闲后重建并启动日用 macOS arm64 Aide；容器健康，镜像源码摘要与本次构建一致。",
+      "在日用原生 Aide 打开授权中心并点击重新检测，托管服务已连接，原有 PP、PPC、PPL 授权显示已激活；未改变凭据。",
+      "Windows GitHub Actions 原生运行合成凭据、设备状态文件 DACL 与导出申请回归通过。用户 Windows 设备未实测。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "用户授权“允许空闲后重启并进行本次隔离验收”",
+    "isolated_authorized_actions": [
+      "isolated-aide-validation",
+      "isolated-aide-build"
+    ],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS arm64 Aide 0.1.19.0 RC6，源码构建 9340db6e1b38e31cee6b47b4e4d3aeca7d652777befd1fe400f9d92cb71977f0，实例 2026-12-28T05:24:58.787253004Z",
+    "native_health": {
+      "fingerprint": "07ecf9dcd8cb37c26434bd4f1be3beb14422953f5a2ae658d501f2d3c5db1b24",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T05:24:58.787253004Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "定位 Windows 激活后导出设备申请失败的路径。",
+      "evidence": [
+        "设备状态读取按 Unix 权限位检查，Windows 合成权限会造成误拒。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "保留原设备身份、凭据检查点与密文校验，Windows 写入受保护 DACL。",
+      "evidence": [
+        "aide-pp-offline-license/internal/license/state_file_windows.go",
+        "native/windows-launcher/license_runtime.hpp"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "修复 Windows 状态文件权限判断和 AppData 路径，更新双架构内置运行时及旧服务识别。",
+      "evidence": [
+        "scripts/license_component.py",
+        "internal/server/plugin_license_center.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Windows CI 原生合成测试、双架构构建和日用 macOS Aide 授权中心验收通过。用户 Windows 设备仍需确认。",
+      "evidence": [
+        "授权组件在排除预先存在的未跟踪 * 2.go 重复副本后，go test ./... 和 33 项 Node 测试通过。原工作区的 Go 测试因这些副本的构建约束失效而失败，副本未修改。",
+        "macOS arm64 原生执行合成授权单测通过。",
+        "Windows amd64/arm64 运行时及测试程序交叉编译、go vet 通过。",
+        "Aide go build ./internal/...、go vet ./internal/server 和 TestPluginLicense 定向测试通过。",
+        "授权组件 PR #21 的 Windows CI 原生测试通过，包括状态文件 DACL 与合成凭据的设备申请导出；用户设备未测试。",
+        "日用 Aide 使用本次源码镜像，授权中心重新检测成功，原有授权未变。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明 Windows 私有状态文件及旧运行时处理。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "授权组件 README.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留既有未跟踪文件和运行数据，仅更新本次所需源码与内置组件。",
+      "evidence": [
+        "两个仓库 git diff --check",
+        "python3 scripts/license_component.py verify-all",
+        "python3 scripts/test_license_component_control.py"
+      ]
+    },
+    "release": {
+      "status": "blocked",
+      "summary": "用户要求推送发布。Aide 公开发布仍受 Issue #918 的真实 Windows 麦克风验收阻挡。",
+      "evidence": [
+        "已获授权空闲后重启并进行本次隔离验收。"
+      ]
+    }
+  },
+  "release_authorization": "用户要求 push release 发布。Aide 全量发布仍受开放 Issue #918 和隔离验收授权门禁约束。",
+  "rollback": "回退本次源码和内置运行时摘要后重建 Aide，保留现有设备状态及许可。",
+  "handoff": "Windows 用户更新并重建 Aide 后验证授权中心导出申请。若旧授权服务仍在运行，保存工作后重启 Windows。不得删除设备状态或重新签发许可作为首选。授权组件工作区原有未跟踪的 * 2.go 副本影响直接编译，需确认归属后处理。"
+}

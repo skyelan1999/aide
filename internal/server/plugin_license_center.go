@@ -147,6 +147,10 @@ func (b localLicenseBridge) call(ctx context.Context, action string, args url.Va
 			return errors.New("授权文件未包含所选产品，本机授权未改变")
 		case "DEVICE_MISMATCH":
 			return errors.New("授权文件不适用于本机")
+		case "DEVICE_STATE_INVALID":
+			return errors.New("本机设备状态校验失败。请保留现有授权与设备状态，并联系支持。")
+		case "DEVICE_STORE_UNAVAILABLE":
+			return errors.New("本机系统凭据库不可用，请检查系统凭据管理器后重试。")
 		case "CLOCK_ROLLBACK":
 			return errors.New("请检查系统时间")
 		case "RETRY_LATER":

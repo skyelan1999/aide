@@ -77,7 +77,7 @@ macOS 和 Linux 的源码启动器在计算指纹、创建构建器及安装依�
 普通 Git 检出包含 `scripts/components/` 下的六个客户运行时及第三方声明。支持 macOS、Windows 和 Linux 的 amd64 与 arm64。构建和分发按目标系统、CPU 和 `scripts/license_component.py` 中的 SHA-256 选择运行时。缺件、符号链接、Git LFS 指针或校验不符会中止对应构建或打包。可用 `python3 scripts/license_component.py verify-all` 离线检查全部目标。
 
 - macOS 构建将可执行文件放入 `Aide.app/Contents/Helpers`，随应用做签名检查。启动时由 `com.skyelan.aide.pp-offline-license` 以标准调度（`ProcessType=Standard`）直接运行应用内的组件，避免工作台等候的授权检查和钥匙串访问受到后台任务限速。已注册的同版本服务变更调度配置前会检查业务队列，无法确认空闲时保留原服务。独立启动包使用包内文件。迁移沿用用户凭据和原有许可，启动失败会尝试恢复旧服务。
-- Windows 构建将对应架构的 PE 和声明嵌入 `aide-launcher.exe`。启动器将内嵌程序写入当前用户私有的按摘要命名的文件，验证摘要后以当前用户身份运行。设备凭据使用 Windows 凭据管理器。
+- Windows 构建将对应架构的 PE 和声明嵌入 `aide-launcher.exe`。启动器将内嵌程序写入当前用户私有的按摘要命名的文件，验证摘要后以当前用户身份运行。设备凭据使用 Windows 凭据管理器。加密设备状态文件使用受保护的 Windows DACL，读取时不把 Windows 合成的 Unix 权限位当成访问控制。启动器检测到仍在运行的旧版授权服务时保留该进程并提示重启 Windows，重启后加载内置新版，现有许可和设备状态保留。
 - Linux 直接运行随仓库或启动包提供的 ELF。需在有 D-Bus Secret Service 的用户桌面会话内启动。Docker Desktop 使用宿主机回环转发。原生 Docker Engine 仅在已核对的本机 Docker 网桥地址转发至授权服务，只允许该工作目录对应的 Aide 容器访问。自定义网关、rootless 和远程 Docker 未验证。
 
 启动时只将 `bridge` 目录只读映射到 `/run/pp-license`。启动器不打包用户凭据、设备状态、许可证、签发工具或商业插件核心。授权服务异常时常规工作台仍可用，商业插件仍须通过授权。支持 `bundled-license-core-v1` 的宿主从官方市场获取完整包。首次使用仍按设备申请和授权文件完成激活，同一设备的有效授权覆盖新版时可直接更新。普通启动包所需的 Docker 镜像和源码构建所需的工具链仍按原流程准备。
