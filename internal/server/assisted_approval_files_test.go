@@ -10,10 +10,22 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
+func checkFileRecommendationWindow(t *testing.T, task *Task, start time.Time, risk string, wait time.Duration) {
+	t.Helper()
+	deadline, err := time.Parse(time.RFC3339Nano, task.ApprovalDeadline)
+	if err != nil || deadline.Before(start.Add(wait)) || deadline.After(time.Now().Add(wait)) {
+		t.Fatalf("expected %s recommendation window for %s, got deadline %q after start %s", wait, risk, task.ApprovalDeadline, start)
+	}
+	if len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Deadline != task.ApprovalDeadline || task.ApprovalReviews[0].Risk != risk {
+		t.Fatalf("inconsistent file review: %+v", task.ApprovalReviews)
+	}
+}
+
 func TestAssistedApprovalLocalFiles(t *testing.T) {
-	for _, mode := range []string{"new", "existing", "update", "changed", "disabled", "readonly", "symlink"} {
+	for _, mode := range []string{"new", "medium", "existing", "update", "changed", "disabled", "readonly", "symlink"} {
 		t.Run(mode, func(t *testing.T) {
 			a := testApp(t)
 			prompt := "Create qa.md containing QA"
@@ -69,6 +81,9 @@ func TestAssistedApprovalLocalFiles(t *testing.T) {
 				}
 				a.mu.Unlock()
 				decision := `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"authorized exact local proposal"}`
+				if mode == "medium" {
+					decision = strings.Replace(decision, "low", "medium", 1)
+				}
 				if mode == "existing" {
 					decision = `{"decision":"manual","risk":"medium","withinWorkspace":true,"authorized":false,"reason":"the user asked to create, not replace the existing file"}`
 				}
@@ -77,20 +92,27 @@ func TestAssistedApprovalLocalFiles(t *testing.T) {
 			defer model.Close()
 			a.settings.BaseURL = model.URL
 			a.settings.Model = "test"
+			start := time.Now()
 			a.reviewPendingFiles(context.Background(), task)
-			if mode == "new" || mode == "update" {
+			recommended := mode == "new" || mode == "update" || mode == "medium"
+			if recommended {
 				if task.ApprovalState != "recommended" || task.Applied {
 					t.Fatal("missing recommendation window before apply", task.ApprovalState)
 				}
+				if mode == "medium" {
+					checkFileRecommendationWindow(t, task, start, "medium", 30*time.Second)
+				} else {
+					checkFileRecommendationWindow(t, task, start, "low", 3*time.Second)
+				}
 				before, readErr := os.ReadFile(filepath.Join(a.workPath, "qa.md"))
-				if mode == "new" && !os.IsNotExist(readErr) || mode == "update" && (readErr != nil || string(before) != "original") {
+				if mode != "update" && !os.IsNotExist(readErr) || mode == "update" && (readErr != nil || string(before) != "original") {
 					t.Fatal("review mutated the file during the recommendation window", readErr)
 				}
-				// Exercise the timer callback without a real 30-second sleep.
+				// Exercise the timer callback without sleeping through the window.
 				a.applyRecommendedFiles(s.ID, task.ID, task.approvalGeneration)
 			}
 			b, err := os.ReadFile(filepath.Join(a.workPath, "qa.md"))
-			if mode == "new" || mode == "update" {
+			if recommended {
 				if err != nil || string(b) != "QA" || !task.Applied || task.Status != "completed" {
 					t.Fatalf("not applied: %s %v %+v", b, err, task)
 				}
@@ -122,7 +144,9 @@ func TestAssistedApprovalRoutineNewDocument(t *testing.T) {
 	}
 	// No model endpoint is configured: routine creation must not require a
 	// second model response, while the bound target is still version checked.
+	start := time.Now()
 	a.reviewPendingFiles(context.Background(), task)
+	checkFileRecommendationWindow(t, task, start, "low", 3*time.Second)
 	if task.ApprovalState != "recommended" || task.Applied {
 		t.Fatal("routine document skipped the recommendation window")
 	}

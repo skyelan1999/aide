@@ -232,8 +232,6 @@ state.liveRound = {}; // Keep per-run streaming rounds initialized on the first 
     list.setAttribute('aria-label', t('文件列表'));
     list.dataset.i18nAriaLabel = '文件列表';
 })();
-// 纯前端「忽略此提案」集合（无后端拒绝端点）：仅在内存折叠卡片，不写盘、不影响会话
-const ignoredProposals = new Set();
 if (fragment.has('token')) {
     state.token = fragment.get('token');
     localStorage.setItem('aide-token', state.token);

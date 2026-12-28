@@ -8,7 +8,7 @@
         e.textContent = String(text); return e; };
     // Use persisted task fields only. Model prose, command text and a successful
     // task status do not prove that a file was applied or that a test passed.
-    function renderReceipt(run, { t, ignored, backgroundApproval, openDetails, openOutcome }) {
+    function renderReceipt(run, { t, backgroundApproval, openDetails, openOutcome }) {
         const files = run.files || [];
         const applied = files.filter(file => file?.applied === true).length;
         const pending = run.status === 'awaiting_approval';
@@ -32,7 +32,9 @@
             list.append(field);
         };
         if (pending && !backgroundApproval)
-            add('审批', t(ignored && !run.fileAudit ? '本窗口已忽略' : '待审批或应用'));
+            add('审批', t('待审批或应用'));
+        if (files.length && run.status === 'cancelled' && run.approvalState === 'declined')
+            add('审批', t('已忽略此提案'));
         if (files.length) {
             add('文件写入', run.applied === true && applied < files.length
                 ? t('标记已应用，逐文件回执不完整') : t('已记录写入 {0}/{1} 个文件', applied, files.length));

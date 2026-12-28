@@ -821,7 +821,7 @@ function sessionRunRenderSignature(run, view = {}) {
             ? [step.name, step.status]
             : [step.name, step.status, step.content, step.reasoning, step.outputSegments]),
         run.files?.map((file) => [file.source, file.targetPath, file.binding, file.path, file.before, file.content, file.applied, file.historyPending]),
-        run.commands, run.toolUses, view.language, view.ignoredProposal, view.markdownReady, view.approvalMode,
+        run.commands, run.toolUses, view.language, view.ignoreSnapshot, view.markdownReady, view.approvalMode,
     ];
     return sessionValueFingerprint(rendered);
 }
@@ -899,7 +899,7 @@ function sessionRunRenderRevision(run, index, view) {
     const revision = sessionRevisionList(state.session)[index];
     const liveChat = run.mode === 'chat' && ['running', 'awaiting_clarification'].includes(run.status);
     if (revision?.id === run.id && !liveChat) {
-        return sessionValueFingerprint([revision.revision, view.language, view.ignoredProposal, view.markdownReady, view.approvalMode]);
+        return sessionValueFingerprint([revision.revision, view.language, view.ignoreSnapshot, view.markdownReady, view.approvalMode]);
     }
     // Only the active chat needs the legacy body-aware projection: its visible
     // text is owned by SSE live rendering, so persisted streaming chunks alone
@@ -4265,9 +4265,12 @@ function renderSession() {
         if (['running', 'awaiting_clarification'].includes(run.status))
             state.busy = true;
         const backgroundApproval = (run.status === 'awaiting_clarification' || run.status === 'awaiting_approval') && isBackgroundApproval(run, sessionApprovalDenies());
+        const revision = state.session?.runRevisions?.[runIndex];
+        const ignoreSnapshot = revision?.id === run.id ? revision.ignoreSnapshot : '';
+        const ignoredFiles = run.status === 'cancelled' && run.approvalState === 'declined' && run.files?.length;
         const renderSignature = sessionRunRenderRevision(run, runIndex, {
             language: window.aideI18n?.language() || '',
-            ignoredProposal: ignoredProposals.has(run.id),
+            ignoreSnapshot,
             approvalMode: ['awaiting_clarification', 'awaiting_approval'].includes(run.status) ? state.session.approvalMode : '',
             markdownReady: typeof window.marked?.parse === 'function',
         });
@@ -4287,7 +4290,7 @@ function renderSession() {
         box.dataset.renderSignature = renderSignature;
         const manualApproval = run.status === 'awaiting_clarification' && ['manual', 'aborted'].includes(run.approvalState);
         const meta = el('div', 'run-meta');
-        meta.append(el('span', '', run.mode === 'pw' ? '◈ PW WORKFLOW' : run.mode === 'workflow' ? t(run.steps?.some((step) => step.name === 'agent') ? "◈ AIDE WORKFLOW · 自主执行" : "◈ AIDE WORKFLOW · 规划 → 方案 → 审查") : '◌ AIDE ASSISTANT'), el('span', 'run-model', run.model || ''), el('span', 'run-status', t(backgroundApproval ? '运行中' : manualApproval ? '等待审批' : statuses[run.status] || run.status)));
+        meta.append(el('span', '', run.mode === 'pw' ? '◈ PW WORKFLOW' : run.mode === 'workflow' ? t(run.steps?.some((step) => step.name === 'agent') ? "◈ AIDE WORKFLOW · 自主执行" : "◈ AIDE WORKFLOW · 规划 → 方案 → 审查") : '◌ AIDE ASSISTANT'), el('span', 'run-model', run.model || ''), el('span', 'run-status', t(ignoredFiles ? '已忽略此提案' : backgroundApproval ? '运行中' : manualApproval ? '等待审批' : statuses[run.status] || run.status)));
         if (run.strategy)
             meta.append(el('span', 'run-strategy', run.strategy === 'auto' ? t("策略: 自动 → {0}", profileName(run.profile)) : t("策略: 手动 · {0}", profileName(run.profile))));
         const outputLimitPaused = run.status === 'paused' && run.canResume && run.outputLimitRecovery === 'paused';
@@ -4312,7 +4315,7 @@ function renderSession() {
         syncSessionDerivationControls(meta);
         const receiptSessionId = state.session.id;
         const receipt = window.AideTaskOutcome?.renderReceipt?.(run, {
-            t, backgroundApproval, ignored: ignoredProposals.has(run.id), openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
+            t, backgroundApproval, openDetails, openOutcome: () => openRunOutcome(run.id, receiptSessionId),
         });
         if (receipt)
             box.append(receipt);
@@ -4507,16 +4510,18 @@ function renderSession() {
                     proposal.append(details);
                 }
             if (run.status === 'awaiting_approval' && !run.fileAudit) {
-                const recommended = run.approvalState === 'recommended' && !ignoredProposals.has(run.id) && !sessionApprovalDenies();
+                const recommended = run.approvalState === 'recommended' && !sessionApprovalDenies();
                 const current = () => {
                     const active = state.session?.runs?.find((r) => r.id === run.id);
                     return !state.pendingSessionId && state.session?.id === receiptSessionId && proposal.isConnected &&
                         active?.status === 'awaiting_approval' && !active.fileAudit && !sessionApprovalDenies() &&
                         (recommended ? active.approvalState === 'recommended' && active.approvalDeadline === run.approvalDeadline : !isBackgroundApproval(active));
                 };
+                let submitting = false;
                 const applyFiles = async (remember = false, expiresAt = '', button = null) => {
-                    if (!current() || button?.disabled)
+                    if (!current() || submitting || button?.disabled)
                         return;
+                    submitting = true;
                     if (button)
                         button.disabled = true;
                     try {
@@ -4532,6 +4537,7 @@ function renderSession() {
                         toast(e.message || t("应用失败，请稍后重试"));
                     }
                     finally {
+                        submitting = false;
                         if (button)
                             button.disabled = false;
                     }
@@ -4584,9 +4590,6 @@ function renderSession() {
                     banner.append(el('p', 'muted', t('不做选择时会按建议继续；你也可以随时接管。')));
                     approvalLog.querySelector('summary')?.after(banner);
                 }
-                else if (!backgroundApproval && ignoredProposals.has(run.id)) {
-                    proposal.append(el('p', 'muted', t("已忽略此提案，未写入磁盘。")));
-                }
                 else if (!backgroundApproval) {
                     const apply = el('button', 'primary', t("应用这些文件修改"));
                     apply.textContent = t('仅本次应用');
@@ -4596,7 +4599,29 @@ function renderSession() {
                     const validity = approvalValidityPicker(always, '永远记住并应用', '记住并应用');
                     always.onclick = () => applyFiles(true, validity.expiresAt(), always);
                     const ignore = el('button', 'quiet', t("忽略此提案"));
-                    ignore.onclick = () => { ignoredProposals.add(run.id); renderSession(); };
+                    ignore.type = 'button';
+                    ignore.disabled = !ignoreSnapshot;
+                    ignore.onclick = async () => {
+                        const latest = state.session?.runRevisions?.[runIndex];
+                        if (!current() || submitting || ignore.disabled || latest?.id !== run.id || latest.ignoreSnapshot !== ignoreSnapshot)
+                            return;
+                        submitting = ignore.disabled = true;
+                        try {
+                            await api(`/sessions/${receiptSessionId}/runs/${run.id}/ignore`, { method: 'POST', body: JSON.stringify({ snapshot: ignoreSnapshot }) });
+                            if (state.session?.id === receiptSessionId && !state.pendingSessionId)
+                                await selectSession(receiptSessionId);
+                        }
+                        catch (e) {
+                            if (state.session?.id !== receiptSessionId || state.pendingSessionId)
+                                return;
+                            toast(e.message || t("操作失败"));
+                            if (e.status === 409)
+                                await selectSession(receiptSessionId);
+                        }
+                        finally {
+                            submitting = ignore.disabled = false;
+                        }
+                    };
                     proposal.append(el('p', 'muted', t("请展开检查文件内容。应用后写入各文件标明的目标目录；验证命令需要单独运行。")), apply, validity.node, always, ignore);
                 }
             }
@@ -4631,7 +4656,7 @@ function renderSession() {
         if (run.toolUses?.length) {
             box.append(buildToolUses(run));
         }
-        if (!outputLimitPaused && ['cancelled', 'paused', 'interrupted'].includes(run.status)) {
+        if (!ignoredFiles && !outputLimitPaused && ['cancelled', 'paused', 'interrupted'].includes(run.status)) {
             const message = run.status === 'paused' ? t('已暂停，检查点和已输出内容已保留。') : run.status === 'cancelled' ? t('本轮已停止，已输出内容已保留。可发送新消息继续。') : t('运行已中断，已输出内容已保留。');
             box.append(el('p', 'run-interruption', message));
         }

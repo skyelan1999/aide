@@ -40,7 +40,7 @@ func sameProposalWorkspace(current, origin *Task, source string) bool {
 // Only a terminal rejection for the same proposed bytes remains meaningful
 // after restart. This is historical evidence, never an approval grant.
 func declinedFileReview(r *Task) *ApprovalReview {
-	if r.Status != "failed" || r.Applied || len(r.ApprovalReviews) == 0 {
+	if (r.Status != "failed" && r.Status != "cancelled") || r.Applied || len(r.ApprovalReviews) == 0 {
 		return nil
 	}
 	review := &r.ApprovalReviews[len(r.ApprovalReviews)-1]

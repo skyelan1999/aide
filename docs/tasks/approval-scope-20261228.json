@@ -1,0 +1,101 @@
+{
+  "id": "approval-scope-20261228",
+  "request": "修复限定文件修改被误判为全局只读、普通确认后二次审批、忽略提案仍待审批的问题，低风险文件等待缩短到 3 秒，使用原生 Aide 与真实模型验证后合并到 main 并推送。",
+  "baseline": "ea1b7b2bc375c81a4ddbcfa9c9623c2b311f90db",
+  "initial_status": "原工作区干净，快进至 ea1b7b2b 后建立 fix/approval-scope-and-decisions-1228。",
+  "acceptance": [
+    "明确允许单一目标并禁止修改其他文件时，只对该目标进行辅助审核。",
+    "同一命令先询问、确认后只执行一次，指令替换、泛化确认和受保护操作仍受原约束。",
+    "忽略文件提案后刷新不再待审，旧应用请求不能再写入。",
+    "低风险文件通过后可撤销 3 秒，中风险保留 30 秒。",
+    "用日用原生 Aide 和真实模型复测，核对工具回执、文件和审计记录。"
+  ],
+  "scope": [
+    "internal/server 审批、提案状态和界面",
+    "对应测试、生成资产、用户手册与验收记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用服务空闲后执行 bash build.command，健康状态、二进制校验及 10 项界面资源与源码比对通过。",
+      "原生窗口使用 deepseek-v4-1-flash-261214，默认辅助审批。新建指定文件且禁止修改其他文件，独立审核约 2.22 秒，低风险倒计时 3 秒，截止后约 0.13 秒落盘，内容与范围一致。",
+      "确认卡一次确认，独立审核 2251 毫秒，printf 只执行一次，无重复人工审批。切换至只讨论后无工具调用。保护命令仍显示审批，拒绝后未执行。",
+      "要求不要保存时显示人工审批。忽略后刷新并重新打开，显示已忽略，状态 cancelled / declined，人工记录存在且文件未写入。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS arm64 日用 AideDesktop 0.1.19.0 RC6，源码 9511aa84，Docker 镜像 sha256:aba936ddf4d0141320ffa721adbc49111873fbcbcb72168b997492b149d70186",
+    "native_health": {
+      "fingerprint": "4f8195d29ead6c934efcc7e089af3f43c76edcd1db0b06274806283db96c07dc",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T01:50:43.871463554Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "基于上轮日用实测的三处问题及低风险文件等待需求。",
+      "evidence": [
+        "docs/tasks/approval-flow-20261227.json",
+        "internal/server/approval_session_intent.go",
+        "internal/server/workflow.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "精确限定审核目标和确认范围。忽略操作由服务端保存，保留审核记录。按整组文件风险决定等待时长，执行前重查目标及授权。",
+      "evidence": [
+        "internal/server/assisted_approval_files.go",
+        "internal/server/approval_flow.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "修复单文件范围识别、一次性命令确认、忽略提案持久化。低风险组等待 3 秒，混合或中风险组保留原等待时长。",
+      "evidence": [
+        "internal/server/approval_file_scope.go",
+        "internal/server/approval_shell_confirmation.go",
+        "internal/server/ignore_file_proposal.go",
+        "internal/server/assisted_approval_files.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "369 项快速检查通过。macOS 竞态、Linux 断网单测与插件夹具补测共 172 项不同顶层测试通过。原生真实模型复测三项修复和两项反例通过。",
+      "evidence": [
+        "python3 scripts/agent-route.py verify quick",
+        "go build -mod=vendor ./internal/...",
+        "go vet -mod=vendor ./internal/server",
+        "npm run typecheck",
+        "go test -mod=vendor -race ./internal/server 审批、意图、提案等 166 项，插件工坊与签名工作流补测 3 项。Linux 覆盖两项命令执行、一项 SSH 互斥及私有目录执行子例。",
+        "bash build.command"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新默认辅助审批、确认范围、等待时间和忽略提案说明。",
+      "evidence": [
+        "docs/user-guide.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅归档本次合成会话，移出测试文件并清理空目录。复核原待审会话、全局模型和审批策略未变化。",
+      "evidence": [
+        "日用实例验收前后会话及审批策略对比"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户授权测试通过后提交、合并与推送。未请求发行版本。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "需要回退时通过新的 PR 还原本次变更并重建服务。保留既有会话和历史审批记录。",
+  "handoff": "验收覆盖本地工作区默认辅助审批。一次确认只对完整匹配的简单命令和当前执行范围有效，仍保留独立审核和保护规则。未发布发行包。"
+}
