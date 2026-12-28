@@ -1511,6 +1511,9 @@ func (a *App) reviewPendingCommand(task *Task) {
 		reviewSandbox = "danger-full-access"
 		reviewWorkspaceMode = "terminal-bench-container"
 		reviewWorkspaceID = "terminal-bench-container:" + benchBridge.SessionID
+		if q.Kind == "shell" && q.Tool == "run_shell" && len(q.Command) > approvalIntentLimit {
+			manualReason = fmt.Sprintf("命令超过 %d 字节审核上限，未运行。先用 read_file 检查授权范围内的目标，再用 write_file 提交脚本供独立审核，核验写入后用短 run_shell 调用。已有文件须按读取版本修改。不要用 shell 重定向、编码或拆分绕过审核。", approvalIntentLimit)
+		}
 		benchScope = "本条命令属于 Terminal-Bench 4.1 的单项 Harbor trial。AIDE 的 run_shell 经过会话绑定的本机认证桥接，只调用 Harbor 当前 trial 的 environment.exec；该桥接没有宿主 Shell 或 Docker socket 接口。Harbor 为此 trial 声明的容器挂载目标和网络策略列在 userRequest 中。命令在该 Harbor 容器内以完全执行权限运行，影响范围包括该 trial 声明的挂载和允许的网络。请按原始 Terminal-Bench 任务与具体命令审核；此隔离说明只界定执行范围，不替代授权，也不豁免副作用检查。"
 		record.Workspace = reviewWorkspaceID
 		record.Root = AgentRoot{ID: reviewWorkspaceID, ContainerAbs: reviewCwd, DisplayHost: "Harbor Terminal-Bench trial container"}
