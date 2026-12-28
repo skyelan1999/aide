@@ -383,7 +383,15 @@ class HarborCommandBroker:
             raise ValueError("noncanonical or hidden path")
         if skill_path and operation != "read":
             raise ValueError("Harbor skills are read-only")
+        shared_input = path.startswith("/shared/") and operation in {"read", "image"}
+        if shared_input:
+            name = target.name.lower()
+            if (name in {"id_rsa", "id_ed25519", "credentials", "credentials.json", "auth.json",
+                         "access-token", "authorized_keys", "shadow"}
+                    or target.suffix.lower() in {".pem", ".key", ".p12"}):
+                raise ValueError("credential path blocked")
         trial_path = (path.startswith(("/app/", "/output/", "/workspace/", "/results/"))
+                      or shared_input
                       or (operation == "path_metadata" and path in {"/app", "/output", "/workspace", "/results"}))
         if not trial_path and not (skill_path and operation == "read"):
             raise ValueError("outside the trial roots")

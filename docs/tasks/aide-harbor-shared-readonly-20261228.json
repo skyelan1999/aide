@@ -1,0 +1,97 @@
+{
+  "id": "aide-harbor-shared-readonly-20261228",
+  "request": "修复 Harbor 文件工具拒绝容器内只读共享输入目录，保持挂载、链接及凭据隔离。",
+  "baseline": "1c2ab9ef98f5ea7a9a4fde7b1e91066b571a1170",
+  "initial_status": "独立工作树，基线 fda0d6b5。保留主工作区已有文档改动。",
+  "acceptance": [
+    "容器内 /shared 普通输入可通过 read_file 和 view_image 读取。",
+    "文件工具拒绝共享路径写入、编辑、凭据、隐藏路径、链接和宿主挂载。",
+    "Go、Python、Linux 文件桥回归与原生 AIDE 会话验证通过。"
+  ],
+  "scope": [
+    "internal/server",
+    "scripts/benchmarks/harbor",
+    "docs/tasks/aide-harbor-shared-readonly-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机隔离原生候选以 gpt-6-luna max 完成真实会话，零工具调用。",
+      "共享输入工具路径由 Go、Python 与 Linux 文件桥合成回归单独验证。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户已授权本轮原生 AIDE 测试及本机隔离候选。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 b79468666bacb283b5ab9c28ca16ddbd22792dfdaa1de32995a7acd91d6c29af",
+    "confirmed_native_url": "https://127.0.0.1:18389",
+    "native_endpoint_confirmation": "本轮本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "261c0c920f04808e37da5f72d7c419acbdf5450be09e14bfc3b1f262875bf3d2",
+      "url": "https://127.0.0.1:18389",
+      "instanceId": "2026-12-28T03:12:52.640564Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认 Harbor 文件工具拒绝容器内共享输入。",
+      "evidence": [
+        "Issue #1422 的基线合成测试复现。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对容器内 /shared 开放受边界保护的文件和图像读取。",
+      "evidence": [
+        "保留 no-follow、no-xdev、宿主挂载、凭据和隐藏路径限制。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在服务、Python 桥接和 Linux 文件桥实施只读限制。",
+      "evidence": [
+        "新增写入、编辑、链接和挂载拒绝测试。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完成定向回归、构建和原生模型会话。",
+      "evidence": [
+        "Go build/vet、Harbor Go 测试、race、Python、Linux 文件桥与文档检查通过。",
+        "quick 在离线启动测试的隔离夹具中模拟可用磁盘，实际主机空间不足 10 GiB。其他检查使用实际环境。原始 quick 首次因缺少工作树依赖及磁盘限制失败。",
+        "native-check 与 native-source-check 在候选服务运行时通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 文件访问说明。",
+      "evidence": [
+        "README 与模型上下文说明已更新。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止候选服务并删除其复制的凭据。",
+      "evidence": [
+        "本地保留脱敏原生验证收据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR CI 与合并。",
+      "evidence": [
+        "Issue #1422 已核验作者和截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 的原生 AIDE 继续 Harbor 测试。"
+}
