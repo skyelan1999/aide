@@ -1,0 +1,97 @@
+{
+  "id": "aide-harbor-image-loop-recovery-20261228",
+  "request": "修复文本模型重复查看 Harbor 图像回执时缺少恢复步骤。",
+  "baseline": "5464a1f8e9c0985b5e073ca8e15a5a6ec129a08e",
+  "initial_status": "独立工作树，保留主工作区已有改动。",
+  "acceptance": [
+    "文本模型重复收到相同有效图像回执后，下一轮暂时隐藏图像工具并提示复用证据。",
+    "需要不同裁剪时恢复工具，保留权限、调用预算和重复保护。",
+    "合成回归、原生 AIDE 模型会话和源码收据通过。"
+  ],
+  "scope": [
+    "internal/server",
+    "scripts/benchmarks/harbor/README.md",
+    "docs/tasks/aide-harbor-image-loop-recovery-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生候选经 Codex Bridge 使用 gpt-6-luna max 完成真实会话。",
+      "合成 Go 集成测试验证重复图像回执后的工具过滤、网格提示与恢复；未以模型会话冒烟代替功能测试。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求“尝试修正aide，使用辅助通过，无论使用何种方法，最终目标是确保安全的同时提升aide的自主解决问题的能力”，并要求“记得在操作的时候保持main最新并使用原生aide进行测试”。范围为本机隔离原生构建和验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 原生候选 371430a4，SHA-256 12b37b260f4fca3de362b29d0eefa92acc887b73712f4caad27f16a42b1445d3",
+    "confirmed_native_url": "https://127.0.0.1:18389",
+    "native_endpoint_confirmation": "本次授权范围内的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "eb36334a89206a38914e312dbe7bfc5c4bb7dbaa390d656e0870fc1db7fa567c",
+      "url": "https://127.0.0.1:18389",
+      "instanceId": "2026-12-28T05:57:31.085581Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认文本模型重复图像回执触发保护。",
+      "evidence": [
+        "Issue #1425 的脱敏截图记录合成测试失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对文本模型的有效重复图像回执进行一次请求级恢复。",
+      "evidence": [
+        "保留原权限和重复保护，允许请求不同裁剪。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "加入图像恢复提示和请求级工具过滤。",
+      "evidence": [
+        "新增合成集成与作用域测试。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完成定向测试与原生模型会话。",
+      "evidence": [
+        "Go build、vet、Harbor 和图像测试、定向 race、Python 桥接、Linux 文件桥及文档检查通过。",
+        "macOS 全量 Go 测试受平台内核沙箱与 Unix socket 限制失败并超时，需由 Linux CI 核验全量。",
+        "原生 gpt-6-luna max 会话完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 图像工具说明。",
+      "evidence": [
+        "说明文本网格限制和恢复行为。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止隔离候选并清除其复制的凭据。",
+      "evidence": [
+        "保留本地脱敏测试证据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "等待 PR CI 和合并。",
+      "evidence": [
+        "Issue #1425 已提交并核验截图。"
+      ]
+    }
+  },
+  "release_authorization": "用户已授权自主修复、推送和 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后用最新 main 原生 AIDE 重测。"
+}
