@@ -1022,6 +1022,72 @@ history:
 			}
 		}
 	}
+	// Literal inline Python has no entry file. Prioritize its observed local
+	// imports only after revalidating every source in the importing chain.
+	if _, source, ok := terminalBenchPythonInlineReviewTarget(command); ok && verify != nil {
+		sources := map[string]string{}
+		uses := map[string]ToolUse{}
+		full := map[string]bool{}
+		for _, item := range items {
+			if benchPathRoot(item.path) != "/app" || path.Ext(item.path) != ".py" ||
+				(item.use.Tool != "read_file" && item.use.Tool != "write_file") ||
+				(item.rangeMode != "" && item.rangeStart != 0) {
+				continue
+			}
+			header, content, valid := strings.Cut(item.data, "\n")
+			if !valid || len(content) > 32<<10 {
+				continue
+			}
+			hash := approvalFingerprint(content)
+			if item.rangeMode == "" {
+				prefix := "Harbor file "
+				if item.use.Tool == "write_file" {
+					prefix = "Harbor file verified "
+				}
+				if header != prefix+item.path+" SHA256 "+hash {
+					continue
+				}
+			} else {
+				meta := terminalBenchRangeMetadata(item.data, item.path)
+				if item.use.Tool != "read_file" || meta["range"] != item.rangeMode ||
+					meta["rangeSHA256"] != hash || !validOutputLimitHash(meta["snapshotID"]) {
+					continue
+				}
+			}
+			if _, exists := sources[item.path]; !exists || (!full[item.path] && item.rangeMode == "") {
+				sources[item.path], uses[item.path], full[item.path] = content, item.use, item.rangeMode == ""
+			}
+		}
+		observed := terminalBenchPythonInlineEvidenceDepths(source, sources, nil)
+		checked := map[ToolUse]bool{}
+		verifyOnce := func(use ToolUse) bool {
+			if valid, ok := checked[use]; ok {
+				return valid
+			}
+			valid := verify(use)
+			checked[use] = valid
+			return valid
+		}
+		dependencies := terminalBenchPythonInlineEvidenceDepths(source, sources, func(p string) bool {
+			return verifyOnce(uses[p])
+		})
+		kept := items[:0]
+		for _, item := range items {
+			if _, candidate := observed[item.path]; candidate {
+				depth, valid := dependencies[item.path]
+				if !valid {
+					continue
+				}
+				if item.priority > depth {
+					item.priority = depth
+				}
+				item.historical = item.use != uses[item.path]
+			}
+			kept = append(kept, item)
+		}
+		items = kept
+		pythonDepths = dependencies
+	}
 	// A Node entry may load other already-read files. Give those files space
 	// in the bounded review payload after revalidating their receipts.
 	if entry, ok := terminalBenchNodeReviewTarget(command); ok && verify != nil {

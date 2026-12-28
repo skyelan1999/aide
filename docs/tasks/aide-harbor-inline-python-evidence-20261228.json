@@ -1,0 +1,81 @@
+{
+  "id": "aide-harbor-inline-python-evidence-20261228",
+  "request": "修复 Terminal-Bench 内联 Python 命令的本地导入证据排序，保持独立审核",
+  "baseline": "056f307806ca4922cb0c1f84a184d79143686252",
+  "initial_status": "从 origin/main 创建独立工作树，主工作区已有改动未触碰。",
+  "acceptance": [
+    "内联字面命令优先提供已观察并重新核验的本地导入源码。",
+    "拒绝失效导入链，忽略字符串和注释中的伪导入，保持原有审核边界。",
+    "定向回归、原生 AIDE 与 CI 验证。"
+  ],
+  "scope": [
+    "internal/server",
+    "scripts/benchmarks/harbor/README.md",
+    "docs/tasks/aide-harbor-inline-python-evidence-20261228.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求修正 AIDE 并使用原生 AIDE 进行测试，授权本机隔离候选构建与验证。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "",
+    "confirmed_native_url": "https://127.0.0.1:18400",
+    "native_endpoint_confirmation": "本次用户授权的本机隔离原生候选服务。"
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现内联命令的源码证据缺失。",
+      "evidence": [
+        "Issue #1430 的脱敏合成回归基线失败截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅对精确字面命令排序已观察且实时复核的导入链。",
+      "evidence": [
+        "保留现有独立审核和边界。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加受限导入链选择和回归。",
+      "evidence": [
+        "覆盖多级导入、失效收据和字符串边界。"
+      ]
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 审核说明。",
+      "evidence": [
+        "说明范围、限制与复核要求。"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 复核。"
+}
