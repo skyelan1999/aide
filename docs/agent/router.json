@@ -239,6 +239,10 @@
       ],
       [
         "node",
+        "scripts/sidebar-session-edges.test.cjs"
+      ],
+      [
+        "node",
         "scripts/test_reminder_styles.cjs"
       ],
       [

@@ -117,6 +117,35 @@ function initSidebarResizers() {
     updateVisibility();
 }
 initSidebarResizers();
+// Keep the frosted edges in sync when sessions are added, resized or scrolled.
+function initSessionListEdges() {
+    const viewport = document.getElementById('session-list-viewport');
+    const list = document.getElementById('sessions');
+    if (!viewport || !list)
+        return;
+    let frame = 0;
+    const update = () => {
+        frame = 0;
+        const remaining = list.scrollHeight - list.clientHeight;
+        const scrollable = remaining > 1;
+        viewport.dataset.scrollable = String(scrollable);
+        viewport.dataset.scrollTop = String(scrollable && list.scrollTop > 1);
+        viewport.dataset.scrollBottom = String(scrollable && remaining - list.scrollTop > 1);
+    };
+    const schedule = () => {
+        if (!frame)
+            frame = window.requestAnimationFrame(update);
+    };
+    list.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    if (typeof ResizeObserver !== 'undefined')
+        new ResizeObserver(schedule).observe(list);
+    new MutationObserver(schedule).observe(list, { childList: true, subtree: true, characterData: true });
+    if (document.fonts)
+        document.fonts.ready.then(schedule);
+    schedule();
+}
+initSessionListEdges();
 // @ts-expect-error -- classic page scripts expose their own toast helper.
 function toast(text) {
     const host = document.querySelector('dialog[open]:not(#lock-screen)') || document.body;

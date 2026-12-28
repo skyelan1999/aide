@@ -7,8 +7,6 @@ button,select,input,textarea{touch-action:manipulation}
 :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}
 .sidebar{padding-inline:14px;gap:2px}
 .sidebar :is(.new-session,.workspace-label,.assistant-entry){border-radius:var(--wb-radius)}
-/* Extend the session-list scrollport into the sidebar padding so its scrollbar sits on the divider. */
-.sessions{margin-right:-14px;padding-right:14px}
 .session-item{min-height:38px;border-radius:8px;padding:9px 10px;line-height:1.5}
 /* Search owns its field width; intrinsic input sizing must not spill into actions. */
 .topbar{padding-inline:24px;gap:12px;justify-content:flex-start}
@@ -432,9 +430,60 @@ button.primary:hover{box-shadow:0 4px 12px var(--shadow-1)}
 .workspace-label:hover{border-color:var(--line-mid);background:var(--surface)}
 .workspace-label strong{font-size:12.5px;font-weight:650}
 .workspace-label small{font-size:10.5px;color:var(--muted)}
-.assistant-entry{margin-top:6px;border-radius:10px}
+/* Align the assistant row with the workspace divider. */
+.ws-assistant-card .workspace-label {
+  min-height:54px; padding:6px 9px; border:0; box-shadow:none;
+  border-radius:var(--wb-radius) var(--wb-radius) 0 0;
+}
+.ws-assistant-card .assistant-entry {
+  min-height:27px; height:27px; margin:0; padding:0 10px;
+  border:0; border-top:1px solid var(--line-faint);
+  border-radius:var(--wb-radius); line-height:1.3;
+}
+.ws-assistant-card :is(.workspace-label,.assistant-entry):focus-visible { outline-offset:-2px; }
+
+/* Extend the scrollport and blend its edges into the sidebar chrome. */
+.session-list-viewport {
+  position:relative; display:flex; flex:1; min-height:80px;
+  margin-inline:-14px; margin-block:-2px -4px;
+}
+.session-list-viewport > .sessions {
+  flex:1; min-width:0; min-height:0; margin:0;
+  padding:10px 14px 12px; overflow-x:hidden; overflow-y:auto;
+  scroll-padding-block:24px;
+}
+.session-list-viewport::before, .session-list-viewport::after {
+  content:""; position:absolute; z-index:2; left:0; right:0; height:34px;
+  pointer-events:none; opacity:0;
+  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  transition:opacity .16s ease;
+}
+.session-list-viewport::before {
+  top:-8px;
+  background:linear-gradient(to bottom,color-mix(in srgb,var(--panel-alt) 92%,transparent),transparent);
+  -webkit-mask-image:linear-gradient(to bottom,#000 12%,transparent);
+  mask-image:linear-gradient(to bottom,#000 12%,transparent);
+}
+.session-list-viewport::after {
+  bottom:-10px;
+  background:linear-gradient(to top,color-mix(in srgb,var(--panel-alt) 92%,transparent),transparent);
+  -webkit-mask-image:linear-gradient(to top,#000 12%,transparent);
+  mask-image:linear-gradient(to top,#000 12%,transparent);
+}
+.session-list-viewport[data-scrollable="true"]::before,
+.session-list-viewport[data-scrollable="true"]::after { opacity:.55; }
+.session-list-viewport[data-scroll-top="true"]::before,
+.session-list-viewport[data-scroll-bottom="true"]::after { opacity:1; }
+@media (prefers-reduced-transparency:reduce), (forced-colors:active) {
+  .session-list-viewport::before, .session-list-viewport::after {
+    -webkit-backdrop-filter:none; backdrop-filter:none;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .session-list-viewport::before, .session-list-viewport::after { transition:none; }
+}
 .session-label{margin-bottom:6px}.session-item .session-label{margin-bottom:0}
-.session-item{min-height:54px;margin-bottom:3px;padding:8px 10px;border:1px solid transparent;border-radius:9px;font-size:12.5px;color:var(--text-session);content-visibility:auto;contain-intrinsic-size:auto 56px}
+.session-item{min-height:50px;margin-bottom:3px;padding:6px 10px;border:1px solid transparent;border-radius:9px;font-size:12.5px;color:var(--text-session);content-visibility:auto;contain-intrinsic-size:auto 56px}
 .session-summary{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
 .session-item .session-label{min-height:20px;margin:0;padding:0;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;text-align:start}
 .session-item .session-heading{gap:5px}
