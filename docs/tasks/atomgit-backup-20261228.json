@@ -33,7 +33,7 @@
     "isolated_actions_used": [],
     "runtime_identity": "macOS 日用原生 Aide v0.1.19.0 RC6；Docker 镜像 sha256:e3e6f2d904a62e72f1eb0ece567ae0d51f18944674fbd9962867ab52436475eb",
     "native_health": {
-      "fingerprint": "8dc6cffe21ac49f4949424d71ac37ec1dd45efa2fd5e0672c3e3ff27e4fc8b86",
+      "fingerprint": "fe6437d87cbb00406c3285cebd6b8ea0661bc4c2d76ddfdca2c1f858add5d8d5",
       "url": "https://127.0.0.1:9999",
       "instanceId": "2026-12-28T08:14:04.004839756Z"
     }
