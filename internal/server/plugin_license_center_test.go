@@ -168,3 +168,27 @@ func TestPluginLicenseDownloadBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestLicensePrepareReportsSafeFailureReason(t *testing.T) {
+	for _, tc := range []struct{ code, text string }{
+		{"DEVICE_STATE_INVALID", "本机授权设备状态校验失败"},
+		{"DEVICE_STORE_UNAVAILABLE", "无法访问本机授权存储"},
+		{"LICENSE_INVALID", "本机授权文件校验失败"},
+		{"INVALID_UPDATE", "发行包签名或加密核心校验失败"},
+		{"UPDATE_STORAGE", "无法读取或保存授权更新包"},
+		{"unknown-private-detail", "加密核心或授权校验失败"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			rpc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				json.NewEncoder(w).Encode(map[string]string{"error": tc.code})
+			}))
+			defer rpc.Close()
+			b := localLicenseBridge{Endpoint: rpc.URL, Managed: 1, Token: strings.Repeat("t", 64)}
+			err := b.prepare(context.Background(), "professional-project", "1.2.0", strings.Repeat("b", 64), false)
+			if err == nil || !strings.Contains(err.Error(), tc.text) || strings.Contains(err.Error(), "private-detail") {
+				t.Fatal("unexpected public error", err)
+			}
+		})
+	}
+}

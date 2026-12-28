@@ -42,6 +42,12 @@ def main():
         subprocess.run([compiler, '-std=c++17', '-O2', str(ROOT / 'scripts/native_host_portable.cpp'),
                         '-o', str(executable)], check=True)
         subprocess.run([str(executable)], check=True, timeout=30)
+        license_test = Path(directory) / 'license-runtime-state'
+        subprocess.run([compiler, '-std=c++17', '-O2',
+                        str(ROOT / 'native/windows-launcher/license_runtime_state_test.cpp'),
+                        '-o', str(license_test)], check=True)
+        subprocess.run([str(license_test)], check=True, timeout=30)
+        print('PASS Windows license runtime identity and retirement decisions')
 
 
 if __name__ == '__main__':

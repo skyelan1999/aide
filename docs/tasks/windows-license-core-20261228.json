@@ -1,0 +1,88 @@
+{
+  "id": "windows-license-core-20261228",
+  "request": "排查并修复 Windows 插件加密核心或授权校验失败，更新内置授权客户端与错误提示",
+  "baseline": "79dbbbab5ad570522cc46ebc3b42e6a7b4b39267",
+  "initial_status": "",
+  "acceptance": [
+    "Windows amd64 和 arm64 内置客户端包含已合并的设备状态兼容修复，并核对摘要。",
+    "启动器核对运行中授权服务身份，支持安全退出的服务排空请求后切换，旧服务提示用户安全重启。",
+    "授权预检失败提供脱敏原因，原插件与有效授权保持不变。",
+    "Windows 真机升级与已有授权使用仍须单独验收。"
+  ],
+  "scope": [
+    "Windows 内置授权客户端与摘要",
+    "Windows 启动器授权服务选择",
+    "授权预检错误映射和测试",
+    "相关文档与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "not_run",
+    "evidence": [
+      "当前环境为 macOS，无法进行 Windows 真机验收。未启动或构建隔离 Aide。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "排查 Windows 加密核心或授权校验失败的重复提示。",
+      "evidence": [
+        "用户报告 Windows 环境反复出现提示。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "校验运行中服务摘要，安全退出可升级服务，保留旧版设备凭据；预检错误分级显示。",
+      "evidence": [
+        "内置 Windows 客户端早于设备状态修复。",
+        "启动器原先只检查健康状态，未比较运行时摘要。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "重建两个 Windows 客户端并更新固定摘要，增加受认证的优雅退出和脱敏错误分类。",
+      "evidence": [
+        "Windows amd64 与 arm64 PE 架构和摘要已核对。",
+        "既有签名校验、设备授权和失败回滚继续保留。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "合成授权测试及竞态测试通过，Windows 双架构交叉编译通过。",
+      "evidence": [
+        "Go：internal/license、internal/runtime 测试及 race 通过。",
+        "Go：Windows amd64/arm64 的 license、runtime 测试程序交叉编译通过。",
+        "Windows 启动器授权头文件使用固定 Zig 工具链双架构编译；主机身份分类 C++ 测试通过。",
+        "Aide 授权中心定向 Go 测试、license_component.py verify-all 和 test_license_component_control.py 通过。",
+        "check_docs.py 和 test_windows_native_host.py 通过。",
+        "Windows 真机启动、升级和原有授权实测未执行。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新启动器授权服务升级说明。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅修改本次范围内的文件，已核对 diff。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "用户已授权推送合并，未请求正式 Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "仅推送并合并修复，不创建 Release。",
+  "rollback": "恢复两个 Windows 客户端及其摘要、授权启动器和对应服务端改动。设备凭据无需修改。",
+  "handoff": "先完成 Windows 真机升级和有效授权回读。旧服务若不支持安全退出，更新后保存工作并重启 Windows，保留原设备凭据。 未提供 Windows 真实复现截图，未新建集中 Issue。"
+}

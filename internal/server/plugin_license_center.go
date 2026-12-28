@@ -141,6 +141,18 @@ func (b localLicenseBridge) call(ctx context.Context, action string, args url.Va
 			return errDeliveryMissing
 		case "UPDATE_NOT_COVERED":
 			return errors.New("发行包缺少当前设备的兼容更新凭据，已保留原版本。请联系发行方补齐更新包。")
+		case "DEVICE_STATE_INVALID":
+			return errors.New("本机授权设备状态校验失败，已保留原版本。请在授权中心重新检测，并保留原设备状态。")
+		case "DEVICE_STORE_UNAVAILABLE":
+			return errors.New("无法访问本机授权存储，已保留原版本。请检查系统凭据存储及 Aide 的用户权限。")
+		case "LICENSE_INVALID":
+			return errors.New("本机授权文件校验失败，已保留原版本。请在授权中心检查当前授权。")
+		case "INVALID_UPDATE":
+			return errors.New("发行包签名或加密核心校验失败，已保留原版本。请重新获取匹配版本的发行包。")
+		case "UPDATE_STORAGE", "UPDATE_UNREADABLE":
+			return errors.New("无法读取或保存授权更新包，已保留原版本。请检查本机存储权限和磁盘空间。")
+		case "LICENSE_DOWNGRADE":
+			return errors.New("本机授权版本记录不匹配，已保留原版本。请联系发行方核对授权。")
 		case "EXPIRED":
 			return errors.New("授权已过期，请导入有效授权文件")
 		case "PRODUCT_MISMATCH":
