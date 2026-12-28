@@ -839,6 +839,19 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 	if !s.Exists || len(s.Image) == 0 || len(s.Image) > 4<<20 || hash(s.Image) != s.Hash || (args["sha256"] != nil && args["sha256"] != s.Hash) {
 		return "", errors.New("图像缺失、超限或摘要不一致")
 	}
+	if sink.textOnly {
+		a.mu.Lock()
+		current := a.benchCurrentLocked(t, b) && t.Status == "running"
+		receipt, repeated := terminalBenchRepeatedImageReceipt(t, args, s.Hash)
+		a.mu.Unlock()
+		if !current || ctx.Err() != nil {
+			return "", errors.New("Harbor 图像会话已取消")
+		}
+		if repeated {
+			data, _ := json.Marshal(receipt)
+			return "Harbor 图像重复查看已抑制：本次未重新发送图像。复用最近的 pixelGrid 和 regionSummary，继续实际操作或核验。需要其他区域时指定不同 crop。已核验的既有回执 " + string(data), nil
+		}
+	}
 	select {
 	case imageViewDecodeSlot <- struct{}{}:
 		defer func() { <-imageViewDecodeSlot }()
