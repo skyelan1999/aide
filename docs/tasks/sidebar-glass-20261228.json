@@ -1,0 +1,91 @@
+{
+  "id": "sidebar-glass-20261228",
+  "request": "把助理的位置往上挪动和线对齐，左侧会话部分适当进行调整然后把会话的上边界和下边界往外扩展做成渐变半透明毛玻璃。补充要求助理行的上边缘使用圆角。",
+  "baseline": "1c2ab9ef98f5ea7a9a4fde7b1e91066b571a1170",
+  "initial_status": "",
+  "acceptance": [
+    "助理入口紧贴工作空间分隔线且保持可用",
+    "会话列表上下边缘向外延伸并呈半透明渐变毛玻璃",
+    "滚动到不同位置时渐隐与剩余内容一致，列表仍可操作",
+    "助理行顶部左右为圆角，普通与选中状态一致"
+  ],
+  "scope": [
+    "原生工作台侧栏布局、样式和滚动边界状态",
+    "相关前端测试与用户指南"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生窗口确认助理行顶部左右呈圆角",
+      "原生 build.command 成功，服务健康检查通过"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，instance 2026-12-28T02:50:59.22934688Z，source f5d239ab57b0a541b151bba4fe0d11d0e54a76ad4f264bb87065197aad0807c3，image sha256:cdc9a27eb22db14e182776cde3286b3848184f571b63ce67e6c7cdd8eabcfd94",
+    "native_health": {
+      "fingerprint": "93dc3c797f588ee04d9e1d44e4eca416b57e83b6276dbaabb70631ce9157d226",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T02:50:59.22934688Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "根据截图调整助理入口与会话区域的视觉边界。",
+      "evidence": [
+        "用户提供的原生 Aide 侧栏截图与请求"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "助理行贴合卡片分隔线，列表边缘随滚动位置渐隐。",
+      "evidence": [
+        "保留独立滚动与键盘焦点，毛玻璃层不拦截点击"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "调整侧栏布局并增加滚动边界状态监听。",
+      "evidence": [
+        "TypeScript 与生成的 JavaScript 同步，更新静态资源版本",
+        "支持系统减少动态效果与强制颜色模式"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "圆角修正后重新构建并检查日用原生界面。",
+      "evidence": [
+        "npm run check:ts-sources、npm run typecheck、go build、go vet 通过",
+        "侧栏滚动边界及会话计划定向测试通过",
+        "build.command 成功，原生窗口确认助理行顶部左右圆角",
+        "完整快速检查在圆角修正前通过，使用当前用户组的临时目录",
+        "窄屏和深色未进行原生目视验收"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新侧栏用户指南与任务记录。",
+      "evidence": [
+        "docs/user-guide.md、docs/tasks/sidebar-glass-20261228.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查本次改动并整理合并范围。",
+      "evidence": [
+        "git diff --check 通过；日用服务健康检查通过",
+        "仅提交侧栏、测试和相关文档"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户授权源码合并推送，未请求发布发行版。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户要求合并并推送本次源码。未请求发布发行版。",
+  "rollback": "回退本任务的侧栏样式、HTML、TypeScript 与生成的 JavaScript 后，使用原生 build.command 重建。",
+  "handoff": "日用 Aide 已运行本次构建。合并结果见对应 PR。"
+}

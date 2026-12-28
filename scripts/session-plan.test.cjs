@@ -178,7 +178,7 @@ async function mount(plan, runs=[{id:'ordinary', status:'completed', prompt:'ord
   assert.ok(html.includes('/session-plan-rail.css?v=3'));
   assert.ok(html.includes('/session-plan-rail.js?v=5'));
   assert.ok(html.includes('/conversation.css?v=34'));
-  assert.ok(html.includes('/workbench.css?v=context-31'));
+  assert.ok(html.includes('/workbench.css?v=context-34'));
   assert.ok(!html.includes('id="plan-toggle"'), 'the superseded plan side-panel toggle stays reverted');
   const composerStart = html.indexOf('<form id="task-form"');
   const composerToolbar = html.indexOf('<div class="composer-toolbar">', composerStart);
