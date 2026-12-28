@@ -1,0 +1,73 @@
+{
+  "id": "aide-bench-output-metadata-20261229",
+  "request": "修复 Terminal-Bench 输出目录命令审核缺少任务明确列出的输出文件元数据，保持路径限制和独立审核，增加回归及原生验收。",
+  "baseline": "d7deb61611ef4c01f615025022fb936a0af5bb08",
+  "initial_status": "从 origin/main 创建独立工作树，主工作区已有改动未触碰。",
+  "acceptance": [
+    "任务明确列出的输出目录子文件进入有界只读元数据候选。",
+    "拒绝越界、凭据和非字面命令推断，保留独立审核。",
+    "定向回归、原生 AIDE 和 CI 验证。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_output_metadata_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-output-metadata-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "基线合成回归复现输出子文件元数据缺失。",
+      "evidence": [
+        "Issue #1432 的合成回归截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "仅为字面输出目录下任务明确列出的路径选择只读元数据。",
+      "evidence": [
+        "保留现有路径限制与独立审核。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "增加有界确定性候选和审核上下文说明。",
+      "evidence": [
+        "保留现有路径限制与独立审核。"
+      ]
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 复核。"
+}
