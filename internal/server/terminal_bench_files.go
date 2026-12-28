@@ -50,7 +50,7 @@ func benchPath(name string) (string, error) {
 	}
 	if len(name) > 1024 || name != path.Clean(name) || benchPathRoot(name) == "" ||
 		safePath(name[1:]) != nil || strings.ContainsAny(name, "\\\x00\r\n") || strings.Contains(name, "/.") {
-		return "", errors.New("Harbor 文件仅限 /app、/output、/workspace 或 /results 下的普通文件，禁止隐藏路径、链接和越界")
+		return "", errors.New("Harbor 文件仅限 /app、/output、/workspace、/results 或只读 /shared 下的普通文件，禁止隐藏路径、链接和越界")
 	}
 	switch strings.ToLower(path.Base(name)) {
 	case "id_rsa", "id_ed25519", "credentials", "credentials.json", "auth.json", "access-token", "authorized_keys", "shadow":
@@ -63,7 +63,7 @@ func benchPath(name string) (string, error) {
 }
 
 func benchPathRoot(name string) string {
-	for _, root := range []string{"/app", "/output", "/workspace", "/results"} {
+	for _, root := range []string{"/app", "/output", "/workspace", "/results", "/shared"} {
 		if strings.HasPrefix(name, root+"/") {
 			return root
 		}
@@ -78,7 +78,7 @@ func validBenchSkillsRoot(root string) bool {
 	if root == "" {
 		return true
 	}
-	if len(root) > 1024 || root != path.Clean(root) || benchPathRoot(root) == "" ||
+	if len(root) > 1024 || root != path.Clean(root) || benchPathRoot(root) == "" || terminalBenchReadOnlyPath(root) ||
 		strings.ContainsAny(root, "\\\x00\r\n") || path.Base(root) != "skills" || path.Base(path.Dir(root)) != ".agents" {
 		return false
 	}
@@ -100,11 +100,19 @@ func benchSkillPath(name, root string) bool {
 	return child != "" && !strings.HasPrefix(child, ".")
 }
 
+// Shared inputs belong to the container image and can only be read.
+func terminalBenchReadOnlyPath(p string) bool {
+	return benchPathRoot(p) == "/shared"
+}
+
 func (a *App) benchSnapshot(ctx context.Context, t *Task, b terminalBenchBridge, p, version, content string, ranges map[string]any) (benchFileSnapshot, error) {
 	return a.benchSnapshotForReview(ctx, t, b, p, version, content, ranges, false)
 }
 
 func (a *App) benchSnapshotForReview(ctx context.Context, t *Task, b terminalBenchBridge, p, version, content string, ranges map[string]any, reviewRead bool) (benchFileSnapshot, error) {
+	if version != "" && terminalBenchReadOnlyPath(p) {
+		return benchFileSnapshot{}, errors.New("Harbor /shared 仅供读取")
+	}
 	req := map[string]any{"op": "read", "path": p}
 	if version != "" {
 		req["op"], req["version"], req["content"] = "write", version, content
@@ -528,6 +536,9 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		if err != nil {
 			return "", err
 		}
+	}
+	if op != "read_file" && terminalBenchReadOnlyPath(p) {
+		return "", errors.New("Harbor /shared 仅供读取")
 	}
 	if op == "read_file" {
 		switch strings.ToLower(path.Ext(p)) {

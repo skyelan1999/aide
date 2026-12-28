@@ -331,3 +331,58 @@ func TestFileWriteAccessReceipt(t *testing.T) {
 		t.Fatal("read-only parent was not reported for existing and new files")
 	}
 }
+
+func TestSharedInputReadOnly(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "shared", "project")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("reference"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "key.pem"), []byte("secret"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("README.md", filepath.Join(dir, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(dir, "README.md"), filepath.Join(dir, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if _, err := operate(fd, request{Op: "read", Path: "/shared/project/README.md"}); err == nil {
+		t.Fatal("followed hard link")
+	}
+	// Restore a single-link file before reading it.
+	if err := os.Remove(filepath.Join(dir, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	const p = "/shared/project/README.md"
+	got, err := operate(fd, request{Op: "read", Path: p})
+	if err != nil || got.Content != "reference" || !got.WriteDenied {
+		t.Fatalf("shared read: %+v, %v", got, err)
+	}
+	zero, limit := int64(0), int64(4)
+	got, err = operate(fd, request{Op: "read", Path: p, ByteOffset: &zero, ByteLimit: &limit})
+	if err != nil || got.Content != "refe" || !got.WriteDenied {
+		t.Fatalf("shared range: %+v, %v", got, err)
+	}
+	for _, req := range []request{
+		{Op: "write", Path: p, Version: got.Version, Content: "changed"},
+		{Op: "preview_edit", Path: p, Version: got.Version, OldText: "ref", Content: "new"},
+		{Op: "read", Path: p, OldText: "ref"},
+		{Op: "read", Path: "/shared/project/key.pem"},
+		{Op: "read", Path: "/shared/project/alias"},
+		{Op: "read", Path: "/shared/.hidden"},
+		{Op: "read", Path: "/shared/../app/file"},
+	} {
+		if _, err := operate(fd, req); err == nil {
+			t.Errorf("accepted %+v", req)
+		}
+	}
+}

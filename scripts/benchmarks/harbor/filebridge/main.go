@@ -413,9 +413,24 @@ func operate(root int, r request) (snapshot, error) {
 	if r.SkillsRoot != "" && !skillRead {
 		return snapshot{}, errors.New("invalid read-only skill path")
 	}
+	sharedInput := strings.HasPrefix(r.Path, "/shared/")
+	if sharedInput {
+		if (r.Op != "read" && r.Op != "image") || r.Version != "" || r.Content != "" ||
+			r.OldText != "" || r.ExpectedHash != "" {
+			return snapshot{}, errors.New("shared input is read-only")
+		}
+		switch strings.ToLower(path.Base(r.Path)) {
+		case "id_rsa", "id_ed25519", "credentials", "credentials.json", "auth.json", "access-token", "authorized_keys", "shadow":
+			return snapshot{}, errors.New("credential path blocked")
+		}
+		switch strings.ToLower(path.Ext(r.Path)) {
+		case ".pem", ".key", ".p12":
+			return snapshot{}, errors.New("credential path blocked")
+		}
+	}
 	if path.Clean(r.Path) != r.Path || strings.ContainsAny(r.Path, "\\\x00\r\n") ||
-		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/") && !strings.HasPrefix(r.Path, "/workspace/") && !strings.HasPrefix(r.Path, "/results/")) {
-		return snapshot{}, errors.New("use a canonical trial path under /app, /output, /workspace, or /results")
+		(!strings.HasPrefix(r.Path, "/app/") && !strings.HasPrefix(r.Path, "/output/") && !strings.HasPrefix(r.Path, "/workspace/") && !strings.HasPrefix(r.Path, "/results/") && !sharedInput) {
+		return snapshot{}, errors.New("use a canonical trial path or read-only /shared input")
 	}
 	for _, part := range strings.Split(r.Path, "/") {
 		if strings.HasPrefix(part, ".") && !(skillRead && part == ".agents") {
@@ -436,7 +451,11 @@ func operate(root int, r request) (snapshot, error) {
 		if r.Op != "read" {
 			return snapshot{}, errors.New("bounded ranges are supported only for reads")
 		}
-		return readRangeAt(dir, name, r)
+		result, err := readRangeAt(dir, name, r)
+		if sharedInput {
+			result.WriteDenied = true
+		}
+		return result, err
 	}
 	edit := r.Op == "preview_edit" || r.OldText != "" || r.ExpectedHash != ""
 	readText := readAt
@@ -450,7 +469,7 @@ func operate(root int, r request) (snapshot, error) {
 		return before, err
 	}
 	if r.Op == "read" && !edit {
-		before.WriteDenied = fileWriteDenied(dir, name, before.Exists)
+		before.WriteDenied = sharedInput || fileWriteDenied(dir, name, before.Exists)
 		return before, nil
 	}
 	if len(r.Content) > maxText || strings.IndexByte(r.Content, 0) >= 0 || !utf8.ValidString(r.Content) {

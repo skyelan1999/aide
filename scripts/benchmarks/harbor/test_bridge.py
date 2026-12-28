@@ -93,6 +93,18 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 broker._guard_path(path)
 
+    def test_shared_input_is_read_only_and_not_a_host_mount(self):
+        broker = HarborCommandBroker(SimpleNamespace(_host_mounts=[{"target": "/shared/host"}]), "s", "test-only")
+        for operation in ("read", "image"):
+            broker._guard_path("/shared/project/README.md", operation)
+            for path in ("/shared/host/file", "/shared/.env", "/shared/../app/file",
+                         "/shared/project/id_ed25519", "/shared/project/key.pem"):
+                with self.subTest(operation=operation, path=path), self.assertRaises(ValueError):
+                    broker._guard_path(path, operation)
+        for operation in (None, "write", "preview_edit", "path_metadata"):
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                broker._guard_path("/shared/project/README.md", operation)
+
     async def test_harbor_skills_are_discoverable_and_read_only(self):
         class SkillEnvironment:
             _host_mounts = []

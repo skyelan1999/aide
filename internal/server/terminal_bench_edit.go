@@ -18,6 +18,9 @@ type benchExactEdit struct {
 // guessed string and a version copied from some other range of the file.
 func (a *App) previewBenchEdit(ctx context.Context, t *Task, b terminalBenchBridge, p, id string, edit benchExactEdit) (benchFileSnapshot, error) {
 	var s benchFileSnapshot
+	if terminalBenchReadOnlyPath(p) {
+		return s, errors.New("Harbor /shared 仅供读取")
+	}
 	old := edit.oldText
 	if old == "" || old == edit.replacement || len(old) > maxBenchRangeBytes || !utf8.ValidString(old) || strings.IndexByte(old, 0) >= 0 || !validOutputLimitHash(id) {
 		return s, errors.New("局部编辑须同时提供 read_file 分段的 snapshotID 和非空、唯一的 oldText（不超过 12 KiB），content 为不同的替换文本")
@@ -69,6 +72,9 @@ func (a *App) previewBenchEdit(ctx context.Context, t *Task, b terminalBenchBrid
 
 func (a *App) applyBenchEdit(ctx context.Context, t *Task, b terminalBenchBridge, p string, before benchFileSnapshot, edit benchExactEdit) (benchFileSnapshot, error) {
 	var after benchFileSnapshot
+	if terminalBenchReadOnlyPath(p) {
+		return after, errors.New("Harbor /shared 仅供读取")
+	}
 	req := map[string]any{"op": "write", "path": p, "version": before.Version, "oldText": edit.oldText, "content": edit.replacement, "expectedHash": before.EditedHash}
 	if err := a.exchangeBench(ctx, t, b, req, 45, &after); err != nil {
 		return after, err
