@@ -16,13 +16,29 @@
     "docs/tasks/aide-bench-output-metadata-20261229.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "原生 macOS AIDE 使用 Codex Bridge gpt-6-luna max 完成合成任务。",
+      "审核获得两个缺失输出文件的实时元数据，命令实际执行，两个输出内容均已验证。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求修复 AIDE 并使用原生 AIDE 验证，授权本机隔离候选构建与验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 原生候选 b64eae00，SHA-256 30aca86c2bdb9470847b68d04ed5bd2febd570741a461a79c278ea0e0e711668",
+    "confirmed_native_url": "https://127.0.0.1:18405",
+    "native_endpoint_confirmation": "本次用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "2dd84d692bbf5fc7f047e1ea3d224a7e000912afe69730f8087339577b375beb",
+      "url": "https://127.0.0.1:18405",
+      "instanceId": "2026-12-28T18:21:46.658702Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -47,24 +63,35 @@
       ]
     },
     "verification": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "定向回归、竞态检查和原生候选验收通过。",
+      "evidence": [
+        "Go build ./internal/...、go vet ./internal/server、定向 race 通过。",
+        "Harbor Python 测试 51 项通过，1 项跳过。",
+        "原生 AIDE 独立审核获得输出文件元数据，实际命令和输出内容验证通过。",
+        "文档检查通过。"
+      ]
     },
     "documentation": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "更新 Harbor 审核路径元数据说明。",
+      "evidence": [
+        "说明候选范围、限制和审核边界。"
+      ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "关闭隔离候选和本地截图服务。",
+      "evidence": [
+        "已清除候选复制的凭据，保留脱敏验收记录。"
+      ]
     },
     "release": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "not_run",
+      "summary": "等待 PR CI 与合并。",
+      "evidence": [
+        "Issue #1432 已核验截图和作者。"
+      ]
     }
   },
   "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
