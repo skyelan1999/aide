@@ -20,8 +20,11 @@
       "当前无 Windows 原生环境。Windows 客户端和测试程序已交叉编译，Windows 凭据管理器、DACL 和启动器仍需实机验证。"
     ],
     "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
+    "isolated_authorization": "用户授权“允许空闲后重启并进行本次隔离验收”",
+    "isolated_authorized_actions": [
+      "isolated-aide-validation",
+      "isolated-aide-build"
+    ],
     "isolated_actions_used": [],
     "runtime_identity": "日用 macOS arm64 Aide v0.1.19.0 RC6，托管授权服务 0.4.0；未安装本次 Windows 修复"
   },
@@ -51,13 +54,14 @@
     },
     "verification": {
       "status": "blocked",
-      "summary": "Linux、macOS 自动测试及 Windows 双架构交叉编译通过。Windows 真机授权链路尚未执行。",
+      "summary": "Windows CI 原生合成测试通过，日用 Aide 更新与验收进行中；用户 Windows 设备仍待验证。",
       "evidence": [
         "授权组件在排除预先存在的未跟踪 * 2.go 重复副本后，go test ./... 和 33 项 Node 测试通过。原工作区的 Go 测试因这些副本的构建约束失效而失败，副本未修改。",
         "macOS arm64 原生执行合成授权单测通过。",
         "Windows amd64/arm64 运行时及测试程序交叉编译、go vet 通过。",
         "Aide go build ./internal/...、go vet ./internal/server 和 TestPluginLicense 定向测试通过。",
-        "日用 macOS Aide 授权中心重新检测成功，仅验证既有服务。"
+        "日用 macOS Aide 授权中心重新检测成功，仅验证既有服务。",
+        "授权组件 PR #21 的 Windows CI 原生测试通过，包括状态文件 DACL 与合成凭据的设备申请导出；用户设备未测试。"
       ]
     },
     "documentation": {
@@ -79,10 +83,10 @@
       ]
     },
     "release": {
-      "status": "not_run",
-      "summary": "本次未获合并、推送或发布授权。",
+      "status": "blocked",
+      "summary": "用户要求推送发布。Aide 公开发布仍受 Issue #918 的真实 Windows 麦克风验收阻挡。",
       "evidence": [
-        "本次仅修改本地源码与内置组件。"
+        "已获授权空闲后重启并进行本次隔离验收。"
       ]
     }
   },
