@@ -1,0 +1,82 @@
+{
+  "id": "aide-bench-python-submodule-20261229",
+  "request": "修复 Harbor Python 静态审核仅提供包初始化而遗漏字面子模块源码证据的问题，添加回归测试，保持路径和执行边界。",
+  "baseline": "711c8460b35c782ed6de3af2a7d5f4128d1e26d7",
+  "initial_status": "基于 main 创建独立工作树，未修改主工作区已有改动。",
+  "acceptance": [
+    "对字面点分 Python 导入提供受限包目录中的直接子模块源码。",
+    "保留路径、挂载、链接、摘要和独立命令审核限制。",
+    "Linux 回归与原生 AIDE 合成验收通过。"
+  ],
+  "scope": [
+    "scripts/benchmarks/harbor/filebridge/python_runtime_metadata.go",
+    "scripts/benchmarks/harbor/filebridge/python_submodule_metadata_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-python-submodule-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权修复 AIDE 并通过本机原生 AIDE 验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "完成合成复现与范围确认。",
+      "evidence": [
+        "基线合成 Linux 测试因缺少直接子模块证据失败。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "限定字面点分导入的候选与源码快照。",
+      "evidence": [
+        "最多八个模块，限制路径深度及源码预算。",
+        "复用现有挂载、链接与摘要核验。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现直接子模块静态证据并添加测试。",
+      "evidence": [
+        "文件桥仅返回候选，命令仍独立审核。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Linux 合成及文件桥全量测试通过，待原生验收。",
+      "evidence": [
+        "Linux 文件桥测试全量通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新会话审核说明。",
+      "evidence": [
+        "docs/architecture/session-approval.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "未修改主工作区。",
+      "evidence": [
+        "独立工作树包含本次改动。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并跟踪 CI 合并。",
+  "rollback": "回退本次提交并重新运行 Harbor filebridge 回归测试。",
+  "handoff": "原生验收与 CI 结果待补充。"
+}
