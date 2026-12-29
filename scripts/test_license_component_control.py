@@ -168,6 +168,23 @@ class MacLicenseRebindTests(unittest.TestCase):
         self.launch = patch.object(client, 'launch')
         self.ctl = self.launch.start()
         self.addCleanup(self.launch.stop)
+        job = patch.object(client.subprocess, 'check_output', side_effect=lambda *a, **kw:
+                           'path = ' + str(self.plist if self.plist.exists() else client.LOGIN_PLIST))
+        job.start()
+        self.addCleanup(job.stop)
+
+    def test_launchd_path_checks_identity_on_reopen_and_stop(self):
+        canonical = self.plist.resolve()
+        with patch.object(client.subprocess, 'check_output', return_value='\tpath = ' + str(canonical)):
+            client.verify_mac_job('fixture', self.plist, self.prior)
+        other = self.root / 'other.plist'
+        other.write_bytes(self.plist.read_bytes())
+        with patch.object(client.subprocess, 'check_output', return_value='path = ' + str(other)):
+            with self.assertRaisesRegex(ValueError, 'registration'):
+                client.activate_mac(self.root, self.helper)
+            with self.assertRaisesRegex(ValueError, 'registration'):
+                client.stop_mac(self.root)
+        self.assertEqual([c.args[0] for c in self.ctl.call_args_list], ['print', 'print'])
 
     def test_stop_migrates_login_job_then_start_reuses_settings(self):
         self.plist.rename(client.LOGIN_PLIST)

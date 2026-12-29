@@ -214,17 +214,29 @@ def wait_idle(timeout=60):
         time.sleep(.3)
 
 
+def verify_mac_job(service, path, prior):
+    if not prior:
+        raise ValueError('Cannot identify license service')
+    # launchd canonicalizes spelling on case-insensitive APFS volumes.
+    job = subprocess.check_output(['/bin/launchctl', 'print', service], timeout=5,
+                                  stderr=subprocess.DEVNULL, text=True)
+    reported = next((line.strip()[7:] for line in job.splitlines()
+                     if line.strip().startswith('path = ')), '')
+    candidate = Path(reported)
+    try:
+        if (candidate.is_absolute() and not candidate.is_symlink()
+                and candidate.parent.samefile(path.parent) and candidate.samefile(path)):
+            return
+    except OSError:
+        pass
+    raise ValueError('Unknown license service registration')
+
+
 def stop_mac(root):
     path, old, prior = mac_registration(root)
     service = 'gui/' + str(os.getuid()) + '/' + LABEL
     if launch('print', service):
-        if not prior:
-            raise ValueError('Cannot identify license service')
-        # A stale file alone does not prove ownership of the loaded job.
-        job = subprocess.check_output(['/bin/launchctl', 'print', service], timeout=5,
-                                      stderr=subprocess.DEVNULL, text=True)
-        if not any(line.strip() == 'path = ' + str(path) for line in job.splitlines()):
-            raise ValueError('Unknown license service registration')
+        verify_mac_job(service, path, prior)
         wait_idle()
         launch('bootout', service, required=True)
         for _ in range(100):
@@ -247,8 +259,8 @@ def activate_mac(root, program):
     spec = configuration(root, program, prior)
     service = domain + '/' + LABEL
     registered = launch('print', service)
-    if registered and not prior:
-        raise ValueError('Cannot identify license service')
+    if registered:
+        verify_mac_job(service, path, prior)
     if registered and (BASE / 'bridge/connection.json').is_file():
         if path == PLIST and prior == spec and healthy(BASE):
             return
