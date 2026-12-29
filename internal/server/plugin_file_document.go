@@ -454,6 +454,9 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 			result["version"] = version
 			if d.RemoteReferenceVersion != "" {
 				result["referenceVersion"] = d.RemoteReferenceVersion
+				if d.Transfer != nil {
+					result["transfer"] = d.Transfer
+				}
 			}
 			if e != nil {
 				result["warning"] = e.Error()

@@ -37,6 +37,8 @@ var mcpPPTools = func() []mcpPPTool {
 		{"pp_read_scheme", "read", "Read saved or staged data. For nodes pass schemeId; add nodeId for Markdown. Follow nextOffset. risks and keyRecords are project-level.", false, nil, map[string]any{"schemeId": str(64), "nodeId": str(64), "section": enum("nodes", "diagrams", "risks", "keyRecords"), "offset": offset, "limit": limit}},
 		{"pp_create_branch", "stage", "Stage a branch. Pass version from pp_open as expectedVersion. Supply parentSchemeId and its expectedRevision unless no scheme exists. Use returned schemeId, revision and draftId.", true, []string{"name", "branch"}, map[string]any{"parentSchemeId": str(64), "expectedRevision": rev, "name": str(80), "branch": str(64)}},
 		{"pp_update_scheme", "stage", "Stage 1-50 edits to a draft. For example operations=[{\"action\":\"setMarkdown\",\"nodeId\":\"architecture\",\"markdown\":\"# Title\"}]. Use {{schemeId}} for the real ID. Pass the latest draftId to extend a draft.", true, []string{"schemeId", "expectedRevision", "operations"}, map[string]any{"schemeId": str(64), "expectedRevision": rev, "operations": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": map[string]any{"type": "object", "required": []string{"action"}, "additionalProperties": false, "properties": map[string]any{"action": enum("setMarkdown", "putNode", "removeNode", "createDiagram", "putDiagram", "removeDiagram"), "nodeId": str(64), "node": map[string]any{"type": "object"}, "markdown": map[string]any{"type": "string"}, "diagram": map[string]any{"type": "object"}, "diagramId": str(64), "id": str(64), "name": str(80), "template": enum("vertical", "horizontal", "free")}}}}},
+		{"pp_read_project", "project", "Inspect any granted PP project field, schedule, reports, scheme comparison or export, paged. Start with query=capabilities. Use field for a top-level property and offset for the next text chunk.", false, []string{"query"}, map[string]any{"query": enum("capabilities", "field", "calculate", "validate", "overtime", "export", "compare", "inspect", "schedule", "relation", "delivery", "stock"), "field": str(128), "options": map[string]any{"type": "object"}, "offset": offset, "limit": limit}},
+		{"pp_update_project", "stage", "Stage a PP business operation. Get argument fields via pp_read_project capabilities. Use the latest draftId. Changes require pp_save and human approval.", true, []string{"operation", "payload"}, map[string]any{"operation": enum("update", "baseline", "delivery", "design", "version", "mergeDesign", "procurement", "inventory", "freeze", "organization", "overtime", "designAsset"), "payload": map[string]any{"type": "object"}}},
 		{"pp_update_management", "stage", "Stage risk upsert (record: title, probability 1-5, impact 1-5, mitigation), keyRecord add (record: title, description, date YYYY-MM-DD), or status (id and status). Use latest draftId.", true, []string{"domain", "action"}, map[string]any{"domain": enum("risk", "keyRecord"), "action": enum("upsert", "add", "status"), "record": map[string]any{"type": "object"}, "id": str(64), "status": str(32)}},
 		{"pp_validate", "validate", "Validate saved content or supply draftId to replay edits and review the proposed changes. Does not save.", false, nil, nil},
 		{"pp_save", "save", "Submit the exact draft ONCE for manual approval in Aide. proposal_pending is NOT saved. After approval use pp_verify.", true, []string{"draftId"}, nil},
@@ -330,6 +332,8 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 			args["type"] = "scheme"
 		case "pp_update_management":
 			args["type"] = "management"
+		case "pp_update_project":
+			args["type"] = "project"
 		}
 		edits = append(edits, args)
 		if b, _ := json.Marshal(edits); len(b) > mcpPPMaxDraft || len(edits) > 50 {
@@ -337,12 +341,20 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 		}
 	}
 	q := map[string]any{"view": t.view, "edits": edits}
-	if t.view == "read" || t.view == "open" || t.view == "list" {
-		for _, k := range []string{"offset", "limit", "schemeId", "nodeId", "section"} {
+	if t.view == "read" || t.view == "open" || t.view == "list" || t.view == "project" {
+		for _, k := range []string{"offset", "limit", "schemeId", "nodeId", "section", "query", "field", "options"} {
 			if v, ok := args[k]; ok {
 				q[k] = v
 			}
 		}
+	}
+	// A draft is re-executed on each preview and save. Recheck the underlying
+	// domain tools even if the grant predates a settings change.
+	a.mu.Lock()
+	allowed := a.ppOperationsAllowedLocked(edits, q)
+	a.mu.Unlock()
+	if !allowed {
+		return nil, localMCPProjectDenied
 	}
 	input := map[string]any{"fileSource": id, "path": st.ref.Path, "referenceRequest": q}
 	tool := "pp_open"
@@ -385,7 +397,7 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 	if !ok || read.origin != st.ref.origin || read.version == "" || read.hash == "" || call.Err() != nil {
 		return nil, errMCPPPUnavailable
 	}
-	if (len(edits) > 0 || t.view == "list" || t.view == "read" || t.view == "validate") && st.version != "" && read.version != st.version {
+	if (len(edits) > 0 || t.view == "list" || t.view == "read" || t.view == "validate" || t.view == "project") && st.version != "" && read.version != st.version {
 		return nil, errMCPPPStale
 	}
 	if detail, _ := result["referenceError"].(string); detail != "" && len(detail) <= 1024 {
@@ -484,4 +496,40 @@ func (a *App) mcpPPProposal(ctx context.Context, g *localMCPGrant, gen int64, pr
 	g.ppProposals++
 	a.broadcastSessionsChanged(s.ID)
 	return s, task, nil
+}
+
+func (a *App) ppOperationsAllowedLocked(edits []map[string]any, q map[string]any) bool {
+	if q["view"] == "project" {
+		query, _ := q["query"].(string)
+		switch query {
+		case "stock":
+			if toolDeniedIn(a.settings.DisabledTools, "pp_status") {
+				return false
+			}
+		case "calculate", "validate", "overtime", "export":
+			if toolDeniedIn(a.settings.DisabledTools, "pp_"+query) {
+				return false
+			}
+		}
+	}
+	for _, edit := range edits {
+		if edit["type"] != "project" {
+			continue
+		}
+		op, _ := edit["operation"].(string)
+		switch op {
+		case "baseline", "inventory", "organization", "overtime", "procurement", "freeze":
+			if toolDeniedIn(a.settings.DisabledTools, "pp_"+op) {
+				return false
+			}
+		case "designAsset":
+			if toolDeniedIn(a.settings.DisabledTools, "pp_status") {
+				return false
+			}
+		case "update", "delivery", "design", "version", "mergeDesign":
+		default:
+			return false
+		}
+	}
+	return true
 }

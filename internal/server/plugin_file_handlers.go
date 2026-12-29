@@ -35,6 +35,7 @@ type pluginDocumentBinding struct {
 	SnapshotVersion        string
 	RemoteRevision         string
 	RemoteReferenceVersion string
+	Transfer               *ppSaveTransfer
 }
 
 var pluginFileExtension = regexp.MustCompile(`^\.[a-z0-9][a-z0-9_+.-]{0,23}$`)
