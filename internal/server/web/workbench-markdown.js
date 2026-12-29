@@ -977,6 +977,8 @@
             channel.close();
             window.close();
         };
+        window.addEventListener('aide:before-close', event => { if (!closing && (pending || anyChanged()))
+            event.preventDefault(); });
         window.addEventListener('beforeunload', event => { if (!closing && anyChanged()) {
             event.preventDefault();
             event.returnValue = '';

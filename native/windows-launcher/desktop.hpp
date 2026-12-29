@@ -45,15 +45,62 @@ struct Desktop {
  std::shared_ptr<Tab> active(){return selected<tabs.size()?tabs[selected]:nullptr;}
  void revokeSpeech(){++speechEpoch;speech.stop();}
  void pause(const std::shared_ptr<Tab>& tab){if(tab&&tab==active())revokeSpeech();if(tab&&tab->web)tab->web->ExecuteScript(L"window.aideAssistantCall?.end?.();window.aideAssistantLive?.stop?.();if(typeof voiceClose==='function')voiceClose();if(typeof ttsCancel==='function')ttsCancel();document.querySelectorAll('audio,video').forEach(x=>x.pause());window.speechSynthesis?.cancel();",nullptr);}
+ bool showTabs()const{return bar&&TabCtrl_GetItemCount(bar)>1;}
+ void zoom(int step){
+  auto tab=active();double current=1;
+  if(tab&&tab->controller&&SUCCEEDED(tab->controller->get_ZoomFactor(&current)))
+   tab->controller->put_ZoomFactor(pageZoom(current,step));
+ }
+ WINDOWPLACEMENT restored{sizeof(WINDOWPLACEMENT)};
+ LONG_PTR restoredStyle=0;
+ void fillMonitor(HMONITOR monitor){
+  MONITORINFO info{sizeof(info)};
+  if(!GetMonitorInfoW(monitor,&info))return;
+  const auto& r=info.rcMonitor;
+  SetWindowPos(window,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+ }
+ void toggleFullscreen(){
+  if(!chrome.fullscreen){
+   if(!GetWindowPlacement(window,&restored))return;
+   auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+   if(IsZoomed(window))ShowWindow(window,SW_RESTORE);
+   restoredStyle=GetWindowLongPtrW(window,GWL_STYLE);
+   chrome.fullscreen=true;
+   SetWindowLongPtrW(window,GWL_STYLE,(restoredStyle&~WS_OVERLAPPEDWINDOW)|WS_POPUP);
+   fillMonitor(monitor);
+  }else{
+   chrome.fullscreen=false;
+   SetWindowLongPtrW(window,GWL_STYLE,restoredStyle);
+   SetWindowPlacement(window,&restored);
+  }
+  chrome.refreshFrame(window);
+  chrome.applyFrame(window);
+  resize();
+  if(auto page=active();page&&page->controller)page->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+ }
  void resize(){
   if(!window)return;
   RECT bounds{};GetClientRect(window,&bounds);
-  const int h=chrome.height(),button=chrome.px(28),gap=chrome.px(4),right=int(bounds.right),left=chrome.brandWidth(right);
-  const int tabWidth=std::max(0,right-left-button-2*gap);
-  bounds.top=h;
+  const bool visible=showTabs();
+  const int h=chrome.height(),button=chrome.px(28),gap=chrome.px(4);
+  const int top=chrome.captionHeight();
+  chrome.layoutCaption(window);
+  bounds.top=std::min<LONG>(top+(visible?h:0),bounds.bottom);
   for(auto& t:tabs)if(t->controller)t->controller->put_Bounds(bounds);
-  if(bar){MoveWindow(bar,left,0,tabWidth,h,TRUE);chrome.layout(bar,tabWidth);}
-  MoveWindow(GetDlgItem(window,101),left+tabWidth+gap,(h-button)/2,button,button,TRUE);
+  if(bar){
+   auto plus=GetDlgItem(window,101);
+   if(visible){
+    // The native overflow arrows can only be measured on a visible rail.
+    ShowWindow(bar,SW_SHOWNA);
+    const int width=std::max(0,int(bounds.right)-button-3*gap);
+    MoveWindow(bar,gap,top,width,h,TRUE);chrome.layout(bar,width);
+    MoveWindow(plus,width+2*gap,top+(h-button)/2,button,button,TRUE);
+   }else{
+    ShowWindow(bar,SW_HIDE);
+    chrome.lastCount=chrome.hovered=chrome.hoveredClose=chrome.closePressed=-1;
+   }
+   ShowWindow(plus,visible?SW_SHOWNA:SW_HIDE);
+  }
   InvalidateRect(window,nullptr,FALSE);
  }
 
@@ -63,11 +110,11 @@ struct Desktop {
  void close(const std::shared_ptr<Tab>& tab){if(!tab||tab->closed||tab->closing)return;tab->closing=true;
   if(!tab->web){erase(tab);return;}
   auto done=callback<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>([this,tab](HRESULT result,LPCWSTR value){tab->closing=false;if(tab->closed)return S_OK;
-   bool uncertain=FAILED(result)||!value;bool dirty=value&&std::wstring(value)==L"true";
+   bool uncertain=FAILED(result)||!value||std::wstring(value)==L"null";bool dirty=value&&std::wstring(value)==L"true";
    post([this,tab,uncertain,dirty]{if(tab->closed)return;
    if((uncertain||dirty)&&MessageBoxW(window,L"This page may contain unsaved edits. Close it?",L"Aide",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES){closingAll=false;return;}
    erase(tab);if(closingAll&&!tabs.empty())close(tabs.back());});return S_OK;});
-  if(FAILED(tab->web->ExecuteScript(L"window.AidePluginWorkbench?.isDirty?.()===true || Boolean(document.querySelector('#prompt')?.value?.trim())",done.get()))){tab->closing=false;closingAll=false;MessageBoxW(window,L"The page did not confirm its state. Please retry closing.",L"Aide",MB_OK|MB_ICONWARNING);}
+  if(FAILED(tab->web->ExecuteScript(L"window.AidePluginWorkbench?.isDirty?.()===true || Boolean(document.querySelector('#prompt')?.value?.trim()) || !window.dispatchEvent(new Event('aide:before-close',{cancelable:true}))",done.get()))){tab->closing=false;closingAll=false;MessageBoxW(window,L"The page did not confirm its state. Please retry closing.",L"Aide",MB_OK|MB_ICONWARNING);}
  }
  void send(const std::shared_ptr<Tab>& tab,const std::string& id,const json& value){if(!tab->closed&&tab->web){auto reply=json{{"aideBiometrics",true},{"id",id},{"result",value}}.dump();tab->web->PostWebMessageAsJson(wide(reply).c_str());}}
  bool captureTabReady(const std::shared_ptr<CaptureWork>& job){
@@ -154,10 +201,20 @@ struct Desktop {
  }
  void message(const std::shared_ptr<Tab>& tab,ICoreWebView2WebMessageReceivedEventArgs* args){
   LPWSTR sourceRaw=nullptr,bodyRaw=nullptr;checked(args->get_Source(&sourceRaw),"Message source unavailable");auto source=takeString(sourceRaw);
-  if(!workbenchRoot(source,origin)||tab->closed)return;
+  const bool root=workbenchRoot(source,origin);
+  if(tab->closed||(!root&&!appearancePage(source,origin)))return;
   if(FAILED(args->get_WebMessageAsJson(&bodyRaw)))return;auto text=utf8(takeString(bodyRaw));if(text.size()>65536)return;auto body=json::parse(text,nullptr,false);
   if(!body.is_object()||body.size()!=3||!body.contains("id")||!body["id"].is_string()||!body.contains("operation")||!body["operation"].is_string()||!body.contains("options")||!body["options"].is_object())return;
   auto id=body["id"].get<std::string>(),operation=body["operation"].get<std::string>();if(!std::regex_match(id,std::regex("[0-9]{1,9}")))return;
+  // Every top-level local workbench can own the visible frame. The
+  // appearance-only message never installs or unlocks any privileged bridge.
+  if(operation=="appearance"){
+   if(tab==active()&&id=="0"){
+    try{chrome.apply(window,bar,body["options"]);}catch(...){}
+   }
+   return;
+  }
+  if(!root)return;
   if(operation=="viewer.close"){
    const auto& args=body["options"];if(args.size()!=1||!args.contains("viewer")||!args["viewer"].is_string())return;
    auto viewer=args["viewer"].get<std::string>();
@@ -196,7 +253,6 @@ struct Desktop {
   }
   if((!authRoot(source,origin)&&!(operation=="speech"&&speechWorkbenchRoot(source,origin)))||
      tab!=active()||!IsWindowVisible(window)||IsIconic(window))return;
-  if(operation=="appearance"){try{chrome.apply(window,bar,body["options"]);}catch(...){}return;}
   auto reject=[&](const char* name,const char* message){send(tab,id,{{"error",{{"name",name},{"message",message}}}});};
   if(operation=="speech"){
    const auto& options=body["options"];
@@ -239,7 +295,18 @@ struct Desktop {
   auto accelerator=callback<ICoreWebView2AcceleratorKeyPressedEventHandler,ICoreWebView2Controller*,ICoreWebView2AcceleratorKeyPressedEventArgs*>([this](ICoreWebView2Controller*,auto* args){
    COREWEBVIEW2_KEY_EVENT_KIND kind;UINT key=0;args->get_KeyEventKind(&kind);args->get_VirtualKey(&key);
    if(kind!=COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN)return S_OK;bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;UINT command=0;
-   if(ctrl&&key=='T')command=101;else if(ctrl&&key=='W')command=102;else if(key==VK_F5||(ctrl&&key=='R'))command=103;else if(ctrl&&key==VK_TAB)command=(GetKeyState(VK_SHIFT)&0x8000)?105:104;else if(ctrl&&key==VK_OEM_COMMA)command=106;
+   if(key==VK_ESCAPE&&chrome.fullscreen)command=Chrome::exitFullscreenID;
+   else if(key==VK_F11&&!ctrl){
+    COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
+    if(SUCCEEDED(args->get_PhysicalKeyStatus(&status))&&status.WasKeyDown){args->put_Handled(TRUE);return S_OK;}
+    command=Chrome::fullscreenID;
+   }
+   else if(ctrl&&key=='T')command=101;else if(ctrl&&key=='W')command=102;else if(key==VK_F5||(ctrl&&key=='R'))command=103;else if(ctrl&&key==VK_TAB)command=(GetKeyState(VK_SHIFT)&0x8000)?105:104;else if(ctrl&&key==VK_OEM_COMMA)command=106;
+   else if(ctrl&&!(GetKeyState(VK_MENU)&0x8000)){
+    if(key==VK_OEM_PLUS||key==VK_ADD)command=107;
+    else if(key==VK_OEM_MINUS||key==VK_SUBTRACT)command=108;
+    else if(key=='0'||key==VK_NUMPAD0)command=109;
+   }
    if(command){args->put_Handled(TRUE);PostMessageW(window,WM_COMMAND,command,0);}return S_OK;});
   checked(tab->controller->add_AcceleratorKeyPressed(accelerator.get(),&acceleratorToken),"Desktop shortcuts unavailable");
   Ptr<ICoreWebView2Settings> settings;checked(tab->web->get_Settings(settings.put()),"WebView settings unavailable");settings->put_AreDefaultScriptDialogsEnabled(TRUE);settings->put_IsStatusBarEnabled(FALSE);settings->put_AreHostObjectsAllowed(FALSE);settings->put_AreDevToolsEnabled(FALSE);
@@ -265,7 +332,14 @@ struct Desktop {
    if(kind==COREWEBVIEW2_PERMISSION_KIND_MICROPHONE||kind==COREWEBVIEW2_PERMISSION_KIND_CAMERA){Ptr<ICoreWebView2Deferral> defer;if(FAILED(args->GetDeferral(defer.put()))){args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);return S_OK;}Ptr<ICoreWebView2PermissionRequestedEventArgs> pending(args);post([this,tab,kind,pending,defer]{bool allow=!tab->closed&&tab==active()&&MessageBoxW(window,kind==COREWEBVIEW2_PERMISSION_KIND_MICROPHONE?L"Allow this Aide page to use the microphone?":L"Allow this Aide page to use the camera?",L"Aide",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES;pending->put_State(allow?COREWEBVIEW2_PERMISSION_STATE_ALLOW:COREWEBVIEW2_PERMISSION_STATE_DENY);defer->Complete();});}return S_OK;});
   tab->web->add_PermissionRequested(permissions.get(),&token);
   auto messages=callback<ICoreWebView2WebMessageReceivedEventHandler,ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs*>([this,tab](ICoreWebView2*,auto* args){message(tab,args);return S_OK;});tab->web->add_WebMessageReceived(messages.get(),&token);
-  const wchar_t* script=LR"JS((()=>{if(window!==window.top||location.pathname!=='/'||location.search||new URLSearchParams(location.hash.slice(1)).has('pluginWorkbench')||new URLSearchParams(location.hash.slice(1)).has('file'))return;let sequence=0;const pending=new Map();const appearance=()=>{const s=getComputedStyle(document.documentElement),hex=(key,fallback)=>{const v=s.getPropertyValue(key).trim();return /^#[0-9a-f]{6}$/i.test(v)?v:fallback;};chrome.webview.postMessage({id:'0',operation:'appearance',options:{dark:document.documentElement.dataset.theme!=='light',background:hex('--bg','#202328'),surface:hex('--panel','#24282e'),selected:hex('--selected','#344252'),text:hex('--text','#e0e4eb'),muted:hex('--muted','#a4adb9'),line:hex('--line','#373c44')}});};addEventListener('DOMContentLoaded',()=>{appearance();new MutationObserver(appearance).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-palette']});},{once:true});chrome.webview.addEventListener('message',async event=>{const m=event.data;if(m?.aideAppCapture){const payload=m.aideAppCapture;let accepted=false;try{accepted=await window.AideDesktopCapture?.receive(payload)===true;}catch{}chrome.webview.postMessage({id:'0',operation:'capture.result',options:{ticket:payload.ticket,accepted}});return;}if(m?.aideAppCaptureError){window.AideDesktopCapture?.error(m.aideAppCaptureError);return;}if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.result?.error&&p.operation!=='capture.request')p.reject(new DOMException(typeof m.result.error==='string'?m.result.error:(m.result.error.message||'Native request failed'),m.result.error.name||'NotAllowedError'));else p.resolve(m.result);});const request=(operation,options={})=>new Promise((resolve,reject)=>{const id=String(++sequence),timer=setTimeout(()=>{pending.delete(id);reject(new DOMException('Windows Hello request expired','NotAllowedError'));},125000);pending.set(id,{resolve,reject,timer,operation});chrome.webview.postMessage({id,operation,options});});Object.defineProperty(window,'AideNativeSpeech',{value:args=>request('speech',args),writable:false,configurable:false});Object.defineProperty(window,'AideNativeCapture',{value:Object.freeze(Object.assign(options=>request('capture.request',options),{platform:'windows'})),writable:false,configurable:false});Object.defineProperty(window,'AideNativeBiometrics',{value:Object.freeze({platform:'windows',status:()=>request('status'),create:o=>request('create',o),get:o=>request('get',o)}),writable:false,configurable:false});})();)JS";
+  const wchar_t* script=LR"JS((()=>{if(window!==window.top)return;
+  const root=location.pathname==='/'&&!location.search;
+  if(!root&&!['/starmap.html','/workbench-markdown/'].includes(location.pathname))return;
+  const appearance=()=>{if(document.hidden||(!root&&!document.documentElement.dataset.theme))return;const s=getComputedStyle(document.documentElement),hex=(key,fallback)=>{const v=s.getPropertyValue(key).trim();return /^#[0-9a-f]{6}$/i.test(v)?v:fallback;};chrome.webview.postMessage({id:'0',operation:'appearance',options:{dark:document.documentElement.dataset.theme!=='light',background:hex('--bg','#202328'),surface:hex('--panel','#24282e'),selected:hex('--selected','#344252'),text:hex('--text','#e0e4eb'),muted:hex('--muted','#a4adb9'),line:hex('--line','#373c44')}});};addEventListener('DOMContentLoaded',()=>{appearance();new MutationObserver(appearance).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-palette']});document.addEventListener('visibilitychange',appearance);},{once:true});
+  if(!root)return;
+  const fragment=new URLSearchParams(location.hash.slice(1));
+  if(fragment.has('pluginWorkbench')||fragment.has('file'))return;
+  let sequence=0;const pending=new Map();chrome.webview.addEventListener('message',async event=>{const m=event.data;if(m?.aideAppCapture){const payload=m.aideAppCapture;let accepted=false;try{accepted=await window.AideDesktopCapture?.receive(payload)===true;}catch{}chrome.webview.postMessage({id:'0',operation:'capture.result',options:{ticket:payload.ticket,accepted}});return;}if(m?.aideAppCaptureError){window.AideDesktopCapture?.error(m.aideAppCaptureError);return;}if(!m?.aideBiometrics)return;const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.result?.error&&p.operation!=='capture.request')p.reject(new DOMException(typeof m.result.error==='string'?m.result.error:(m.result.error.message||'Native request failed'),m.result.error.name||'NotAllowedError'));else p.resolve(m.result);});const request=(operation,options={})=>new Promise((resolve,reject)=>{const id=String(++sequence),timer=setTimeout(()=>{pending.delete(id);reject(new DOMException('Windows Hello request expired','NotAllowedError'));},125000);pending.set(id,{resolve,reject,timer,operation});chrome.webview.postMessage({id,operation,options});});Object.defineProperty(window,'AideNativeSpeech',{value:args=>request('speech',args),writable:false,configurable:false});Object.defineProperty(window,'AideNativeCapture',{value:Object.freeze(Object.assign(options=>request('capture.request',options),{platform:'windows'})),writable:false,configurable:false});Object.defineProperty(window,'AideNativeBiometrics',{value:Object.freeze({platform:'windows',status:()=>request('status'),create:o=>request('create',o),get:o=>request('get',o)}),writable:false,configurable:false});})();)JS";
 
   auto security=tab->web.as<ICoreWebView2_14>();if(!security)throw std::runtime_error("Update Microsoft Edge WebView2 Runtime to enable local TLS validation");
   auto cert=callback<ICoreWebView2ServerCertificateErrorDetectedEventHandler,ICoreWebView2*,ICoreWebView2ServerCertificateErrorDetectedEventArgs*>([this](ICoreWebView2*,auto* args){
@@ -343,12 +417,61 @@ struct Desktop {
   auto self=reinterpret_cast<Desktop*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));if(message==WM_NCCREATE){self=static_cast<Desktop*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);self->window=hwnd;SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
   if(!self)return DefWindowProcW(hwnd,message,w,l);
   switch(message){
-   case WM_PAINT:{PAINTSTRUCT paint{};auto dc=BeginPaint(hwnd,&paint);Chrome::fill(dc,paint.rcPaint,self->chrome.rail());RECT client{};GetClientRect(hwnd,&client);client.bottom=self->chrome.height();self->chrome.header(dc,client,self->smallIcon);EndPaint(hwnd,&paint);return 0;}
+   case WM_NCCALCSIZE:
+    if(self->chrome.captionHeight()){Chrome::clientArea(hwnd,w,l);return 0;}
+    break;
+   case WM_SETTEXT:{
+    const auto result=DefWindowProcW(hwnd,message,w,l);
+    self->chrome.invalidateCaption(hwnd);return result;
+   }
+   case WM_ACTIVATE:
+    self->chrome.active=LOWORD(w)!=WA_INACTIVE;
+    self->chrome.invalidateCaption(hwnd);break;
+   case WM_PAINT:{
+    PAINTSTRUCT paint{};auto dc=BeginPaint(hwnd,&paint);
+    Chrome::fill(dc,paint.rcPaint,self->chrome.rail());
+    RECT client{};GetClientRect(hwnd,&client);
+    self->chrome.drawCaption(hwnd,dc,client);
+    if(self->showTabs()){
+     client.bottom=self->chrome.captionHeight()+self->chrome.height();
+     self->chrome.railEdge(dc,client);
+    }
+    EndPaint(hwnd,&paint);return 0;
+   }
+   case WM_GETMINMAXINFO:{
+    if(self->chrome.fullscreen)break;
+    auto info=reinterpret_cast<MINMAXINFO*>(l);
+    MONITORINFO monitor{sizeof(monitor)};
+    if(GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&monitor)){
+     auto work=monitor.rcWork;
+     info->ptMinTrackSize={std::min<LONG>(self->chrome.px(720),work.right-work.left),
+                           std::min<LONG>(self->chrome.px(540),work.bottom-work.top)};
+     return 0;
+    }
+    break;
+   }
+   case WM_SYSCOMMAND:if((w&0xfff0)==0x1000){PostMessageW(hwnd,WM_COMMAND,101,0);return 0;}break;
    case WM_ERASEBKGND:{RECT area{};GetClientRect(hwnd,&area);Chrome::fill(reinterpret_cast<HDC>(w),area,self->chrome.rail());return 1;}
    case WM_NCHITTEST:{
-    auto hit=DefWindowProcW(hwnd,message,w,l);
-    if(hit!=HTCLIENT)return hit;
+    if(self->chrome.fullscreen)return HTCLIENT;
     POINT point{short(LOWORD(l)),short(HIWORD(l))};RECT button{};
+    const int top=self->chrome.captionHeight();
+    if(top){
+     POINT local=point;ScreenToClient(hwnd,&local);
+     RECT client{};GetClientRect(hwnd,&client);
+     if(PtInRect(&client,local)&&local.y<top){
+      if(!IsZoomed(hwnd)&&local.y<self->chrome.px(5)){
+       if(local.x<self->chrome.px(12))return HTTOPLEFT;
+       if(local.x>=client.right-self->chrome.px(12))return HTTOPRIGHT;
+       return HTTOP;
+      }
+      for(int id=Chrome::closeID;id<=Chrome::fullscreenID;id++)
+       if(GetWindowRect(GetDlgItem(hwnd,id),&button)&&PtInRect(&button,point))return HTCLIENT;
+      return HTCAPTION;
+     }
+    }
+    auto hit=DefWindowProcW(hwnd,message,w,l);
+    if(hit!=HTCLIENT||!self->showTabs())return hit;
     if(GetWindowRect(GetDlgItem(hwnd,101),&button)&&PtInRect(&button,point))return HTCLIENT;
     if(self->bar){
      RECT bar{},arrows{};
@@ -360,20 +483,36 @@ struct Desktop {
      }
     }
     ScreenToClient(hwnd,&point);
-    if(point.y>=0&&point.y<self->chrome.height())return HTCAPTION;
+    if(point.y>=top&&point.y<top+self->chrome.height())return HTCAPTION;
     return hit;
    }
+   case WM_DISPLAYCHANGE:if(self->chrome.fullscreen)self->fillMonitor(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST));break;
    case WM_SETTINGCHANGE:case WM_THEMECHANGED:case WM_SYSCOLORCHANGE:
-    self->chrome.applyFrame(hwnd);RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);break;
+    self->chrome.applyFrame(hwnd);self->resize();RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);break;
    case WM_DRAWITEM:{auto item=reinterpret_cast<DRAWITEMSTRUCT*>(l);if(item->CtlType==ODT_BUTTON){self->chrome.button(*item);return TRUE;}break;}
-   case WM_DPICHANGED:{self->chrome.setDpi(HIWORD(w));self->icons();auto bounds=reinterpret_cast<RECT*>(l);SetWindowPos(hwnd,nullptr,bounds->left,bounds->top,bounds->right-bounds->left,bounds->bottom-bounds->top,SWP_NOZORDER|SWP_NOACTIVATE);self->resize();return 0;}
+   case WM_DPICHANGED:{self->chrome.setDpi(HIWORD(w));self->icons();auto bounds=reinterpret_cast<RECT*>(l);if(self->chrome.fullscreen)self->fillMonitor(MonitorFromRect(bounds,MONITOR_DEFAULTTONEAREST));else SetWindowPos(hwnd,nullptr,bounds->left,bounds->top,bounds->right-bounds->left,bounds->bottom-bounds->top,SWP_NOZORDER|SWP_NOACTIVATE);self->resize();return 0;}
    case WM_SIZE:self->resize();if(w==SIZE_MINIMIZED){self->pause(self->active());self->hello.cancel(self->ceremony);}return 0;
    case WM_SHOWWINDOW:if(!w){self->pause(self->active());self->hello.cancel(self->ceremony);}break;
    case WM_NOTIFY:if(reinterpret_cast<NMHDR*>(l)->hwndFrom==self->bar&&reinterpret_cast<NMHDR*>(l)->code==TCN_SELCHANGE)self->select(TabCtrl_GetCurSel(self->bar));return 0;
+   case WM_KEYDOWN:
+    if(w==VK_ESCAPE&&self->chrome.fullscreen){self->toggleFullscreen();return 0;}
+    if(w==VK_F11&&!(GetKeyState(VK_CONTROL)&0x8000)){
+     if(!(l&(1L<<30)))self->toggleFullscreen();
+     return 0;
+    }
+    break;
    case WM_COMMAND:if(LOWORD(w)==101&&self->environment)self->add(self->entry);else if(LOWORD(w)==102)self->close(self->active());
     else if(LOWORD(w)==103&&self->active()&&self->active()->web)self->active()->web->Reload();
     else if((LOWORD(w)==104||LOWORD(w)==105)&&!self->tabs.empty())self->select((self->selected+(LOWORD(w)==104?1:self->tabs.size()-1))%self->tabs.size());
-    else if(LOWORD(w)==106&&self->active()&&self->active()->web)self->active()->web->ExecuteScript(L"if(!document.getElementById('lock-screen')?.hidden)document.getElementById('lock-password')?.focus();else document.getElementById('brand-mini')?.click();",nullptr);return 0;
+    else if(LOWORD(w)==106&&self->active()&&self->active()->web)self->active()->web->ExecuteScript(L"if(document.getElementById('lock-screen')?.hidden&&!document.getElementById('login-dialog')?.open&&window.LockCluster?.effectiveLocked?.()!==true)document.getElementById('brand-mini')?.click();else document.getElementById('lock-password')?.focus();",nullptr);
+    else if(LOWORD(w)>=107&&LOWORD(w)<=109)self->zoom(LOWORD(w)==107?1:LOWORD(w)==108?-1:0);
+    else if(LOWORD(w)==Chrome::closeID)PostMessageW(hwnd,WM_CLOSE,0,0);
+    else if(LOWORD(w)==Chrome::minimizeID)ShowWindow(hwnd,SW_MINIMIZE);
+    else if(LOWORD(w)==Chrome::fullscreenID){
+     if(!self->chrome.fullscreen&&(GetKeyState(VK_MENU)&0x8000))ShowWindow(hwnd,IsZoomed(hwnd)?SW_RESTORE:SW_MAXIMIZE);
+     else self->toggleFullscreen();
+    }else if(LOWORD(w)==Chrome::exitFullscreenID&&self->chrome.fullscreen)self->toggleFullscreen();
+    return 0;
    case WM_CLOSE:if(l==1){self->hello.cancel(self->ceremony);self->revokeSpeech();DestroyWindow(hwnd);}else if(!self->closingAll){self->closingAll=true;self->hello.cancel(self->ceremony);self->revokeSpeech();if(self->tabs.empty())DestroyWindow(hwnd);else self->close(self->tabs.back());}return 0;
    case WM_APP+2:{std::unique_ptr<std::function<void()>> task(reinterpret_cast<std::function<void()>*>(l));(*task)();return 0;}
    case WM_APP+3:if(size_t(w)<self->tabs.size())self->close(self->tabs[size_t(w)]);return 0;
@@ -393,9 +532,18 @@ struct Desktop {
   if(!alreadyRegistered&&!statusFile.empty())write(statusFile,json{{"version",1},{"pid",GetCurrentProcessId()},{"created",creation}}.dump());
   checked(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED),"Desktop COM unavailable");SetCurrentProcessExplicitAppUserModelID(className.c_str());INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_TAB_CLASSES};InitCommonControlsEx(&controls);
   WNDCLASSW cls{};cls.lpfnWndProc=procedure;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=className.c_str();cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=nullptr;cls.hIcon=LoadIconW(cls.hInstance,MAKEINTRESOURCEW(201));RegisterClassW(&cls);
-  RECT work{0,0,1412,932};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);int width=std::min(1380,std::max(320,int(work.right-work.left)-32)),height=std::min(900,std::max(240,int(work.bottom-work.top)-32));
-  window=CreateWindowExW(0,className.c_str(),L"Aide",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,nullptr,nullptr,cls.hInstance,this);if(!window)throw std::runtime_error("Desktop window unavailable");
-  chrome.setDpi(GetDpiForWindow(window));icons();chrome.applyFrame(window);
+  window=CreateWindowExW(0,className.c_str(),L"Aide",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,720,540,nullptr,nullptr,cls.hInstance,this);if(!window)throw std::runtime_error("Desktop window unavailable");
+  chrome.setDpi(GetDpiForWindow(window));icons();chrome.applyFrame(window);chrome.installCaption(window);
+  MONITORINFO monitor{sizeof(monitor)};RECT outer{},client{};
+  if(GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor)&&GetWindowRect(window,&outer)&&GetClientRect(window,&client)){
+   auto area=monitor.rcWork;
+   DesktopSize work{int(area.right-area.left),int(area.bottom-area.top)};
+   DesktopSize frame{int(outer.right-outer.left-client.right),int(outer.bottom-outer.top-client.bottom)+chrome.captionHeight()};
+   auto size=initialFrame(work,frame,chrome.dpi);
+   SetWindowPos(window,nullptr,area.left+(work.width-size.width)/2,area.top+(work.height-size.height)/2,
+                size.width,size.height,SWP_NOZORDER|SWP_NOACTIVATE);
+  }
+  if(auto menu=GetSystemMenu(window,FALSE))AppendMenuW(menu,MF_STRING,0x1000,L"New tab\tCtrl+T");
   bar=CreateWindowExW(0,WC_TABCONTROLW,L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_CLIPCHILDREN|TCS_FIXEDWIDTH|TCS_BUTTONS|TCS_FLATBUTTONS,0,0,1200,chrome.height(),window,nullptr,cls.hInstance,nullptr);
   CreateWindowExW(0,L"BUTTON",L"New tab",WS_CHILD|WS_VISIBLE|BS_OWNERDRAW,1205,3,40,42,window,reinterpret_cast<HMENU>(101),cls.hInstance,nullptr);
   chrome.install(bar);resize();
@@ -408,7 +556,20 @@ struct Desktop {
   auto ready=callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,HRESULT,ICoreWebView2Environment*>([this](HRESULT result,auto* value){if(FAILED(result)||!value){fail(L"Aide requires Microsoft Edge WebView2 Runtime. Install the official Runtime, then start Aide again.");return S_OK;}environment=Ptr<ICoreWebView2Environment>(value);add(entry);return S_OK;});
   checked(create(nullptr,(profile/L"WebView2").c_str(),nullptr,ready.get()),"Install Microsoft Edge WebView2 Runtime, then retry");
   ACCEL keys[]={{FVIRTKEY|FCONTROL,'T',101},{FVIRTKEY|FCONTROL,'W',102}};auto accel=CreateAcceleratorTableW(keys,2);MSG msg{};
-  while(GetMessageW(&msg,nullptr,0,0)>0){if(!TranslateAcceleratorW(window,accel,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
+  while(GetMessageW(&msg,nullptr,0,0)>0){
+   if((msg.message==WM_SYSKEYDOWN||msg.message==WM_SYSKEYUP)&&msg.wParam==VK_MENU&&chrome.hoveredButton)
+    chrome.invalidateCaption(window);
+   // WebView2 has its own accelerator handler. Forward only native chrome keys.
+   if(msg.message==WM_KEYDOWN&&(msg.wParam==VK_F11||(msg.wParam==VK_ESCAPE&&chrome.fullscreen))
+      &&msg.hwnd&&GetParent(msg.hwnd)==window){
+    const int id=GetDlgCtrlID(msg.hwnd);
+    if(msg.hwnd==bar||id==101||(id>=Chrome::closeID&&id<=Chrome::fullscreenID)){
+     SendMessageW(window,WM_KEYDOWN,msg.wParam,msg.lParam);
+     continue;
+    }
+   }
+   if(!TranslateAcceleratorW(window,accel,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+  }
   DestroyAcceleratorTable(accel);computer.stop();viewers.clear();for(auto& tab:tabs)if(tab->controller)tab->controller->Close();tabs.clear();environment=Ptr<ICoreWebView2Environment>();CoUninitialize();return 0;
  }
 };

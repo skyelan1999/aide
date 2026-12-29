@@ -48,22 +48,80 @@ static void capture(const wchar_t* name=L"native-desktop.bmp",HWND hwnd=nullptr)
  BITMAPFILEHEADER header{};header.bfType=0x4d42;header.bfOffBits=sizeof(header)+sizeof(info.bmiHeader);header.bfSize=header.bfOffBits+width*height*4;
  std::ofstream out(reportPath.parent_path()/name,std::ios::binary);out.write(reinterpret_cast<char*>(&header),sizeof(header));out.write(reinterpret_cast<char*>(&info.bmiHeader),sizeof(info.bmiHeader));out.write(static_cast<char*>(pixels),width*height*4);out.close();SelectObject(target,previous);DeleteObject(bitmap);DeleteDC(target);ReleaseDC(nullptr,source);
 }
+static void captionChecks(){
+ auto& app=*testApp;
+ const int height=app.chrome.captionHeight();
+ if(app.chrome.highContrast){
+  if(height)throw std::runtime_error("High contrast should use the system caption");
+  return;
+ }
+ if(height!=app.chrome.px(32))throw std::runtime_error("Unexpected caption height");
+ auto hit=[&](POINT point){
+  ClientToScreen(app.window,&point);
+  return SendMessageW(app.window,WM_NCHITTEST,0,MAKELPARAM(short(point.x),short(point.y)));
+ };
+ if(hit({app.chrome.px(100),height/2})!=HTCAPTION)throw std::runtime_error("No draggable title");
+ if(!IsZoomed(app.window)&&hit({app.chrome.px(100),1})!=HTTOP)throw std::runtime_error("Top resize unavailable");
+ for(int i=0;i<3;i++){
+  HWND button=GetDlgItem(app.window,aide_desktop::Chrome::closeID+i);
+  if(!button||!IsWindowVisible(button)||!GetWindowTextLengthW(button))throw std::runtime_error("Missing named caption control");
+  RECT bounds{};GetWindowRect(button,&bounds);
+  POINT center{(bounds.left+bounds.right)/2,(bounds.top+bounds.bottom)/2};
+  ScreenToClient(app.window,&center);
+  if(center.x!=app.chrome.px(16+i*23)||center.y!=app.chrome.px(16)||hit(center)!=HTCLIENT)
+   throw std::runtime_error("Incorrect caption control geometry or drag hit");
+ }
+ results["captionControlsAndDrag"]=true;
+}
+static void fullscreenChecks(){
+ auto& app=*testApp;
+ if(app.chrome.highContrast)return;
+ const bool maximized=IsZoomed(app.window);
+ HWND green=GetDlgItem(app.window,aide_desktop::Chrome::fullscreenID);
+ SendMessageW(green,BM_CLICK,0,0);
+ RECT client{},viewport{};
+ GetClientRect(app.window,&client);app.active()->controller->get_Bounds(&viewport);
+ if(!app.chrome.fullscreen||IsWindowVisible(green)||!EqualRect(&client,&viewport))
+  throw std::runtime_error("Full screen did not free the caption area");
+ SendMessageW(app.window,WM_KEYDOWN,VK_F11,1L<<30);
+ if(!app.chrome.fullscreen)throw std::runtime_error("Repeated F11 exited fullscreen");
+ SendMessageW(app.window,WM_KEYDOWN,VK_ESCAPE,0);
+ if(app.chrome.fullscreen||!IsWindowVisible(green)||bool(IsZoomed(app.window))!=maximized)
+  throw std::runtime_error("Escape did not restore the original frame");
+ results["greenFullscreenEscape"]=true;
+}
 static void compactChromeChecks(){
  auto& app=*testApp;RECT bar{},viewport{};GetClientRect(app.bar,&bar);app.active()->controller->get_Bounds(&viewport);
- if(bar.bottom!=app.chrome.height()||viewport.top!=bar.bottom||app.chrome.height()!=MulDiv(36,int(app.chrome.dpi),96))throw std::runtime_error("Tab strip is not compact or overlaps web content");
+ captionChecks();
+ const int title=app.chrome.captionHeight();
+ if(TabCtrl_GetItemCount(app.bar)==1){
+  RECT client{};GetClientRect(app.window,&client);client.top=title;
+  if(!EqualRect(&viewport,&client)||IsWindowVisible(app.bar)||IsWindowVisible(GetDlgItem(app.window,101)))throw std::runtime_error("Single tab lost web content space");
+  POINT top{app.chrome.px(12),title+app.chrome.px(16)};ClientToScreen(app.window,&top);
+  if(SendMessageW(app.window,WM_NCHITTEST,0,MAKELPARAM(short(top.x),short(top.y)))!=HTCLIENT)throw std::runtime_error("Hidden tabs intercepted web content");
+  if(GetMenuState(GetSystemMenu(app.window,FALSE),0x1000,MF_BYCOMMAND)==UINT(-1))throw std::runtime_error("System menu cannot open a new tab");
+  double zoom=0;
+  for(auto step:{1,-1,0}){
+   SendMessageW(app.window,WM_COMMAND,step==1?107:step==-1?108:109,0);
+   if(FAILED(app.active()->controller->get_ZoomFactor(&zoom))||std::abs(zoom-(step==1?1.1:1.0))>0.001)throw std::runtime_error("Keyboard page zoom incorrect");
+  }
+  results["singleTabFullClient"]=true;results["pageZoom"]=true;return;
+ }
+ if(!IsWindowVisible(app.bar)||!IsWindowVisible(GetDlgItem(app.window,101)))throw std::runtime_error("Multi-tab controls hidden");
+ if(bar.bottom!=app.chrome.height()||viewport.top!=title+bar.bottom||app.chrome.height()!=MulDiv(36,int(app.chrome.dpi),96))throw std::runtime_error("Tab strip is not compact or overlaps web content");
  RECT selected{};TabCtrl_GetItemRect(app.bar,TabCtrl_GetCurSel(app.bar),&selected);RECT visible{};IntersectRect(&visible,&selected,&bar);if(visible.right-visible.left<(selected.right-selected.left)*.9)throw std::runtime_error("Selected tab clipped: dpi="+std::to_string(app.chrome.dpi)+" left="+std::to_string(selected.left)+" right="+std::to_string(selected.right)+" bar="+std::to_string(bar.right));
  int selectedIndex=TabCtrl_GetCurSel(app.bar);POINT closePoint{};RECT selectedClient{};TabCtrl_GetItemRect(app.bar,selectedIndex,&selectedClient);closePoint={selectedClient.right-app.chrome.px(13),(selectedClient.top+selectedClient.bottom)/2};if(!app.chrome.closeHit(app.bar,selectedIndex,closePoint))throw std::runtime_error("Per-tab close hit target missing");
  RECT root{};GetClientRect(app.window,&root);
  RECT tabScreen{};GetWindowRect(app.bar,&tabScreen);
  POINT tabOrigin{tabScreen.left,tabScreen.top};ScreenToClient(app.window,&tabOrigin);
- if(tabOrigin.x!=app.chrome.brandWidth(root.right))throw std::runtime_error("Brand rail or tab offset missing");
+ if(tabOrigin.x!=app.chrome.px(4)||tabOrigin.y!=title)throw std::runtime_error("Tab inset incorrect");
  auto hitAt=[](HWND window,POINT screen){return SendMessageW(window,WM_NCHITTEST,0,MAKELPARAM(short(screen.x),short(screen.y)));};
- POINT brand{app.chrome.px(12),app.chrome.px(16)};ClientToScreen(app.window,&brand);
- if(hitAt(app.window,brand)!=HTCAPTION)throw std::runtime_error("Brand rail does not retain native title drag");
+ POINT brand{app.chrome.px(2),title+app.chrome.px(16)};ClientToScreen(app.window,&brand);
+ if(hitAt(app.window,brand)!=HTCAPTION)throw std::runtime_error("Left inset does not retain native title drag");
  RECT outer{};GetWindowRect(app.window,&outer);
  POINT clientTop{};ClientToScreen(app.window,&clientTop);
- POINT caption{outer.left+(outer.right-outer.left)/2,clientTop.y-app.chrome.px(8)};
- if(caption.y<=outer.top||hitAt(app.window,caption)!=HTCAPTION)throw std::runtime_error("Windows non-client caption drag missing");
+ POINT caption{outer.left+(outer.right-outer.left)/2,clientTop.y+(title?title/2:-app.chrome.px(8))};
+ if(caption.y<=outer.top||hitAt(app.window,caption)!=HTCAPTION)throw std::runtime_error("Caption drag missing");
  if(auto right=tabScreen.right+app.chrome.px(40);right<outer.right-app.chrome.px(15)){
   POINT blank{right,brand.y};
   if(hitAt(app.window,blank)!=HTCAPTION)throw std::runtime_error("Blank tab-rail gutter unavailable for window drag");
@@ -79,7 +137,7 @@ static void compactChromeChecks(){
  RECT plus{};GetWindowRect(GetDlgItem(app.window,101),&plus);
  if(hitAt(app.window,{(plus.left+plus.right)/2,(plus.top+plus.bottom)/2})!=HTCLIENT)throw std::runtime_error("New tab button was treated as caption drag");
  if(!(GetWindowLongPtrW(app.window,GWL_STYLE)&WS_CAPTION)||!GetSystemMenu(app.window,FALSE))throw std::runtime_error("System caption or window menu removed");
- results["aideBrandRailAndNativeCaption"]=true;
+ results["tabInsetAndNativeCaption"]=true;
  results["selectedTabRemainsVisible"]=true;results["perTabHoverCloseControl"]=true;
  if(auto scroll=aide_desktop::Chrome::scroller(app.bar)){RECT arrows{},button{},overlap{};GetWindowRect(scroll,&arrows);GetWindowRect(GetDlgItem(app.window,101),&button);if(IntersectRect(&overlap,&arrows,&button))throw std::runtime_error("New tab button overlaps native overflow arrows");}results["overflowButtonsUnobstructed"]=true;
  if(!SendMessageW(app.window,WM_GETICON,ICON_SMALL,0)||!SendMessageW(app.window,WM_GETICON,ICON_BIG,0))throw std::runtime_error("Window/taskbar icon missing");
@@ -93,6 +151,7 @@ static void quietTabsChecks(){
  auto& app=*testApp;
  auto& chrome=app.chrome;
  const int count=TabCtrl_GetItemCount(app.bar);
+ if(count==1)return;
  RECT rail{},first{},last{},plus{};
  GetClientRect(app.bar,&rail);
  if(!TabCtrl_GetItemRect(app.bar,0,&first)||!TabCtrl_GetItemRect(app.bar,count-1,&last))throw std::runtime_error("Tab geometry unavailable");
@@ -103,7 +162,6 @@ static void quietTabsChecks(){
   RECT r{};TabCtrl_GetItemRect(app.bar,i,&r);
   if(std::abs(int(r.right-r.left)-width)>1)throw std::runtime_error("Native tabs differ in width");
  }
- if(chrome.selectedMarker(count)!=(count>1))throw std::runtime_error("Single title shows selected marker");
  HWND newTab=GetDlgItem(app.window,101);
  GetWindowRect(newTab,&plus);
  RECT client{};GetClientRect(app.window,&client);
@@ -131,7 +189,7 @@ static void quietTabsChecks(){
   throw std::runtime_error("High contrast controls must use system colors");
  chrome.highContrast=hc;
  SetFocus(oldFocus);
- results[count==1?"quietSingleTitleFillsRail":"quietMultipleTabsShareRail"]=true;
+ results["quietMultipleTabsShareRail"]=true;
  results["quietThemeHoverFocusAndHighContrast"]=true;
 }
 static void layoutCaptures(bool dark){
@@ -158,7 +216,17 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  try{
  if(finished||!testApp||!testApp->window)return;
  if(GetTickCount()-began>90000){finish(false,"Timed out in phase "+std::to_string(phase));return;}
- if(phase==0){pollScript(L"({ready:window.fixtureReady===true,native:window.fixtureNativeReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false)||!v.value("native",false))return;RECT work{},bounds{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);GetWindowRect(testApp->window,&bounds);if(bounds.left<work.left||bounds.top<work.top||bounds.right>work.right||bounds.bottom>work.bottom)throw std::runtime_error("Desktop default window exceeds work area");compactChromeChecks();results["windowFitsWorkArea"]=true;results["localTLSPin"]=true;results["nativeHelloProbe"]=true;phase=1;phaseStarted=GetTickCount();testApp->active()->web->ExecuteScript(L"document.getElementById('open').click();",nullptr);});}
+ if(phase==0){pollScript(L"({ready:window.fixtureReady===true,native:window.fixtureNativeReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false)||!v.value("native",false))return;
+  MONITORINFO monitor{sizeof(monitor)};
+  if(!GetMonitorInfoW(MonitorFromWindow(testApp->window,MONITOR_DEFAULTTONEAREST),&monitor))throw std::runtime_error("Monitor work area unavailable");
+  RECT work=monitor.rcWork,bounds{},client{};
+  GetWindowRect(testApp->window,&bounds);GetClientRect(testApp->window,&client);
+  int width=int(bounds.right-bounds.left),height=int(bounds.bottom-bounds.top);
+  auto initial=aide_desktop::initialFrame({int(work.right-work.left),int(work.bottom-work.top)},
+       {width-int(client.right),height-int(client.bottom)+testApp->chrome.captionHeight()},testApp->chrome.dpi);
+  if(bounds.left<work.left||bounds.top<work.top||bounds.right>work.right||bounds.bottom>work.bottom||
+     width!=initial.width||height!=initial.height)throw std::runtime_error("Desktop default size differs from the logical work area policy");
+  compactChromeChecks();fullscreenChecks();results["windowFitsWorkArea"]=true;results["localTLSPin"]=true;results["nativeHelloProbe"]=true;phase=1;phaseStarted=GetTickCount();testApp->active()->web->ExecuteScript(L"document.getElementById('open').click();",nullptr);});}
  else if(phase==1&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixturePluginReady===true,blocked:window.fixtureNativeBlocked===true,viewer:typeof window.AideNativeWorkbenchWindow?.open==='function',speech:typeof window.AideNativeSpeech==='function'})",[](const json& v){
    if(!v.is_object()||!v.value("ready",false))return;
    if(!v.value("blocked",false))throw std::runtime_error("Plugin page exposed native authentication");
@@ -170,7 +238,7 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
     if(GetTickCount()-phaseStarted>12000)throw std::runtime_error("Plugin workbench tab did not receive the native speech bridge");
     return;
    }
-   quietTabsChecks();results["appTabs"]=testApp->tabs.size()==2;results["sharedStorageSandboxPort"]=true;results["pluginNativeBridgeBlocked"]=true;phase=22;
+   compactChromeChecks();quietTabsChecks();results["appTabs"]=testApp->tabs.size()==2;results["sharedStorageSandboxPort"]=true;results["pluginNativeBridgeBlocked"]=true;phase=22;
    // A revoked status probe exercises the bridge without opening the microphone.
    testApp->active()->web->ExecuteScript(L"window.fixtureSpeechProbe=null;AideNativeSpeech({action:'status',session:'00000000-0000-0000-0000-000000000000'}).then(()=>window.fixtureSpeechProbe='unexpected',e=>window.fixtureSpeechProbe=e.name==='NotAllowedError'&&e.message==='Speech session revoked'?'revoked':'error');window.fixturePopupViewer=null;AideNativeWorkbenchWindow.open('/plugin-viewer/'+'a'.repeat(64)+'/window').then(v=>window.fixturePopupViewer=v||{});",nullptr);
  });}
@@ -190,7 +258,10 @@ static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  else if(phase==19&&testApp->tabs.size()==2){pollScript(L"({ready:window.fixtureReady===true})",[](const json& v){if(!v.is_object()||!v.value("ready",false))return;phase=18;clickCloseTab(0);});}
  else if(phase==18&&testApp->tabs.size()==1&&testApp->selected==0){results["closingInactiveTabPreservesActivePage"]=true;phase=20;testApp->active()->web->ExecuteScript(L"document.getElementById('theme').click()",nullptr);}
  else if(phase==20&&!testApp->chrome.dark&&testApp->chrome.selected==RGB(226,232,240)){results["nativeLightPalette"]=true;compactChromeChecks();quietTabsChecks();capture(L"native-light.bmp");layoutCaptures(false);phase=21;testApp->active()->web->ExecuteScript(L"document.getElementById('theme').click()",nullptr);}
- else if(phase==21&&testApp->chrome.dark&&testApp->chrome.selected==RGB(52,66,82)){results["nativeDarkPalette"]=true;compactChromeChecks();quietTabsChecks();capture(L"compact-dark.bmp");layoutCaptures(true);phase=3;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>true};true",[](const json&){testApp->close(testApp->active());});}
+ else if(phase==21&&testApp->chrome.dark&&testApp->chrome.selected==RGB(52,66,82)){results["nativeDarkPalette"]=true;compactChromeChecks();quietTabsChecks();capture(L"compact-dark.bmp");layoutCaptures(true);phase=3;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>true};true",[](const json&){
+   if(testApp->chrome.captionHeight())SendMessageW(GetDlgItem(testApp->window,aide_desktop::Chrome::closeID),BM_CLICK,0,0);
+   else SendMessageW(testApp->window,WM_CLOSE,0,0);
+  });}
  else if(phase==3){HWND dialog=FindWindowW(L"#32770",L"Aide");if(dialog){PostMessageW(dialog,WM_COMMAND,IDNO,0);phase=4;phaseStarted=GetTickCount();}}
  else if(phase==4&&GetTickCount()-phaseStarted>600){if(testApp->tabs.size()!=1||testApp->closingAll)finish(false,"Cancelled dirty close lost main tab");else{results["dirtyCloseCancelPreservesTab"]=true;phase=5;phaseStarted=GetTickCount();pollScript(L"window.AidePluginWorkbench={isDirty:()=>false};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['fixture']));a.download='fixture.txt';a.click();true",[](const json&){});}}
  else if(phase==5){HWND dialog=FindWindowW(L"#32770",nullptr);if(dialog){PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);phase=6;phaseStarted=GetTickCount();}}

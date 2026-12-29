@@ -568,6 +568,7 @@ interface Window {
       if(anyChanged()&&!confirm(options.t('还有未应用的修改，确定关闭？')))return;
       closing=true;channel.postMessage({type:'bye',scope:options.scope()});try{sessionStorage.removeItem(storageKey);}catch{}channel.close();window.close();
     };
+    window.addEventListener('aide:before-close',event=>{if(!closing&&(pending||anyChanged()))event.preventDefault();});
     window.addEventListener('beforeunload',event=>{if(!closing&&anyChanged()){event.preventDefault();event.returnValue='';}});
     window.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='s'){event.preventDefault();apply.click();}});
     let attempts=0,ticks=0,lockedText: string | null=null;

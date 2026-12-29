@@ -1,7 +1,21 @@
 #pragma once
 #include <string>
 #include <algorithm>
+#include <cmath>
 namespace aide_desktop {
+// Like AppKit makeWindow(), size the content in logical points. Only Win32
+// receives physical pixels, including the measured non-client frame.
+struct DesktopSize { int width,height; };
+inline DesktopSize initialFrame(DesktopSize work,DesktopSize frame,int dpi) {
+ auto px=[dpi](int points){return (points*dpi+48)/96;};
+ auto fit=[&](int available,int trim,int limit,int margin,int minimum){
+  return std::min(available,std::max(px(minimum),std::min(px(limit),available-px(margin))+trim));
+ };
+ return {fit(work.width,frame.width,1440,60,720),fit(work.height,frame.height,960,70,540)};
+}
+inline double pageZoom(double current,int step){
+ return step==0?1.0:std::clamp(std::round(current*10)+step,5.0,20.0)/10;
+}
 inline bool controls(const std::wstring& u) {
  return std::any_of(u.begin(),u.end(),[](wchar_t c){return c<32||c==127||c==L'\\';});
 }
@@ -18,6 +32,12 @@ inline bool terminalViewerPath(const std::wstring& path) {
 }
 inline bool workbenchRoot(const std::wstring& u,const std::wstring& origin) {
  return authRoot(u,origin)||(!controls(u)&&u.rfind(origin+L"/#",0)==0&&u.size()<=8192);
+}
+// These standalone Aide pages may set frame colours only.
+inline bool appearancePage(const std::wstring& u,const std::wstring& origin) {
+ if(u.size()>8192||controls(u)||u.rfind(origin+L"/",0)!=0)return false;
+ const auto path=u.substr(origin.size(),u.find_first_of(L"?#",origin.size())-origin.size());
+ return path==L"/workbench-markdown/"||path==L"/starmap.html";
 }
 // Plugin workbenches open as top-level popups with a canonical fragment.
 // Only this route receives the speech bridge. Other native operations still

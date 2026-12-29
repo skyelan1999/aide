@@ -227,8 +227,7 @@ def show_system_notification(Gio, GLib, body):
     Gio.bus_get(Gio.BusType.SESSION, None, connected)
 
 
-def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin, path, is_closed):
-    manager = view.get_user_content_manager()
+def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, manager, active_view, origin, path, is_closed):
     register = getattr(manager, 'register_script_message_handler_with_reply', None)
     if register is None or not register('aideLinuxNotify', None):
         return
@@ -239,13 +238,14 @@ def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, vie
 
     def dispatch(_, value, reply):
         nonlocal pending
-        uri = view.get_uri() or ''
+        view = active_view()
+        uri = view and view.get_uri() or ''
         js_context = value.get_context()
 
         def result(ok):
             reply.return_value(JavaScriptCore.Value.new_boolean(js_context, ok))
 
-        if is_closed() or not local_uri(uri, origin) or not value.is_string():
+        if is_closed() or not local_uri(uri, origin) or urlsplit(uri).path != '/' or not value.is_string():
             result(False)
             return True
         try:
@@ -256,6 +256,9 @@ def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, vie
         if not isinstance(data, dict) or data.get('nonce') != nonce:
             result(False)
             return True
+        if data.get('action') == 'status':
+            result(allowed)
+            return True
         if data.get('action') == 'request':
             if allowed or pending:
                 result(allowed)
@@ -265,7 +268,7 @@ def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, vie
             def finish(confirmed):
                 nonlocal allowed, pending
                 pending = False
-                if not confirmed or is_closed() or uri != view.get_uri():
+                if not confirmed or is_closed() or view != active_view() or uri != view.get_uri():
                     result(False)
                     return
                 allowed = True
@@ -294,11 +297,20 @@ def configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, vie
     manager.connect('script-message-with-reply-received::aideLinuxNotify', dispatch)
     script = """
       (() => {
-        if (location.origin !== %s) return;
+        if (location.origin !== %s || location.pathname !== '/') return;
         const channel = window.webkit.messageHandlers.aideLinuxNotify;
         const nonce = %s;
         let allowed = %s;
-        const send = data => channel.postMessage(JSON.stringify({nonce, ...data}));
+        const send = data => document.hidden && data.action === 'request' ? Promise.resolve(false) :
+          channel.postMessage(JSON.stringify({nonce, ...data}));
+        // Tabs share the native grant, but each document has its own JS globals.
+        const refresh = () => {
+          if (!allowed && !document.hidden) send({action:'status'}).then(ok => {
+            if (ok === true) allowed = true;
+          }).catch(() => {});
+        };
+        window.addEventListener('pageshow', refresh);
+        document.addEventListener('visibilitychange', refresh);
         Object.defineProperty(window, 'aideLinuxNotifications', {value: Object.freeze({
           get granted() { return allowed; },
           async request() { return allowed || (allowed = (await send({action:'request'})) === true); },
@@ -314,7 +326,19 @@ def preference_script(origin, saved):
     # The isolated world shares the origin's Web Storage but not its JS globals.
     # Only enumerated UI values are sent; no cookies, tokens or other storage.
     return """(() => {
-      if (location.origin !== %s || location.pathname !== '/' || window !== top) return;
+      if (location.origin !== %s || window !== top) return;
+      // Secondary pages only report their appearance, never their storage.
+      addEventListener('DOMContentLoaded', () => {
+        const sendTheme = () => {
+          if (!document.hidden && (location.pathname === '/' || document.documentElement.dataset.theme))
+            window.webkit.messageHandlers.aideSaveLinuxUI.postMessage(
+              document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+        };
+        new MutationObserver(sendTheme).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+        document.addEventListener('visibilitychange', sendTheme);
+        sendTheme();
+      }, {once:true});
+      if (location.pathname !== '/') return;
       const key = 'aide.ui';
       const saved = %s;
       const fields = %s;
@@ -667,11 +691,10 @@ def read_capture_preferences(path):
     return False, 'shift'
 
 
-def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
+def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, manager, tabs, active_view,
                       origin, path, is_closed):
-    manager = view.get_user_content_manager()
     register = getattr(manager, 'register_script_message_handler_with_reply', None)
-    if (register is None or not hasattr(view, 'call_async_javascript_function')
+    if (register is None or not hasattr(WebKit2.WebView, 'call_async_javascript_function')
             or not register('aideLinuxCapture', None)):
         return
     gdk = Gdk.Display.get_default()
@@ -697,7 +720,9 @@ def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
     busy = False
     last_state = 'clear'
 
-    def same_page():
+    def same_page(view):
+        if view is None or view != active_view():
+            return False
         uri = view.get_uri() or ''
         return not is_closed() and local_uri(uri, origin) and urlsplit(uri).path == '/'
 
@@ -707,12 +732,14 @@ def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
                     screenRecording=x11 is not None, listening=monitor is not None,
                     lastResult=last_result, modifierEvents=events, triggerCount=triggers)
 
-    def call(script, arguments, callback):
-        view.call_async_javascript_function(script, -1, arguments, None, None, None, callback, None)
-
     def capture(target):
         nonlocal busy, last_result
-        if busy or not enabled or not same_page() or window.is_active():
+        view = active_view()
+
+        def call(script, arguments, callback):
+            view.call_async_javascript_function(script, -1, arguments, None, None, None, callback, None)
+
+        if busy or not enabled or not same_page(view) or window.is_active():
             return
         original = view.get_uri()
         epoch = generation
@@ -720,7 +747,7 @@ def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
         last_result = 'Capturing'
 
         def valid():
-            return (enabled and generation == epoch and same_page() and view.get_uri() == original)
+            return (enabled and generation == epoch and same_page(view) and view.get_uri() == original)
 
         def completed(result):
             nonlocal busy, last_result
@@ -832,12 +859,13 @@ def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
 
     def dispatch(_, value, reply):
         nonlocal consent_pending
+        view = active_view()
         ctx = value.get_context()
 
         def respond(answer):
             reply.return_value(JavaScriptCore.Value.new_string(ctx, json.dumps(answer)))
 
-        if not same_page() or not value.is_string():
+        if not same_page(view) or not value.is_string():
             respond(dict(error='Capture scope rejected'))
             return True
         try:
@@ -875,7 +903,7 @@ def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
                 if not result:  # the host closed the dialog before input
                     respond(status())
                     return
-                if result[0] == Gtk.ResponseType.ACCEPT and same_page():
+                if result[0] == Gtk.ResponseType.ACCEPT and same_page(view):
                     try:
                         write_config(True, req['modifier'])
                     except OSError:
@@ -904,11 +932,15 @@ def configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view,
     script = """(() => {
       if (window !== top || location.origin !== %s || location.pathname !== '/') return;
       const channel = window.webkit.messageHandlers.aideLinuxCapture, nonce = %s;
-      const send = async body => JSON.parse(await channel.postMessage(JSON.stringify({...body, nonce})));
+      const send = async body => document.hidden ? {error:'Capture scope rejected'} :
+        JSON.parse(await channel.postMessage(JSON.stringify({...body, nonce})));
       Object.defineProperty(window, 'AideNativeCapture', {value: send});
     })();""" % (json.dumps(origin), json.dumps(nonce))
     manager.add_script(WebKit2.UserScript.new(script, WebKit2.UserContentInjectedFrames.TOP_FRAME,
                                               WebKit2.UserScriptInjectionTime.START, None, None))
+    # A related popup inherits its opener's WebKit message channels. Keep
+    # a single X11 listener and invalidate outstanding work on every switch.
+    tabs.connect('switch-page', lambda *_: restart())
     window.connect('destroy', close)
     restart()
 
@@ -957,6 +989,197 @@ def session_info():
     return data
 
 
+def desktop_size(width, height):
+    # GDK work areas and WebKit allocations are already in logical pixels.
+    minimum = min(720, width), min(540, height)
+    initial = max(minimum[0], min(1440, width - 60)), max(minimum[1], min(960, height - 70))
+    return initial, minimum
+
+
+def page_zoom(level, step):
+    return min(20, max(5, round(level * 10) + step)) / 10 if step else 1.0
+
+
+def toggle_fullscreen(Gdk, window):
+    if window.get_window().get_state() & Gdk.WindowState.FULLSCREEN:
+        window.unfullscreen()
+    else:
+        window.fullscreen()
+
+
+def set_dark(window, tabs, dark):
+    for widget in (window, tabs):
+        context = widget.get_style_context()
+        if dark:
+            context.add_class('dark')
+        else:
+            context.remove_class('dark')
+
+
+def desktop_frame(Gtk, Gdk, Pango, window):
+    # GtkWindow owns resizing, move/drag, the titlebar menu and double-click.
+    # Only the contents of its client-side titlebar are custom.
+    screen = window.get_screen()
+    window.set_name('aide-window')
+    if screen.is_composited() and screen.get_rgba_visual():
+        window.set_visual(screen.get_rgba_visual())
+        window.get_style_context().add_class('transparent-resize')
+    bar = Gtk.Box()
+    bar.set_name('aide-caption')
+    bar.set_direction(Gtk.TextDirection.LTR)
+    lights = Gtk.Box(spacing=9)
+    lights.set_name('aide-lights')
+    lights.set_valign(Gtk.Align.CENTER)
+    lights.set_margin_start(9)
+    bar.pack_start(lights, False, False, 0)
+
+    def hover(button, _previous):
+        # Reveal the entire group together, including keyboard navigation.
+        group = lights.get_style_context()
+        if any(b.get_state_flags() & Gtk.StateFlags.PRELIGHT for b in lights.get_children()):
+            group.add_class('hot')
+        else:
+            group.remove_class('hot')
+
+    def control(name, label, glyph, callback):
+        button = Gtk.Button(label=glyph)
+        button.set_name('aide-' + name)
+        button.get_accessible().set_name(label)
+        button.set_tooltip_text(label)
+        button.set_focus_on_click(False)
+        button.connect('clicked', callback)
+        button.connect('state-flags-changed', hover)
+        lights.pack_start(button, False, False, 0)
+        return button
+
+    def zoom(_):
+        if Gtk.get_current_event_state()[1] & Gdk.ModifierType.MOD1_MASK:
+            (window.unmaximize if window.is_maximized() else window.maximize)()
+        else:
+            toggle_fullscreen(Gdk, window)
+
+    control('close', '关闭窗口 / Close', '×', lambda _: window.close())
+    control('minimize', '最小化 / Minimize', '−', lambda _: window.iconify())
+    green = control('zoom', '全屏 / Full screen · Alt + 单击最大化或还原', '', zoom)
+    title = Gtk.Label(xalign=0)
+    title.set_name('aide-caption-title')
+    title.set_ellipsize(Pango.EllipsizeMode.END)
+    title.set_margin_start(15)
+    title.set_margin_end(12)
+    title.set_text(window.get_title())
+    window.connect('notify::title', lambda win, _: title.set_text(win.get_title()))
+    bar.pack_start(title, True, True, 0)
+    window.set_titlebar(bar)
+    bar.show_all()
+
+    def sync_focus(win, *_):
+        # Some X11 window managers never propagate GTK's :backdrop state.
+        style = win.get_style_context()
+        if win.is_active():
+            style.remove_class('inactive')
+        else:
+            style.add_class('inactive')
+
+    window.connect('notify::is-active', sync_focus)
+    sync_focus(window)
+
+    def update_zoom_hint(_, event):
+        if event.keyval in (Gdk.KEY_Alt_L, Gdk.KEY_Alt_R):
+            if event.type == Gdk.EventType.KEY_PRESS:
+                green.get_style_context().add_class('alternate')
+            else:
+                green.get_style_context().remove_class('alternate')
+        return False
+
+    window.connect('key-press-event', update_zoom_hint)
+    window.connect('key-release-event', update_zoom_hint)
+    window.connect('focus-out-event', lambda *_: green.get_style_context().remove_class('alternate'))
+
+
+def desktop_styles(Gtk, window):
+    # Respect the desktop's native high-contrast controls.
+    theme = os.environ.get('GTK_THEME') or Gtk.Settings.get_default().get_property('gtk-theme-name')
+    if 'highcontrast' in theme.lower():
+        return False
+    provider = Gtk.CssProvider()
+    provider.load_from_data(b"""
+      #aide-window.solid-csd decoration {
+        border-radius: 14px; background: #efeff0; margin: 0; padding: 0;
+        border: 1px solid #d3d3d7; box-shadow: none;
+      }
+      #aide-window.solid-csd.dark decoration { background: #29292b; border-color: #47474b; }
+      #aide-window.solid-csd.transparent-resize decoration {
+        border: 0; background: none; border-radius: 14px;
+        box-shadow: 0 2px 3px rgba(0,0,0,.26);
+      }
+      #aide-window.csd decoration {
+        border-radius: 14px;
+        box-shadow: 0 10px 28px 2px rgba(0,0,0,.20), 0 0 0 1px rgba(0,0,0,.16);
+      }
+      #aide-window.csd decoration:backdrop {
+        box-shadow: 0 4px 12px rgba(0,0,0,.12), 0 0 0 1px rgba(0,0,0,.12);
+      }
+      #aide-window { border-radius: 14px; }
+      #aide-caption {
+        min-height: 32px; margin: 0; padding: 0; border: 0; border-radius: 14px 14px 0 0;
+        background: #efeff0; color: #37373b; box-shadow: inset 0 -1px rgba(0,0,0,.09);
+      }
+      #aide-window.inactive #aide-caption { background: #fff; color: #bdbdbf; }
+      #aide-window.dark #aide-caption { background: #29292b; color: #e6e6eb; box-shadow: inset 0 -1px rgba(255,255,255,.12); }
+      #aide-window.dark.inactive #aide-caption { background: #1e1e1e; color: #49494b; }
+      #aide-window.maximized decoration, #aide-window.fullscreen decoration,
+      #aide-window.maximized #aide-caption, #aide-window.tiled #aide-caption { border-radius: 0; }
+      #aide-window.maximized, #aide-window.fullscreen, #aide-window.tiled { border-radius: 0; }
+      #aide-window.background.maximized decoration, #aide-window.background.fullscreen decoration,
+      #aide-window.background.tiled decoration { box-shadow: none; border-radius: 0; border: none; }
+      #aide-caption-title { font: 600 14px sans-serif; color: inherit; text-shadow: none; }
+      #aide-lights button {
+        margin: 0; padding: 0; min-height: 14px; min-width: 14px;
+        border: none; border-radius: 50%; color: transparent;
+        box-shadow: inset 0 0 0 1px rgba(0,0,0,.07), inset 0 -2px 2px rgba(255,255,255,.13);
+        outline-offset: 1px; text-shadow: none; transition: none;
+      }
+      #aide-lights button label { font: bold 11px sans-serif; color: inherit; text-shadow: none; }
+      #aide-close { background: #ff5f57; }
+      #aide-minimize { background: #febc2e; }
+      #aide-zoom { background: #28c840; }
+      #aide-window.inactive #aide-lights:not(.hot) button { background: #efeff1; }
+      #aide-window.dark.inactive #aide-lights:not(.hot) button { background: #434345; }
+      #aide-lights.hot button, #aide-lights button:focus { color: rgba(0,0,0,.68); }
+      #aide-lights.hot #aide-zoom, #aide-zoom:focus {
+        background-image: linear-gradient(to bottom right, #0c5d20 49%, transparent 51%),
+                          linear-gradient(to top left, #0c5d20 49%, transparent 51%);
+        background-size: 5px 5px; background-position: 3px 3px, 6px 6px; background-repeat: no-repeat;
+      }
+      #aide-lights.hot #aide-zoom.alternate, #aide-zoom.alternate:focus {
+        background-image: linear-gradient(#0c5d20, #0c5d20), linear-gradient(#0c5d20, #0c5d20);
+        background-size: 8px 2px, 2px 8px; background-position: center;
+      }
+      #aide-lights button:active { box-shadow: inset 0 0 0 9px rgba(0,0,0,.22); }
+
+      #aide-tabs { padding: 0; border: 0; }
+      #aide-tabs > header { padding: 4px 4px 3px; margin: 0; min-height: 28px;
+        background: #e9e9eb; color: #5c5c62; border: 0; border-bottom: 1px solid #d8d8dc; box-shadow: none; }
+      #aide-tabs > header tabs { margin: 0; padding: 0; }
+      #aide-tabs > header tab { margin: 0 2px; padding: 0 3px 0 27px; min-height: 28px;
+        min-width: 74px; border: 0; border-radius: 12px; box-shadow: none;
+        background: transparent; color: #5c5c62; font: 12px sans-serif; }
+      #aide-tabs > header tab:checked { background: #fafafa; color: #1d1d1f; }
+      #aide-tabs.dark > header { background: #252528; color: #b7b7be; border-color: #424245; }
+      #aide-tabs.dark > header tab { color: #b7b7be; }
+      #aide-tabs.dark > header tab:checked { background: #48484c; color: #ffffff; }
+      #aide-tabs > header button { min-width: 24px; min-height: 24px; padding: 0; margin: 0;
+        color: inherit; border: 0; background: transparent; box-shadow: none; border-radius: 8px; }
+      #aide-tabs > header button:hover { background: alpha(currentColor, .12); }
+      #aide-tabs > header tab button { opacity: 0; }
+      #aide-tabs > header tab:hover button, #aide-tabs > header tab button:focus { opacity: 1; }
+    """)
+    screen = window.get_screen()
+    Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    window.connect('destroy', lambda *_: Gtk.StyleContext.remove_provider_for_screen(screen, provider))
+    return True
+
+
 def main():
     if sys.argv[1:] == ['--prepare-update']:
         try:
@@ -976,7 +1199,7 @@ def main():
         gi.require_version('Gtk', '3.0')
         gi.require_version('WebKit2', '4.1')
         gi.require_version('JavaScriptCore', '4.1')
-        from gi.repository import Gdk, Gio, GLib, Gtk, JavaScriptCore, WebKit2
+        from gi.repository import Gdk, Gio, GLib, Gtk, JavaScriptCore, Pango, WebKit2
     except (ImportError, ValueError):
         print('Aide requires PyGObject, GTK 3 and WebKitGTK 4.1. Use bash start.sh for the browser.', file=sys.stderr)
         return 2
@@ -985,24 +1208,69 @@ def main():
         return 2
 
     window = Gtk.Window(title='Aide · AI Workspace')
-    window.set_default_size(1300, 850)
+    pref_path = preferences_path()
+    persisted = read_preferences(pref_path)
+    if desktop_styles(Gtk, window):
+        desktop_frame(Gtk, Gdk, Pango, window)
+    display_device = Gdk.Display.get_default()
+    monitor = display_device.get_primary_monitor() or display_device.get_monitor(0)
+    if monitor:
+        area = monitor.get_workarea()
+        initial, minimum = desktop_size(area.width, area.height)
+    else:
+        initial, minimum = desktop_size(1440, 1000)
+    window.set_default_size(*initial)
+    window.set_size_request(*minimum)
+    window.set_position(Gtk.WindowPosition.CENTER)
     status = Gtk.Label(label='Starting Aide…')
     status.set_line_wrap(True)
     window.add(status)
-    window.show_all()
     closed = False
     failed = False
-    current_view = None
+    tabs = Gtk.Notebook()
+    tabs.set_name('aide-tabs')
+    tabs.set_show_border(False)
+    tabs.set_show_tabs(False)
+    tabs.set_scrollable(True)
+    initial_theme = persisted.get('theme', 'system')
+    dark_system = Gtk.Settings.get_default().get_property('gtk-application-prefer-dark-theme')
+    set_dark(window, tabs, initial_theme == 'dark' or (initial_theme == 'system' and dark_system))
     close_pending = False
 
-    def request_quit():
+    def frame_key(_, event):
+        # The green button is available while connecting, even if startup fails.
+        if close_pending or event.state & Gtk.accelerator_get_default_mod_mask():
+            return False
+        if event.keyval == Gdk.KEY_F11:
+            toggle_fullscreen(Gdk, window)
+            return True
+        if event.keyval == Gdk.KEY_Escape and window.get_window().get_state() & Gdk.WindowState.FULLSCREEN:
+            window.unfullscreen()
+            return True
+        return False
+
+    window.connect('key-press-event', frame_key)
+    window.show_all()
+
+    def active_view():
+        return tabs.get_nth_page(tabs.get_current_page())
+
+    def request_quit(target=None, *, reload_page=False):
         nonlocal close_pending
         if closed or close_pending:
             return True
-        if current_view is None:
+        pending = [target] if target is not None else tabs.get_children()
+        if not pending:
             window.destroy()
             return True
         close_pending = True
+        tabs.set_sensitive(False)
+
+        def inspect_next():
+            pending.pop().run_javascript(
+                "window.AidePluginWorkbench?.isDirty?.() !== true && !document.querySelector('#prompt')?.value?.trim()"
+                " && window.dispatchEvent(new Event('aide:before-close',{cancelable:true}))",
+                None, inspected, None)
 
         def inspected(view, result, _):
             nonlocal close_pending
@@ -1014,12 +1282,27 @@ def main():
             except (GLib.Error, AttributeError):
                 safe = False
             if safe:
-                window.destroy()
+                if pending:
+                    inspect_next()
+                elif reload_page:
+                    tabs.set_sensitive(True)
+                    close_pending = False
+                    target.reload()
+                elif target is None or tabs.get_n_pages() == 1:
+                    window.destroy()
+                else:
+                    target.destroy()
+                    tabs.set_show_tabs(tabs.get_n_pages() > 1)
+                    tabs.set_sensitive(True)
+                    active_view().grab_focus()
+                    close_pending = False
                 return
+            tabs.set_sensitive(True)
+            tabs.set_current_page(tabs.page_num(view))
             dialog = Gtk.MessageDialog(transient_for=window, modal=True,
                                        message_type=Gtk.MessageType.WARNING,
                                        buttons=Gtk.ButtonsType.OK,
-                                       text='请先保存或取消未保存的修改，再退出 Aide。')
+                                       text='请先保存或取消未保存的修改，再关闭或刷新此页面。')
             dialog.connect('response', lambda widget, *_: widget.destroy())
 
             def dismissed(*_):
@@ -1029,9 +1312,7 @@ def main():
             dialog.connect('destroy', dismissed)
             dialog.show()
 
-        current_view.run_javascript(
-            "window.AidePluginWorkbench?.isDirty?.() !== true && !document.querySelector('#prompt')?.value?.trim()",
-            None, inspected, None)
+        inspect_next()
         return True
 
     def on_destroy(*_):
@@ -1047,36 +1328,63 @@ def main():
         if closed or failed:
             return False
         failed = True
-        for child in window.get_children():
-            window.remove(child)
+        if window.get_child():
+            window.remove(window.get_child())
         status.set_text(message)
         window.add(status)
         window.show_all()
         return False
 
     def display(data):
-        nonlocal current_view
         if closed:
             return False
         origin = data['origin']
         entry = origin + '/#token=' + data['token']
         context = WebKit2.WebContext.new_ephemeral()
-        view = WebKit2.WebView.new_with_context(context)
-        current_view = view
-        pref_path = preferences_path()
-        configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin,
-                                pref_path.with_name('notification-origin'), lambda: closed or failed)
-        configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, view, origin,
-                          pref_path.with_name('capture.json'), lambda: closed or failed)
-        persisted = read_preferences(pref_path)
-        manager = view.get_user_content_manager()
+
+        manager = WebKit2.UserContentManager()
+
+        # WebKit paints its own surface over the bottom two GTK corners.
+        # Scope the clip to this window, and remove it when the page fills a screen.
+        shaped = window.get_style_context().has_class('transparent-resize')
+        if shaped:
+            corners = WebKit2.UserStyleSheet.new(
+                'html { clip-path: inset(0 round 0 0 14px 14px) !important; }',
+                WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserStyleLevel.USER, None, None)
+            squared = Gdk.WindowState.MAXIMIZED | Gdk.WindowState.FULLSCREEN | Gdk.WindowState.TILED
+
+            def sync_corners(state):
+                if state & squared:
+                    manager.remove_style_sheet(corners)
+                else:
+                    manager.add_style_sheet(corners)
+
+            def on_state(_, event):
+                if event.changed_mask & squared:
+                    sync_corners(event.new_window_state)
+                return False
+
+            window.connect('window-state-event', on_state)
+            sync_corners(window.get_window().get_state())
+
+        def unavailable():
+            return closed or failed or close_pending
+
+        configure_notifications(Gio, GLib, Gtk, JavaScriptCore, WebKit2, window, manager, active_view,
+                                origin, pref_path.with_name('notification-origin'), unavailable)
+        configure_capture(Gdk, GLib, Gtk, JavaScriptCore, WebKit2, window, manager, tabs, active_view,
+                          origin, pref_path.with_name('capture.json'), lambda: closed or failed)
         if manager.register_script_message_handler_in_world('aideSaveLinuxUI', PREF_WORLD):
             def store_ui(_, message):
                 nonlocal persisted
-                if closed or not local_uri(view.get_uri() or '', origin):
+                view = active_view()
+                if closed or not view or not local_uri(view.get_uri() or '', origin):
                     return
                 try:
                     raw = message.get_js_value().to_string()
+                    if raw in ('dark', 'light'):
+                        set_dark(window, tabs, raw == 'dark')
+                        return
                     if len(raw) > 1024:
                         return
                     value = clean_preferences(json.loads(raw))
@@ -1094,7 +1402,7 @@ def main():
 
         def started(_, download):
             owner = download.get_web_view()
-            if (owner != view or not downloadable_uri(download.get_request().get_uri(), origin)):
+            if (not owner or tabs.page_num(owner) < 0 or not downloadable_uri(download.get_request().get_uri(), origin)):
                 download.cancel()
                 return
 
@@ -1136,24 +1444,24 @@ def main():
         # loopback leaf and only in this ephemeral WebKit context.
         accepted = False
 
-        def retry(uri):
-            if not closed:
+        def retry(view, uri):
+            if not closed and tabs.page_num(view) >= 0:
                 view.load_uri(uri)
             return False
 
-        def tls_error(_, uri, cert, flags):
+        def tls_error(view, uri, cert, flags):
             nonlocal accepted
             if (not accepted and local_uri(uri, origin)
                     and flags == Gio.TlsCertificateFlags.UNKNOWN_CA
                     and matching_certificate(cert.get_property('certificate-pem'), data['certificateSHA256'])):
                 accepted = True
                 context.allow_tls_certificate_for_host(cert, 'localhost')
-                GLib.idle_add(retry, uri)
+                GLib.idle_add(retry, view, uri)
             else:
-                GLib.idle_add(show_failure, 'Local HTTPS identity verification failed. No connection was opened.')
+                GLib.idle_add(page_failure, view, 'Local HTTPS identity verification failed. No connection was opened.')
             return True
 
-        def decide(_, decision, kind):
+        def decide(view, decision, kind):
             if kind == WebKit2.PolicyDecisionType.RESPONSE:
                 uri = decision.get_response().get_uri()
                 if not decision.is_mime_type_supported() and downloadable_uri(uri, origin):
@@ -1167,11 +1475,13 @@ def main():
             uri = action.get_request().get_uri()
             if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION and downloadable_uri(uri, origin):
                 return False
+            if (kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION and
+                    local_uri(uri, origin) and action.is_user_gesture()):
+                decision.use()
+                return True
             decision.ignore()
             if action.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED and action.is_user_gesture():
-                if local_uri(uri, origin):
-                    GLib.idle_add(retry, uri)
-                elif external_uri(uri, data['token']):
+                if external_uri(uri, data['token']):
                     try:
                         subprocess.Popen(['xdg-open', uri], stdin=subprocess.DEVNULL,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1179,22 +1489,131 @@ def main():
                         status.set_text('Could not open the system browser. Check xdg-open.')
             return True
 
-        def load_error(_, event, uri, error):
+        def load_error(view, event, uri, error):
             # Policy interruptions and superseded loads do not kill the host.
             if (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
                     or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)):
                 return True
             if local_uri(uri, origin):
-                GLib.idle_add(show_failure, 'Could not load the local Aide workspace. Check the local service, then reopen Aide.')
+                GLib.idle_add(page_failure, view, 'Could not load the local Aide workspace. Check the local service, then reopen Aide.')
             return True
 
-        view.connect('load-failed-with-tls-errors', tls_error)
-        view.connect('load-failed', load_error)
-        view.connect('decide-policy', decide)
+        def page_failure(view, message):
+            if closed or tabs.page_num(view) < 0:
+                return False
+            if tabs.get_n_pages() == 1 and not view.get_title():
+                return show_failure(message)
+            # A failed popup must not tear down the other pages or their drafts.
+            dialog = Gtk.MessageDialog(transient_for=window, modal=True, destroy_with_parent=True,
+                                       message_type=Gtk.MessageType.ERROR,
+                                       buttons=Gtk.ButtonsType.CLOSE, text=message)
+            dialog.connect('response', lambda widget, *_: widget.destroy())
+            dialog.show()
+            return False
+
+        def update_title(view, *_):
+            label = tabs.get_tab_label(view)
+            if not label:
+                return
+            title = (view.get_title() or 'Aide · AI Workspace')[:160]
+            label.get_children()[0].set_text(title)
+            label.set_tooltip_text(title)
+            if view == active_view():
+                window.set_title(title)
+
+        def switched(_, view, __):
+            update_title(view)
+            view.grab_focus()
+
+        def popup(opener, action):
+            uri = action.get_request().get_uri()
+            if (opener != active_view() or not action.is_user_gesture() or
+                    not local_uri(opener.get_uri() or '', origin) or not local_uri(uri, origin)):
+                return None
+            return add_tab(opener)
+
+        def add_tab(opener=None):
+            if closed or close_pending or failed or tabs.get_n_pages() >= 16:
+                return None
+            # WebKit requires a related view for window.open(). Share one
+            # manager explicitly so callbacks outlive the opener.
+            if opener is None:
+                view = WebKit2.WebView(web_context=context, user_content_manager=manager)
+            else:
+                view = WebKit2.WebView(related_view=opener, user_content_manager=manager)
+            if shaped:
+                view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+            view.get_settings().set_zoom_text_only(False)
+            view.connect('load-failed-with-tls-errors', tls_error)
+            view.connect('load-failed', load_error)
+            view.connect('decide-policy', decide)
+            view.connect('create', popup)
+            view.connect('close', lambda page: request_quit(page))
+            view.connect('notify::title', update_title)
+            label = Gtk.Box()
+            title = Gtk.Label(label='Aide')
+            title.set_ellipsize(Pango.EllipsizeMode.END)
+            title.set_width_chars(1)
+            label.pack_start(title, True, True, 0)
+            close = Gtk.Button.new_from_icon_name('window-close-symbolic', Gtk.IconSize.MENU)
+            close.set_tooltip_text('关闭标签页 / Close tab (Ctrl+W)')
+            close.connect('clicked', lambda *_: request_quit(view))
+            label.pack_end(close, False, False, 0)
+            label.show_all()
+            index = tabs.append_page(view, label)
+            tabs.child_set_property(view, 'tab-expand', True)
+            tabs.set_show_tabs(tabs.get_n_pages() > 1)
+            view.show()
+            tabs.set_current_page(index)
+            view.grab_focus()
+            if opener is None:
+                view.load_uri(entry if index == 0 else origin + '/')
+            return view
+
+        def key_pressed(_, event):
+            view = active_view()
+            if not view or close_pending:
+                return False
+            state = event.state & Gtk.accelerator_get_default_mod_mask()
+            ctrl = Gdk.ModifierType.CONTROL_MASK
+            shifted = ctrl | Gdk.ModifierType.SHIFT_MASK
+            key = event.keyval
+            if state in (ctrl, shifted) and key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                delta = -1 if state == shifted or key == Gdk.KEY_ISO_Left_Tab else 1
+                tabs.set_current_page((tabs.get_current_page() + delta) % tabs.get_n_pages())
+            elif state == ctrl and key == Gdk.KEY_t:
+                add_tab()
+            elif state == ctrl and key == Gdk.KEY_w:
+                request_quit(view)
+            elif (state == ctrl and key == Gdk.KEY_r) or (not state and key == Gdk.KEY_F5):
+                request_quit(view, reload_page=True)
+            elif state == ctrl and key == Gdk.KEY_comma:
+                view.run_javascript("""
+                    if (document.getElementById('lock-screen')?.hidden && !document.getElementById('login-dialog')?.open
+                        && window.LockCluster?.effectiveLocked?.() !== true) document.getElementById('brand-mini')?.click();
+                    else document.getElementById('lock-password')?.focus();
+                """, None, None, None)
+            elif state in (ctrl, shifted) and key in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+                view.set_zoom_level(page_zoom(view.get_zoom_level(), 1))
+            elif state == ctrl and key in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+                view.set_zoom_level(page_zoom(view.get_zoom_level(), -1))
+            elif state == ctrl and key in (Gdk.KEY_0, Gdk.KEY_KP_0):
+                view.set_zoom_level(1.0)
+            else:
+                return False
+            return True
+
         window.remove(status)
-        window.add(view)
+        window.add(tabs)
+        plus = Gtk.Button.new_from_icon_name('list-add-symbolic', Gtk.IconSize.MENU)
+        plus.set_tooltip_text('新建标签页 / New tab (Ctrl+T)')
+        plus.connect('clicked', lambda *_: add_tab())
+        tabs.set_action_widget(plus, Gtk.PackType.END)
+        tabs.connect_after('switch-page', switched)
+        window.connect('key-press-event', key_pressed)
         window.show_all()
-        view.load_uri(entry)
+        plus.show()
+        add_tab()
         return False
 
     def start():

@@ -1,0 +1,110 @@
+{
+  "id": "webview-parity-20261230",
+  "request": "Windows 和 Linux 桌面工作台按当前 macOS 编译版对齐，范围包括最外层窗口、明暗切换配色、最小化、关闭和放大。",
+  "baseline": "4698cc40c2440ed2a29108def87c1b44e3671b79",
+  "initial_status": "工作树原有一份无关的未跟踪任务文件，保留在本地，未纳入本次提交。",
+  "acceptance": [
+    "以日用 macOS Aide 编译版为基准，Windows、Linux 相同逻辑视口的主界面、缩放、窗口布局与主题表现对齐。",
+    "避免操作系统特有的样式分歧，保留高 DPI、键盘交互和原生窗口功能。",
+    "验证日用服务和可用引擎，区分本机浏览器、源码检查与跨平台实机结果。",
+    "对比 AppKit 标题栏、左侧红黄绿控件、悬停和激活状态。验证单页和多页高度、全屏恢复与关闭时草稿保护。"
+  ],
+  "scope": [
+    "Windows 与 Linux 桌面宿主、共用网页样式和必要的测试与文档。",
+    "保留用户数据和无关改动。按后续指示提交、合并 main 并推送，不发版或部署。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "只读核对日用 Mac 原生窗口，结合需求截图和 macOS 宿主源码确认单页和多页界面参照。原服务的静态首页 SHA256 94bbf563cb0c5f0b8b92a5318b0582b87e126c2d89f346e99176ae6ee1743a52，与改动前 Git 版本一致。原页面保留，未改动用户标签、插件和草稿。",
+      "对日用服务只读访问首页与静态资源，在 WebKit 测量页禁用业务脚本和接口，使用合成会话与本次修改的 macos.css。确认其余 33 个样式与源码一致。1410×764 和 720×540 的深浅色各 24 个位置尺寸与原基线对齐。详见本机 .agent-state/webview-parity-20261230/daily-ui.log 和 layout-deltas.json。",
+      "此验收仅覆盖日用 Mac 界面基线与新样式回归。日用服务未部署改动。Linux 原生窗口在 Xvfb 合成页面验证，Windows 仅交叉编译与策略检查。没有启动额外 Aide 服务。",
+      "Mac 日用安装仍为原版本。补测本机 AppKit 标准窗口的离屏标题栏，32 pt 高，三个 14 pt 按钮的左上角为 (9,9)、(32,9)、(55,9)。样本是失焦状态。Windows 与 Linux 的活动态颜色按 Mac 界面近似匹配，未证明像素相同。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS Aide v0.1.19.0 RC6, https://localhost:9999, aide-aide-1, aide.srcsha=02f4a925e9321e48dd0e223ee09026c17f91083526a1663fce219b4f14572882, image=sha256:ef546796dfeb396885e9f09401f13c660bb39769ab7d6b328726486bd7e2131b",
+    "native_health": {
+      "fingerprint": "400f5ba76a224a2f99f6e50c6792d5d90d904573ba362d12c19abce81f2dfab8",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T14:57:13.279442554Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "对齐编译版 Mac 工作台的外框、窗口和标签高度、左侧三个按钮的配色与行为、焦点、明暗切换及缩放。保留用户数据和原生窗口操作。",
+      "evidence": [
+        "日用 macOS Aide v0.1.19.0 RC6 原生窗口与工作台观察",
+        "native/macos-desktop/main.swift makeWindow、zoomIn、zoomOut"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "三端共用网页样式和逻辑尺寸，保留 WebView2、WebKitGTK 与 WKWebView。宿主负责窗口边框、标签和页内缩放，网页负责工作台布局、字体回退与编辑状态。 Windows 使用非客户区处理及原生按钮自绘，Linux 使用 GTK 客户端标题栏，保持各自高对比度回退。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md",
+        "docs/architecture/windows-desktop.md",
+        "docs/architecture/linux-desktop.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Windows 隐藏单页原生标签栏，按 DPI 布局，居中多页标题并提供圆角选中态。Linux 增加带同源和用户手势约束的原生标签、主题切换、通知授权同步及草稿检查。补齐中文字体回退及字标行高。两端关闭前读取编辑状态。 两端使用 32 逻辑像素标题栏、左侧红黄绿按钮及活动页主题同步。绿色按钮进入全屏，Esc 恢复，Alt 单击切换最大化，红色按钮检查全部标签。",
+      "evidence": [
+        "native/windows-launcher/desktop.hpp, desktop_policy.hpp, desktop_chrome.hpp",
+        "scripts/linux-desktop.py",
+        "internal/server/web/index.html, macos.css, file-autosave.ts, workbench-markdown.ts 及编译产物",
+        "scripts/test_linux_desktop.py, scripts/test_linux_desktop_native.py",
+        "scripts/test_windows_desktop.py, scripts/windows_desktop_policy.cpp, scripts/windows_desktop_smoke.cpp, scripts/windows_desktop_visual_matrix.cpp"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "最终源码 quick 全部 372 项通过。Linux Xvfb 原生外框和交互通过，Windows 为编译与可移植策略验证。尚未确认 Windows 实机和 macOS 的像素一致性。",
+      "evidence": [
+        "npm run build:web, npm run typecheck, npm run check:ts-sources, go build -mod=vendor ./internal/..., go vet -mod=vendor ./internal/server",
+        "python3.12 scripts/test_macos_desktop.py 18/18, scripts/test_windows_desktop.py 4/4。Windows 策略覆盖 96、120、144、192 DPI。Windows 启动器、冒烟和外观快照测试源码已分别交叉编译为 x64、ARM64。未启动 Windows WebView2。",
+        "Windows 启动器 SHA256。amd64 d987c6886417415c6589a5ea2eececcc7e6cabec05dfd59d3a6446d8fe805619，arm64 ea21410891e0d727eb718bc11f9ac6265944201b08e4a24e48a1627359e64886。",
+        "Debian arm64 / GTK 3 / WebKitGTK 2.50.6，Linux 13/13。Xvfb 合成 HTTPS 页面 valid、mismatch、settings、notifications、tabs 均通过。GDK_SCALE=2 重测 tabs、notifications 通过。单页 1410×764，多页 1410×728，浅色深色均实测。未覆盖 Wayland、物理多屏或实际登录后的完整业务流程。",
+        "node scripts/file-autosave-retry.test.cjs 与 node --test scripts/workbench-markdown.test.cjs 通过。WebKit 和 Chromium 对真实 Markdown 编辑组件验证未改动、脏稿和撤回三种关闭状态，无 beforeunload 副作用。",
+        "静态界面 6 种尺寸 × 2 种主题 × 24 个节点。相对 Mac WebKit 基线，Mac WebKit 最大位置或尺寸偏差 0，macOS Chromium 153 最大 0.4，WebKitGTK 最大由 32.2 降至 3.1 CSS px。测量不含系统边框或逐像素字体差异。",
+        "GTK 3 / Xvfb / Openbox / xcompmgr 的 frame 在 1 倍和 2 倍缩放均通过。覆盖标题栏尺寸和按钮位置、浅深切换、焦点变化、星图主题、绿色全屏、Esc、F11、双击放大与还原、黄色最小化、红色关闭。日志 frame-wm.log、frame-wm-2x.log。",
+        "启动失败窗口可进入和退出全屏。高对比度回退通过。Openbox 默认截获 Alt 加左键，未触发绿色按钮的最大化。仅在隔离测试的窗口管理器释放该手势后验证 Alt 点击最大化与还原成功。默认配置保留双击标题栏。",
+        "WebKit 检查外框对照页在宽窄视口的 12 种状态、原尺寸切换和图片加载。内容对照页 16 种组合及键盘操作通过。含真实 GTK 窗口和合成工作台内容，没有 Windows 实机截图。",
+        "合成满视口页面显示全屏 1680×1080、最大化 1680×1048，恢复后 1440×960。截图检查窗口底部，全屏和最大化使用直角，普通窗口恢复圆角。",
+        "原开发基线 4698cc40 上 python3.12 scripts/agent-route.py verify quick 372/372 通过，日志 .agent-state/verify-20261229T165832803168Z.log。native-check 与 native-source-check 通过，源码指纹一致。",
+        "提交前快进到 81d98d50。新增的 Python 包依赖与测试改动未涉及本次文件，快进前后本次代码差异逐字节一致。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新标题栏和圆角的系统差异、窗口控件、快捷键、标签、缩放约定及 Linux 图形测试步骤。标明 Windows 旧截图仅供历史参考。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md",
+        "docs/architecture/linux-desktop.md",
+        "docs/architecture/launcher-contract.md",
+        "python3.12 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已移除本次 GTK 工具容器、临时编译中间件和测试副本。保留本次本机构建及对照证据，未改动原有未跟踪文件。",
+      "evidence": [
+        ".agent-state/webview-parity-20261230/窗口外框对照.html",
+        ".agent-state/webview-parity-20261230/界面对照.html",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅提交、合并和推送源码。未授权发行，未重建、重启或替换日用安装。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "如需回退，仅反向应用本次桌面宿主、网页源码及编译产物、测试和文档的差异。不涉及数据迁移或服务配置。",
+  "handoff": "本地分支 fix/webview-parity-20261230，改动须在对应平台重建并启动后生效。Windows WebView2 原生显示与交互、Linux Wayland、系统字体和多显示器仍需实机验收。Linux 中文建议安装 fonts-noto-cjk。"
+}

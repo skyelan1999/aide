@@ -3,9 +3,30 @@
 #include <cassert>
 #include <cstdio>
 int main(){using namespace aide_desktop;std::wstring origin=L"https://localhost:9999";
+ // AppKit's content rect is independent of monitor scale and window chrome.
+ for(int dpi:{96,120,144,192}){
+  auto px=[dpi](int value){return (value*dpi+48)/96;};
+  // Native side/bottom resize margins plus the custom 32 DIP caption.
+  DesktopSize frame{2*px(8),px(8)+px(32)};
+  auto wide=initialFrame({px(1920),px(1080)},frame,dpi);
+  assert(wide.width-frame.width==px(1440)&&wide.height-frame.height==px(960));
+  auto laptop=initialFrame({px(1440),px(900)},frame,dpi);
+  assert(laptop.width-frame.width==px(1440)-px(60)&&laptop.height-frame.height==px(900)-px(70));
+  auto small=initialFrame({px(640),px(480)},frame,dpi);
+  assert(small.width==px(640)&&small.height==px(480));
+ }
+ assert(pageZoom(1,1)==1.1&&pageZoom(1,-1)==.9&&pageZoom(.5,-1)==.5);
+ assert(pageZoom(2,1)==2&&pageZoom(1.9,0)==1);
  for(auto url:{L"https://localhost:9999/",L"https://localhost:9999/#pluginWorkbench=compare&workspace=local%7CC%3A%5Cdata%7C",L"blob:https://localhost:9999/id"})assert(local(url,origin));
  for(auto url:{L"https://localhost:9998/",L"https://localhost:9999.evil/",L"https://localhost.evil:9999/",L"https://user@localhost:9999/",L"http://localhost:9999/",L"file:///C:/secret",L"javascript:alert(1)",L"blob:blob:https://localhost:9999/id",L"https://localhost:9999/\n",L"https://localhost:9999/\\evil"})assert(!local(url,origin));
  assert(authRoot(origin+L"/",origin));for(auto path:{L"/#pluginWorkbench=compare",L"/?external=1",L"/plugin-workbench/owned",L"/#token=fixture",L"/#%70luginWorkbench=compare"})assert(!authRoot(origin+path,origin));
+ for(auto path:{L"/starmap.html?channel=tab",L"/workbench-markdown/?id=1#edit"}){
+  assert(appearancePage(origin+path,origin));
+  assert(!workbenchRoot(origin+path,origin)&&!authRoot(origin+path,origin));
+ }
+ for(auto path:{L"/starmap.html/other",L"/workbench-markdown/extra",L"/?test=1",L"/starmap.html#x\n"})
+  assert(!appearancePage(origin+path,origin));
+ assert(!appearancePage(L"https://localhost:9998/starmap.html",origin));
  assert(workbenchRoot(origin+L"/#pluginWorkbench=terminal",origin));
  for(auto path:{L"/?test=1",L"/plugin-workbench/frame",L"/plugin-viewer/frame/window",L"/#x\n"})assert(!workbenchRoot(origin+path,origin));
  for(auto path:{L"/#pluginWorkbench=speech-acceptance&workspace=local%7C%7C",
