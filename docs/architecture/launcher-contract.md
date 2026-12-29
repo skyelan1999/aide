@@ -106,7 +106,7 @@ Windows 源码构建和首次引导通过 BuildKit 阶段号定位失败的公�
 
 POSIX 与原生 Windows 构建在镜像身份核验通过后才沿用既有启动流程；重试失败保留原 `.env` 镜像选择。不会修改宿主 Docker daemon、系统全局源、注册表或用户代理设置，也不会重启 Docker。POSIX 实时显示 BuildKit 输出，只保留有限大小的诊断尾部；取消或超时会终止其进程组。首次 Windows 引导复用其原有 Windows PowerShell 前提；已安装的原生构建器直接在 C++ 中匹配，不调用宿主 Python/PowerShell。
 
-需要禁用自动换源时，在执行构建的环境中设置 `AIDE_CN_SOURCE_FALLBACK=0`；标准 Compose 构建还可从 `.env` 读取此值。首次 Windows 引导发生在 Compose/native host 前，应使用当前 CMD 环境变量。直接 `docker build` 则传 `--build-arg AIDE_CN_SOURCE_FALLBACK=0`，仅控制容器内下载包装器；基础镜像恢复由 Aide 启动器负责。
+需要禁用自动换源时，在执行构建的环境中设置 `AIDE_CN_SOURCE_FALLBACK=0`；标准 Compose 构建还可从 `.env` 读取此值。首次 Windows 引导优先读取 CMD 环境变量，未设置时读取 `.env` 中的 `AIDE_CN_SOURCE_FALLBACK` 和 `AIDE_BUILD_SOURCE` 字面值。需要优先使用大陆源时可设置 `AIDE_BUILD_SOURCE=china`。直接 `docker build` 则传 `--build-arg AIDE_CN_SOURCE_FALLBACK=0`，仅控制容器内下载包装器；基础镜像恢复由 Aide 启动器负责。
 
 构建 Codex Bridge 时，先验证本地包和缓存。在线下载首选 GitHub codeload，失败时尝试 Gitee `skyelan/aide-pkg-CodexBridge` 的同一提交，最后尝试 GitHub archive，三者共用 `docker/codex-host-source.json` 的提交和 SHA-256。Windows 编译工具用 NuGet 与华为云获取 WebView2，用 Zig 官方和社区镜像获取编译器。可选的 Sherpa 语音库只针对清单中已锁定摘要的公开归档在 GitHub 与 gh-proxy.com 间测速。关闭自动换源可禁用该第三方加速入口，离线模式继续使用本地包。Aide、Codex Bridge 和市场包均不经该加速入口。
 

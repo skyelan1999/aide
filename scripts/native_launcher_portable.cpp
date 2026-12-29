@@ -5,6 +5,7 @@
 #include "../native/windows-launcher/installation.hpp"
 #include "../native/windows-launcher/build_proxy.hpp"
 #include "../native/windows-launcher/build_sources.hpp"
+#include "../native/windows-launcher/build_cache_owner.hpp"
 #include "../native/windows-launcher/release_sources.hpp"
 #include <iostream>
 int main(int argc,char** argv){
@@ -40,6 +41,10 @@ int main(int argc,char** argv){
   if(argc==2&&std::string(argv[1])=="public-pip-index"){
    const auto input=nlohmann::json::parse(std::cin);
    std::cout<<nlohmann::json(aide_build_sources::uncredentialedPipIndex(input.get<std::string>()));return 0;
+  }
+  if(argc==2&&std::string(argv[1])=="kit-owner"){
+   auto input=nlohmann::json::parse(std::cin);
+   std::cout<<nlohmann::json(aide_build_cache::ownedBuilder({input},"fixture","desktop-linux",false));return 0;
   }
   if(argc==2&&std::string(argv[1])=="kit-failure"){
    auto input=nlohmann::json::parse(std::cin);

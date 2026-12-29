@@ -22,16 +22,17 @@ with open('calls','a') as f:
     f.write(json.dumps(args)+'\n')
 if args[:2] == ['buildx','build']:
     attempt = len([c for c in Path('calls').read_text().splitlines() if json.loads(c)[1]=='build'])
-    if mode in ['boot','remote','custom','broken','running'] and attempt == 1:
+    if mode in ['boot','remote','custom','broken','running','limits'] and attempt == 1:
         print('#1 pulling image moby/buildkit:buildx-stable-1',file=sys.stderr)
         print('#1 ERROR: failed to do request: TLS handshake timeout',file=sys.stderr)
         sys.exit(43)
-    if mode == 'boot' and attempt == 2 or mode in ['pull','disabled','checksum','limit','compile'] and attempt == 1:
-        print('#3 [internal] load metadata for docker.io/library/golang:1.26-bookworm',file=sys.stderr)
+    if mode == 'boot' and attempt == 2 or mode in ['pull','disabled','checksum','limit','compile','headers','private'] and attempt == 1:
+        host = 'private.example' if mode == 'private' else 'docker.io'
+        print('#3 [internal] load metadata for '+host+'/library/golang:1.26-bookworm',file=sys.stderr)
         print('#4 [internal] load metadata for docker.io/library/node:24-bookworm-slim',file=sys.stderr)
         print('#4 CANCELED',file=sys.stderr)
         print('#3 ERROR: '+{'limit':'429 Too Many Requests','checksum':'checksum mismatch',
-               'compile':'go build: undefined variable'}.get(mode,'unexpected EOF'),file=sys.stderr)
+               'headers':'Client.Timeout exceeded while awaiting headers','compile':'go build: undefined variable'}.get(mode,'unexpected EOF'),file=sys.stderr)
         sys.exit(44)
     if mode=='china' and attempt==1:
         print('ERROR: docker.m.daocloud.io/library/golang:1.26-bookworm: i/o timeout',file=sys.stderr)
@@ -41,9 +42,12 @@ elif args[:2]==['context','show']:
 elif args[:2]==['context','inspect']:
     print('tcp://foreign' if mode=='remote' else 'npipe:////./pipe/docker_engine')
 elif args[:2]==['buildx','ls']:
+    options = {'cpu-period':'100000','cpu-quota':'200000','restart-policy':'no','memory':'4g','memory-swap':'4g'}
+    if mode=='custom': options['image']='custom/image'
+    if mode=='limits': options['memory']='6g'
     print(json.dumps(dict(Name=name,Driver='docker-container', Dynamic=False,
         Nodes=[dict(Name=name+'0',Endpoint='desktop-linux',Status='running' if mode=='running' else 'inactive',
-                    DriverOpts={'image':'custom/image'} if mode=='custom' else {})])))
+                    DriverOpts=options)])))
 elif args[:2]==['buildx','inspect']:
     sys.exit(32 if mode=='broken' else 0)
 elif args[:2]!=['buildx','create']:
@@ -87,15 +91,15 @@ class BootstrapRecoveryTests(unittest.TestCase):
         self.assertIn('image='+KIT,changes[-1])
 
     def test_unowned_or_custom_and_running_not_changed(self):
-        for case in ('remote','custom','running'):
+        for case in ('remote','custom','running','limits'):
             with self.subTest(case=case):
                 builds, changes = self.exercise(case,43)
                 self.assertEqual((len(builds),changes),(1,[]))
 
     def test_transport_only(self):
-        for case in ('disabled','checksum','compile','pull','limit','china'):
+        for case in ('disabled','checksum','compile','pull','limit','china','headers','private'):
             with self.subTest(case=case):
-                retry = case in ('pull','limit','china')
+                retry = case in ('pull','limit','china','headers')
                 builds, changes = self.exercise(case,0 if retry else 44)
                 self.assertEqual((len(builds),changes),(2 if retry else 1,[]))
                 if case=='china':

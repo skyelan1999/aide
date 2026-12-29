@@ -80,8 +80,15 @@ function Start-AideMirrorBuilder {
     $builder = $entries[0]
     $nodes = @($builder.Nodes)
     if ($builder.Driver -cne 'docker-container' -or $builder.Dynamic -isnot [bool] -or $builder.Dynamic -or $nodes.Count -ne 1 -or
-        $nodes[0].Endpoint -cne $context -or $nodes[0].Name -cne ($name + '0') -or $nodes[0].Status -cnotin @('inactive','stopped') -or
-        ($nodes[0].DriverOpts.image -and $nodes[0].DriverOpts.image -cne 'moby/buildkit:buildx-stable-1')) { return $false }
+        $nodes[0].Endpoint -cne $context -or $nodes[0].Name -cne ($name + '0') -or $nodes[0].Status -cnotin @('inactive','stopped')) { return $false }
+    # Buildx replaces driver options, so do not change a customized profile.
+    $expected = @{'memory'='4g';'memory-swap'='4g';'cpu-period'='100000';'cpu-quota'='200000';'restart-policy'='no'}
+    $options = $nodes[0].DriverOpts
+    if (-not $options) { return $false }
+    if ($options.image) { $expected['image'] = 'moby/buildkit:buildx-stable-1' }
+    if (@($options.PSObject.Properties).Count -ne $expected.Count) { return $false }
+    foreach ($key in $expected.Keys) { if ($options.$key -cne $expected[$key]) { return $false } }
+    if ($nodes[0].Flags -and ($nodes[0].Flags -join ' ') -cne '--allow-insecure-entitlement=network.host') { return $false }
     $configure = @('buildx','create','--name',$name,'--node',($name + '0'),'--driver','docker-container',
         '--driver-opt','memory=4g,memory-swap=4g,cpu-period=100000,cpu-quota=200000,restart-policy=no','--driver-opt')
     $kit = 'docker.m.daocloud.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c'
@@ -155,11 +162,11 @@ for ($attempt = 0; $attempt -le 4; $attempt++) {
         if ($id -and $line -match 'load metadata for | FROM |pulling image |resolve (docker\.io|docker\.m\.daocloud\.io)/') { $vertices[$id] = $line }
         if ($line -notmatch 'ERROR|error:|failed to solve:|failed to build:|Error response from daemon' -or
             $line -match 'no space left|checksum mismatch|digest mismatch|certificate signed by unknown|x509:|failed to verify|out of memory') { continue }
-        if ($line -match 'failed to (resolve source metadata|authorize|fetch (anonymous |oauth )?token|do request)|pull access denied|unexpected status from (HEAD|GET)|429 Too Many Requests|toomanyrequests|TLS handshake timeout|i/o timeout|context deadline exceeded|connection (timed out|refused|reset)|no such host|temporary failure in name resolution|network is unreachable|unexpected EOF|: EOF|50[0234] (bad gateway|gateway timeout|service unavailable|internal server error)') {
+        if ($line -match 'failed to (resolve source metadata|authorize|fetch (anonymous |oauth )?token|do request)|pull access denied|unexpected status from (HEAD|GET)|429 Too Many Requests|toomanyrequests|TLS handshake timeout|timeout (exceeded )?(while )?awaiting (response )?headers|request canceled while waiting for connection|i/o timeout|context deadline exceeded|connection (timed out|refused|reset)|no such host|temporary failure in name resolution|network is unreachable|unexpected EOF|: EOF|50[0234] (bad gateway|gateway timeout|service unavailable|internal server error)') {
             $errors += $vertices[$id] + "`n" + $line + "`n"
         }
     }
-    if (-not $bootRetried -and $errors -match 'moby/buildkit:buildx-stable-1|/v2/moby/buildkit/manifests/') {
+    if (-not $bootRetried -and $errors -match '(^|[\s"''=])(docker\.io/)?moby/buildkit:buildx-stable-1($|[\s,:@"'']|\.{3})|https://registry-1\.docker\.io/v2/moby/buildkit/manifests/buildx-stable-1') {
         $bootRetried = $true
         try { if (Start-AideMirrorBuilder) { continue } } catch { Write-Host '[Aide] Unable to verify the checkout builder or bootstrap BuildKit.' }
         exit $code
@@ -167,7 +174,8 @@ for ($attempt = 0; $attempt -le 4; $attempt++) {
     $changed = $false
     foreach ($key in $bases.Keys) {
         $canonical = $bases[$key]
-        if ($mapped.ContainsKey($key) -or -not $errors.Contains($canonical)) { continue }
+        $public = '(^|[\s"''=])(docker\.io/|library/|docker\.io/library/|docker\.m\.daocloud\.io/library/)?'
+        if ($mapped.ContainsKey($key) -or $errors -cnotmatch ($public + [regex]::Escape($canonical) + '($|[\s,:@"'']|\.{3})')) { continue }
         if ($overrides[$key]) { $overrides[$key] = $canonical } else { $overrides[$key] = $mirror + $canonical }
         $mapped[$key] = $true
         $changed = $true

@@ -19,7 +19,7 @@ inline const std::string kitDefault="moby/buildkit:buildx-stable-1";
 inline const std::string mirror="docker.m.daocloud.io/library/";
 
 inline bool pullFailure(const std::string& message){
- static const std::regex network(R"(failed to (resolve source metadata|authorize|fetch (anonymous |oauth )?token|do request)|pull access denied|unexpected status from (HEAD|GET)|429 Too Many Requests|toomanyrequests|TLS handshake timeout|i/o timeout|context deadline exceeded|connection (timed out|refused|reset)|no such host|temporary failure in name resolution|network is unreachable|unexpected EOF|: EOF|50[0234] (bad gateway|gateway timeout|service unavailable|internal server error))",std::regex::icase);
+ static const std::regex network(R"(failed to (resolve source metadata|authorize|fetch (anonymous |oauth )?token|do request)|pull access denied|unexpected status from (HEAD|GET)|429 Too Many Requests|toomanyrequests|TLS handshake timeout|timeout (exceeded )?(while )?awaiting (response )?headers|request canceled while waiting for connection|i/o timeout|context deadline exceeded|connection (timed out|refused|reset)|no such host|temporary failure in name resolution|network is unreachable|unexpected EOF|: EOF|50[0234] (bad gateway|gateway timeout|service unavailable|internal server error))",std::regex::icase);
  static const std::regex denied("no space left|checksum mismatch|digest mismatch|certificate signed by unknown|x509:|failed to verify|out of memory",std::regex::icase);
  return !std::regex_search(message,denied)&&std::regex_search(message,network);
 }
@@ -43,9 +43,16 @@ inline std::string failedPulls(const std::string& output){
  return errors;
 }
 
+// A private registry may use exactly the same names and tags.
+inline bool mentionsImage(const std::string& errors,const std::string& image,bool library){
+ auto qualified=library?"(docker[.]io/|library/|docker[.]io/library/|docker[.]m[.]daocloud[.]io/library/)?":"(docker[.]io/)?";
+ auto ref=image;
+ for(size_t i=0;(i=ref.find('.',i))!=ref.npos;i+=3)ref.replace(i,1,"[.]");
+ return std::regex_search(errors,std::regex(std::string(R"((^|[\s"'=]))")+qualified+ref+R"(($|[\s,:@"']|[.]{3}))"));
+}
 inline bool kitFailure(const std::string& output){
  auto errors=failedPulls(output);
- return errors.find(kitDefault)!=errors.npos||errors.find("/v2/moby/buildkit/manifests/")!=errors.npos;
+ return mentionsImage(errors,kitDefault,false)||errors.find("https://registry-1.docker.io/v2/moby/buildkit/manifests/buildx-stable-1")!=errors.npos;
 }
 
 inline Values bases(const std::string& dockerfile,const Values& arguments,const std::string& errors,bool preferChina){
@@ -63,7 +70,7 @@ inline Values bases(const std::string& dockerfile,const Values& arguments,const 
    if(!domestic&&supplied==arguments.end())result[key]=mirror+canonical;
    continue;
   }
-  if(errors.find(ref)==errors.npos&&errors.find(canonical)==errors.npos)continue;
+  if(!mentionsImage(errors,canonical,true))continue;
   result[key]=domestic?canonical:mirror+canonical;
  }
  return result;

@@ -58,12 +58,25 @@ class SourcePlanTests(unittest.TestCase):
                     capture_output=True, text=True, check=True)
                 self.assertEqual(json.loads(result.stdout), expected)
 
+    def test_windows_buildkit_respects_custom_driver_settings(self):
+        defaults = {'cpu-period':'100000', 'cpu-quota':'200000', 'restart-policy':'no', 'memory':'4g', 'memory-swap':'4g'}
+        for change, expected in [({}, True), (dict(image='moby/buildkit:buildx-stable-1'), True),
+                                 (dict(image='custom/buildkit'), False), (dict(memory='6g'), False),
+                                 (dict(network='private'), False)]:
+            node = dict(Name='fixture0', Endpoint='desktop-linux', Status='inactive',
+                        Flags=['--allow-insecure-entitlement=network.host'], DriverOpts=dict(defaults, **change))
+            fixture = dict(Name='fixture', Driver='docker-container', Dynamic=False, Nodes=[node])
+            result = subprocess.run([str(self.binary), 'kit-owner'], input=json.dumps(fixture),
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout), expected, change)
+
     def test_windows_pull_failures_correlate_by_vertex(self):
         prefix = '#3 [internal] load metadata for docker.io/library/golang:1.26-bookworm\n'
         prefix += '#7 [internal] load metadata for docker.io/library/node:24-bookworm-slim\n'
         prefix += '#7 CANCELED\n'
         for reason in ('TLS handshake timeout', '429 Too Many Requests', 'unexpected EOF',
                        'no such host', 'i/o timeout', 'connection reset by peer',
+                       'net/http: timeout awaiting response headers', 'Client.Timeout exceeded while awaiting headers',
                        'x509: certificate signed by unknown authority', 'checksum mismatch', 'no space left'):
             error = prefix + '#3 ERROR: ' + reason
             result = subprocess.run([str(self.binary), 'build-sources'],
@@ -71,9 +84,15 @@ class SourcePlanTests(unittest.TestCase):
             expected = {} if reason.startswith(('x509', 'checksum', 'no space')) else {
                 'GO_BASE': 'docker.m.daocloud.io/library/golang:1.26-bookworm'}
             self.assertEqual(json.loads(result.stdout), expected, reason)
+        for ref in ('private.example/library/golang:1.26-bookworm', 'golang:1.26-bookworm-custom'):
+            error = '#3 [internal] load metadata for ' + ref + '\n#3 ERROR: i/o timeout'
+            result = subprocess.run([str(self.binary), 'build-sources'],
+                input=json.dumps(dict(output=error, dockerfile=DEFAULTS)), capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout), {}, ref)
         boot = '#1 pulling image moby/buildkit:buildx-stable-1\n'
         for output, expected in [(boot + '#1 ERROR: i/o timeout', True),
                                  (boot + '#2 ERROR: i/o timeout', False),
+                                 ('ERROR: private.example/moby/buildkit:buildx-stable-1: unexpected EOF', False),
                                  (boot + '#1 ERROR: no space left on device', False),
                                  ('ERROR: Get https://registry-1.docker.io/v2/moby/buildkit/manifests/buildx-stable-1: EOF', True)]:
             result = subprocess.run([str(self.binary), 'kit-failure'], input=json.dumps(output),
