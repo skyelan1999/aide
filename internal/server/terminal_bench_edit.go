@@ -22,13 +22,24 @@ func (a *App) previewBenchEdit(ctx context.Context, t *Task, b terminalBenchBrid
 		return s, errors.New("Harbor /shared 仅供读取")
 	}
 	old := edit.oldText
-	if old == "" || old == edit.replacement || len(old) > maxBenchRangeBytes || !utf8.ValidString(old) || strings.IndexByte(old, 0) >= 0 || !validOutputLimitHash(id) {
-		return s, errors.New("局部编辑须同时提供 read_file 分段的 snapshotID 和非空、唯一的 oldText（不超过 12 KiB），content 为不同的替换文本")
-	}
 	a.mu.Lock()
 	version := t.benchVersions[p]
 	history := append([]ToolUse(nil), t.ToolUses...)
 	a.mu.Unlock()
+	// The short reference is resolved only against this path's current read
+	// version. The full snapshot and exact read proof are still revalidated.
+	if strings.HasPrefix(version, "range:") && len(id) == 12 {
+		full := approvalFingerprint(version)
+		if id == full[:12] {
+			id = full
+		}
+	}
+	if old == "" || old == edit.replacement || len(old) > maxBenchRangeBytes || !utf8.ValidString(old) || strings.IndexByte(old, 0) >= 0 || !validOutputLimitHash(id) {
+		if strings.HasPrefix(version, "range:") && !validOutputLimitHash(id) {
+			return s, fmt.Errorf("局部编辑须提供同一 read_file 分段的 snapshotID 和非空、唯一的 oldText（不超过 12 KiB）。当前分段可使用短 snapshotID=%s；content 为不同的替换文本", approvalFingerprint(version)[:12])
+		}
+		return s, errors.New("局部编辑须同时提供 read_file 分段的 snapshotID 和非空、唯一的 oldText（不超过 12 KiB），content 为不同的替换文本")
+	}
 	if !strings.HasPrefix(version, "range:") || approvalFingerprint(version) != id {
 		return s, errors.New("局部编辑版本不匹配，请先 read_file 读取目标分段并复制其 snapshotID")
 	}

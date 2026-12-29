@@ -1,0 +1,100 @@
+{
+  "id": "aide-bench-edit-reference-20261229",
+  "request": "修复 Harbor 分段编辑模型复制长快照标识出错，支持经当前读取验证的短标识，保留独立审核和版本边界。",
+  "baseline": "0293ab3fc06abcc3ebc685eaa20a6d2e46a0286a",
+  "initial_status": "从最新 main 创建独立工作树，保留主工作区原有改动。",
+  "acceptance": [
+    "分段读取返回短 snapshotRef，局部编辑可使用该引用。",
+    "完整 snapshotID 继续有效，错误引用、跨路径、过期版本和未读取锚点仍拒绝。",
+    "完成定向回归、竞态检查、原生 AIDE 验收和 CI。"
+  ],
+  "scope": [
+    "internal/server/harness_runtime.go",
+    "internal/server/terminal_bench_edit.go",
+    "internal/server/terminal_bench_edit_test.go",
+    "internal/server/terminal_bench_files.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-edit-reference-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生 macOS AIDE 使用 Codex Bridge gpt-6-luna max 读取短引用并完成合成局部编辑。",
+      "一次预览、一次写入和一次独立审批均成功，回读完整文件匹配，拒绝数为零。",
+      "#1442 附修复前合成回归截图。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权自主修复并使用本机隔离原生 AIDE 验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 6c36b9721ebb5bcdbc2fb940665652fa3cefd45d，SHA-256 75c6dbb2adc2a0d01093407a86162aa66955ab1edee3e6c539c16217dc449d32",
+    "confirmed_native_url": "https://127.0.0.1:18414",
+    "native_endpoint_confirmation": "用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "a86ebdd49e86687f134768eb0c555a895fd1ea25bda9f8545d1ab490e75455ca",
+      "url": "https://127.0.0.1:18414",
+      "instanceId": "2026-12-29T06:25:28.420576Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次出现 11 次长快照标识格式错误，原文锚点均已读取。",
+      "evidence": [
+        "本地试次证据与合成基线回归。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "短引用仅解析为当前路径的完整版本。",
+      "evidence": [
+        "继续核验已读锚点、实时版本与独立审批。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "返回短引用并支持受约束的局部编辑。",
+      "evidence": [
+        "完整标识和原有拒绝边界保留。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、相关读取与编辑回归、竞态和 vet 通过。",
+      "evidence": [
+        "定向、相关读取与编辑回归、竞态和 vet 通过。",
+        "原生合成编辑验证完成。",
+        "修复前失败截图见 #1442。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录引用解析与版本核验规则。",
+      "evidence": [
+        "更新会话审批文档。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止隔离原生服务并清除临时凭据和候选构建。",
+      "evidence": [
+        "保留本地合成验证摘要。",
+        "Docker 停止命令超时后核实专用容器已自动删除。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 继续测试。"
+}

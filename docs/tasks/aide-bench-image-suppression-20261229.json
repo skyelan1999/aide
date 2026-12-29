@@ -1,0 +1,98 @@
+{
+  "id": "aide-bench-image-suppression-20261229",
+  "request": "修复 Harbor 已复用图像回执仍被重复请求导致试次暂停的问题，保留图像版本和权限边界。",
+  "baseline": "d50742cc721ee58b65afefe7402a96ce638a5d4d",
+  "initial_status": "基于待合并的快照引用修复，保留主工作区原有改动。",
+  "acceptance": [
+    "被抑制的有效图像回执触发一轮临时移除 view_image。",
+    "无效回执、视觉模型和普通会话保持原行为。",
+    "通过定向、竞态、原生验证和 CI。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_image_loop.go",
+    "internal/server/terminal_bench_image_loop_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-image-suppression-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生 macOS AIDE 使用 Codex Bridge gpt-6-luna max 完成合成图像会话。",
+      "原生会话返回三次图像回执，其后两次被反思约束拦截，未触发抑制分支。该分支由确定性端到端回归验证。",
+      "#1444 附修复前合成回归截图。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权自主修复并使用本机隔离原生 AIDE 验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 c6b9a43ceae43aba6b45527b7f15e06fdc950824，SHA-256 b655286afd5e133c0150495f52d35ac276d7077c551b506f8e711b864963b837",
+    "confirmed_native_url": "https://127.0.0.1:18415",
+    "native_endpoint_confirmation": "用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "7b4749e0ba565b4ee28b7633a42eb0e4ff649ad8bfad00e10fa4101bdff99e85",
+      "url": "https://127.0.0.1:18415",
+      "instanceId": "2026-12-29T06:44:47.660394Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次重复请求已抑制的图像并最终暂停。",
+      "evidence": [
+        "本地试次共 30 次图像调用，已核对回执和暂停原因。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "对通过现有解析器核验的抑制回执启用单轮恢复。",
+      "evidence": [
+        "保留版本、路径、裁剪及模型能力边界。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "统一抑制消息前缀并识别其有效回执。",
+      "evidence": [
+        "恢复后工具按原机制重新提供。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "合成回归、相关图像测试、竞态和 vet 通过。",
+      "evidence": [
+        "定向、相关测试、竞态和 vet 通过。",
+        "确定性回归覆盖抑制回执恢复，原生合成图像会话完成但未触发该分支。",
+        "#1444 附修复前失败截图。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录图像回执的恢复方式。",
+      "evidence": [
+        "更新会话审批文档。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "停止隔离服务并清除临时凭据。",
+      "evidence": [
+        "保留本地合成测试摘要。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 继续测试。"
+}

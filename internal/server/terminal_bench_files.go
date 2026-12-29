@@ -683,7 +683,8 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 			return "Harbor file missing: " + p + " (write_file can propose creation)", nil
 		}
 		if partial {
-			meta := fmt.Sprintf("snapshotID=%s range=%s size=%d", approvalFingerprint(before.Version), before.RangeKind, before.FileSize)
+			snapshot := approvalFingerprint(before.Version)
+			meta := fmt.Sprintf("snapshotID=%s snapshotRef=%s range=%s size=%d", snapshot, snapshot[:12], before.RangeKind, before.FileSize)
 			if before.RangeKind == "lines" {
 				meta += fmt.Sprintf(" nextOffset=%d", before.NextOffset)
 			} else {
@@ -849,7 +850,7 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 		}
 		if repeated {
 			data, _ := json.Marshal(receipt)
-			return "Harbor 图像重复查看已抑制：本次未重新发送图像。复用最近的 pixelGrid 和 regionSummary，继续实际操作或核验。需要其他区域时指定不同 crop。已核验的既有回执 " + string(data), nil
+			return terminalBenchImageSuppressedPrefix + string(data), nil
 		}
 	}
 	select {
