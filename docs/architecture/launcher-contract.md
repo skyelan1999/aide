@@ -77,12 +77,14 @@ macOS 和 Linux 的源码启动器在计算指纹、创建构建器及安装依�
 普通 Git 检出包含 `scripts/components/` 下的六个客户运行时及第三方声明。支持 macOS、Windows 和 Linux 的 amd64 与 arm64。构建和分发按目标系统、CPU 和 `scripts/license_component.py` 中的 SHA-256 选择运行时。缺件、符号链接、Git LFS 指针或校验不符会中止对应构建或打包。可用 `python3 scripts/license_component.py verify-all` 离线检查全部目标。
 
 - macOS 构建将可执行文件放入 `Aide.app/Contents/Helpers`，随应用做签名检查。启动时由 `com.skyelan.aide.pp-offline-license` 以标准调度（`ProcessType=Standard`）直接运行应用内的组件，避免工作台等候的授权检查和钥匙串访问受到后台任务限速。已注册的同版本服务变更调度配置前会检查业务队列，无法确认空闲时保留原服务。独立启动包使用包内文件。迁移沿用用户凭据和原有许可，启动失败会尝试恢复旧服务。
-- Windows 构建将对应架构的 PE 和声明嵌入 `aide-launcher.exe`。启动器将内嵌程序写入当前用户私有的按摘要命名的文件，验证摘要后以当前用户身份运行。设备凭据使用 Windows 凭据管理器。 启动时核对运行中服务报告的摘要与内置客户端。支持安全退出的旧服务先排空请求再切换；更早的服务无法安全退出时提示保存工作并重启 Windows。设备凭据和有效授权均保留。
+- Windows 构建将对应架构的 PE 和声明嵌入 `aide-launcher.exe`。启动器将内嵌程序写入当前用户私有的按摘要命名的文件，验证摘要后以当前用户身份运行。设备凭据使用 Windows 凭据管理器。 启动时核对运行中服务报告的摘要与内置客户端。支持安全退出的旧服务先排空请求再切换；对已登记摘要且缺少退出协议的早期版本，先停本安装的后端，核对进程、用户、会话、文件和监听端口，再连续确认空闲后切换。无法核对或正在使用的服务保持运行并提示重试。设备凭据和有效授权均保留。
 - Linux 直接运行随仓库或启动包提供的 ELF。需在有 D-Bus Secret Service 的用户桌面会话内启动。Docker Desktop 使用宿主机回环转发。原生 Docker Engine 仅在已核对的本机 Docker 网桥地址转发至授权服务，只允许该工作目录对应的 Aide 容器访问。自定义网关、rootless 和远程 Docker 未验证。
 
 启动时只将 `bridge` 目录只读映射到 `/run/pp-license`。启动器不打包用户凭据、设备状态、许可证、签发工具或商业插件核心。授权服务异常时常规工作台仍可用，商业插件仍须通过授权。支持 `bundled-license-core-v1` 的宿主从官方市场获取完整包。首次使用仍按设备申请和授权文件完成激活，同一设备的有效授权覆盖新版时可直接更新。普通启动包所需的 Docker 镜像和源码构建所需的工具链仍按原流程准备。
 
 市场条目保留客户端摘要，并用 `bundledPackage` 记录完整包的地址、长度和摘要。旧宿主缺少该能力时提示先更新 Aide。完整包仅适用于受支持的商业插件，最多 96 MiB，只接受平铺存储的 `client.zip` 和 `core.ppupdate`。客户端仍受普通插件 24 MiB 限制。宿主核对市场摘要和客户端身份后，由本机授权服务校验随包核心的签名及适用范围，验证失败保留已安装版本。插件目录不展开加密核心。授权中心的“核验核心”先查本机缓存，缺失时仅从匹配的完整包恢复，无法匹配时需重新导入原包或明确升级。
+
+正常退出桌面应用或执行停止命令时，Aide 尝试停止本安装管理的授权服务。再次启动桌面时，即使后端容器仍在运行，也会恢复授权服务。关闭单个标签页不影响服务。macOS 将原登录启动项迁移到应用支持目录的按需注册项。Linux 由本安装的用户态监督进程负责退出。
 
 macOS 替换桌面应用后，启动流程核对授权服务实际运行文件和安装文件的设备号及 inode。运行文件已被替换时，在服务空闲后切换到当前安装的程序。
 
@@ -98,11 +100,13 @@ macOS 替换桌面应用后，启动流程核对授权服务实际运行文件�
 | npm 安装 TypeScript | npm 和 npmmirror 互备，使用锁文件的完整性摘要，项目自定义配置保持原样 | 一次换源 |
 | GNU LibreDWG 源码归档 | 标准源模式下 GNU 官方下载发生连接/传输/HTTP 错误后，尝试清华 GNU 镜像的同一路径；选择 China 源时优先使用清华镜像，失败再回退官方源 | 一次换源；仍强制原 SHA256 校验 |
 
-Docker 映射只覆盖 `PYTHON_BASE`、`NODE_BASE`、`GO_BASE` 中的官方公共镜像。缺少本地 `aide:dependencies-*`、私有镜像或自定义仓库时，不替换成其他产品或版本。代码编译错误、磁盘错误不会触发基础镜像换源。PyPI 私有索引、extra-index 和 `--no-index` 离线安装保持原选择；APT 不改写其他域名的自定义源。所有请求继续使用 HTTPS 与既有包/镜像校验，不关闭证书或签名验证。
+Windows 源码构建和首次引导通过 BuildKit 阶段号定位失败的公共镜像。若失败的是构建器自身的公共镜像拉取，可在 Aide 持有、空闲且已核验的单节点本机构建器上临时试用固定摘要的备用源。重试结束后恢复默认镜像配置，保留缓存。共享构建器、远程节点、证书错误及关闭自动换源时跳过此步骤。
+
+基础镜像映射只覆盖 `PYTHON_BASE`、`NODE_BASE`、`GO_BASE` 中的官方公共镜像。缺少本地 `aide:dependencies-*`、私有镜像或自定义仓库时，不替换成其他产品或版本。代码编译错误、磁盘错误不会触发基础镜像换源。PyPI 私有索引、extra-index 和 `--no-index` 离线安装保持原选择；APT 不改写其他域名的自定义源。所有请求继续使用 HTTPS 与既有包/镜像校验，不关闭证书或签名验证。
 
 POSIX 与原生 Windows 构建在镜像身份核验通过后才沿用既有启动流程；重试失败保留原 `.env` 镜像选择。不会修改宿主 Docker daemon、系统全局源、注册表或用户代理设置，也不会重启 Docker。POSIX 实时显示 BuildKit 输出，只保留有限大小的诊断尾部；取消或超时会终止其进程组。首次 Windows 引导复用其原有 Windows PowerShell 前提；已安装的原生构建器直接在 C++ 中匹配，不调用宿主 Python/PowerShell。
 
-需要禁用自动换源时，在执行构建的环境中设置 `AIDE_CN_SOURCE_FALLBACK=0`；标准 Compose 构建还可从 `.env` 读取此值。首次 Windows 引导发生在 Compose/native host 前，应使用当前 CMD 环境变量。直接 `docker build` 则传 `--build-arg AIDE_CN_SOURCE_FALLBACK=0`，仅控制容器内下载包装器；基础镜像恢复由 Aide 启动器负责。
+需要禁用自动换源时，在执行构建的环境中设置 `AIDE_CN_SOURCE_FALLBACK=0`；标准 Compose 构建还可从 `.env` 读取此值。首次 Windows 引导优先读取 CMD 环境变量，未设置时读取 `.env` 中的 `AIDE_CN_SOURCE_FALLBACK` 和 `AIDE_BUILD_SOURCE` 字面值。需要优先使用大陆源时可设置 `AIDE_BUILD_SOURCE=china`。直接 `docker build` 则传 `--build-arg AIDE_CN_SOURCE_FALLBACK=0`，仅控制容器内下载包装器；基础镜像恢复由 Aide 启动器负责。
 
 构建 Codex Bridge 时，先验证本地包和缓存。在线下载首选 GitHub codeload，失败时尝试 Gitee `skyelan/aide-pkg-CodexBridge` 的同一提交，最后尝试 GitHub archive，三者共用 `docker/codex-host-source.json` 的提交和 SHA-256。Windows 编译工具用 NuGet 与华为云获取 WebView2，用 Zig 官方和社区镜像获取编译器。可选的 Sherpa 语音库只针对清单中已锁定摘要的公开归档在 GitHub 与 gh-proxy.com 间测速。关闭自动换源可禁用该第三方加速入口，离线模式继续使用本地包。Aide、Codex Bridge 和市场包均不经该加速入口。
 

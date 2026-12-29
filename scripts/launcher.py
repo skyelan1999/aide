@@ -801,6 +801,9 @@ class Launcher:
                     self.d('stop', '--time', '30', cid, timeout=90)
                 except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                     errors.append(str(error))
+        license_control = self.root / 'scripts/license-component-control.sh'
+        if license_control.is_file():
+            stop_helper(['bash', str(license_control), 'stop'])
         if sys.platform == 'darwin':
             for helper in ('safari-bridge-control', 'computer-bridge-control', 'headless-browser-control'):
                 script = self.root / ('scripts/' + helper + '.sh')

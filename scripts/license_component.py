@@ -21,7 +21,9 @@ import time
 
 LABEL = 'com.skyelan.aide.pp-offline-license'
 BASE = Path.home() / 'Library/Application Support/aide/pp-offline-license'
-PLIST = Path.home() / 'Library/LaunchAgents' / (LABEL + '.plist')
+# Use launchd for supervision while Aide is open, not login auto-start.
+PLIST = BASE / (LABEL + '.plist')
+LOGIN_PLIST = Path.home() / 'Library/LaunchAgents' / PLIST.name
 HERE = Path(__file__).resolve().parent
 COMPONENTS = HERE / 'components'
 RUNTIMES = {
@@ -138,8 +140,11 @@ def configuration(root, program, previous):
             'StandardOutPath': str(BASE / 'service.log')}
 
 
-def healthy(base=BASE, *, require_idle=False):
+def healthy(base=None, *, require_idle=False):
+    base = base or BASE
     try:
+        if (base / 'bridge').is_symlink() or (base / 'bridge/connection.json').is_symlink():
+            return False
         bridge = json.loads((base / 'bridge/connection.json').read_bytes())
         endpoint = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})', bridge.get('endpoint', ''))
         if not endpoint or bridge.get('managedProtocol') != 1 or not bridge.get('token'):
@@ -181,33 +186,89 @@ def mac_program(root):
     return program
 
 
+def mac_registration(root):
+    # Migrate only this launcher's legacy auto-login job. Never unregister
+    # another checkout using the same per-user device store.
+    if PLIST.is_symlink() or LOGIN_PLIST.is_symlink():
+        raise ValueError('Refusing symlink')
+    if PLIST.exists() and LOGIN_PLIST.exists():
+        raise ValueError('Multiple license service configurations')
+    path = LOGIN_PLIST if LOGIN_PLIST.exists() else PLIST
+    old = path.read_bytes() if path.exists() else None
+    prior = plistlib.loads(old) if old else {}
+    if old:
+        args = prior.get('ProgramArguments', [])
+        pairs = dict(zip(args[1::2], args[2::2]))
+        if (prior.get('Label') != LABEL or not args or len(args) % 2 == 0
+                or pairs.get('--connection') != str(BASE / 'bridge/connection.json')
+                or pairs.get('--plugins-dir') != str(root / 'plugins')):
+            raise ValueError('License service belongs to a different installation')
+    return path, old, prior
+
+
+def wait_idle(timeout=60):
+    deadline = time.monotonic() + timeout
+    while not healthy(BASE, require_idle=True):
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Cannot confirm license service is idle, keeping the current process')
+        time.sleep(.3)
+
+
+def verify_mac_job(service, path, prior):
+    if not prior:
+        raise ValueError('Cannot identify license service')
+    # launchd canonicalizes spelling on case-insensitive APFS volumes.
+    job = subprocess.check_output(['/bin/launchctl', 'print', service], timeout=5,
+                                  stderr=subprocess.DEVNULL, text=True)
+    reported = next((line.strip()[7:] for line in job.splitlines()
+                     if line.strip().startswith('path = ')), '')
+    candidate = Path(reported)
+    try:
+        if (candidate.is_absolute() and not candidate.is_symlink()
+                and candidate.parent.samefile(path.parent) and candidate.samefile(path)):
+            return
+    except OSError:
+        pass
+    raise ValueError('Unknown license service registration')
+
+
+def stop_mac(root):
+    path, old, prior = mac_registration(root)
+    service = 'gui/' + str(os.getuid()) + '/' + LABEL
+    if launch('print', service):
+        verify_mac_job(service, path, prior)
+        wait_idle()
+        launch('bootout', service, required=True)
+        for _ in range(100):
+            if not launch('print', service) and not (BASE / 'bridge/connection.json').exists():
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('License service stop timed out')
+    if old and path == LOGIN_PLIST:
+        atomic(PLIST, old, 0o600)
+        path.unlink()
+
+
 def activate_mac(root, program):
     domain = 'gui/' + str(os.getuid())
-    for path in [BASE / 'bridge', PLIST.parent]:
-        if path.is_symlink():
-            raise ValueError('Refusing symlink')
-        path.mkdir(mode=0o700, exist_ok=True)
-    if PLIST.is_symlink() or program.is_symlink():
+    if (BASE / 'bridge').is_symlink() or program.is_symlink():
         raise ValueError('Refusing symlink')
-    old = PLIST.read_bytes() if PLIST.exists() else None
-    prior = plistlib.loads(old) if old else {}
-    if prior and prior.get('Label') != LABEL:
-        raise ValueError('Unexpected LaunchAgent')
+    (BASE / 'bridge').mkdir(mode=0o700, exist_ok=True)
+    path, old, prior = mac_registration(root)
     spec = configuration(root, program, prior)
     service = domain + '/' + LABEL
     registered = launch('print', service)
+    if registered:
+        verify_mac_job(service, path, prior)
     if registered and (BASE / 'bridge/connection.json').is_file():
-        if prior == spec:
+        if path == PLIST and prior == spec and healthy(BASE):
             return
         # Older clients did not expose queue counters. Keep their existing
         # upgrade path, but wait for this runtime's calls before rebinding it.
         if prior.get('EnvironmentVariables', {}).get('AIDE_COMPONENT_SHA256') == RUNTIMES[program.name]:
-            deadline = time.monotonic() + 60
-            while not healthy(BASE, require_idle=True):
-                if time.monotonic() >= deadline:
-                    raise RuntimeError('Cannot confirm license service is idle, keeping the current process')
-                time.sleep(.3)
-    if old and prior != spec:
+            wait_idle()
+    if old and (prior != spec or path != PLIST):
         atomic(BASE / 'previous-service.plist', old, 0o600)
     if registered:
         launch('bootout', service, required=True)
@@ -232,18 +293,20 @@ def activate_mac(root, program):
         # Use a wall-clock deadline and a cheap, authenticated readiness probe.
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            if healthy():
+            if healthy(BASE):
+                if path == LOGIN_PLIST:
+                    path.unlink()
                 return
             time.sleep(.3)
         raise RuntimeError('Runtime not ready')
     except BaseException:
         launch('bootout', service)
-        if old:
-            atomic(PLIST, old, 0o600)
-            if registered:
-                launch('bootstrap', domain, str(PLIST))
-        else:
+        if not old or path != PLIST:
             PLIST.unlink(missing_ok=True)
+        if old:
+            atomic(path, old, 0o600)
+            if registered:
+                launch('bootstrap', domain, str(path))
         raise
 
 
@@ -262,29 +325,35 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == 'stage':
         stage(Path(sys.argv[2]), sys.argv[3])
         return
-    if sys.argv[1:]:
+    stop = sys.argv[1:] == ['stop']
+    if sys.argv[1:] and not stop:
         raise ValueError('Unknown license component arguments')
     root = HERE.parent
     if sys.platform == 'linux':
         import license_linux
-        license_linux.start(root)
+        (license_linux.stop if stop else license_linux.start)(root)
         return
     if sys.platform != 'darwin':
         raise ValueError('Use the native Windows launcher')
     import fcntl
-    program = mac_program(root)
+    if stop and not BASE.exists():
+        return
+    program = None if stop else mac_program(root)
     if BASE.is_symlink() or (BASE / '.installer.lock').is_symlink():
         raise ValueError('Refusing symlink')
     BASE.mkdir(mode=0o700, exist_ok=True, parents=True)
     with (BASE / '.installer.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        activate_mac(root, program)
+        if stop:
+            stop_mac(root)
+        else:
+            activate_mac(root, program)
 
 
 if __name__ == '__main__':
     try:
         main()
     except Exception as exc:
-        print('Aide 内置授权组件校验或启动失败。', str(exc) if isinstance(exc, ValueError)
+        print('Aide 内置授权组件操作未完成。', str(exc) if isinstance(exc, ValueError)
               else type(exc).__name__, file=sys.stderr)
         sys.exit(1)

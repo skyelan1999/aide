@@ -1,0 +1,99 @@
+{
+  "id": "license-lifecycle-windows-build-20261229",
+  "request": "授权中心需要受aide管控，aide关闭时授权中心也要跟着关闭，启动也是随着aide的启动而启动，刚才在老版本aide跨升时提示必须要重启才能使用新版授权中心，另外目前看在windows上进行编译，没有加速还会显示拉取失败，docker会有大量的编译失败",
+  "baseline": "8250b6dfbdfefec59226582dbed0e1b36e40584f",
+  "initial_status": "",
+  "acceptance": [
+    "授权服务与 Aide 的启动、再打开和退出联动，保留设备身份与授权。",
+    "Windows 原地升级可识别的空闲旧版，外部、忙碌和身份不明的服务保持不动。",
+    "Windows 首次编译和后续编译在公共源拉取异常时有界重试，尊重禁用换源及自定义配置。"
+  ],
+  "scope": [
+    "native/windows-launcher",
+    "native/macos-desktop",
+    "scripts",
+    "docs"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "仅验收日用 Mac 桌面生命周期。用户确认后核对无运行或排队任务，正常安装和打开桌面应用。旧 LaunchAgents 登录项迁移到应用支持目录，重复启动保持同一服务进程。",
+      "正常退出桌面后，原授权进程、已加载的 launchd 作业与临时连接描述均消失，后端保持健康。重新打开桌面后新授权进程自动就绪，后端启动时间未变。",
+      "授权中心重新检测显示已连接，PP 0.5.21、PPL 0.1.9、PPC 0.3.11 均保持已激活，未导入任何许可。重新打开原 pp365 引用并核对已保存状态，未编辑项目。",
+      "codesign --verify --deep --strict 通过，签入应用的 arm64 授权客户端 SHA-256 与源码清单一致。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS arm64 Aide v0.1.19.0 RC6，桌面构建摘要 75d9dba6e7171b55b6d1ac000188c3be19ced5c997d3d4619696ad69bb010d7c。Docker 后端沿用原实例，未重建。授权服务 0.4.0。",
+    "native_health": {
+      "fingerprint": "2c75217625185be7d2582b91e93a6f963d0814db6a18306a783ef2d86489d7ff",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-28T08:14:04.004839756Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按用户要求预演旧版跨升、生命周期与无加速构建故障。",
+      "evidence": [
+        "用户要求直接排查，按预期故障场景做预防处理。没有当前 Windows 构建日志或跨版提示截图，未单独发布公开 Issue。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "将各系统已有的受控服务接入启停入口，保留授权数据。限于已验证进程的兼容迁移。按拉取故障类型切换公开源。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "将授权服务启停接入桌面和命令行。Windows 支持正常退役和两代已登记的旧版受控迁移。首次和后续 Docker 构建仅在识别公共源拉取故障后按失败阶段重试。",
+      "evidence": [
+        "9cacd68e",
+        "9788a6fb",
+        "4b07de67"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "日用 Mac 桌面生命周期实测与 372 项快速检查通过。Windows、Linux 仅按下列范围验证。",
+      "evidence": [
+        "首轮缺少 TypeScript，执行 npm ci --ignore-scripts --no-fund --no-audit --offline 后，python3 scripts/agent-route.py verify quick 重跑 372/372 通过。源码指纹 2c75217625185be7d2582b91e93a6f963d0814db6a18306a783ef2d86489d7ff。",
+        "python3 scripts/license_component.py verify-all 核对 6 个平台客户端。test_license_component_control.py 15 项、test_launcher_contract.py 49 项、test_macos_desktop.py 18 项通过。Swift 类型检查及 shell 语法检查通过。",
+        "Go 1.26.12 Linux 工具容器内执行 go build -mod=vendor ./internal/...、go vet -mod=vendor ./internal/server 和 go test -mod=vendor -count=1 ./internal/server -run Test(PluginLicense|LicensePrepare) 通过。",
+        "Zig 0.15.2 配合测试资源交叉编译并链接 Windows 启动器 main.cpp，x86_64 与 aarch64 均通过 PE 导入表检查。test_windows_native_host.py 36 项和授权决策测试、test_windows_native_portable.py 66 项、Windows desktop、bootstrap cache 和 build proxy 测试通过。",
+        "test_build_cn_sources.py 19 项通过。PowerShell 7.7.1 执行 test_windows_build_recovery.py 的 14 个模拟引擎场景通过，涉及禁用换源、私有源、非默认资源、超时、限流、错误阶段隔离与失败恢复等。Mac Docker Desktop 实际验证临时专用 BuildKit 节点使用固定摘要镜像启动并恢复默认配置。",
+        "Linux Python 3.12 工具容器内 test_linux_desktop.py 11 项通过、图形环境项跳过，另有 2 项 Linux 授权控制测试通过。用合成进程验证真实文件锁、旧监督进程的 pidfd 退出、跨目录拒绝与重复停止。",
+        "NOT_RUN：Windows 真机跨版切换、原生 Win32 启停、Windows PowerShell 5.1、无加速全量 Docker 构建、Linux 图形会话及凭据服务。test_windows_native_launcher.py 缺少 Windows 运行环境与完整产品 PE。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新内置授权服务、启停、跨升与首次构建换源规则。",
+      "evidence": [
+        "python3 scripts/check_docs.py 通过，618 篇 Markdown 和 3401 个本地链接。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "复核改动范围，清理临时工具、测试 PE 与 Docker 测试构建器。保留任务记录和验证日志。",
+      "evidence": [
+        "git diff --check 8250b6df",
+        "python3 scripts/agent-route.py audit"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅本地修复和日用 Mac 桌面更新，未推送、发版或切换后端。",
+      "evidence": [
+        "本地任务分支"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "可在空闲后切回原工作分支并重建桌面。跨版回退在同一用户下正常退出服务，保留原设备身份、有效授权及用户项目。",
+  "handoff": "待 Windows 实机从已登记的旧版本用 build.bat 升级，验证启动、退出、复开、激活状态及无加速冷构建。无法确认身份或空闲时保留旧进程。Linux 仍需图形桌面验收。"
+}

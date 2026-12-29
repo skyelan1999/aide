@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import selectors
 import signal
 import socket
@@ -111,6 +112,9 @@ def serve(root, base):
     gateway_ip = gateway()
     connection = base / 'bridge/connection.json'
     ready = base / 'supervisor.ready'
+    ownership = base / 'supervisor.json'
+    generation = secrets.token_hex(16)
+    request = base / ('stop-' + generation)
     ready.unlink(missing_ok=True)
     child = subprocess.Popen([program, '--plugins-dir', root / 'plugins', '--bundle-dir', base / 'core',
                               '--connection', connection, '--listen', '127.0.0.1:0'])
@@ -128,17 +132,97 @@ def serve(root, base):
             if gateway_ip:
                 relay = stack.enter_context(Bridge(root, gateway_ip, port))
                 relay.timeout = 1
+            client.atomic(ownership, json.dumps({'root': str(root), 'generation': generation}).encode(), 0o600)
             client.atomic(ready, str(port).encode(), 0o600)
-            if not gateway_ip:
-                child.wait()
-            else:
-                while child.poll() is None:
+            while child.poll() is None:
+                if request.is_file() and not request.is_symlink() and client.healthy(base, require_idle=True):
+                    break
+                if gateway_ip:
                     relay.handle_request()
+                else:
+                    time.sleep(.25)
     finally:
         ready.unlink(missing_ok=True)
+        ownership.unlink(missing_ok=True)
+        request.unlink(missing_ok=True)
         if child.poll() is None:
             child.terminate()
             child.wait(timeout=10)
+
+
+def supervisor_owner(root, base):
+    path = base / 'supervisor.json'
+    if path.is_symlink():
+        raise ValueError('Invalid supervisor receipt')
+    if not path.exists():
+        return None
+    owner = json.loads(path.read_bytes())
+    if (owner.get('root') != str(root) or not re.fullmatch('[a-f0-9]{32}', owner.get('generation', ''))):
+        raise ValueError('License service belongs to a different installation')
+    return owner['generation']
+
+
+def stop_legacy(root, base, lock):
+    # Supervisors shipped before the control file have no receipt. Verify the
+    # executable, script, uid and actual inherited lock before using a pidfd.
+    if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        raise RuntimeError('Cannot safely identify legacy supervisor')
+    script = str(root / 'scripts/license_linux.py')
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            with contextlib.ExitStack() as stack:
+                handle = os.pidfd_open(int(proc.name))
+                stack.callback(os.close, handle)
+                argv = (proc / 'cmdline').read_bytes().decode().strip(chr(0)).split(chr(0))
+                if (len(argv) != 3 or argv[1] != script or not argv[2].isdecimal()
+                        or not (proc / 'exe').samefile(sys.executable)
+                        or not os.path.samestat((proc / 'fd' / argv[2]).stat(), os.fstat(lock))):
+                    continue
+                if not client.healthy(base, require_idle=True):
+                    raise RuntimeError('Legacy license service is busy')
+                signal.pidfd_send_signal(handle, signal.SIGTERM)
+                return
+        except (OSError, UnicodeError):
+            continue
+    raise RuntimeError('Legacy license service owner could not be verified')
+
+
+def stop(root):
+    base = base_dir()
+    if base.is_symlink():
+        raise ValueError('Invalid license directory')
+    try:
+        lock = os.open(base / 'supervisor.lock', os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    request = None
+    try:
+        deadline = time.monotonic() + 75
+        sent = False
+        while time.monotonic() < deadline:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                pass
+            if not sent and (base / 'supervisor.ready').is_file():
+                generation = supervisor_owner(root, base)
+                if generation:
+                    request = base / ('stop-' + generation)
+                    client.atomic(request, b'', 0o600)
+                else:
+                    stop_legacy(root, base, lock)
+                sent = True
+            time.sleep(.2)
+        raise RuntimeError('Linux license supervisor stop unconfirmed')
+    finally:
+        os.close(lock)
+        if request:
+            request.unlink(missing_ok=True)
 
 
 def start(root):
@@ -172,6 +256,9 @@ def start(root):
             if child and child.poll() is not None:
                 break
             if (base / 'supervisor.ready').is_file() and client.healthy(base):
+                generation = supervisor_owner(root, base)
+                if generation and (base / ('stop-' + generation)).exists():
+                    raise RuntimeError('License service is stopping')
                 return
             time.sleep(.25)
         raise RuntimeError('Check the Linux Secret Service, Docker bridge and service.log')

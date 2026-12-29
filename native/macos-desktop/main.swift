@@ -1426,6 +1426,30 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         return false
     }
 
+    // Run only after unsaved-edit confirmation. A tab or window close is
+    // not an app quit. Let launchd drain the owned job off the UI thread.
+    private func finishQuit(_ sender: NSApplication) {
+        let controller = root.appendingPathComponent("scripts/license_component.py")
+        guard smokeOutput == nil, FileManager.default.fileExists(atPath: controller.path) else {
+            sender.reply(toApplicationShouldTerminate: true)
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["python3", controller.path, "stop"]
+        process.currentDirectoryURL = root
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.terminationHandler = { child in
+            if child.terminationStatus != 0 { NSLog("Aide license service exit unconfirmed") }
+            DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
+        }
+        do { try process.run() } catch {
+            NSLog("Cannot start the Aide license controller")
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let group = DispatchGroup()
         var dirty = false
@@ -1437,13 +1461,14 @@ final class DesktopApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
             }
         }
         group.notify(queue: .main) {
-            guard dirty else { sender.reply(toApplicationShouldTerminate: true); return }
+            guard dirty else { self.finishQuit(sender); return }
             let alert = NSAlert()
             alert.messageText = "退出 Aide？"
             alert.informativeText = "当前页面可能有未保存的内容，退出后无法恢复。"
             alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "退出")
             alert.beginSheetModal(for: self.mainWindow) { response in
-                sender.reply(toApplicationShouldTerminate: response == .alertSecondButtonReturn)
+                if response == .alertSecondButtonReturn { self.finishQuit(sender) }
+                else { sender.reply(toApplicationShouldTerminate: false) }
             }
         }
         return .terminateLater

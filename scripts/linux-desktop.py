@@ -1213,6 +1213,12 @@ def main():
     threading.Thread(target=start, daemon=True).start()
     Gtk.main()
     closed = True
+    if (ROOT / 'scripts/license_component.py').is_file():
+        try:
+            subprocess.run([sys.executable, 'scripts/license_component.py', 'stop'], cwd=ROOT,
+                           check=True, timeout=100)
+        except (OSError, subprocess.SubprocessError):
+            print('Aide license service exit not confirmed.', file=sys.stderr)
     return int(failed)
 
 
