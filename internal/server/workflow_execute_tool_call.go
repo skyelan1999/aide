@@ -281,6 +281,13 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	case "run_plugin_plan":
 		return a.executePluginPlan(ctx, call, task, versions)
 	case "research_status":
+		if _, withID := args["evidence"]; withID || args["linkOffset"] != nil {
+			page, ok := a.researchLinkPage(task, call.Function.Arguments)
+			if !ok {
+				return failure(page)
+			}
+			return page
+		}
 		return a.researchStatus(task)
 	case "record_research_finding":
 		return a.recordResearchFinding(task, call.Function.Arguments)
@@ -869,7 +876,11 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		}
 		return a.semanticSearch(str("query"), sourceID, wsRoot)
 	case "web_search":
-		return a.webSearch(str("query"))
+		result := a.webSearch(str("query"))
+		if evidenceFailure(result) || str("query") == "" {
+			return failure(result)
+		}
+		return result
 	case "create_diagram":
 		return a.createDiagram(str("path"), str("xml"))
 	case "create_requirement":
@@ -994,14 +1005,17 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 			var denial string
 			ctx, denial = a.browserReadApproval(ctx, task, args)
 			if denial != "" {
-				return denial
+				recordToolResultFailure(ctx, call, denial)
+				return recordToolDispatchFailure(ctx, denial)
 			}
 		}
 		stageReads := &pluginStageReceipts{}
 		pluginCtx := context.WithValue(ctx, pluginStageReceiptKey{}, stageReads)
 		raw, err := a.callPluginToolContext(pluginCtx, pluginID, call.Function.Name, args)
 		if err != nil {
-			return "错误：插件工具失败: " + err.Error()
+			message := "错误：插件工具失败: " + err.Error()
+			recordToolResultFailure(ctx, call, message)
+			return recordToolDispatchFailure(ctx, message)
 		}
 		if err := capturePluginImages(ctx, raw); err != nil {
 			return "错误：" + err.Error()

@@ -453,6 +453,7 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		return tools
 	}
 	task.pluginRouteSkipped = nil
+	webRead := !task.AgentToolsSet && !task.TerminalBenchBridgeRequired && (marketResearchIntent(query) || requestsWebResearch(query))
 	if task.pluginRouteFocus != "" {
 		query = task.pluginRouteFocus
 	} else {
@@ -514,6 +515,14 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 		}
 	}
 
+	if routingOffered && webRead && !surface.failed["browser-control"] && len(surface.tools["browser-control"]) > 0 {
+		for _, p := range a.pluginRegistry.Plugins {
+			if p.ID == "browser-control" && p.Enabled {
+				activatePluginRoute(task, p.ID)
+				break
+			}
+		}
+	}
 	if routingOffered && starlinkDiscoveryIntent(query) && len(surface.tools["starlink"]) > 0 {
 		for _, p := range a.pluginRegistry.Plugins {
 			if p.ID == "starlink" && p.Enabled && !surface.failed[p.ID] {
@@ -558,7 +567,11 @@ func (a *App) routedPluginSchemasLocked(task *Task, tools []any, query string) [
 			}
 		}
 		before := len(out)
-		out = plugin.appendRoutedPacks(task, out, pack, query, seen, &pluginSchemaBytes, func(name string) bool {
+		packQuery := query
+		if webRead && id == "browser-control" {
+			packQuery += " browser_read"
+		}
+		out = plugin.appendRoutedPacks(task, out, pack, packQuery, seen, &pluginSchemaBytes, func(name string) bool {
 			return !toolDeniedIn(a.settings.DisabledTools, name) && !taskToolDenied(task, name)
 		})
 		for _, schema := range out[before:] {

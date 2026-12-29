@@ -53,7 +53,7 @@ func invalidToolCallReason(calls []ToolCall, tools []any) (string, bool) {
 		if args == "" || args == "null" {
 			continue
 		}
-		var probe any
+		var probe map[string]any
 		if err := json.Unmarshal([]byte(args), &probe); err != nil {
 			return "工具参数不是有效 JSON: " + name, true
 		}

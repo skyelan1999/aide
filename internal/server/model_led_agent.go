@@ -15,6 +15,7 @@ type AgentPlanItem struct {
 }
 
 type AgentPlan struct {
+	Seeded      bool            `json:"seeded,omitempty"` // Generated checklist until the first real plan update.
 	Explanation string          `json:"explanation,omitempty"`
 	Items       []AgentPlanItem `json:"items"`
 }
@@ -43,7 +44,7 @@ func (task *Task) seedInitialPlan(preview *ContextPreview) {
 	if task.OmitDefaultPlan {
 		return
 	}
-	task.AgentPlan = &AgentPlan{Explanation: "初始计划会随实际执行持续更新。", Items: []AgentPlanItem{
+	task.AgentPlan = &AgentPlan{Seeded: true, Explanation: "初始计划会随实际执行持续更新。", Items: []AgentPlanItem{
 		{Step: "理解目标并确认必要输入", Status: "in_progress"},
 		{Step: "执行用户要求的工作", Status: "pending"},
 		{Step: "检查结果并汇报", Status: "pending"},
@@ -100,6 +101,7 @@ func (a *App) updateAgentPlan(task *Task, raw string) string {
 		return "错误：同一时间最多一个执行中的计划步骤"
 	}
 	if task.AgentPlan != nil {
+		task.AgentPlan.Seeded = false
 		task.AgentPlan.Explanation = in.Explanation
 		task.AgentPlan.Items = in.Plan
 	} else {
@@ -168,7 +170,9 @@ func agentReviewNeeded(task *Task) bool {
 		reviews = 1
 	}
 	unfinishedPlan := false
-	if task.AgentPlan != nil {
+	// An unchanged starter checklist cannot add evidence on repeat reviews.
+	// Keep the first review, real pending plans and any subsequent new work.
+	if task.AgentPlan != nil && (!task.AgentPlan.Seeded || reviews == 0 || task.TerminalBenchBridgeRequired) {
 		for _, item := range task.AgentPlan.Items {
 			if item.Status == "pending" || item.Status == "in_progress" {
 				unfinishedPlan = true
@@ -240,7 +244,7 @@ func (a *App) agentCompletionReview(task *Task) string {
 	}
 	for i := start; i < len(task.ToolUses); i++ {
 		use := task.ToolUses[i]
-		result := []rune(use.Result)
+		result := []rune(reviewResult(use))
 		if len(result) > 400 {
 			result = result[:400]
 		}

@@ -232,3 +232,37 @@ func TestDirectActionProgressReviewInterruptsDistinctProbes(t *testing.T) {
 		t.Fatalf("progress review must not lock the last tool: key=%q allowed=%v", key, allowed)
 	}
 }
+
+func TestArkReflectionUsesBoundedNonThinkingRequest(t *testing.T) {
+	a := testApp(t)
+	cfg := Settings{Model: "deepseek-v4-1-flash-261214", BaseURL: "https://ark.cn-beijing.volces.com/api/v3", ReasoningEffort: "max"}
+	task := reflectionTestTask(t, a)
+	task.ToolUses = []ToolUse{{Tool: "browser_read", Result: browserContextFixture(t, 175)}}
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages  []Message         `json:"messages"`
+			Thinking  map[string]string `json:"thinking"`
+			MaxTokens int               `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if body.Thinking["type"] != "disabled" || body.MaxTokens != toolReflectionMaxTokens || len(body.Messages) < 2 || !strings.Contains(body.Messages[1].Content, "正文保留") || strings.Contains(body.Messages[1].Content, "example.org/p?id=") {
+			t.Error("expected non-thinking progress review with page text, without link array")
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: reflectionJSON()}}}})
+	}))
+	defer provider.Close()
+	target, err := url.Parse(provider.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := http.DefaultTransport
+	http.DefaultTransport = responsesTestTransport{target: target, base: original}
+	t.Cleanup(func() { http.DefaultTransport = original })
+	result, _ := a.reflectRepeatedTool(context.Background(), cfg, ProfileParams{}, task, readCall("browser_read", "{}"), 0)
+	if result.Status != "completed" || !deepSeekThinking(cfg) {
+		t.Fatalf("progress review status=%s", result.Status)
+	}
+}

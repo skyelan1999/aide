@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -118,6 +119,96 @@ func TestToolLoopStopsRetryingAfterPermanentProviderFailure(t *testing.T) {
 				t.Fatalf("provider attempts = %d, want %d", got, tc.wantCalls)
 			}
 		})
+	}
+}
+
+func TestToolLoopPausesOnExhaustedTransientAfterToolProgress(t *testing.T) {
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []Message `json:"messages"`
+			Tools    []any     `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		msg := Message{Role: "assistant"}
+		var n int32
+		if len(body.Tools) > 0 { // Exclude concurrent title generation.
+			n = attempts.Add(1)
+		}
+		switch n {
+		case 0:
+			msg.Content = "读取文件"
+		case 1:
+			msg.ToolCalls = []ToolCall{readCall("read_file", `{"path":"hello.txt"}`)}
+		case 2, 3, 4:
+			http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		case 5:
+			receipts := 0
+			for _, m := range body.Messages {
+				if m.Role == "tool" && strings.Contains(m.Content, "saved-evidence") {
+					receipts++
+				}
+			}
+			if receipts != 1 {
+				t.Errorf("continued with %d read receipts, want 1", receipts)
+			}
+			msg.Content = "hello.txt 中有 saved-evidence。"
+		default:
+			t.Errorf("unexpected request %d", n)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": msg}}})
+	}))
+	defer provider.Close()
+
+	a := testApp(t)
+	disableCompletionReviewsForTest(t, a)
+	if err := a.workspace.WriteFile("hello.txt", []byte("saved-evidence"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a.settings = Settings{BaseURL: provider.URL, Model: "test"}
+	sid := createSession(t, a).ID
+	base := "/api/sessions/" + sid
+	run := func(endpoint string, payload map[string]any) *Task {
+		t.Helper()
+		w := request(a, "POST", endpoint, payload)
+		requireStatus(t, w, 202)
+		var started Task
+		if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			data, err := os.ReadFile(SessionPath(a.dataPath, sid, "active"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s Session
+			if err := json.Unmarshal(data, &s); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range s.Runs {
+				if r.ID == started.ID && r.Status != "running" && r.Status != "queued" {
+					return r
+				}
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatal("run did not finish")
+		return nil
+	}
+	paused := run(base+"/runs", map[string]any{"mode": "chat", "prompt": "读一下 hello.txt"})
+	if paused.Status != "paused" || !paused.CanResume || len(paused.ToolUses) != 1 || attempts.Load() != 4 {
+		t.Fatalf("status=%s resumable=%v tools=%d calls=%d error=%s", paused.Status, paused.CanResume, len(paused.ToolUses), attempts.Load(), paused.Error)
+	}
+	resumed := run(base+"/runs/"+paused.ID+"/resume", map[string]any{})
+	if resumed.Status != "completed" || resumed.ResumedFrom != paused.ID || len(resumed.ToolUses) != 1 || attempts.Load() != 5 {
+		t.Fatalf("status=%s tools=%d calls=%d error=%s", resumed.Status, len(resumed.ToolUses), attempts.Load(), resumed.Error)
 	}
 }
 

@@ -118,7 +118,7 @@ func (a *App) toolReflectionPrompt(task *Task, call ToolCall, repeats int) strin
 	for i := start; i < len(task.ToolUses); i++ {
 		use := task.ToolUses[i]
 		fmt.Fprintf(&b, "工具记录%d %s 参数：%s；返回：%s\n", i+1, use.Tool,
-			boundedEvidenceText(use.Args, 700), boundedEvidenceText(use.Result, 500))
+			boundedEvidenceText(use.Args, 700), boundedEvidenceText(reviewResult(use), 500))
 	}
 	if repeats <= 0 {
 		b.WriteString("请生成基于证据的进度建议，可以明确保持当前策略。")
@@ -141,10 +141,10 @@ func (a *App) reflectRepeatedTool(ctx context.Context, cfg Settings, params Prof
 	}
 	params.ResponseFormat = "json_object"
 	params.Stop = nil
-	// Qwen4 Max high thinking can consume this deliberately small JSON budget
+	// Qwen4 Max and DeepSeek thinking can consume this deliberately small JSON budget
 	// before emitting any visible content. Reflection needs a bounded decision,
 	// not another long hidden-reasoning pass; keep the executor's settings intact.
-	if cfg.Model == "qwen4-max" || cfg.Model == "qwen4-max-preview" {
+	if cfg.Model == "qwen4-max" || cfg.Model == "qwen4-max-preview" || deepSeekThinking(cfg) {
 		cfg.ReasoningEffort = "off"
 	}
 	params.MaxTokens = toolReflectionMaxTokens

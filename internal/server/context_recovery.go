@@ -2,6 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -56,7 +59,7 @@ const compactLocalRecoveryNotice = "运行上下文已使用本地恢复：早�
 
 func activeCompactSubstantiveRequest(text string) bool {
 	text = strings.TrimSpace(text)
-	for _, prefix := range []string{"【系统】", "上一段正文在暂停时被中断。", "运行时恢复记录："} {
+	for _, prefix := range []string{"【系统】", "【系统执行进度提醒｜", "【系统结构化反思｜", "上一段正文在暂停时被中断。", "运行时恢复记录："} {
 		if strings.HasPrefix(text, prefix) {
 			return false
 		}
@@ -80,14 +83,21 @@ func fitActiveContextLocally(cfg Settings, input []Message, tools []any, window,
 		keep     bool
 	}
 	groups := make([]group, 0, len(input))
+	oldestOptional := -1
 	for i := 0; i < len(input); {
 		end, complete := compactMessageGroup(input, i)
 		keep := !complete
 		for _, m := range input[i:end] {
 			keep = keep || m.Role == "user" || m.Role == "system" || m.Role == "developer" || len(m.Images) > 0
 		}
+		if !keep && oldestOptional < 0 {
+			oldestOptional = len(groups)
+		}
 		groups = append(groups, group{i, end, keep})
 		i = end
+	}
+	if oldestOptional < 0 {
+		return input, false
 	}
 	notice := Message{Role: "system", Content: compactLocalRecoveryNotice}
 	candidate := func() []Message {
@@ -118,7 +128,9 @@ func fitActiveContextLocally(cfg Settings, input []Message, tools []any, window,
 	// so rebuilding the prompt does not spend three more requests every turn.
 	limit := max(mandatory, window-reserve-min(8192, (window-reserve)/4))
 	budget := limit - mandatory
-	for i := len(groups) - 1; i >= 0 && budget > 0; i-- {
+	// A prior real prompt count may have forced recovery even though the
+	// local estimate fits. Replaying exactly the same history cannot help.
+	for i := len(groups) - 1; i > oldestOptional && budget > 0; i-- {
 		g := &groups[i]
 		if g.keep {
 			continue
@@ -159,6 +171,18 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 		reserve = maxTokensDefault
 	}
 	beforeTokens := estimateProviderRequestPromptTokens(cfg, input, tools)
+	// Test the same calibrated budget that will be sent. If even a useful
+	// smaller answer would not fit, compact before making another request.
+	minReserve := reserve
+	if len(tools) > 0 && params.MaxTokens > 0 {
+		if available, ok := a.toolLoopAvailable(cfg, input, tools, task, window, beforeTokens); ok {
+			minReserve = min(reserve, max(minimumContextOutputReserve, min(8192, window/8)))
+			if available >= minReserve {
+				return input, nil
+			}
+			beforeTokens = window - available
+		}
+	}
 	if beforeTokens+reserve <= window {
 		return input, nil
 	}
@@ -207,9 +231,15 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 		}
 		start = end
 	}
-	room := window - reserve - estimateProviderRequestPromptTokens(cfg, required, tools)
+	mandatory := estimateProviderRequestPromptTokens(cfg, required, tools)
+	// A large pinned attachment may fit with a shorter answer even when the
+	// full configured reserve would leave no room for the summary itself.
+	if minReserve < reserve && mandatory+reserve+compactSummaryOutput > window {
+		reserve = min(reserve, minReserve+toolLoopHeadroom(window))
+	}
+	room := window - reserve - mandatory
 	if room <= 0 {
-		return input, errors.New("当前请求、图片、工具定义或未完成的工具调用已占满模型窗口；原上下文已保留")
+		return input, fmt.Errorf("下一次请求没有足够空间整理上下文（必留输入估算 %d，输出预留 %d，窗口 %d）。请减少附件或工具，或切换更大窗口的模型再继续。原上下文已保留", mandatory, reserve, window)
 	}
 
 	// Reserve space for the summary before selecting optional recent history.
@@ -325,4 +355,92 @@ func (a *App) fitActiveContext(ctx context.Context, cfg Settings, input []Messag
 		a.publishStream(task.ID, streamEvent{Event: "compaction", Phase: "completed", StartedAt: startedAt, BeforeTokens: beforeTokens, AfterTokens: afterTokens, Folded: len(folded), Text: text})
 	}
 	return candidate, nil
+}
+
+// The per-round budget reminder is transient. Bind calibration to the
+// remaining message prefix, including tool call IDs, text and reasoning.
+// Images already have a fixed upper-bound charge in the local estimate.
+func toolPrefixHash(messages []Message) string {
+	h := sha256.New()
+	encoder := json.NewEncoder(h)
+	for i := range messages {
+		if encoder.Encode(&messages[i]) != nil {
+			return ""
+		}
+		if len(messages[i].Images) > 0 {
+			fmt.Fprintf(h, "images=%d\n", len(messages[i].Images))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (anchor *ContextUsageAnchor) matchesToolPrefix(cfg Settings, input []Message, tools []any, lastCall int) bool {
+	if anchor.ToolPrefixHash == "" {
+		// Legacy checkpoints did not store a normalized prefix fingerprint.
+		return anchor.PromptEstimate == estimateProviderRequestPromptTokens(cfg, input[:lastCall], tools)
+	}
+	stable := withoutToolRoundBudgetNotices(input)
+	n := anchor.ToolPrefixCount
+	return n > 0 && n <= len(stable) && toolPrefixHash(stable[:n]) == anchor.ToolPrefixHash
+}
+
+// toolLoopBudget trades unused output reserve for recent tool evidence before
+// folding history. Keep a usable answer budget. When even that will not fit,
+// let the normal compactor choose a safe boundary instead of trimming input.
+func (a *App) toolLoopBudget(cfg Settings, input []Message, params ProfileParams, tools []any, task *Task) ProfileParams {
+	if params.MaxTokens <= minimumContextOutputReserve || task == nil || task.TerminalBenchBridgeRequired {
+		return params
+	}
+	a.mu.Lock()
+	window := a.modelWindow(cfg.Model)
+	a.mu.Unlock()
+	estimate := estimateProviderRequestPromptTokens(cfg, input, tools)
+	if available, ok := a.toolLoopAvailable(cfg, input, tools, task, window, estimate); ok {
+		params.MaxTokens = min(params.MaxTokens, max(minimumContextOutputReserve, available))
+	}
+	return params
+}
+
+func toolLoopHeadroom(window int) int {
+	return max(contextReserveHeadroom, min(window/64, 1024))
+}
+
+func (a *App) toolLoopAvailable(cfg Settings, input []Message, tools []any, task *Task, window, estimate int) (int, bool) {
+	if task == nil || task.TerminalBenchBridgeRequired {
+		return 0, false
+	}
+	lastCall := -1
+	for i := len(input) - 1; i >= 0; i-- {
+		if input[i].Role == "assistant" && len(input[i].ToolCalls) > 0 {
+			lastCall = i
+			break
+		}
+	}
+	if lastCall < 0 {
+		// Compaction can fold even the last tool exchange. Keep the reduced
+		// reserve valid on the second preflight and on the outgoing request.
+		for _, m := range input {
+			if m.Role == "system" && (m.Content == compactLocalRecoveryNotice || strings.HasPrefix(m.Content, "运行上下文摘要（")) {
+				return window - estimate - toolLoopHeadroom(window), true
+			}
+		}
+		return 0, false
+	}
+	a.mu.Lock()
+	anchor := task.ContextAnchor
+	a.mu.Unlock()
+	// Correct undercounts only for the same model, tools and preceding
+	// request. A route change or a new compacted prefix invalidates the anchor.
+	if anchor != nil && !anchor.Usage.Estimated && anchor.ContextWindow == window &&
+		anchor.PromptEstimate > 0 && anchor.Usage.Prompt > anchor.PromptEstimate {
+		system := ""
+		if input[0].Role == "system" {
+			system = input[0].Content
+		}
+		if anchor.HeaderFingerprint == contextHeaderFingerprint(cfg, system, tools) &&
+			anchor.matchesToolPrefix(cfg, input, tools, lastCall) {
+			estimate += anchor.Usage.Prompt - anchor.PromptEstimate
+		}
+	}
+	return window - estimate - toolLoopHeadroom(window), true
 }
