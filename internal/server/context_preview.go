@@ -51,7 +51,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	tools, focused := a.focusFileToolsLocked(task, tools, prompt)
 	cwdPrompt, toolHint := a.cwdPromptLineLocked(), ""
 	if focused {
-		toolHint = "以本轮工具定义为准，已按文件类型精简。直接使用文件工具完成定位和读写。除非用户要求，无需额外记录操作计划或重复查提案。需要其他能力时用 route_plugins 查询，下一轮恢复可用工具。文件提案获批并验证后才算保存。"
+		toolHint = "以本轮工具定义为准，已按文件类型精简。仅在需要操作附件时使用文件工具。不要调用未声明的文件或命令工具。除非用户要求，无需额外记录操作计划或重复查提案。需要其他能力时用 route_plugins 查询，下一轮恢复可用工具。文件提案获批并验证后才算保存。"
 	} else if !terminalBench {
 		toolHint = a.toolListHint()
 	}

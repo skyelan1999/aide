@@ -22,7 +22,10 @@ type ResearchFinding struct {
 
 var researchStatusTool = map[string]any{"type": "function", "function": map[string]any{
 	"name": "research_status", "description": "Read the task's actual source receipts, PDF coverage and unresolved candidate links, plus recorded source/calculation/assumption parameters. Historical assistant claims are never coverage evidence. Read-only; no browsing, permission changes or file writes.",
-	"parameters": map[string]any{"type": "object", "properties": map[string]any{}},
+	"parameters": map[string]any{"type": "object", "properties": map[string]any{
+		"evidence":   map[string]any{"type": "integer", "minimum": 1, "description": "To page candidate links, supply the browser_read tool record number."},
+		"linkOffset": map[string]any{"type": "integer", "minimum": 0, "description": "Use nextLinkOffset from the receipt or previous page. Zero-based."},
+	}},
 }}
 var recordResearchTool = map[string]any{"type": "function", "function": map[string]any{
 	"name": "record_research_finding", "description": "Record one parameter before modeling. source/calculation requires an existing successful tool record and a whole value in an exact quote, retaining its numeric/token boundaries in the original result. assumption must state its limitation. This checks traceability, not scientific accuracy or official authority. Conversion requires actual calculation evidence; does not write workspace files.",

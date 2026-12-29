@@ -450,6 +450,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	// teaches the model to repeat it. Filter only the model-input copy and retain
 	// the original ToolUses/approval records as the audit trail.
 	input, malformedHistoryMessages := withoutMalformedToolCallExchanges(input)
+	input = projectCheckpointBrowserReads(input)
 	if malformedHistoryMessages > 0 {
 		input = append(input, Message{Role: "user", Content: fmt.Sprintf("恢复运行说明：本次发送给模型的历史副本已移除 %d 条空工具名及其错误回执；原始工具审计记录未修改。不要模仿这些无效调用。请使用带名称、合法 JSON 参数的工具调用，或直接输出正常正文。", malformedHistoryMessages)})
 	}
@@ -682,8 +683,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		requestWindow := a.modelWindow(cfg.Model)
 		a.mu.Unlock()
-		// Keep the configured budget on ordinary rounds. A retry may use the
-		// unused context space after the original request has already fit.
+		// Apply the per-request cap after any retry expansion. The persisted
+		// profile and subsequent rounds keep their configured maximum.
 		requestParams := params
 		// qwen4-max 在 Token Plan 上的默认输出上限是 32768；默认 profile 的 8192
 		// 会让高思考每轮都撞 length。按默认值放宽一次，后续轮次沿用该预算。
@@ -694,6 +695,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, requestTools)
 			expandRecoveryOutput = false
 		}
+		requestParams = a.toolLoopBudget(cfg, input, requestParams, requestTools, task)
 		checkRequestBudget := func() error {
 			reserve := task.benchPromptReserve(cfg, input, requestTools)
 			a.mu.Lock()
@@ -1002,6 +1004,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				routingRecovery := !routingDeadline.IsZero()
 				delay, retryLimit := providerRequestRetryDelayWithRouting(err, retryAttempt, routingRecovery)
 				if delay == 0 {
+					// Only exhausted transient retries without visible output reach
+					// here. Preserve completed work for an explicit continuation.
+					a.mu.Lock()
+					progress := task.CanResume && len(task.CheckpointMessages) > 0 && len(task.ToolUses) > 0
+					a.mu.Unlock()
+					if retryLimit > 0 && progress && !task.TerminalBenchBridgeRequired && ctx.Err() == nil && roundCtx.Err() == nil {
+						err = fmt.Errorf("%w：上游模型重试后仍不可用，工具记录和检查点已保留。连接恢复后可继续。%w", errDeliveryIncomplete, err)
+					}
 					return partialResult(round, out, input, err)
 				}
 				if codexNativeToolStreamRejected(err) {
@@ -1093,6 +1103,12 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		a.endSteerRound(task)
 		emptyFallback = 0 // 成功拿到正文或工具调用，重置空响应计数
+		promptEstimate := estimateProviderRequestPromptTokens(cfg, input, requestTools)
+		prefixCount, prefixHash := 0, ""
+		if len(requestTools) > 0 && !task.TerminalBenchBridgeRequired && !usage.Estimated && usage.Prompt > promptEstimate {
+			stable := withoutToolRoundBudgetNotices(input)
+			prefixCount, prefixHash = len(stable), toolPrefixHash(stable)
+		}
 		a.mu.Lock()
 		system := ""
 		if len(input) > 0 && input[0].Role == "system" {
@@ -1100,7 +1116,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		scope := ""
 		for _, m := range input {
-			if m.Role == "system" && strings.HasPrefix(m.Content, "运行上下文摘要（") {
+			if m.Role == "system" && (strings.HasPrefix(m.Content, "运行上下文摘要（") || m.Content == compactLocalRecoveryNotice) {
 				scope = "active_compact"
 				break
 			}
@@ -1118,7 +1134,8 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		task.ContextAnchor = &ContextUsageAnchor{
 			ContextWindow: requestWindow,
 			Scope:         scope,
-			Usage:         usage, PromptEstimate: estimateProviderRequestPromptTokens(cfg, input, requestTools),
+			Usage:         usage, PromptEstimate: promptEstimate,
+			ToolPrefixCount: prefixCount, ToolPrefixHash: prefixHash,
 			CompletionEstimate: contextMessageTokens(Message{Role: "assistant", Content: out, ToolCalls: calls}) + deepSeekReasoningTokens(usage.deepSeekReasoning),
 			HeaderFingerprint:  contextHeaderFingerprint(cfg, system, requestTools),
 			CompactedAt:        compactedAt,
@@ -1466,6 +1483,38 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		input = append(input, providerAssistantMessage(cfg, out, calls, usage))
 	dispatchTools:
+		// Validate before hooks, checkpoints or parallel reads can dispatch any part of the batch.
+		if reason, bad := invalidToolCallReason(calls, requestTools); bad {
+			if readRecoveryThisRound || imageRecoveryThisRound {
+				// Close the rejected tool exchange before the next provider
+				// request. Without IDs the exchange cannot be represented.
+				hasIDs := true
+				for _, call := range calls {
+					hasIDs = hasIDs && call.ID != ""
+				}
+				if !hasIDs {
+					input = input[:len(input)-1]
+				} else {
+					for _, call := range calls {
+						input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：本轮未声明该工具；工具将在下一轮恢复。"})
+					}
+				}
+			} else {
+				// Reject the entire undispatched frame, including provider-specific
+				// items. A call without a matching result pins all later history.
+				input = input[:len(input)-1]
+			}
+			task.invalidToolCallStreak++
+			if task.invalidToolCallStreak >= invalidToolCallStreakLimit {
+				_ = a.checkpointExecution(task, stepName, input, "invalid_tool_call_breaker", nil, "")
+				return "", input, fmt.Errorf("%w：模型连续 %d 轮返回无效工具调用（%s），已停止执行并保留检查点", errDeliveryIncomplete, task.invalidToolCallStreak, reason)
+			}
+			a.publishStream(task.ID, streamEvent{Event: "note", Text: "模型返回了无法执行的工具调用（" + reason + "），未执行；正在请求重新生成…", Round: round})
+			input = append(input, Message{Role: "user", Content: "【系统】上一轮工具调用无法执行（" + reason + "）。整批调用均未执行，没有产生结果。请只用本次声明列表中的工具名，参数必须是完整合法的 JSON 对象；不要重复无效调用。若任务已完成，直接返回正常正文。"})
+			saveCheckpoint()
+			continue
+		}
+		task.invalidToolCallStreak = 0
 		if stop := stopErr(); stop != nil {
 			for _, call := range calls {
 				input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "因任务暂停，此调用尚未执行；恢复时请根据已有上下文判断是否需要重新调用。"})
@@ -1581,33 +1630,6 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 			}
 		}
-		if reason, bad := invalidToolCallReason(calls, requestTools); bad {
-			if readRecoveryThisRound || imageRecoveryThisRound {
-				// Close the rejected tool exchange before the next provider
-				// request. Without IDs the exchange cannot be represented.
-				hasIDs := true
-				for _, call := range calls {
-					hasIDs = hasIDs && call.ID != ""
-				}
-				if !hasIDs {
-					input = input[:len(input)-1]
-				} else {
-					for _, call := range calls {
-						input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: "未执行：本轮未声明该工具；工具将在下一轮恢复。"})
-					}
-				}
-			}
-			task.invalidToolCallStreak++
-			if task.invalidToolCallStreak >= invalidToolCallStreakLimit {
-				_ = a.checkpointExecution(task, stepName, input, "invalid_tool_call_breaker", nil, "")
-				return "", input, fmt.Errorf("%w：模型连续 %d 轮返回无效工具调用（%s），已停止执行并保留检查点", errDeliveryIncomplete, task.invalidToolCallStreak, reason)
-			}
-			a.publishStream(task.ID, streamEvent{Event: "note", Text: "模型返回了无法执行的工具调用（" + reason + "），未执行；正在请求重新生成…", Round: round})
-			input = append(input, Message{Role: "user", Content: "【系统】上一轮工具调用无法执行（" + reason + "）。该调用没有运行，也没有产生结果。请只用本次声明列表中的工具名，参数必须是完整合法的 JSON 对象；不要重复无效调用。若任务已完成，直接返回正常正文。"})
-			saveCheckpoint()
-			continue
-		}
-		task.invalidToolCallStreak = 0
 		for callIndex, call := range calls {
 			// A preceding approval in this batch can exhaust the trial
 			// budget. Never run the following operation on a stale balance.
@@ -1760,7 +1782,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				}
 			}
 			toolMessageIndex := len(input)
-			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, result)})
+			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, toolResultForModel(call.Function.Name, result))})
 			input = append(input, execution.ContextMessages...)
 			recoverImage := callIndex == len(calls)-1 && execution.OK && terminalBenchShouldRecoverImage(task, call, execution.Content, pauseRepeats, modelExplicitlyTextOnly(cfg))
 			if recoverImage {

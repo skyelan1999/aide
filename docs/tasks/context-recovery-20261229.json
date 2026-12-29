@@ -1,0 +1,106 @@
+{
+  "id": "context-recovery-20261229",
+  "request": "排查长会话工具调用后上下文整理失败、重复检查和断连后无法继续的问题，修复可复用的处理逻辑。",
+  "baseline": "49ed9001bf25d62d863439935788c1d24366d7ca",
+  "initial_status": "工作区原有未跟踪任务文档，已排除。",
+  "acceptance": [
+    "工具批次在并行调用前完成校验。被拒绝的批次不执行、不留下孤立的调用，旧检查点可继续。",
+    "保留用户约束、真实未完成操作和完整审计，限制网页结果及文件跨工具路由对请求预算的冲击。",
+    "在当前模型窗口和实际用量下调整单轮预算，复测多轮与真实暂停形态。",
+    "空闲时在日用原生 Aide 验证独立合成会话，保留用户项目、暂停检查点与草稿。",
+    "已有工具进度时，上游瞬态错误重试用尽保留继续入口，恢复请求不重复调度已完成的工具。",
+    "轮次提醒变化后继续按上游用量校准。自动初始化计划不触发无新增工作的重复检查，保留真实未完成计划的复核。"
+  ],
+  "scope": [
+    "internal/server 工具循环、上下文、文件路由和相关验证",
+    "说明与验收记录。保留原任务暂停状态，不改写用户项目。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "空闲检查通过后运行 bash build.command，由本安装执行正常替换和启动。已确认 AideDesktop 进程、容器 healthy、healthz ok、source-sha 等于运行镜像标签。integrity 为 pending，历史正文按需校验，未执行全量历史检查。",
+      "日用服务通过本地 API 发起独立合成会话。使用方舟 deepseek-v4-1-flash-261214、手动 32K 输出策略、并行容量 10、Browser Control 1.1.0、ProfessionalProject 0.5.21。未使用原附件，不读取用户项目文件。未重放原始模型请求。",
+      "最终复验先读取第一个公开页面，暂停并经恢复检查继续，两个页面各读取一次，输出含两条来源。任务夹带虚构的插件文件名，工具集保持 11 个，未展示未配置的 web_search。",
+      "同一合成任务修复前后对照，均读取 8 个网页并翻阅 8 页候选，输出含 8 个来源，没有重复读取。97 个声明工具压力下，移除临时轮次提示后实际输入 37742，输出上限 26824。进度复核 JSON 完成。初始计划的收尾复核由 3 次降至 1 次，主请求由 20 次降至 18 次，最后一轮上游输入 61566 → 52287。数字来自本轮样本。",
+      "原任务仍处于暂停状态，恢复接口 ready=true、required=false，26 条检查点消息未变。原会话文件指纹逐字节核对一致。断连重试耗尽后的暂停和恢复由本地 HTTP 503 测试验证，未中断日用网络。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS AideDesktop 0.1.19.0 RC6，localhost:9999，source，instanceId 2026-12-29T03:44:52.208852636Z，image sha256:126fdb7c9c12ee1917d951edf52032084a7826936a5893d8b6692a627dd32b56，aide.srcsha f5536fee4db089b078ad290d3435924c9810047d8e60aced59ab3a48e386c507",
+    "native_health": {
+      "fingerprint": "45ab6ce17b2caf98df127261c4eaccd43ff52a726983ec7d38178701b13206da",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T03:44:52.208852636Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户指定当前会话。只读分析复现数据，以通用修复为目标。",
+      "evidence": [
+        "基于记录的 Git 基线排查。仅以独立合成会话联调，原始会话内容及截图未外发。缺少可公开的脱敏复现截图，未创建公开 Issue。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "回执缺失导致后续历史全部被视作未完成调用，路由与链接放大输入。",
+      "evidence": [
+        "脱敏观察：11 次主请求，13 条工具记录，文件路由从 10 个工具扩至 93 个，单页 175 个链接同时进入正文及元数据。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "先验证整批调用，按声明的文件和网页工具生成请求。保留完整回执，链接按需分页。按当前请求调整输出预留，进度反思复用正文。 上游暂时不可用且重试耗尽，已有工具检查点的普通会话转入暂停。 校准比对去除临时提示的消息前缀。生成的初始计划不能独自触发重复自检，新证据或有待办的真实计划仍可复核。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/context_recovery.go",
+        "internal/server/browser_read_context.go",
+        "internal/server/plugin_file_focus.go",
+        "internal/server/tool_context_regression_test.go",
+        "internal/server/provider_retry_test.go",
+        "internal/server/model_led_agent.go",
+        "internal/server/workflow.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "专项回归、竞争检测、编译、静态检查、快速验证、旧检查点离线重放及日用服务方舟实测通过，跳过范围见证据。",
+      "evidence": [
+        "旧检查点只读副本重放，无外发。工具 93 → 14，输入估算 52187 → 18867，保留完整审计。",
+        "针对工具循环、上下文、恢复、调研、插件、模型兼容性和相关基准保护执行 go test，312 项含子测试通过（145 个顶级测试）。TestContextRecoveryLiveModels、TestPluginRoutingBrowser 两项需独立参数的测试跳过，日用服务联调另记。",
+        "go build -mod=vendor ./internal/...、go vet -mod=vendor ./internal/server 通过。定向 go test -race 覆盖工具上下文、模型反思、文件路由、网页调研和断连续接。",
+        "回归包含已读取一次文件后连续收到三次 HTTP 503。持久化状态为 paused，原生续接接口成功，恢复请求只有一条读取回执，任务只产生一次读取记录。",
+        "首轮日用方舟合成会话覆盖网页路由、链接分页与有意暂停再继续。另一次 7 个工具记录后遇到上游拒绝连接，原版本重试后判为失败，后续独立复测 4 个网页、8 次分页、14 项工具记录和一次反思均完成。由此补充断连暂停修复及 HTTP 回归，未故意中断日用网络。",
+        "大段输入模拟保留 16 万字符用户文本，折叠已完成工具后两次预检均通过，输出预算仍受限。相同长度的不同文本、临时轮次提醒、被模型替换的初始计划均有回归。",
+        "补充实测曾发现临时提示退出后少算输入，且初始计划未变仍反复检查。相同八页调查复用日用服务配置对照复验。",
+        "python3 scripts/agent-route.py verify quick 372/372 通过，指纹 45ab6ce17b2caf98df127261c4eaccd43ff52a726983ec7d38178701b13206da。python3 scripts/check_docs.py 及 git diff --check 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新上下文和网页调查说明。",
+      "evidence": [
+        "docs/architecture/context-recovery.md",
+        "docs/architecture/research-evidence.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "仅归档本次创建且逐项比对会话及运行 ID 的 8 个合成测试会话，未删除。",
+      "evidence": [
+        "原会话指纹及恢复检查复核，未恢复、删除或归档原会话。",
+        "测试及提交前备份并校验重复源文件副本，未改动无关的受版本控制文件。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "本次授权通过 PR 合入并推送 main。未安排版本发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅撤回本任务源码改动，按日用构建流程恢复上版。无数据迁移，不重放工具或改写历史会话。",
+  "handoff": "日用服务已切至本地修复版。原任务仍暂停。合并状态和 CI 结果以关联 PR 为准。未在线重放原附件，未测试其他操作系统或全量历史数据，未发布版本。"
+}

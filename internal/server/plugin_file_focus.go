@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,13 +43,35 @@ func (p PluginManifest) matchesFileFocus(query string) bool {
 // surface in the loop so explicit discovery can expand it on the next round.
 // Caller holds a.mu, as for routedPluginSchemasLocked.
 func (a *App) focusFileToolsLocked(task *Task, tools []any, prompt string) ([]any, bool) {
-	if task == nil || task.AgentToolsSet || a.executionEnvironment != nil || task.TerminalBenchBridgeRequired || task.pluginRouteFocus != "" || len(task.pluginRouteToolNames) == 0 {
+	if task == nil || task.AgentToolsSet || a.executionEnvironment != nil || task.TerminalBenchBridgeRequired || len(task.pluginRouteToolNames) == 0 {
 		return tools, false
 	}
-	for _, use := range task.ToolUses {
-		if use.Tool == "route_plugins" {
+	// Restore the last explicit discovery from a resumed checkpoint as well.
+	route := task.pluginRouteFocus
+	if route == "" {
+		for i := len(task.ToolUses) - 1; i >= 0; i-- {
+			use := task.ToolUses[i]
+			if use.Tool == "route_plugins" && use.Who != "sub" {
+				var args struct{ Query string }
+				if json.Unmarshal([]byte(use.Args), &args) != nil || args.Query == "" {
+					return tools, false
+				}
+				route = args.Query
+				break
+			}
+		}
+	}
+	web := marketResearchIntent(prompt) || requestsWebResearch(prompt)
+	if route != "" {
+		if !hasFocusTerm(route, "browser_read", "browser_status", "web search", "web_search", "webpage", "网页读取", "搜索网页", "网页搜索") ||
+			hasFocusTerm(route, "browser_click", "browser_type", "browser_snapshot", "browser_navigate", "点击", "输入", "操作浏览器") {
 			return tools, false
 		}
+		web = true
+	}
+	web = web && task.pluginRouteToolNames["browser_read"]
+	if route != "" && !web {
+		return tools, false
 	}
 	query := pluginDocumentQuery(prompt, task.Attachments)
 	var owner *PluginManifest
@@ -71,11 +94,14 @@ func (a *App) focusFileToolsLocked(task *Task, tools []any, prompt string) ([]an
 	}
 	// Do not displace another explicitly requested plugin or file editor.
 	for _, p := range a.pluginRegistry.Plugins {
-		if p.Enabled && p.ID != owner.ID && (routeContains(prompt, p.ID) || routeContains(prompt, p.Name) || p.Workbench != nil && hasFocusTerm(prompt, p.Workbench.FileExtensions...)) {
+		if web && p.ID == "browser-control" {
+			continue
+		}
+		if p.Enabled && p.ID != owner.ID && (routeContains(route, p.ID) || routeContains(prompt, p.ID) || routeContains(prompt, p.Name) || p.Workbench != nil && hasFocusTerm(prompt, p.Workbench.FileExtensions...)) {
 			return tools, false
 		}
 	}
-	if hasFocusTerm(prompt, ".docx", ".pptx", ".pdf", ".xlsx", ".csv", ".md", ".py", ".sh", ".txt", "https://", "http://", "浏览器", "联网", "搜索网页", "运行脚本", "执行脚本", "终端", "运行以下命令", "使用命令", "用命令行", "命令行运行", "shell", "bash", "python", "browser", "web search", "导出到", "发送邮件") {
+	if hasFocusTerm(prompt, ".docx", ".pptx", ".pdf", ".xlsx", ".csv", ".md", ".py", ".sh", ".txt", "运行脚本", "执行脚本", "终端", "运行以下命令", "使用命令", "用命令行", "命令行运行", "shell", "bash", "python", "导出到", "发送邮件", "点击", "操作浏览器") || !web && hasFocusTerm(prompt, "https://", "http://", "浏览器", "联网", "搜索网页", "browser", "web search") {
 		return tools, false
 	}
 	readOnly := hasFocusTerm(strings.ReplaceAll(prompt, "只读写", ""), "只读", "仅查看", "仅查询", "read-only", "read only", "do not write") && !hasFocusTerm(prompt, "另存为", "提案", "修改后", "保存到", "导出", "export")
@@ -85,6 +111,11 @@ func (a *App) focusFileToolsLocked(task *Task, tools []any, prompt string) ([]an
 		"route_plugins": true, "ask_user": true, "read_skill": true, "avatar_cue": true,
 		"read_proposal": hasFocusTerm(prompt, "read_proposal", "已有提案", "之前的提案", "上次提案", "审阅提案", "查看提案", "previous proposal"),
 		"update_plan":   hasFocusTerm(prompt, "update_plan", "分步执行", "维护计划", "进度计划", "制定计划", "先规划", "任务计划", "分阶段", "step by step", "execution plan"),
+	}
+	if web {
+		for _, name := range []string{"browser_status", "browser_read", "web_search", "research_status", "record_research_finding"} {
+			keep[name] = true
+		}
 	}
 	focus := owner.ToolRouting.FileFocus
 	for _, group := range owner.ToolRouting.Groups {
@@ -99,7 +130,7 @@ func (a *App) focusFileToolsLocked(task *Task, tools []any, prompt string) ([]an
 	for _, schema := range tools {
 		name := pluginSchemaName(schema)
 		if !keep[name] {
-			if name == "" || routeContains(prompt, name) {
+			if name == "" || routeContains(prompt, name) || routeContains(route, name) {
 				return tools, false
 			}
 			continue

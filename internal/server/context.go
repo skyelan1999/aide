@@ -59,6 +59,8 @@ type ContextUsageAnchor struct {
 
 	Usage              TokenUsage `json:"usage"`
 	PromptEstimate     int        `json:"promptEstimate"`
+	ToolPrefixCount    int        `json:"toolPrefixCount,omitempty"`
+	ToolPrefixHash     string     `json:"toolPrefixHash,omitempty"`
 	CompletionEstimate int        `json:"completionEstimate"`
 	HeaderFingerprint  string     `json:"headerFingerprint"`
 	CompactedAt        string     `json:"compactedAt,omitempty"`
@@ -219,6 +221,9 @@ type RequestSnapshot struct {
 // 调用方必须持有 a.mu（startTask/contextPreviewHandler 均在持锁状态调用；step 函数调用处自行加锁）。
 func (a *App) contextTools() []any {
 	disabled := make(map[string]bool, len(a.settings.DisabledTools))
+	if strings.TrimSpace(os.Getenv("AIDE_WEBSEARCH_URL")) == "" {
+		disabled["web_search"] = true
+	}
 	for _, dt := range a.settings.DisabledTools {
 		disabled[dt] = true
 	}

@@ -1995,7 +1995,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 	}
 	resumed.ID = newID()
 	if !resumed.OmitDefaultPlan && (resumed.AgentPlan == nil || len(resumed.AgentPlan.Items) == 0) {
-		resumed.AgentPlan = &AgentPlan{Explanation: "从已保存检查点继续，并随实际执行更新计划。", Items: []AgentPlanItem{
+		resumed.AgentPlan = &AgentPlan{Seeded: true, Explanation: "从已保存检查点继续，并随实际执行更新计划。", Items: []AgentPlanItem{
 			{Step: "读取检查点并确认续接位置", Status: "in_progress"},
 			{Step: "按原任务要求继续执行", Status: "pending"},
 			{Step: "核验实际结果并汇报", Status: "pending"},
