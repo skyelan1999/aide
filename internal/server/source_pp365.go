@@ -15,11 +15,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -54,10 +57,20 @@ type pp365Client struct {
 	signer               func([]byte) ([]byte, []byte, error)
 }
 
-// A pinned endpoint may be behind a network that resets TLS connections
-// carrying SNI. Retry only transport resets, keeping the same certificate
-// pin, hostname and validity checks in VerifyConnection.
+func pp365Disconnected(err error) bool {
+	// Winsock uses WSAECONNABORTED and WSAECONNRESET, distinct from the
+	// POSIX-compatible errno values provided by Go on Windows.
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.EPIPE) || (runtime.GOOS == "windows" &&
+		(errors.Is(err, syscall.Errno(10053)) || errors.Is(err, syscall.Errno(10054))))
+}
+
+// A pinned endpoint may be behind a network that resets or drops the
+// first TLS handshake. Both attempts must verify the same pinned certificate,
+// hostname and validity. Never retry a certificate error or cancellation.
 func dialPP365PinnedTLS(ctx context.Context, network, address string, dial func(context.Context, string, string) (net.Conn, error), config *tls.Config) (net.Conn, error) {
+	handshakeTimeout := false
 	handshake := func(cfg *tls.Config) (net.Conn, error) {
 		conn, err := dial(ctx, network, address)
 		if err != nil {
@@ -68,13 +81,14 @@ func dialPP365PinnedTLS(ctx context.Context, network, address string, dial func(
 		err = secured.HandshakeContext(handshakeCtx)
 		cancel()
 		if err != nil {
+			handshakeTimeout = errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
 			conn.Close()
 			return nil, err
 		}
 		return secured, nil
 	}
 	conn, err := handshake(config)
-	if err == nil || ctx.Err() != nil || !(errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+	if err == nil || ctx.Err() != nil || (!handshakeTimeout && !pp365Disconnected(err)) {
 		return conn, err
 	}
 	withoutSNI := config.Clone()
@@ -217,17 +231,37 @@ func (c *pp365Client) do(ctx context.Context, method, endpoint, bearer string, b
 		req.Header.Set("Idempotency-Key", "aide-"+hash([]byte(c.binding+base+hash(body))))
 		req.Header.Set("X-PP365-Conflict-Policy", "reject")
 	}
-	var res *http.Response
-	if method == http.MethodGet && endpoint == "/v1/documents/"+c.doc+"/download" {
-		// Bound idle time, not total transfer time. A stalled warm download
-		// must not indefinitely block foreground opens waiting on this client.
-		stream := *c.http
-		stream.Timeout = 0
-		res, err = downloadWithIdleTimeout(&stream, req, sourceIdleTimeout)
-	} else {
-		res, err = c.http.Do(req)
+	// Count acquired connections, including any transparent retry by net/http.
+	// Dial failures have their own TLS recovery and must not multiply here.
+	readOnly := (method == http.MethodHead || method == http.MethodGet) && body == nil
+	var connections atomic.Int32
+	if readOnly {
+		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connections.Add(1) }}
+		req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
+	}
+	send := func() (*http.Response, error) {
+		if method == http.MethodGet && endpoint == "/v1/documents/"+c.doc+"/download" {
+			// Limit idle time, never the total duration of a healthy transfer.
+			stream := *c.http
+			stream.Timeout = 0
+			return downloadWithIdleTimeout(&stream, req, sourceIdleTimeout)
+		}
+		return c.http.Do(req)
+	}
+	res, err := send()
+	if readOnly && err != nil && res == nil && connections.Load() == 1 && ctx.Err() == nil && pp365Disconnected(err) {
+		res, err = send()
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if pp365Disconnected(err) {
+			if method == http.MethodPatch {
+				return nil, errors.New("pp365 连接中断，保存结果未确认，请先核对远端版本")
+			}
+			return nil, errors.New("pp365 连接中断，请检查网络后重试")
+		}
 		return nil, errors.New("无法连接 pp365，请检查地址、端口和证书指纹")
 	}
 	if res.StatusCode == http.StatusOK {
