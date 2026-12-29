@@ -125,8 +125,14 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	if err := a.sandboxToolError(call.Function.Name); err != nil {
 		return failure(err.Error())
 	}
+	if task.FileAppliedFrom != "" && taskToolDenied(task, call.Function.Name) {
+		return failure("工具 " + call.Function.Name + " 超出本次落盘续接的工具范围，重复检索不会开放权限")
+	}
 	if a.toolDenied(call.Function.Name) || taskToolDenied(task, call.Function.Name) {
 		return failure("工具 " + call.Function.Name + " 已被管理员禁用，请在「设置 → 权限管理 → 工具权限」中启用后使用")
+	}
+	if err := a.checkProjectFollowupCall(task, call.Function.Name, args); err != nil {
+		return failure("错误：" + err.Error())
 	}
 	if call.Function.Name != "run_plugin_plan" {
 		if err := a.recoveryOperationError(task, call.Function.Name, args, nil); err != nil {
@@ -1013,7 +1019,7 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		pluginCtx := context.WithValue(ctx, pluginStageReceiptKey{}, stageReads)
 		raw, err := a.callPluginToolContext(pluginCtx, pluginID, call.Function.Name, args)
 		if err != nil {
-			message := "错误：插件工具失败: " + err.Error()
+			message := projectDesignErrorHint(pluginID, call.Function.Name, args, "错误：插件工具失败: "+err.Error())
 			recordToolResultFailure(ctx, call, message)
 			return recordToolDispatchFailure(ctx, message)
 		}

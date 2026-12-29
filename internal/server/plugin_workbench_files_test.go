@@ -19,7 +19,7 @@ func fileAccessConfiguredFixture(t *testing.T, setup func(*App)) (*App, string) 
 		setup(a)
 	}
 
-	files := map[string]string{"manifest.json": `{"id":"file-access","name":"File access","version":"1.0.0","main":"index.js","workbench":{"protocol":1,"entry":"viewer.html","title":"Files","fileAccess":{"protocol":1,"extensions":[".pr",".md",".docx",".html"]}}}`, "index.js": `module.exports={apply(){}};`, "viewer.html": "<!doctype html><title>files</title>"}
+	files := map[string]string{"manifest.json": `{"id":"file-access","name":"File access","version":"1.0.0","main":"index.js","workbench":{"protocol":1,"entry":"viewer.html","title":"Files","fileAccess":{"protocol":1,"extensions":[".pr",".pp",".md",".docx",".html"]}}}`, "index.js": `module.exports={apply(){}};`, "viewer.html": "<!doctype html><title>files</title>"}
 	requireStatus(t, pluginBundleRequest(t, a, files), 201)
 	opened := request(a, "POST", "/api/plugins/file-access/workbench/open", map[string]any{})
 	requireStatus(t, opened, 200)

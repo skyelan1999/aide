@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -137,11 +138,15 @@ func (a *App) inspectTaskDeliveryLocked(task *Task, out string) *TaskDelivery {
 }
 
 func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
-	prompt := task.Prompt
-	if task.MediaPrompt != "" {
-		prompt = task.MediaPrompt
+	if task.ProjectFollowup != nil {
+		return task.ProjectFollowup.delivery(task, out)
 	}
+	prompt := taskMediaPrompt(task)
+	project := requestsProjectFile(prompt) || attachedProjectEdit(task)
 	kind := requiredDeliveryKind(prompt)
+	if kind == "" && project {
+		kind = "file"
+	}
 	if task.MediaGeneration != nil {
 		kind = task.MediaGeneration.Kind
 	} else if native := generationModelOutput(task.Model); native != "" {
@@ -184,7 +189,7 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 		case "file":
 			ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
 			valid = false
-			if requestsProjectFile(prompt) {
+			if project {
 				valid = ext == "pp" && validProjectFileReader(f, info.Size())
 			} else {
 				for _, requested := range artifactExtension.FindAllString(strings.ToLower(prompt), -1) {
@@ -222,7 +227,7 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 		// ordinary approval flow before checking for the final artifact. Its
 		// extension does not need to match the requested output format.
 		if !f.Applied {
-			if requestsProjectFile(prompt) && (!strings.EqualFold(filepath.Ext(f.Path), ".pp") || !f.validProjectProposal()) {
+			if project && (!strings.EqualFold(filepath.Ext(f.Path), ".pp") || !f.validProjectProposal()) {
 				continue
 			}
 			d.State = "pending_approval"
@@ -233,7 +238,7 @@ func (scope deliveryWorkspace) inspect(task *Task, out string) *TaskDelivery {
 	// #969: preparation files need normal approval before they can produce a
 	// final-format artifact. This handoff is not proof of artifact delivery.
 	// Native media keeps its separate generation/provenance rules.
-	if kind == "file" && !requestsProjectFile(prompt) {
+	if kind == "file" && !project {
 		for _, f := range task.Files {
 			if !f.Applied && !f.HistoryPending && strings.TrimSpace(f.Content) != "" {
 				d.State = "pending_approval"
@@ -253,7 +258,7 @@ func proposalMatchesDeliveryFormat(task *Task, kind, p string) bool {
 	if task.MediaPrompt != "" {
 		prompt = task.MediaPrompt
 	}
-	if requestsProjectFile(prompt) {
+	if task.ProjectFollowup != nil || requestsProjectFile(prompt) || attachedProjectEdit(task) {
 		return strings.EqualFold(filepath.Ext(p), ".pp")
 	}
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
@@ -274,6 +279,11 @@ func (a *App) checkTaskDelivery(task *Task, out string) error {
 	snapshot := &Task{Prompt: task.Prompt, MediaPrompt: task.MediaPrompt, Model: task.Model,
 		WorkspaceID: task.WorkspaceID, WorkspaceRev: task.WorkspaceRev, DeliveryBaseline: task.DeliveryBaseline,
 		Files: append([]Change(nil), task.Files...)}
+	snapshot.Attachments = append([]Attachment(nil), task.Attachments...)
+	if task.ProjectFollowup != nil {
+		snapshot.ProjectFollowup = task.ProjectFollowup
+		snapshot.ToolUses = append([]ToolUse(nil), task.ToolUses...)
+	}
 	if task.MediaGeneration != nil {
 		generation := *task.MediaGeneration
 		snapshot.MediaGeneration = &generation
@@ -284,6 +294,8 @@ func (a *App) checkTaskDelivery(task *Task, out string) error {
 	defer a.mu.Unlock()
 	stable := scope.root == a.workspace && scope.id == a.wsID() && scope.revision == a.wsRevision && scope.dataPath == a.dataPath && scope.remote == (a.workspaceMode() == "ssh") &&
 		task.WorkspaceID == snapshot.WorkspaceID && task.WorkspaceRev == snapshot.WorkspaceRev &&
+		task.ProjectFollowup == snapshot.ProjectFollowup && slices.Equal(task.Attachments, snapshot.Attachments) &&
+		(task.ProjectFollowup == nil || slices.Equal(task.ToolUses, snapshot.ToolUses)) &&
 		task.Prompt == snapshot.Prompt && task.MediaPrompt == snapshot.MediaPrompt && task.DeliveryBaseline == snapshot.DeliveryBaseline &&
 		generationModelOutput(task.Model) == generationModelOutput(snapshot.Model) && len(task.Files) == len(snapshot.Files)
 	if stable {
@@ -341,6 +353,10 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 			continue
 		}
 		if f.verifiedProject() {
+			if projectContentPending(branchOnlyScheme(f), task.Prompt) {
+				d.State, d.Reason = "pending_execution", "项目分支已建立，用户要求的内容仍需续接写入并回读"
+				continue
+			}
 			d.Artifacts = append(d.Artifacts, proposalDisplayPath(f))
 			continue
 		}
@@ -369,7 +385,7 @@ func (a *App) finalizeProposalDeliveryLocked(task *Task) {
 	} else if invalidMXL {
 		d.State = "pending_execution"
 		d.Reason = "文件已保存，但未通过压缩 MusicXML 格式验证，尚未交付有效乐谱"
-	} else {
+	} else if d.State == "missing" {
 		d.Reason = "前置源码提案已应用，目标制品尚未执行或验证"
 	}
 	task.Delivery = d

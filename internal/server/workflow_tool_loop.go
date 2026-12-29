@@ -481,7 +481,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	if task.MediaPrompt != "" {
 		projectPrompt = task.MediaPrompt
 	}
-	projectDelivery := requestsProjectFile(projectPrompt) && (stepName == "chat" || stepName == "agent")
+	projectDelivery := (requestsProjectFile(projectPrompt) || attachedProjectEdit(task) || task.ProjectFollowup != nil) && (stepName == "chat" || stepName == "agent")
 	projectDeliveryCorrections := 0
 	projectWorkSteps := 0
 	var projectProposal [sha256.Size]byte
@@ -490,7 +490,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		files := append([]Change(nil), task.Files...)
 		a.mu.Unlock()
 		projectProposal, _ = projectProposalFingerprint(files)
-		input = append(input, Message{Role: "system", Content: "PP 文件任务：先确认目标文件和来源，复用已读取的需求。已有项目优先使用项目插件的更新工具，传入 path、fileSource、changes 和 savePath；保存到同一路径会使用原来源，也可显式指定 saveSource。新项目先创建再提交保存。文件提案需经审批；核对实际来源和审批回执。"})
+		if task.ProjectFollowup == nil {
+			input = append(input, Message{Role: "system", Content: "PP 文件任务：先确认目标文件和来源，复用已读取的需求。已有项目调用 pp_open 后用 pp_update 传原 path、fileSource、savePath 及 expectedHash（pp365.hash 或本地 contentSHA256）。任务排期使用 changes。新项目先创建再提交保存。文件提案需经审批。" + projectDesignHelp})
+		}
 	}
 	benchToolRepeats := terminalBenchToolRepeats{}
 	reflectionAvoidKey, reflectionDiverged := a.toolReflectionRecovery(task)
@@ -1444,7 +1446,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				if err := a.checkTaskDelivery(task, out); err != nil {
 					if projectDelivery && errors.Is(err, errDeliveryIncomplete) && projectDeliveryCorrections < 2 && round+1 < maxRounds {
 						projectDeliveryCorrections++
-						input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: "【AIDE 交付检查】尚无有效的 PP 文件提案或本轮写入证据。请根据已读需求编写项目内容，使用项目插件的更新工具并指定 savePath 提交文件审批。检查路径和来源。若确实无法继续，请说明具体阻碍。"})
+						reminder := "【AIDE 交付检查】尚无有效的 PP 文件提案或本轮写入证据。请根据已读需求编写项目内容，使用项目插件的更新工具并指定 savePath 提交文件审批。检查路径和来源。若确实无法继续，请说明具体阻碍。"
+						if task.ProjectFollowup != nil {
+							if projectDeliveryCorrections > 1 || taskToolDenied(task, "pp_open") {
+								return out, input, err
+							}
+							reminder = "【AIDE 交付检查】" + err.Error() + "。只核对 projectTarget 指定的原文件。已交付时不要重复写入。确有缺项且提供 pp_update 时，用回读的新版本和原 savePath 提交一次后续提案。没有工具或权限时直接说明阻碍，不要换路径或反复检索。"
+						}
+						input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: reminder})
 						saveCheckpoint()
 						a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在补充 PP 文件交付步骤…", Round: round})
 						continue

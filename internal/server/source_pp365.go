@@ -525,6 +525,7 @@ func (a *App) writePP365(ctx context.Context, src Source, path, version string, 
 		res.Header.Get("ETag") != `"`+result.ID+`"` {
 		return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
 	}
+	a.noteRemoteWrite(c, result.ID)
 	c.rememberRevision(result.ID, stored, true)
 	a.cachePP365Save(ctx, src, c, result.ID, int64(len(stored)), bytes.NewReader(stored), "")
 	return binding + "." + result.ID, nil

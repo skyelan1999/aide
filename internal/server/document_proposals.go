@@ -424,6 +424,9 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 			fail(w, 409, err)
 			return
 		}
+		// filesMu serializes approvals. Expose only the file being published,
+		// never proposed bytes, task text or an unapproved change.
+		a.workbenchWrites.applying = workbenchWriteTarget{revision, f.Source, f.Path}
 		a.mu.Unlock()
 		var writeErr error
 		if f.Project != nil {
@@ -431,7 +434,13 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 		} else {
 			writeErr = a.writeProposalTarget(targets[i], f)
 		}
+		if writeErr == nil && f.Project == nil && targets[i].root != nil && isProjectPath(f.Path) {
+			if st, err := targets[i].root.Stat(f.Path); err == nil {
+				a.noteFileWrite(workbenchWriteTarget{revision, f.Source, f.Path}, fileMarker(st), hash([]byte(f.Content)))
+			}
+		}
 		a.mu.Lock()
+		a.workbenchWrites.applying = workbenchWriteTarget{}
 		if i >= len(task.Files) || task.Files[i] != f {
 			fail(w, 409, errors.New("保存期间文件提案已变化，请检查文件状态"))
 			return

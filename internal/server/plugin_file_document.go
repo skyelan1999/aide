@@ -484,6 +484,9 @@ func (a *App) callPluginDocument(w http.ResponseWriter, r *http.Request, req wor
 	jsonOut(w, 200, map[string]any{"requestId": req.RequestID, "status": "result", "result": result})
 }
 func (a *App) commitPluginDocument(ctx context.Context, s pluginDocumentSelection, stage *pluginDocumentStage, admission func() error, lockedAdmission func() error) (string, error) {
+	a.mu.Lock()
+	target := workbenchWriteTarget{a.wsRevision, s.Source, s.Path}
+	a.mu.Unlock()
 	fs, e := a.pluginDocumentFS(ctx, s, true)
 	if e != nil {
 		return "", e
@@ -635,6 +638,11 @@ func (a *App) commitPluginDocument(ctx context.Context, s pluginDocumentSelectio
 		}
 	}
 	e = a.withMarkdownHistory(identity, s.Path, content, read, publish)
+	if e == nil && fs.root != nil && isProjectPath(s.Path) {
+		if st, err := fs.Stat(s.Path); err == nil {
+			a.noteFileWrite(target, fileMarker(st), next)
+		}
+	}
 	return next, e
 }
 

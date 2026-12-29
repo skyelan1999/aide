@@ -22,12 +22,7 @@ func (a *App) pluginFileInfo(ctx context.Context, ar knowledgeArea, name string)
 		if err != nil {
 			return nil, err
 		}
-		res, err := c.do(ctx, http.MethodHead, "/v1/documents/"+c.doc+"/download", token, nil, "")
-		if err != nil {
-			return nil, err
-		}
-		defer res.Body.Close()
-		rev, err := pp365ResponseRevision(res)
+		rev, res, err := c.headRevision(ctx, token)
 		if err != nil {
 			return nil, err
 		}
@@ -37,6 +32,21 @@ func (a *App) pluginFileInfo(ctx context.Context, ar knowledgeArea, name string)
 	if err != nil {
 		return nil, err
 	}
+	return a.localFileInfo(ctx, s)
+}
+
+func (c *pp365Client) headRevision(ctx context.Context, token string) (string, *http.Response, error) {
+	res, err := c.do(ctx, http.MethodHead, "/v1/documents/"+c.doc+"/download", token, nil, "")
+	if err != nil {
+		return "", nil, err
+	}
+	defer res.Body.Close()
+	rev, err := pp365ResponseRevision(res)
+	return rev, res, err
+}
+
+func (a *App) localFileInfo(ctx context.Context, s pluginDocumentSelection) (map[string]any, error) {
+	name := s.Path
 	fs, err := a.pluginDocumentFS(ctx, s, false)
 	if err != nil {
 		return nil, err

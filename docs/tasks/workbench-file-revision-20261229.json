@@ -1,0 +1,97 @@
+{
+  "id": "workbench-file-revision-20261229",
+  "request": "为已打开文件提供已授权的轻量版本与写入来源检查，支持工作台原位更新和保留草稿。",
+  "baseline": "9ac14f240e3acb65662b745e3017b5bc5f0ed69b",
+  "initial_status": "?? \"docs/tasks/approval-flow-20261227 2.json\"\n?? \"docs/tasks/approval-scope-20261228 2.json\"\n?? \"docs/tasks/sidebar-glass-20261228 2.json\"",
+  "acceptance": [
+    "工作台按已授权的文件范围检测版本，未变时不传输文件正文。",
+    "已批准的本机写入与远端版本可区分，优先显示当前服务器返回的账号名，不显示账号编号，权限撤销时保留当前草稿。",
+    "不重建工作台、不中断原有保存与审批逻辑。"
+  ],
+  "scope": [
+    "internal/server 工作台文件、来源版本与写入记录",
+    "internal/server/web/plugin-workbench.ts 能力声明及生成文件",
+    "测试、协议及任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "确认日用 Aide 无运行任务、无未保存输入后按授权构建并启动，在日用原生工作台打开本地 pp365 测试服务的合成文件。",
+      "有权限的远端保存显示作者中文名字及修改位置，本机经宿主分块提交的版本标记为本机 Aide。工作台实例保持不变，方案缩放保持 125%，点击变更可定位至任务。",
+      "输入时收到远端新版本，输入焦点和草稿保留。失焦后自动保存暂停。比较、合并到草稿、手动保存后通过服务端独立回读确认两处修改。",
+      "撤销分享后显示同步暂不可用，保留当前视图。测试引用已移除，日用引用 ID 集合与验收前一致。",
+      "同步上游并合入已验证的审批续办后，空闲重建日用原生程序。对工作区合成项目调用宿主分块保存，重新核对文件字节和来源标志，原生界面原位显示本机写入位置。验收后已关闭并清理临时文件。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Aide 0.1.19.0 RC6 f7075c3f8e53b378bdfdb494926945a48e4dcfff-dirty.88b26a60c548d8413ded830124dd179db1df0e3c0bc407b1f10c0675ae6af8dd (macOS daily)",
+    "native_health": {
+      "fingerprint": "b37720ca69a397edc97c7c914a18a9bef3ede56dff4c6e9e316b4e892470b3e3",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T07:21:48.376638758Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "提供只读版本查询，业务视图自行决定如何更新。",
+      "evidence": [
+        "AGENTS.md",
+        "docs/agent/WORKFLOW.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "沿用 files.select 授权与续期，读取本地属性或 pp365 的 HEAD，按具体版本匹配本机写入记录与服务器返回的账号名。",
+      "evidence": [
+        "internal/server/plugin_workbench_files.go",
+        "internal/server/plugin_source_stream_checkout.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "提供 file.revision 能力与 files.select 的只读 revision 操作，记录近期已写入版本及已批准的写入状态。",
+      "evidence": [
+        "internal/server/plugin_workbench_revision.go",
+        "internal/server/web/plugin-workbench.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "宿主定向测试、编译、静态检查及日用原生联调通过。",
+      "evidence": [
+        "npm run build:ts",
+        "npm run typecheck",
+        "Go 1.26.12, Node 24.24.0, targeted server tests 14.163s, go build ./internal/..., go vet ./internal/server",
+        "internal/server/plugin_workbench_revision_test.go",
+        "native_aide_validation"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充版本检查能力、账号来源和只读语义。",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "测试分享已撤销，移除临时引用与本地测试服务，保留用户原有工作及本机回滚副本。",
+      "evidence": [
+        "已核对引用集合和原生工作台状态，测试 Compose 服务及其独立卷已移除。"
+      ]
+    },
+    "release": {
+      "status": "skipped",
+      "summary": "本次仅授权本地验收，未发布。",
+      "evidence": [
+        "未创建远端提交、标签或发布。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤回本次 file.revision 相关改动，空闲时重新构建并重启日用 Aide。原有文件打开和保存接口继续可用。",
+  "handoff": "按本次授权合并至主分支。工作台可选用版本检查能力，远端账号名需服务端版本元数据支持。Aide 不发布。"
+}

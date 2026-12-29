@@ -122,6 +122,7 @@ type App struct {
 	nativeEditors             map[string]*nativeEditorLease
 	pluginWorkbenchTickets    map[string]pluginWorkbenchTicket
 	pluginWorkbenchBridges    map[string]*pluginWorkbenchBridge
+	workbenchWrites           workbenchWrites
 	pluginViewerTickets       map[string]pluginViewerTicket
 	pluginWindowTickets       map[string]pluginWindowTicket
 	pluginLifecycle           sync.Mutex
