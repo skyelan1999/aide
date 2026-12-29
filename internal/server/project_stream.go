@@ -221,6 +221,14 @@ func (a *App) recordProjectProposal(task *Task, p map[string]any, c *approvedPro
 			return "", errors.New("PP 来源已变化，请重新打开")
 		}
 	}
+	if scope := task.ProjectFollowup; scope != nil {
+		session := a.approvalSessionLocked(task)
+		chain := approvalTurnChain(session, task)
+		if session == nil || session.Deleted || task.WorkspaceRev != a.wsRevision || len(chain) < 2 || len(chain[1].Files) != 1 ||
+			chain[1].Files[0].Binding != f.Binding || chain[1].Files[0].TargetPath != f.TargetPath || !scope.accepts(f) {
+			return "", errors.New("PP 续接提案的原项目、基准版本或草稿内容不匹配，请重新核对")
+		}
+	}
 	for i, old := range task.Files {
 		if old.Path == name && old.Source == source {
 			if old.Applied || executionFileActionUnresolved(old) {

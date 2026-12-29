@@ -1,0 +1,91 @@
+{
+  "id": "apply-continuation-20261229",
+  "request": "查看会话，发现并解决新的问题",
+  "baseline": "0293ab3fc06abcc3ebc685eaa20a6d2e46a0286a",
+  "initial_status": "基线有三份未跟踪的历史任务副本，原样保留。",
+  "acceptance": [
+    "在已批准落盘的项目上，能回读并就原请求未完成的编辑继续发起新提案。",
+    "拒绝跨项目、跨来源和未获准的工具使用，每次新修改遵守原有审批与版本校验。",
+    "对需要继续写入但实际受阻的续接保留进度和明确的未完成状态，避免重复探查和虚报完成。",
+    "验证只读核验、普通文件、旧检查点及真实模型合成场景。"
+  ],
+  "scope": [
+    "Aide 落盘后续接、工具路由、交付状态判断与测试文档。",
+    "日用原生 Aide 只用独立合成数据验收，保留原会话、文件和审批边界。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "使用 build.command 编译并重启本机日用安装。确认空闲后执行，核对原生进程、容器健康和运行镜像源码摘要。启用 ProfessionalProject 0.5.21，模型为方舟 deepseek-v4-1-flash-261214。",
+      "首轮合成工作区项目验证两次独立提案和审批。原生应用回读、文件摘要与插件解析器均确认主节点简报和子节点存在，原方案与继承节点保持不变。由此进一步收窄最终核验工具，并保留待续接的准确说明。",
+      "跨轮输入中建分支时模型混用方案 ID 和编辑目标字段。按操作区分字段说明，仅对项目插件的无效方案操作补充纠错提示。同一模型和相同两轮用户输入各实测一次，建分支阶段工具调用由 14 次降至 2 次，失败的 pp_update 由 5 次降至 0 次。该对照只反映这两个样本。",
+      "最终构建另用两轮合成输入。素材仅在前轮提供。核对建分支审批后的实际模型请求包含同一附件的前轮答复，后续提案先回读再补正文和子节点，第二次审批后核验只给出路由及项目读取工具。建分支、补齐内容及最终核验分别使用 2、3、2 次工具。独立读盘确认两个标记、原方案和继承节点，核对两次应用摘要及最终交付状态。",
+      "原会话的四轮历史指纹未变。服务健康检查正常，历史会话正文按需校验，integrity 仍为 pending。未重放用户任务，未向模型重新发送原附件，未向实际 PP365 远端写入。PP365 权限、版本和绑定另由离线回执及 Go 测试验证。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS AideDesktop 0.1.19.0 RC6，localhost:9999，source，instanceId 2026-12-29T05:59:58.557216513Z，image sha256:d74a04f977aff9401b2902aae6177de8e71539c24732e65ceae6a52aaa3288b3，aide.srcsha bd0dc80b18b7cac87f71174ab0edca4d09254d47d1c7645368d47cd30bf82840",
+    "native_health": {
+      "fingerprint": "53ed2df1bfc489f80b88c601785ab292735baf9f7b110e7f9b6a4905b3749317",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T05:59:58.557216513Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生会话暴露了项目续接工具范围错误和仅建分支即判完成的问题。",
+      "evidence": [
+        "仅检查目标会话。原更新意图依赖附件，模型在续接中只能回读和重复检索，未发起第二份提案。缺少授权公开的脱敏截图，无公开 Issue。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "区分已验证的前置变更、待审批内容和最终回读。",
+      "evidence": [
+        "沿原应用链继承授权及小段参考资料，按已验证的来源、版本、草稿和工具权限收窄后续操作。普通文件保留原流程。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "调整项目编辑识别、续接工具、提案约束及交付判定。",
+      "evidence": [
+        "工具路由说明具体受限的工具。正文缺失时必须形成有效的后续提案，否则保留检查点暂停。最终复核仅可读取。",
+        "internal/server/project_followup.go 及相应测试覆盖权限、版本、草稿、来源和失效恢复。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "原生合成项目和后端回归通过。",
+      "evidence": [
+        "定向 go test 通过 253 项，含 141 个顶级测试。可选浏览器专项 TestPluginRoutingBrowser 默认跳过，无前端改动。",
+        "go build -mod=vendor ./internal/...、go vet -mod=vendor ./internal/server、定向 go test -race 及 agent-route.py verify quick 通过。中间一次快速检查期间修正了提示，源码指纹变化，已在最终源码上重跑全部快速检查。",
+        "本地禁用网络的测试覆盖原有记录，确认旧续接未获得更新工具、附件目标匹配、远端版本与内容摘要分离、仅完成建分支时拒绝报告完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新项目落盘与后续审批说明。",
+      "evidence": [
+        "docs/architecture.md 和本任务记录。python3 scripts/check_docs.py 与 git diff --check 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "合成验收会话归档。",
+      "evidence": [
+        "仅移出逐一核对过的合成项目文件，原工作区和历史资料保持不变。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "本轮仅在本地提交并合并到 main，未推送或发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "保留现有修改及用户数据，在需要回滚时从基线单独恢复本次变更的源码并在空闲时运行原生构建。已审批的业务文件应按各自的版本机制恢复。",
+  "handoff": "本机日用版本已验证。历史会话不回写，不自动恢复已结束的任务。远端真实业务项目未写入，未做发布验收。"
+}

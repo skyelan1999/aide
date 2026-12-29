@@ -698,7 +698,20 @@ func (a *App) executePluginRouting(ctx context.Context, task *Task, query, insta
 	defer cancel()
 	_ = a.refreshPluginRouting(ctx, false)
 	a.mu.Lock()
-	matches := a.routeMatchesLocked(query)
+	surface := a.pluginRoutingSchemasLocked()
+	matches := a.routeMatchesWithSchemasLocked(query, surface)
+	var restricted []string
+	for _, m := range matches {
+		if !m.Enabled {
+			continue
+		}
+		for _, schema := range surface.tools[m.ID] {
+			name := pluginSchemaName(schema)
+			if name != "" && routeContains(query, name) && (toolDeniedIn(a.settings.DisabledTools, name) || task != nil && taskToolDenied(task, name)) {
+				restricted = append(restricted, name)
+			}
+		}
+	}
 	policy := a.routingPolicyLocked()
 	snapshot := a.pluginRoutingCatalog
 	ws, rev := a.wsID(), a.wsRevision
@@ -787,6 +800,11 @@ func (a *App) executePluginRouting(ctx context.Context, task *Task, query, insta
 	if installErr != "" {
 		status = "not_installed"
 	}
-	result, _ := json.Marshal(map[string]any{"status": status, "matches": matches, "autoInstall": policy.AutoInstall, "error": installErr, "note": "检索仅用于能力匹配。按下一轮实际工具定义调用。权限受限或工具分组超出共享预算时可能无法加载，可按工具全名聚焦检索。"})
+	reply := map[string]any{"status": status, "matches": matches, "autoInstall": policy.AutoInstall && !task.AgentToolsSet, "error": installErr, "note": "检索仅用于能力匹配。按下一轮实际工具定义调用。工具分组超出共享预算时可按工具全名聚焦检索。"}
+	if len(restricted) > 0 {
+		reply["restrictedTools"] = restricted
+		reply["note"] = "插件已匹配，但 restrictedTools 中的工具未获本任务许可。重复检索不能增加权限，请如实报告未完成的操作。"
+	}
+	result, _ := json.Marshal(reply)
 	return string(result)
 }

@@ -303,6 +303,7 @@ type Task struct {
 	Files                []Change             `json:"files"`
 	WithdrawnProposals   []proposalWithdrawal `json:"withdrawnProposals,omitempty"`
 	FileAudit            *groupedFileAudit    `json:"fileAudit,omitempty"`
+	ProjectFollowup      *projectFollowup     `json:"projectFollowup,omitempty"`
 	FileAppliedFrom      string               `json:"fileAppliedFrom,omitempty"`
 	FileApplyFollowupID  string               `json:"fileApplyFollowupId,omitempty"`
 	Commands             []string             `json:"commands"`
@@ -4136,7 +4137,9 @@ func (a *App) recordToolProposal(task *Task, versions map[string]Change, p map[s
 		pathStr, _ := p["path"].(string)
 		content, _ := p["content"].(string)
 		purpose, _ := p[approvalPurposeField].(*approvalPurpose)
-		if _, declared := p["projectStream"]; declared {
+		if _, declared := p["projectStream"]; !declared && task.ProjectFollowup != nil {
+			return "", errors.New("PP 续接须使用项目插件生成同一文件的审批提案")
+		} else if declared {
 			stream, ok := p["projectStream"].(*approvedProjectCandidate)
 			if !ok {
 				return "", errors.New("PP 提案缺少本次调用的暂存凭据")
