@@ -93,6 +93,18 @@ static void fullscreenChecks(){
 static void compactChromeChecks(){
  auto& app=*testApp;RECT bar{},viewport{};GetClientRect(app.bar,&bar);app.active()->controller->get_Bounds(&viewport);
  captionChecks();
+ const auto& chrome=app.chrome;
+ LOGFONTW tabFont{};
+ if(!GetObjectW(chrome.font,sizeof(tabFont),&tabFont)||tabFont.lfWeight!=FW_NORMAL||tabFont.lfHeight!=-chrome.px(12))
+  throw std::runtime_error("Native tab labels must use 12 DIP regular type");
+ if(!chrome.highContrast){
+  if(chrome.rail()!=(chrome.dark?RGB(37,37,40):RGB(233,233,235))||
+     chrome.tabFace(true)!=(chrome.dark?RGB(72,72,76):RGB(250,250,250))||
+     chrome.tabFace(false)!=chrome.rail()||chrome.separator()!=(chrome.dark?RGB(66,66,69):RGB(216,216,220)))
+   throw std::runtime_error("Tab rail and selection must use the desktop light/dark palette");
+  for(bool current:{false,true})if(chrome.contrast(chrome.tabInk(current),chrome.tabFace(current))<4.5)
+   throw std::runtime_error("Tab title contrast below 4.5");
+ }
  const int title=app.chrome.captionHeight();
  if(TabCtrl_GetItemCount(app.bar)==1){
   RECT client{};GetClientRect(app.window,&client);client.top=title;
@@ -110,8 +122,10 @@ static void compactChromeChecks(){
  if(!IsWindowVisible(app.bar)||!IsWindowVisible(GetDlgItem(app.window,101)))throw std::runtime_error("Multi-tab controls hidden");
  if(bar.bottom!=app.chrome.height()||viewport.top!=title+bar.bottom||app.chrome.height()!=MulDiv(36,int(app.chrome.dpi),96))throw std::runtime_error("Tab strip is not compact or overlaps web content");
  RECT selected{};TabCtrl_GetItemRect(app.bar,TabCtrl_GetCurSel(app.bar),&selected);RECT visible{};IntersectRect(&visible,&selected,&bar);if(visible.right-visible.left<(selected.right-selected.left)*.9)throw std::runtime_error("Selected tab clipped: dpi="+std::to_string(app.chrome.dpi)+" left="+std::to_string(selected.left)+" right="+std::to_string(selected.right)+" bar="+std::to_string(bar.right));
- int selectedIndex=TabCtrl_GetCurSel(app.bar);POINT closePoint{};RECT selectedClient{};TabCtrl_GetItemRect(app.bar,selectedIndex,&selectedClient);closePoint={selectedClient.right-app.chrome.px(13),(selectedClient.top+selectedClient.bottom)/2};if(!app.chrome.closeHit(app.bar,selectedIndex,closePoint))throw std::runtime_error("Per-tab close hit target missing");
- RECT root{};GetClientRect(app.window,&root);
+ const int selectedIndex=TabCtrl_GetCurSel(app.bar);
+ POINT closePoint{selected.left+chrome.px(16),chrome.height()/2};
+ if(!chrome.closeHit(app.bar,selectedIndex,closePoint)||chrome.closeHit(app.bar,selectedIndex,{selected.right-chrome.px(13),closePoint.y}))
+  throw std::runtime_error("Close must hit only the left side of the tab");
  RECT tabScreen{};GetWindowRect(app.bar,&tabScreen);
  POINT tabOrigin{tabScreen.left,tabScreen.top};ScreenToClient(app.window,&tabOrigin);
  if(tabOrigin.x!=app.chrome.px(4)||tabOrigin.y!=title)throw std::runtime_error("Tab inset incorrect");
@@ -122,10 +136,10 @@ static void compactChromeChecks(){
  POINT clientTop{};ClientToScreen(app.window,&clientTop);
  POINT caption{outer.left+(outer.right-outer.left)/2,clientTop.y+(title?title/2:-app.chrome.px(8))};
  if(caption.y<=outer.top||hitAt(app.window,caption)!=HTCAPTION)throw std::runtime_error("Caption drag missing");
- if(auto right=tabScreen.right+app.chrome.px(40);right<outer.right-app.chrome.px(15)){
-  POINT blank{right,brand.y};
-  if(hitAt(app.window,blank)!=HTCAPTION)throw std::runtime_error("Blank tab-rail gutter unavailable for window drag");
- }
+ RECT plus{};GetWindowRect(GetDlgItem(app.window,101),&plus);
+ if(plus.left-tabScreen.right!=chrome.px(4))throw std::runtime_error("Expected a 4 DIP gap between tabs and new tab");
+ POINT blank{(tabScreen.right+plus.left)/2,(plus.top+plus.bottom)/2};
+ if(hitAt(app.window,blank)!=HTCAPTION)throw std::runtime_error("Blank tab-rail gutter unavailable for window drag");
  int formerHover=app.chrome.hovered;
  SendMessageW(app.bar,WM_MOUSEMOVE,0,MAKELPARAM(short(closePoint.x),short(closePoint.y)));
  if(app.chrome.hovered!=selectedIndex||app.chrome.hoveredClose!=selectedIndex)throw std::runtime_error("Selected tab does not respond to hover");
@@ -134,7 +148,6 @@ static void compactChromeChecks(){
  if(formerHover>=0)InvalidateRect(app.bar,nullptr,FALSE);
  POINT selectedPoint=closePoint;ClientToScreen(app.bar,&selectedPoint);
  if(hitAt(app.bar,selectedPoint)!=HTCLIENT||hitAt(app.window,selectedPoint)!=HTCLIENT)throw std::runtime_error("Tab close was treated as caption drag");
- RECT plus{};GetWindowRect(GetDlgItem(app.window,101),&plus);
  if(hitAt(app.window,{(plus.left+plus.right)/2,(plus.top+plus.bottom)/2})!=HTCLIENT)throw std::runtime_error("New tab button was treated as caption drag");
  if(!(GetWindowLongPtrW(app.window,GWL_STYLE)&WS_CAPTION)||!GetSystemMenu(app.window,FALSE))throw std::runtime_error("System caption or window menu removed");
  results["tabInsetAndNativeCaption"]=true;
@@ -144,7 +157,7 @@ static void compactChromeChecks(){
  for(auto kind:{ICON_SMALL,ICON_BIG}){auto icon=reinterpret_cast<HICON>(SendMessageW(app.window,WM_GETICON,kind,0));ICONINFO info{};if(!GetIconInfo(icon,&info))throw std::runtime_error("Cannot read window icon bitmap");BITMAP bitmap{};GetObjectW(info.hbmColor,sizeof(bitmap),&bitmap);if(info.hbmColor)DeleteObject(info.hbmColor);if(info.hbmMask)DeleteObject(info.hbmMask);if(bitmap.bmWidth!=app.chrome.px(kind==ICON_SMALL?16:32))throw std::runtime_error("Window icon did not update for DPI");}
  HICON large=nullptr,small=nullptr;auto count=ExtractIconExW(module().c_str(),0,&large,&small,1);if(!count||count==UINT_MAX||!large||!small)throw std::runtime_error("Executable shell icon missing (count "+std::to_string(count)+", Windows error "+std::to_string(GetLastError())+")");results["shellIconExtractionCount"]=count;DestroyIcon(large);DestroyIcon(small);
  if(!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(app.window),DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))throw std::runtime_error("Per-monitor-v2 resource manifest missing");
- if(aide_desktop::Chrome::contrast(aide_desktop::Chrome::readable(app.chrome.muted,app.chrome.background),app.chrome.background)<4.5)throw std::runtime_error("Inactive title contrast below 4.5");
+ results["nativeTabPaletteAndRegularType"]=true;results["blankRailDragGutter"]=true;
  results["compact36DipStrip"]=true;results["windowAndShellIcons"]=true;results["perMonitorV2Manifest"]=true;results["inactiveTitleContrast"]=true;
 }
 static void quietTabsChecks(){
@@ -173,9 +186,17 @@ static void quietTabsChecks(){
  SendMessageW(app.bar,WM_MOUSELEAVE,0,0);
  if(!hc){
   if(chrome.closeVisible(app.bar,0))throw std::runtime_error("Close visible on idle normal-theme tab");
-  POINT over{first.right-chrome.px(13),(first.top+first.bottom)/2};
-  SendMessageW(app.bar,WM_MOUSEMOVE,0,MAKELPARAM(over.x,over.y));
-  if(!chrome.closeVisible(app.bar,0))throw std::runtime_error("Hover did not reveal close");
+  auto right=MAKELPARAM(first.right-chrome.px(13),chrome.height()/2);
+  auto left=MAKELPARAM(first.left+chrome.px(16),chrome.height()/2);
+  SendMessageW(app.bar,WM_MOUSEMOVE,0,right);
+  if(!chrome.closeVisible(app.bar,0)||chrome.hoveredClose!=-1)throw std::runtime_error("Right hover should reveal but not target close");
+  SendMessageW(app.bar,WM_MOUSEMOVE,0,left);
+  if(chrome.hoveredClose!=0)throw std::runtime_error("Left hover did not target close");
+  SendMessageW(app.bar,WM_LBUTTONDOWN,MK_LBUTTON,left);
+  if(chrome.closePressed!=0)throw std::runtime_error("Left close did not capture press");
+  SendMessageW(app.bar,WM_MOUSEMOVE,MK_LBUTTON,right);
+  SendMessageW(app.bar,WM_LBUTTONUP,0,right);
+  if(chrome.closePressed!=-1||TabCtrl_GetItemCount(app.bar)!=count)throw std::runtime_error("Dragging off close did not cancel");
   SendMessageW(app.bar,WM_MOUSELEAVE,0,0);
   SetFocus(app.bar);
   int focused=TabCtrl_GetCurFocus(app.bar);
@@ -184,7 +205,9 @@ static void quietTabsChecks(){
    throw std::runtime_error("Hover and press should differ in normal themes");
  }
  chrome.highContrast=true;
- if(!chrome.closeVisible(app.bar,0)||chrome.controlFill(chrome.rail(),false)!=GetSysColor(COLOR_HIGHLIGHT)||
+ if(chrome.tabFace(true)!=GetSysColor(COLOR_HIGHLIGHT)||chrome.tabInk(true)!=GetSysColor(COLOR_HIGHLIGHTTEXT)||
+    chrome.tabFace(false)!=GetSysColor(COLOR_WINDOW)||chrome.tabInk(false)!=GetSysColor(COLOR_WINDOWTEXT)||
+    !chrome.closeVisible(app.bar,0)||chrome.controlFill(chrome.rail(),false)!=GetSysColor(COLOR_HIGHLIGHT)||
     chrome.controlInk(GetSysColor(COLOR_HIGHLIGHT),true)!=GetSysColor(COLOR_HIGHLIGHTTEXT))
   throw std::runtime_error("High contrast controls must use system colors");
  chrome.highContrast=hc;
@@ -199,7 +222,10 @@ static void layoutCaptures(bool dark){
  RedrawWindow(app.window,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);capture(dark?L"compact-dark-narrow.bmp":L"compact-light-narrow.bmp");
  // Synthetic monitor message exercises the same DPI handler on the runner's
  // single display. It does not claim physical multi-monitor hardware coverage.
- RECT narrow{};GetWindowRect(app.window,&narrow);SendMessageW(app.window,WM_DPICHANGED,MAKEWPARAM(144,144),reinterpret_cast<LPARAM>(&narrow));compactChromeChecks();
+ RECT narrow{};GetWindowRect(app.window,&narrow);
+ for(int scale:{120,144}){
+  SendMessageW(app.window,WM_DPICHANGED,MAKEWPARAM(scale,scale),reinterpret_cast<LPARAM>(&narrow));compactChromeChecks();
+ }
  RedrawWindow(app.window,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);capture(dark?L"compact-dark-150.bmp":L"compact-light-150.bmp");
  RECT scaled=narrow;scaled.right=scaled.left+MulDiv(narrow.right-narrow.left,192,144);scaled.bottom=scaled.top+MulDiv(narrow.bottom-narrow.top,192,144);
  SendMessageW(app.window,WM_DPICHANGED,MAKEWPARAM(192,192),reinterpret_cast<LPARAM>(&scaled));compactChromeChecks();
@@ -211,7 +237,7 @@ static void pollScript(const std::wstring& script,std::function<void(const json&
  auto callback=aide_desktop::callback<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>([done](HRESULT code,LPCWSTR value){waiting=false;if(finished)return S_OK;try{if(SUCCEEDED(code)&&value){auto v=json::parse(utf8(value),nullptr,false);if(!v.is_discarded())done(v);}}catch(const std::exception& e){finish(false,e.what());}return S_OK;});
  if(FAILED(testApp->active()->web->ExecuteScript(script.c_str(),callback.get()))){waiting=false;finish(false,"Script evaluation failed");}
 }
-static void clickCloseTab(int index){RECT r{};if(!TabCtrl_GetItemRect(testApp->bar,index,&r))throw std::runtime_error("Cannot locate tab close target");int x=int(r.right)-testApp->chrome.px(13),y=(int(r.top)+int(r.bottom))/2;LPARAM point=MAKELPARAM(short(x),short(y));SendMessageW(testApp->bar,WM_MOUSEMOVE,0,point);SendMessageW(testApp->bar,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(testApp->bar,WM_LBUTTONUP,0,point);}
+static void clickCloseTab(int index){RECT r{};if(!TabCtrl_GetItemRect(testApp->bar,index,&r))throw std::runtime_error("Cannot locate tab close target");int x=int(r.left)+testApp->chrome.px(16),y=testApp->chrome.height()/2;LPARAM point=MAKELPARAM(short(x),short(y));SendMessageW(testApp->bar,WM_MOUSEMOVE,0,point);SendMessageW(testApp->bar,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(testApp->bar,WM_LBUTTONUP,0,point);}
 static VOID CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
  try{
  if(finished||!testApp||!testApp->window)return;

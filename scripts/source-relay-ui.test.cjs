@@ -14,7 +14,42 @@ c.lockScreen={locked:false};c.chatRecoveryEpoch=0;c.recoveryScope=()=> 'fixture'
 for(const name of ['sourceCanSetRW','renderSourceFields','suggestedSourceName','sourceUpdatePayload','downloadSourceRelay','probeSourceRelay'])vm.runInContext(fn(name),c);
 const form=source.slice(source.indexOf("$('source-form').onsubmit = action("),source.indexOf('/* ── Markdown 渲染'));
 vm.runInContext(form,c);
+
+async function checkReferenceList(){
+  const scroll={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:150})};
+  let focused = null;
+  const track={dataset:{},parentElement:scroll,children:[],querySelector:selector=>selector==='button:focus'?focused:null,
+    // Replacing the track can reset this offset in WebKit.
+    replaceChildren(){this.children=[];scroll.scrollTop=0;},
+    append(row){const y=this.children.length*50;this.children.push(row);
+      for(const child of row.children) child.parentElement=row;
+      row.getBoundingClientRect=()=>({top:y-scroll.scrollTop,bottom:y+50-scroll.scrollTop});}};
+  const host={classList:{contains:()=>false,toggle(){}}};
+  const sources=Array.from({length:11},(_,i)=>({id:'s'+i,enabled:true,name:'Ref '+i,type:i===10?'relay':'local',config:{}}));
+  const state={root:'context',source:'s0',sources,attachments:[],config:{workspaceId:'one'}};
+  const ui=vm.createContext({state,$:id=>id==='source-track'?track:host,t:c.t,action:c.action,
+    el:(...args)=>Object.assign(el(...args),{insertAdjacentHTML(){},setAttribute(){},focus(opts){assert(opts.preventScroll);focused=this;}}),
+    api:async()=>({sources})});
+  for(const name of ['sourceIconSVG','sourceLockSVG','sourceCanSetRW','renderSourceChips','loadSourcesList'])vm.runInContext(fn(name),ui);
+  ui.renderSourceChips();
+  scroll.scrollTop=175;
+  focused=track.children[4].children[1];
+  ui.renderSourceChips();
+  assert.equal(focused,track.children[4].children[1],'Tab continues from the mouse-selected row after refresh');
+  assert.equal(scroll.scrollTop,175,'refresh keeps the reference list at the previous position');
+  await ui.loadSourcesList({revealId:'s10'});
+  assert.equal(scroll.scrollTop,400,'a new relay and its controls are in view');
+  assert.equal(state.source,'s0','revealing a relay does not switch to it');
+  assert.deepEqual(track.children[10].children.filter(x=>x.className==='src-test').map(x=>x.textContent),['下载脚本','检测中继']);
+  state.config.workspaceId='two';
+  ui.renderSourceChips();
+  assert.equal(scroll.scrollTop,0,'a new workspace does not inherit the previous scroll position');
+  await ui.loadSourcesList({revealId:'s9',select:true});
+  assert.equal(state.source,'s9');
+  assert.equal(scroll.scrollTop,350,'the selected reference is visible');
+}
 (async()=>{
+ await checkReferenceList();
  c.renderSourceFields();assert.equal(nodes['src-rw'].disabled,false);assert.equal(nodes['src-rw'].checked,false);assert.equal(nodes['src-port'].value,'8767');assert.equal(nodes['src-relay-key'].type,'password');
  nodes['src-host'].value='example.test';nodes['src-remote'].value='/remote/refs';
  await nodes['source-form'].onsubmit({preventDefault(){}});

@@ -22,16 +22,12 @@ class CalmUIStyleTests(unittest.TestCase):
         self.css = (ROOT / CSS_PATH).read_text()
 
     def test_wide_settings_sheet_gets_later_lower_blur_override(self):
-        legacy = self.css.index('blur(22px)')
-        calm_section = self.css.index('/* Calm work surfaces:')
-        self.assertGreater(calm_section, legacy)
-        matching = [
-            (selector, body) for selector, body in blocks(self.css[calm_section:])
-            if 'backdrop-filter:' in body and 'blur(12px)' in body
-        ]
-        self.assertTrue(matching)
-        selectors = ' '.join(selector for selector, _ in matching)
-        self.assertIn('.settings-sheet.sheet-wide', selectors)
+        # Match declarations in cascade order, independent of section comments.
+        filters = [body for selector, body in blocks(self.css)
+                   if '.settings-sheet.sheet-wide' in selector and 'backdrop-filter:' in body
+                   and 'blur(' in body]
+        self.assertTrue(any('blur(22px)' in body for body in filters[:-1]))
+        self.assertIn('blur(12px)', filters[-1])
 
     def test_reduced_transparency_covers_wide_settings_sheet(self):
         media = self.css.split('@media (prefers-reduced-transparency: reduce)', 1)[1]
@@ -66,7 +62,11 @@ class CalmUIStyleTests(unittest.TestCase):
         )
         previous_match = re.search(r'href="/macos\.css\?v=(\d+)"', previous)
         self.assertIsNotNone(previous_match)
-        self.assertGreater(int(current.group(1)), int(previous_match.group(1)))
+        baseline = subprocess.check_output(['git', 'show', f'HEAD:{CSS_PATH}'], cwd=ROOT, text=True)
+        if self.css != baseline:
+            self.assertGreater(int(current.group(1)), int(previous_match.group(1)))
+        else:
+            self.assertGreaterEqual(int(current.group(1)), int(previous_match.group(1)))
 
 
 if __name__ == '__main__':

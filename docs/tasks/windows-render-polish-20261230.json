@@ -1,0 +1,88 @@
+{
+  "id": "windows-render-polish-20261230",
+  "request": "对照 Windows 实机画面继续调整 Aide 桌面与 Mac 的差异，合并 main 后在 Windows 运行维护中拉取并重编译检查。",
+  "baseline": "a1a471c1908a9ea45bda1c398660b585a5a8278c",
+  "initial_status": "原有一份无关的未跟踪任务文件，保留在本地。",
+  "acceptance": [
+    "浅深色选中标签均比底栏亮，标题等宽居中。左侧关闭命中、拖出取消、空隙拖动、键盘和系统高对比度可用。",
+    "会话、文件和设置区域在 Windows 避免带箭头滚动条。长引用区保留来源名、文件区和键盘焦点。",
+    "提交前复核日用服务页面与 Windows 构建，合并后检查 Windows 运行构建提交及界面。"
+  ],
+  "scope": [
+    "Windows 原生标签栏、工作台平台样式与引用区，配套测试和文档。",
+    "不改审批策略、来源权限或用户数据，不发布 Release。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "只读核对日用 Mac 界面首页 SHA256 94bbf563cb0c5f0b8b92a5318b0582b87e126c2d89f346e99176ae6ee1743a52。WebKit 使用该服务首页，禁用业务脚本，核对 32 个原样式表并替换两份本地 CSS。明暗主题 1410×764 与 720×540 均有 24 个尺寸和位置与 Mac 基线一致。",
+      "通过 Parsec 查看原版 Windows Aide，确认多标签选中项较暗、右栏名称受挤压。合并前验证限于原生界面基线、源码渲染及交叉编译，未在 Mac 部署或新建 Aide 实例。Windows 更新后实机验收另行记录。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "macOS Aide v0.1.19.0 RC6, https://localhost:9999, aide-aide-1, aide.srcsha=02f4a925e9321e48dd0e223ee09026c17f91083526a1663fce219b4f14572882, image=sha256:ef546796dfeb396885e9f09401f13c660bb39769ab7d6b328726486bd7e2131b",
+    "native_health": {
+      "fingerprint": "aac1f14beb832824c6d1b55d315b35490f86d4da7d1ff9970a896e07680f0cc2",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T14:57:13.279442554Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "保留原生窗口操作，修正 Windows 标签配色、文字回退、滚动条和引用列表。",
+      "evidence": [
+        "Windows 日用界面和 macOS 原生多标签界面对照。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "标签的绘制和点击使用相同的 DIP 坐标。远程操作按引用容器宽度换行。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "复用原生 Tab 控件，在页面首屏选用平台样式。刷新引用列表保留工作空间内焦点与位置。",
+      "evidence": [
+        "native/windows-launcher/desktop_chrome.hpp",
+        "internal/server/web/app.ts, settings-init.ts, style.css, macos.css, index.html 及编译产物。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向检查和日用页面基线通过。合并前另核对完整 quick 和 CI。",
+      "evidence": [
+        "go build ./internal/... 和 go vet ./internal/server 通过。npm run build:ts、check:ts-sources 和 typecheck 通过。",
+        "Windows 桌面策略 4 项与 native host 核心 36 项检查通过。启动器、桌面冒烟和外观矩阵分别交叉编译 x64、ARM64。",
+        "WebKit 和 Chromium 引用区 384 组合成布局。Chromium 1410×770、300px 侧栏、11 条来源时，示例中继主按钮宽度由 31 增至 189px，剩余文件区由 77 增至约 247px。明暗和强制色下点选最后一项再按 Tab，位置均保持 260px。见本地 .agent-state/windows-render-polish-20261230/probe.log。",
+        "node scripts/source-relay-ui.test.cjs、mcp-source-form.test.cjs、workbench-background.test.cjs 和 python3.12 scripts/test_ui_calm.py 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "同步原生多标签和引用列表行为。",
+      "evidence": [
+        "docs/architecture/windows-desktop.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已清理本次交叉编译的临时头文件与目标文件。",
+      "evidence": [
+        "保留本地验证记录，未上传用户界面截图或本地数据。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅源码合并和 Windows 日用维护验收。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "反向应用本次改动，重新编译 Windows 桌面和网页资源。无数据迁移。",
+  "handoff": "合并前核对 push、PR、Windows Desktop Check。合并后用 Windows 维护页重编译，确认实际运行提交、标签和引用区。"
+}

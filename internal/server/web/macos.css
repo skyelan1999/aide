@@ -497,6 +497,39 @@ body.files-hidden { grid-template-columns: var(--aide-left-sidebar-width, 238px)
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
 }
+/* DirectWrite otherwise falls back to a serif CJK face inside monospace paths. */
+html[data-platform="windows"] {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --sanctum-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
+}
+html[data-platform="windows"] :is(.md-body code, .md-body pre, #file-path, #command, #command-location, #new-session kbd) {
+  font-family: var(--sanctum-mono);
+}
+/* WebView2's standard thin scrollbar overrides the custom thumb and adds
+   arrow buttons. Limit the override to the workbench scrolling surfaces. */
+@supports selector(::-webkit-scrollbar) {
+  @media (forced-colors: none) {
+    html[data-platform="windows"] :is(.sessions, .conversation, .files-scroll, .source-track-wrap, .settings-nav-list, .settings-content) {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+      --rail-thumb: color-mix(in srgb, var(--scrollbar-thumb) 55%, transparent);
+    }
+    html[data-platform="windows"] :is(.sessions, .conversation, .files-scroll, .source-track-wrap, .settings-nav-list, .settings-content):is(:hover, :focus-within) {
+      --rail-thumb: var(--scrollbar-thumb);
+    }
+    html[data-platform="windows"] .session-list-viewport > .sessions {
+      scrollbar-gutter: stable;
+      padding-right: 6px; /* 8px scrollbar + 6px inset matches the 14px left edge. */
+    }
+    html[data-platform="windows"] ::-webkit-scrollbar-thumb {
+      background-color: var(--rail-thumb, var(--scrollbar-thumb));
+    }
+    html[data-platform="windows"] ::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+    html[data-platform="windows"] ::-webkit-scrollbar-track,
+    html[data-platform="windows"] ::-webkit-scrollbar-corner { background: transparent; }
+    html[data-platform="windows"] ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  }
+}
 /* GTK and DirectWrite use different line boxes for the same wordmark. */
 .brand, .brand small { line-height: 1.2; }
 body {
