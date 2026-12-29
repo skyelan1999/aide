@@ -17,13 +17,30 @@
     "docs/tasks/aide-bench-edit-reference-20261229.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "原生 macOS AIDE 使用 Codex Bridge gpt-6-luna max 读取短引用并完成合成局部编辑。",
+      "一次预览、一次写入和一次独立审批均成功，回读完整文件匹配，拒绝数为零。",
+      "#1442 附修复前合成回归截图。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权自主修复并使用本机隔离原生 AIDE 验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 6c36b9721ebb5bcdbc2fb940665652fa3cefd45d，SHA-256 75c6dbb2adc2a0d01093407a86162aa66955ab1edee3e6c539c16217dc449d32",
+    "confirmed_native_url": "https://127.0.0.1:18414",
+    "native_endpoint_confirmation": "用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "a86ebdd49e86687f134768eb0c555a895fd1ea25bda9f8545d1ab490e75455ca",
+      "url": "https://127.0.0.1:18414",
+      "instanceId": "2026-12-29T06:25:28.420576Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -51,7 +68,9 @@
       "status": "pass",
       "summary": "定向、相关读取与编辑回归、竞态和 vet 通过。",
       "evidence": [
-        "原生候选验收待完成。"
+        "定向、相关读取与编辑回归、竞态和 vet 通过。",
+        "原生合成编辑验证完成。",
+        "修复前失败截图见 #1442。"
       ]
     },
     "documentation": {
@@ -62,9 +81,12 @@
       ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "停止隔离原生服务并清除临时凭据和候选构建。",
+      "evidence": [
+        "保留本地合成验证摘要。",
+        "Docker 停止命令超时后核实专用容器已自动删除。"
+      ]
     },
     "release": {
       "status": "pending",
