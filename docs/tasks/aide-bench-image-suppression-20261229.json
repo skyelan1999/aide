@@ -16,13 +16,30 @@
     "docs/tasks/aide-bench-image-suppression-20261229.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "原生 macOS AIDE 使用 Codex Bridge gpt-6-luna max 完成合成图像会话。",
+      "原生会话返回三次图像回执，其后两次被反思约束拦截，未触发抑制分支。该分支由确定性端到端回归验证。",
+      "#1444 附修复前合成回归截图。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户授权自主修复并使用本机隔离原生 AIDE 验收。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 c6b9a43ceae43aba6b45527b7f15e06fdc950824，SHA-256 b655286afd5e133c0150495f52d35ac276d7077c551b506f8e711b864963b837",
+    "confirmed_native_url": "https://127.0.0.1:18415",
+    "native_endpoint_confirmation": "用户授权的本机隔离原生候选服务。",
+    "native_health": {
+      "fingerprint": "7b4749e0ba565b4ee28b7633a42eb0e4ff649ad8bfad00e10fa4101bdff99e85",
+      "url": "https://127.0.0.1:18415",
+      "instanceId": "2026-12-29T06:44:47.660394Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -50,7 +67,9 @@
       "status": "pass",
       "summary": "合成回归、相关图像测试、竞态和 vet 通过。",
       "evidence": [
-        "修复前测试复现工具未被临时移除。"
+        "定向、相关测试、竞态和 vet 通过。",
+        "确定性回归覆盖抑制回执恢复，原生合成图像会话完成但未触发该分支。",
+        "#1444 附修复前失败截图。"
       ]
     },
     "documentation": {
@@ -61,9 +80,11 @@
       ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "停止隔离服务并清除临时凭据。",
+      "evidence": [
+        "保留本地合成测试摘要。"
+      ]
     },
     "release": {
       "status": "pending",
