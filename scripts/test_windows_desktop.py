@@ -16,6 +16,36 @@ class DesktopTests(unittest.TestCase):
    output=Path(directory)/'policy'
    subprocess.run([shutil.which('c++'),'-std=c++17',str(ROOT/'scripts/windows_desktop_policy.cpp'),'-o',str(output)],check=True)
    subprocess.run([str(output)],check=True)
+ @unittest.skipUnless(shutil.which('node'), 'Node is required to execute the injected script')
+ def test_secondary_page_appearance_without_privileged_bridge(self):
+  source=(ROOT/'native/windows-launcher/desktop.hpp').read_text()
+  injected=source.split('const wchar_t* script=LR"JS(',1)[1].split(')JS"',1)[0]
+  subprocess.run(['node','-e',r"""
+    const vm=require('node:vm'),assert=require('node:assert/strict');
+    const script=new vm.Script(require('node:fs').readFileSync(0,'utf8'));
+    for(const route of ['/#pluginWorkbench=demo&workspace=local','/#file=demo',
+                         '/starmap.html?channel=demo','/workbench-markdown/?id=1']){
+      const handlers={},sent=[];
+      const on=(name,f)=>{handlers[name]=f};
+      const page={location:new URL(route,'https://localhost:9999'),URLSearchParams,addEventListener:on,
+        document:{hidden:false,documentElement:{dataset:{theme:'light'}},addEventListener:on},
+        MutationObserver:class {constructor(f){handlers.mutation=f} observe(){}},
+        getComputedStyle:()=>({getPropertyValue:()=>''}),
+        chrome:{webview:{postMessage:m=>sent.push(m)}}};
+      page.window=page.top=page;
+      script.runInNewContext(page);
+      handlers.DOMContentLoaded();
+      page.document.documentElement.dataset.theme='dark';
+      handlers.mutation();
+      page.document.hidden=true;
+      page.document.documentElement.dataset.theme='light';
+      handlers.mutation();
+      page.document.hidden=false;
+      handlers.visibilitychange();
+      assert.deepEqual(sent.map(m=>m.options.dark),[false,true,false]);
+      assert.ok(sent.every(m=>m.operation==='appearance'&&m.id==='0'));
+    }
+  """],input=injected,text=True,check=True)
  def test_multisize_aide_icon(self):
   data=(ROOT/'native/windows-launcher/resources/aide.ico').read_bytes()
   self.assertEqual(struct.unpack_from('<HH',data),(0,1))

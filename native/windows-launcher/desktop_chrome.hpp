@@ -5,12 +5,24 @@ namespace aide_desktop {
 struct Chrome {
  COLORREF background=RGB(32,35,40),surface=RGB(36,40,46),selected=RGB(52,66,82),text=RGB(224,228,235),muted=RGB(164,173,185),line=RGB(55,60,68);
  HFONT font=nullptr,brandFont=nullptr;bool dark=true,highContrast=false,sizing=false;UINT dpi=96;int hovered=-1,hoveredClose=-1,closePressed=-1;HWND hoveredButton=nullptr;UINT appliedDpi=0;int lastWidth=-1,lastCount=-1,lastSelected=-2;
+ // Use native BUTTON children so window actions retain accessible names,
+ // keyboard focus and standard press/capture/cancel behaviour.
+ enum : UINT { closeID=110, minimizeID, fullscreenID, exitFullscreenID };
+ bool captionReady=false,fullscreen=false,active=false;
+ HFONT captionFont=nullptr;
+ int captionHeight()const{return captionReady&&!highContrast&&!fullscreen?px(32):0;}
+ COLORREF captionBackground()const{return active?(dark?RGB(41,41,43):RGB(239,239,240)):(dark?RGB(30,30,30):RGB(255,255,255));}
+ COLORREF captionText()const{
+  if(!active)return dark?RGB(73,73,75):RGB(189,189,191);
+  return dark?RGB(230,230,235):RGB(55,55,59);
+ }
  Chrome(){setDpi(96);}
- ~Chrome(){if(font)DeleteObject(font);if(brandFont)DeleteObject(brandFont);}
+ ~Chrome(){if(captionFont)DeleteObject(captionFont);if(font)DeleteObject(font);if(brandFont)DeleteObject(brandFont);}
  int px(int dip)const{return MulDiv(dip,int(dpi),96);}
  int height()const{return px(36);}
- int brandWidth(int width)const{return width>=px(480)?px(69):px(38);}
- void setDpi(UINT value){dpi=value>=72&&value<=768?value:96;auto next=CreateFontW(-MulDiv(9,int(dpi),72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");if(next){auto previous=font;font=next;if(previous)DeleteObject(previous);}auto badge=CreateFontW(-MulDiv(9,int(dpi),72),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");if(badge){if(brandFont)DeleteObject(brandFont);brandFont=badge;}}
+ void setDpi(UINT value){dpi=value>=72&&value<=768?value:96;auto title=CreateFontW(-px(14),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+  if(title){if(captionFont)DeleteObject(captionFont);captionFont=title;}
+  auto next=CreateFontW(-MulDiv(9,int(dpi),72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");if(next){auto previous=font;font=next;if(previous)DeleteObject(previous);}auto badge=CreateFontW(-MulDiv(9,int(dpi),72),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");if(badge){if(brandFont)DeleteObject(brandFont);brandFont=badge;}}
  static COLORREF color(const std::string& value){if(!std::regex_match(value,std::regex("#[0-9a-fA-F]{6}")))throw std::runtime_error("Invalid native appearance color");auto n=std::stoul(value.substr(1),nullptr,16);return RGB((n>>16)&255,(n>>8)&255,n&255);}
  static double luminance(COLORREF value){auto channel=[](int v){double s=v/255.0;return s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);};return .2126*channel(GetRValue(value))+.7152*channel(GetGValue(value))+.0722*channel(GetBValue(value));}
  static double contrast(COLORREF a,COLORREF b){auto x=luminance(a),y=luminance(b);return (std::max(x,y)+.05)/(std::min(x,y)+.05);}
@@ -29,7 +41,6 @@ struct Chrome {
   if(highContrast)return GetSysColor(emphasized?COLOR_HIGHLIGHTTEXT:COLOR_WINDOWTEXT);
   return readable(emphasized?foreground():muted,base,3.0);
  }
- bool selectedMarker(int count)const{return count>1;}
  bool closeVisible(HWND tabs,int index)const{
   return index>=0&&(highContrast||hovered==index||(GetFocus()==tabs&&TabCtrl_GetCurFocus(tabs)==index));
  }
@@ -38,32 +49,111 @@ struct Chrome {
   auto bg=color(data.at("background").get<std::string>()),s=color(data.at("surface").get<std::string>()),sel=color(data.at("selected").get<std::string>()),fg=color(data.at("text").get<std::string>()),m=color(data.at("muted").get<std::string>()),l=color(data.at("line").get<std::string>());
   background=bg;surface=s;selected=sel;text=fg;muted=m;line=l;dark=data.at("dark").get<bool>();applyFrame(window);RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_UPDATENOW|RDW_ALLCHILDREN);
  }
- // Let Windows retain its actual caption and resize frame, including Snap Layouts,
- // system-menu semantics and caption buttons. Unsupported DWM colors are optional.
+ // Keep WS_CAPTION, WS_THICKFRAME and the native side/bottom insets for
+ // resizing, DWM shadows, the system menu and drag-to-snap. Replace only
+ // the top caption. A maximized HWND overhangs its monitor on all edges.
+ static void clientArea(HWND window,WPARAM w,LPARAM l){
+  auto rect=w?&reinterpret_cast<NCCALCSIZE_PARAMS*>(l)->rgrc[0]:reinterpret_cast<RECT*>(l);
+  const RECT outer=*rect;
+  DefWindowProcW(window,WM_NCCALCSIZE,w,l);
+  const LONG inset=IsZoomed(window)?std::max(0L,outer.bottom-rect->bottom):0;
+  rect->top=std::min(rect->bottom,outer.top+inset);
+ }
  void applyFrame(HWND window){
+  const int before=captionHeight();
   HIGHCONTRASTW hc{sizeof(hc)};
   highContrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&bool(hc.dwFlags&HCF_HIGHCONTRASTON);
   BOOL dim=dark&&!highContrast;
   DwmSetWindowAttribute(window,20,&dim,sizeof(dim));
-  // DWMWA_CAPTION_COLOR and DWMWA_TEXT_COLOR (Windows 11), expressed as ABI
-  // values so the vendored/older Windows headers can still build the launcher.
-  constexpr DWORD captionColor=35,textColor=36;
-  COLORREF caption=highContrast?0xffffffffu:background;
-  COLORREF ink=highContrast?0xffffffffu:readable(text,background);
-  DwmSetWindowAttribute(window,captionColor,&caption,sizeof(caption));
-  DwmSetWindowAttribute(window,textColor,&ink,sizeof(ink));
+  // DWMWA_WINDOW_CORNER_PREFERENCE / BORDER_COLOR on Windows 11.
+  // Older builds keep their native frame shape and shadow.
+  DWORD corner=highContrast?0:fullscreen?1:2;
+  COLORREF border=highContrast?0xffffffffu:dark?RGB(71,71,75):RGB(211,211,215);
+  DwmSetWindowAttribute(window,33,&corner,sizeof(corner));
+  DwmSetWindowAttribute(window,34,&border,sizeof(border));
+  if(before!=captionHeight())refreshFrame(window);
  }
- void header(HDC dc,RECT bounds,HICON icon){
-  const int width=int(bounds.right), left=brandWidth(width);
-  if(icon)DrawIconEx(dc,px(11),(height()-px(16))/2,icon,px(16),px(16),0,nullptr,DI_NORMAL);
-  if(left>=px(69)){
-   RECT word{px(32),0,left-px(6),height()-px(1)};
-   auto old=SelectObject(dc,brandFont?brandFont:font);
-   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,readable(foreground(),rail()));
-   DrawTextW(dc,L"Aide",-1,&word,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
-   SelectObject(dc,old);
+ void refreshFrame(HWND window){
+  MARGINS margins{0,0,captionHeight()?1:0,0};
+  DwmExtendFrameIntoClientArea(window,&margins);
+  SetWindowPos(window,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
+ }
+ void installCaption(HWND window){
+  const wchar_t* names[]={L"关闭窗口 / Close",L"最小化 / Minimize",L"全屏 / Full screen (F11)"};
+  for(UINT i=0;i<3;i++){
+   HWND btn=CreateWindowExW(0,L"BUTTON",names[i],WS_CHILD|WS_TABSTOP|BS_OWNERDRAW,
+                           0,0,0,0,window,reinterpret_cast<HMENU>(UINT_PTR(closeID+i)),GetModuleHandleW(nullptr),nullptr);
+   if(!btn||!SetWindowSubclass(btn,buttonProcedure,1,reinterpret_cast<DWORD_PTR>(this)))return;
   }
-  railEdge(dc,bounds);
+  captionReady=true;
+  refreshFrame(window);
+ }
+ void layoutCaption(HWND window)const{
+  if(!captionReady)return;
+  const int radius=px(10);
+  for(int i=0;i<3;i++){
+   HWND button=GetDlgItem(window,closeID+i);
+   if(captionHeight())MoveWindow(button,px(16+23*i)-radius,px(16)-radius,2*radius,2*radius,TRUE);
+   ShowWindow(button,captionHeight()?SW_SHOWNA:SW_HIDE);
+  }
+ }
+ void invalidateCaption(HWND window)const{
+  RECT r{};GetClientRect(window,&r);r.bottom=captionHeight();
+  RedrawWindow(window,&r,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+ }
+ void drawCaption(HWND window,HDC dc,RECT r)const{
+  if(!captionHeight())return;
+  r.bottom=captionHeight();
+  auto base=captionBackground();
+  fill(dc,r,base);
+  fill(dc,RECT{0,r.bottom-1,r.right,r.bottom},dark?RGB(64,64,68):RGB(216,216,220));
+  wchar_t title[512]{};GetWindowTextW(window,title,512);
+  r.left=px(84);r.right-=px(12);
+  if(r.right<=r.left)return;
+  auto previous=SelectObject(dc,captionFont?captionFont:brandFont);
+  SetBkMode(dc,TRANSPARENT);SetTextColor(dc,captionText());
+  DrawTextW(dc,title,-1,&r,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+  SelectObject(dc,previous);
+ }
+ void trafficLight(const DRAWITEMSTRUCT& item)const{
+  const COLORREF colors[]={RGB(255,95,87),RGB(254,188,46),RGB(40,200,64)};
+  const bool pressed=item.itemState&ODS_SELECTED;
+  const bool hot=pressed||(active&&(item.itemState&ODS_FOCUS))||(hoveredButton&&GetDlgCtrlID(hoveredButton)>=closeID);
+  const bool enabled=!(item.itemState&ODS_DISABLED)&&IsWindowEnabled(GetParent(item.hwndItem));
+  auto base=captionBackground();
+  auto flat=dark?RGB(67,67,69):RGB(239,239,241);
+  auto color=enabled&&(active||hot)?colors[item.CtlID-closeID]:flat;
+  if(pressed)color=blend(color,RGB(0,0,0),20);
+  fill(item.hDC,item.rcItem,base);
+  const int cx=item.rcItem.right/2,cy=item.rcItem.bottom/2,r=px(7);
+  // Subpixel coverage keeps the little disks smooth at fractional DPI.
+  const COLORREF edge=blend(color,RGB(0,0,0),14);
+  for(int y=-r;y<r;y++)for(int x=-r;x<r;x++){
+   double depth=r+.5-std::hypot(x+.5,y+.5);
+   if(depth<=0)continue;
+   auto ink=depth>=2?color:depth>=1?blend(edge,color,int(100*(depth-1))):blend(base,edge,int(100*depth));
+   SetPixelV(item.hDC,cx+x,cy+y,ink);
+  }
+  if(hot&&enabled){
+   const int d=px(3);
+   auto pen=CreatePen(PS_SOLID,std::max(1,px(1)),blend(color,RGB(0,0,0),70));
+   auto old=SelectObject(item.hDC,pen);
+   auto stroke=[&](int x1,int y1,int x2,int y2){MoveToEx(item.hDC,cx+x1,cy+y1,nullptr);LineTo(item.hDC,cx+x2,cy+y2);};
+   if(item.CtlID==closeID){stroke(-d,-d,d,d);stroke(-d,d-1,d,-d-1);}
+   else if(item.CtlID==minimizeID)stroke(-d,0,d,0);
+   else if(GetKeyState(VK_MENU)&0x8000){stroke(-d,0,d+1,0);stroke(0,-d,0,d+1);}
+   else{
+    // Two opposing filled triangles, with a clear diagonal between them.
+    const int side=px(5),outer=px(4);
+    const auto ink=RGB(12,93,32);
+    for(int y=0;y<side;y++)for(int x=0;x<side-y;x++){
+     SetPixelV(item.hDC,cx-outer+x,cy-outer+y,ink);
+     SetPixelV(item.hDC,cx+outer-x-1,cy+outer-y-1,ink);
+    }
+   }
+   SelectObject(item.hDC,old);DeleteObject(pen);
+  }
+  if(item.itemState&ODS_FOCUS)DrawFocusRect(item.hDC,&item.rcItem);
  }
  void railEdge(HDC dc,const RECT& bounds)const{
   fill(dc,RECT{bounds.left,bounds.bottom-1,bounds.right,bounds.bottom},separator());
@@ -79,9 +169,10 @@ struct Chrome {
   SelectObject(dc,old);DeleteObject(pen);
  }
  static void fill(HDC dc,const RECT& r,COLORREF color){auto brush=CreateSolidBrush(color);FillRect(dc,&r,brush);DeleteObject(brush);}
- void rounded(HDC dc,RECT r,COLORREF color){auto brush=CreateSolidBrush(color);auto pen=CreatePen(PS_SOLID,1,color);auto oldBrush=SelectObject(dc,brush),oldPen=SelectObject(dc,pen);RoundRect(dc,r.left,r.top,r.right,r.bottom,px(6),px(6));SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(brush);DeleteObject(pen);}
+ void rounded(HDC dc,RECT r,COLORREF color){auto brush=CreateSolidBrush(color);auto pen=CreatePen(PS_SOLID,1,color);auto oldBrush=SelectObject(dc,brush),oldPen=SelectObject(dc,pen);RoundRect(dc,r.left,r.top,r.right,r.bottom,px(16),px(16));SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(brush);DeleteObject(pen);}
  void label(HDC dc,RECT r,const wchar_t* title,COLORREF color,UINT format,bool emphasis=false){auto previous=SelectObject(dc,emphasis&&brandFont?brandFont:font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);DrawTextW(dc,title,-1,&r,format|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);SelectObject(dc,previous);}
  void button(const DRAWITEMSTRUCT& item){
+  if(item.CtlID>=closeID&&item.CtlID<=fullscreenID){trafficLight(item);return;}
   auto base=rail();fill(item.hDC,item.rcItem,base);
   RECT r=item.rcItem;InflateRect(&r,-px(2),-px(2));
   const bool pressed=(item.itemState&ODS_SELECTED)!=0,hot=pressed||hoveredButton==item.hwndItem;
@@ -92,7 +183,7 @@ struct Chrome {
  static LRESULT CALLBACK buttonProcedure(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR pointer){auto self=reinterpret_cast<Chrome*>(pointer);
   if(message==WM_ERASEBKGND)return TRUE;
   if(message==WM_PAINT){PAINTSTRUCT paint{};DRAWITEMSTRUCT item{};item.hDC=BeginPaint(hwnd,&paint);item.hwndItem=hwnd;item.CtlType=ODT_BUTTON;item.CtlID=GetDlgCtrlID(hwnd);GetClientRect(hwnd,&item.rcItem);if(GetFocus()==hwnd)item.itemState|=ODS_FOCUS;if(SendMessageW(hwnd,BM_GETSTATE,0,0)&BST_PUSHED)item.itemState|=ODS_SELECTED;self->button(item);EndPaint(hwnd,&paint);return 0;}
-  if(message==WM_MOUSEMOVE){if(self->hoveredButton!=hwnd){self->hoveredButton=hwnd;InvalidateRect(hwnd,nullptr,FALSE);TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};TrackMouseEvent(&track);}}else if(message==WM_MOUSELEAVE){self->hoveredButton=nullptr;InvalidateRect(hwnd,nullptr,FALSE);}return DefSubclassProc(hwnd,message,w,l);
+  if(message==WM_MOUSEMOVE){if(self->hoveredButton!=hwnd){self->hoveredButton=hwnd;InvalidateRect(hwnd,nullptr,FALSE);self->invalidateCaption(GetParent(hwnd));TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};TrackMouseEvent(&track);}}else if(message==WM_MOUSELEAVE&&self->hoveredButton==hwnd){self->hoveredButton=nullptr;InvalidateRect(hwnd,nullptr,FALSE);self->invalidateCaption(GetParent(hwnd));}return DefSubclassProc(hwnd,message,w,l);
  }
  static LRESULT CALLBACK scrollerProcedure(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR pointer){auto self=reinterpret_cast<Chrome*>(pointer);if(message==WM_ERASEBKGND)return TRUE;if(message==WM_PAINT){PAINTSTRUCT paint{};HDC dc=BeginPaint(hwnd,&paint);RECT r{};GetClientRect(hwnd,&r);fill(dc,r,self->rail());auto pen=CreatePen(PS_SOLID,std::max(1,self->px(1)),readable(self->foreground(),self->rail()));auto old=SelectObject(dc,pen);int mid=(r.top+r.bottom)/2,d=self->px(3);for(int direction:{-1,1}){int x=(direction<0?r.right/4:3*r.right/4);MoveToEx(dc,x-direction*d,mid-d,nullptr);LineTo(dc,x,mid);LineTo(dc,x-direction*d,mid+d);}SelectObject(dc,old);DeleteObject(pen);EndPaint(hwnd,&paint);return 0;}return DefSubclassProc(hwnd,message,w,l);}
  static HWND scroller(HWND tabs){for(auto child=GetWindow(tabs,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)){wchar_t name[64]{};GetClassNameW(child,name,64);if(IsWindowVisible(child)&&!_wcsicmp(name,UPDOWN_CLASSW))return child;}return nullptr;}
@@ -149,18 +240,13 @@ struct Chrome {
    const int count=TabCtrl_GetItemCount(hwnd);
    for(int i=0;i<count;i++){
     RECT hit{};if(!TabCtrl_GetItemRect(hwnd,i,&hit))continue;
-    RECT tab=hit;tab.top=self->px(2);tab.bottom=bounds.bottom-self->px(2);InflateRect(&tab,-self->px(2),0);
+    RECT tab=hit;tab.top=self->px(4);tab.bottom=bounds.bottom-self->px(4);InflateRect(&tab,-self->px(2),0);
     RECT visible{};if(!IntersectRect(&visible,&tab,&bounds))continue;
     const bool active=i==TabCtrl_GetCurSel(hwnd),focus=GetFocus()==hwnd&&i==TabCtrl_GetCurFocus(hwnd);
     const bool hcSelected=active&&count>1&&self->highContrast;
-    const auto bg=hcSelected?GetSysColor(COLOR_HIGHLIGHT):self->rail();
-    if(hcSelected)self->rounded(dc,tab,bg);
+    const auto bg=hcSelected?GetSysColor(COLOR_HIGHLIGHT):(active?self->selected:self->rail());
+    if(active)self->rounded(dc,tab,bg);
     auto ink=hcSelected?GetSysColor(COLOR_HIGHLIGHTTEXT):readable(active||self->highContrast?self->foreground():self->muted,bg);
-    if(active&&self->selectedMarker(count)&&!self->highContrast){
-     int mid=(tab.left+tab.right)/2;
-     auto mark=readable(blend(self->rail(),self->foreground(),55),self->rail(),3.0);
-     fill(dc,RECT{mid-self->px(10),tab.bottom-self->px(4),mid+self->px(10),tab.bottom-self->px(2)},mark);
-    }
     auto close=self->closeBounds(hit);
     if(self->closeVisible(hwnd,i)){
      bool onClose=i==self->hoveredClose,pressed=onClose&&i==self->closePressed;
@@ -172,9 +258,9 @@ struct Chrome {
     wchar_t title[256]{};TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=title;item.cchTextMax=256;
     TabCtrl_GetItem(hwnd,i,&item);
     // Reserve equal left/right space for the hidden close button without moving the title.
-    int side=self->px(count==1?10:29);
-    RECT label{tab.left+side,tab.top,close.left-self->px(count==1?5:6),tab.bottom-(count>1?self->px(3):0)};
-    self->label(dc,label,title,ink,count==1?DT_LEFT:DT_CENTER,active);
+    int side=self->px(29);
+    RECT label{tab.left+side,tab.top,tab.right-side,tab.bottom};
+    self->label(dc,label,title,ink,DT_CENTER,active);
     if(focus){InflateRect(&tab,-self->px(3),-self->px(3));DrawFocusRect(dc,&tab);}
    }
    BitBlt(target,0,0,bounds.right,bounds.bottom,dc,0,0,SRCCOPY);SelectObject(dc,oldBitmap);DeleteObject(bitmap);DeleteDC(dc);EndPaint(hwnd,&paint);return 0;}

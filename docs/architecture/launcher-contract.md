@@ -20,6 +20,8 @@ Windows 停止时，宿主控制器先停止工作进程，随后请求 LAN 助�
 
 `start` 永不编译代码或镜像；`AIDE_BUILD_FROM_SOURCE=1`、`AIDE_FORCE_REBUILD=1` 也不改变这一点。健康实例的普通重复 start 不重新创建容器或刷新后台组件。显式 build 完成后的内部启动路径则必须应用新镜像，不能只打开旧实例。源码更新流程为 `git pull` → `build` → 自动启动；失败不切换成公开 Release 来掩盖构建错误。
 
+三端桌面以 macOS 的逻辑视口为基准。新窗口居中，初始内容宽度取工作区宽度减 60 与 1440 的较小值，高度取工作区高度减 70 与 960 的较小值。常规最小窗口为 720 × 540，Windows 和 Linux 在更小的工作区内限制窗口尺寸。Windows 按显示器 DPI 折算并计入非客户区，GTK 使用逻辑坐标。单个标签不额外占用网页高度。每页缩放按 10% 调整，范围 50% 至 200%。页面使用同一套工作台样式。macOS 保留 AppKit 窗口。Windows 和 Linux 的普通桌面模式在网页上方绘制 32 个逻辑像素高的标题栏，左侧为关闭、最小化和全屏按钮，标题栏跟随当前标签明暗和窗口焦点。多标签时再显示 36 个逻辑像素高的标签栏。全屏时隐藏标题栏。系统仍负责字体光栅化、窗口合成和辅助功能。
+
 Mac 源码版的显式 `build` 同步编译安装 WKWebView 桌面宿主；日常 `start` 优先打开本安装已编译的 `Aide.app`，不存在时保留浏览器入口。独立的 `desktop.command` 可只构建安装 Mac 窗口，不重编译后台镜像。参见 [macOS 独立工作台](macos-desktop.md)。 Linux 可单独运行 `bash desktop.sh` 打开 GTK/WebKitGTK 窗口；`bash start.sh` 的系统浏览器入口保持不变。参见 [Linux 独立工作台](linux-desktop.md)。
 
 ### POSIX 启动就绪等待（#981）

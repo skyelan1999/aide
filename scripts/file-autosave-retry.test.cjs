@@ -32,7 +32,16 @@ function fixture({save,readLatest=async()=>({content:'server current'}),onConfli
 (async()=>{
   let manualWrites=0;
   const manualStatus=fixture({autoSave:false,save:async()=>{manualWrites++;return {hash:'saved'};}});
-  manualStatus.editor.value='confirmed V1';await manualStatus.manual.onclick();
+  const blocksClose=()=>{
+    const event=new Event('aide:before-close',{cancelable:true});
+    for(const check of manualStatus.windowListeners[event.type])check(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(blocksClose(),false);
+  manualStatus.editor.value='confirmed V1';
+  assert.equal(blocksClose(),true);
+  await manualStatus.manual.onclick();
+  assert.equal(blocksClose(),false);
   assert.equal(manualStatus.button.next.textContent,'服务器已保存');
   manualStatus.editor.value='new local V2';manualStatus.editor.dispatchEvent({type:'input'});
   assert.equal(manualStatus.button.next.textContent,'尚未保存','new dirty input must invalidate the confirmed server label');

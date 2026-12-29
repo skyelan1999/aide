@@ -29,6 +29,14 @@ SPEC.loader.exec_module(DESKTOP)
 class LinuxDesktopTests(unittest.TestCase):
     ORIGIN = 'https://localhost:8097'
 
+    def test_logical_viewport_and_per_page_zoom(self):
+        self.assertEqual(DESKTOP.desktop_size(1920, 1080), ((1440, 960), (720, 540)))
+        self.assertEqual(DESKTOP.desktop_size(1440, 900), ((1380, 830), (720, 540)))
+        self.assertEqual(DESKTOP.desktop_size(640, 480), ((640, 480), (640, 480)))
+        self.assertEqual([DESKTOP.page_zoom(level, step) for level, step in
+                          [(1, 1), (1, -1), (2, 1), (0.5, -1), (1.9, 0)]],
+                         [1.1, 0.9, 2.0, 0.5, 1.0])
+
     @unittest.skipUnless(hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'), 'Linux pidfd required')
     def test_update_requests_only_owned_cooperative_desktop_exit(self):
         with tempfile.TemporaryDirectory() as temp:

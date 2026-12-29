@@ -406,11 +406,14 @@
             activeDialog?.close(); });
         document.addEventListener('visibilitychange', () => { if (!document.hidden)
             schedule(); });
-        window.addEventListener('beforeunload', (event) => { if (writable() && editor.value !== baseline) {
+        const dirty = () => writable() && editor.value !== baseline;
+        window.addEventListener('aide:before-close', event => { if (dirty() || inFlight)
+            event.preventDefault(); });
+        window.addEventListener('beforeunload', event => { if (dirty()) {
             event.preventDefault();
             event.returnValue = '';
         } });
-        return { activate, flush, restoreView, resume: schedule, busy: () => !!inFlight, dirty: () => writable() && editor.value !== baseline };
+        return { activate, flush, restoreView, resume: schedule, busy: () => !!inFlight, dirty };
     }
     window.AideFileAutoSave = { bind };
 })();
