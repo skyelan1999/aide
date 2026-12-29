@@ -1,0 +1,93 @@
+{
+  "id": "workbench-file-presence-20261229",
+  "request": "实时选中输入还需要同步显示，目前还是看不到",
+  "baseline": "d881d0917b49cd27a80abcf4fac8d31272a10926",
+  "initial_status": "?? \"docs/tasks/approval-flow-20261227 2.json\"\n?? \"docs/tasks/approval-scope-20261228 2.json\"\n?? \"docs/tasks/sidebar-glass-20261228 2.json\"",
+  "acceptance": [
+    "Two workbenches see selection and typing before save without changing document, focus or save baseline",
+    "Enforce source access and write permission, expire hints, no persisted draft text",
+    "No replacement of registered plugin capabilities, revision checks or old server support"
+  ],
+  "scope": [
+    "File-scoped workbench presence and opt-in Markdown editor hints",
+    "Protocol documentation, tests and daily native two-window acceptance"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "The user authorized an idle daily restart, local plugin UI, synthetic two-window integration and test relay. No isolated Aide service was used.",
+      "After confirming idle, rebuilt the daily host. Opened the synthetic reference in the native app and in another window on the same service. Native UI displayed the other window's selection. Clicking that hint navigated to the expected location. Subsequent typing previews advanced while native selection stayed independent.",
+      "Two browser windows on the daily service received unsaved text and a matching preview range. A linked editor published unapplied Markdown. The observer retained focus and its draft. The final disconnect cleared indicators after about eight seconds.",
+      "The local relay returned names from two distinct authenticated accounts. File head matched the opening revision after cancellation. No production document was edited or public service upgraded."
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Aide 0.1.19.0 RC6, daily macOS native app, d881d0917b49cd27a80abcf4fac8d31272a10926-dirty.6ce03d331e6bc0cc83a5389e3df93a7228ab66fcd659c7c975bc02a111eba8f6",
+    "native_health": {
+      "fingerprint": "0c3277e9d6d71fd212fddf757cfd5240265f5605707746cf16eae71cf4d43e8d",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T11:30:00.286901091Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "User approved idle daily restart and local test plugin for synthetic two-window checks only.",
+      "evidence": [
+        "Initial acceptance used the daily native host and a temporary relay. Subsequent delivery request authorizes the host merge only."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Keep file presence separate from document saves and revision checks.",
+      "evidence": [
+        "Use file access checks, per-window sequencing, an eight-second lifetime and capability negotiation. Markdown opts in per session."
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Added file.presence to the workbench bridge and optional markdown.presence events.",
+      "evidence": [
+        "internal/server/plugin_workbench_presence.go and plugin_workbench_presence_test.go",
+        "internal/server/web/plugin-workbench.ts, plugin-workbench-client.ts and workbench-markdown.ts with regenerated JS"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Targeted validation and daily native integration completed.",
+      "evidence": [
+        "go build -mod=vendor ./internal/... and go vet -mod=vendor ./internal/server passed.",
+        "Targeted server tests for presence, file access, revision, scope and Markdown passed.",
+        "npm run build:web, npm run check:ts-sources, npm run typecheck and agent-route verify quick passed.",
+        "See native_aide_validation for synthetic UI checks.",
+        "All 372 quick checks passed on the native-validated source fingerprint."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Documented file presence scope, payload and Markdown session conditions.",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Removed temporary test reference and revoked synthetic share. Restored prior reference selection.",
+      "evidence": [
+        "The disposable relay and test data volumes were removed. No change to user documents or unrelated files."
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "User requested a main branch merge and push for the host. No Aide release.",
+      "evidence": [
+        "Host release excluded by user."
+      ]
+    }
+  },
+  "release_authorization": "Merge and push the host change only. No Aide release.",
+  "rollback": "Restore the previous client UI from the local backup. Rebuild the prior host sources when idle. No project or database migration is required.",
+  "handoff": "Only workbenches and reference services supporting this capability exchange live hints between devices. Older services retain local-only operation."
+}

@@ -663,3 +663,22 @@ pp365 引用通过带版本条件的流式请求写入。失败时可调用
 本机文件的 `sameContent:true` 表示已知内容一致。pp365 新版本可带
 `account` 账号名，`multiple:true` 表示跨过中间版本，名字只对应最后一版。
 写入仍需使用打开文件时取得的版本和原有审批流程。
+
+### 工作台实时选中与输入
+
+支持递增请求编号的客户端在握手包含 `file.presence` 时可调用
+`client.presence({source, path, seq, hint})`。每个窗口的 `seq` 从 1 开始递增，
+桥接续期后继续递增。该接口允许一条独立的在途请求，保存和版本检查仍按原流程执行。
+
+- `hint` 的必填字段为 `view` 和 `label`。可用 `group`、`item`、`field` 定位条目，
+  用 `start`、`end` 表示文本选区的 UTF-16 起止偏移量。只发送明确支持协作的业务字段。
+- `typing: true` 需要写权限。`preview` 只在输入时携带，最多 512 个 UTF-8 字节，
+  不含换行和控制字符。`hint: null` 撤下本窗口的提示并查询其他窗口。
+- `result.peers` 返回同一文件其他窗口的 `account` 和 `hint`。身份由宿主或服务端提供。
+  `scope: "remote"` 表示通过支持此协议的引用服务交换，`"local"` 表示仅限本机。
+  收到提示时保留本地焦点和未保存草稿。离开文件后停止请求，提示在 8 秒未续期后失效。
+
+握手包含 `markdown.presence` 时，`markdown.open` 可显式传入 `presence: true`。
+宿主通过 `markdown.presence` 事件通知发起工作台，携带 `sessionId`、`documentPath`、
+`start`、`end`、`typing`、`preview` 和 `away`。工作台须核对会话和已打开文件，
+并在隐藏或关闭时撤下提示。输入预览不触发应用、保存或版本递增。

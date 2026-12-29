@@ -15,6 +15,7 @@ import (
 
 // All mutable fields are guarded by App.mu. Instances are parent-only, never sent to the frame.
 type pluginWorkbenchBridge struct {
+	presence       workbenchPresence
 	CaptureOwner   string
 	Captures       map[string]*mobileCapture
 	Document       *pluginDocumentBinding
@@ -103,6 +104,11 @@ func (a *App) callWorkbenchBridge(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.mu.Unlock()
 		fail(w, 403, err)
+		return
+	}
+	if req.Method == "file.presence" {
+		a.mu.Unlock()
+		a.callWorkbenchPresence(w, r, req, b)
 		return
 	}
 	if req.Method == "files.select" {

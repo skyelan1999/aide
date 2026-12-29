@@ -113,7 +113,14 @@ interface Window {
       if(m.type==='ping'&&m.scope===options.scope){send({type:'pong'});return;}
       if(m.type==='hello'){
         if(typeof m.scope!=='string'||m.scope!==options.scope){send({type:'unavailable'});return;}
-        send({type:'state',title:options.title,markdown,version,...(options.path?{path:options.path}:{}),...(documents?{documents:[...documents.values()]}:{}),assets:options.assets===true});return;
+        send({type:'state',title:options.title,markdown,version,...(options.path?{path:options.path}:{}),...(documents?{documents:[...documents.values()]}:{}),assets:options.assets===true,presence:options.presence===true});return;
+      }
+      if(m.type==='presence'&&options.presence===true&&m.scope===options.scope){
+        if(documents&&!documents.has(m.documentPath)||typeof m.preview!=='string'||m.preview.length>200||
+           !Number.isSafeInteger(m.start)||!Number.isSafeInteger(m.end)||m.start<0||m.end<m.start)return;
+        options.emit({event:'markdown.presence',sessionId:id,documentPath:documents?m.documentPath:options.path,
+          away:m.away===true,typing:m.typing===true,preview:m.typing===true?m.preview:'',start:m.start,end:m.end});
+        return;
       }
       if(m.type==='bye'&&m.scope===options.scope){close();return;}
       if(m.type==='asset'&&options.assets===true&&m.scope===options.scope&&typeof m.request==='string'&&/^[a-f0-9]{32}$/.test(m.request)){
@@ -227,6 +234,7 @@ interface Window {
     const channel=new BroadcastChannel(channelName(id)),storageKey='aide-workbench-markdown-draft-'+id;
     let version=-1,base='',connected=false,pending='',initialized=false,closing=false,lastContact=Date.now(),renderTimer: ReturnType<typeof setTimeout> | undefined;
     let documents: Map<string,{path:string;title:string;markdown:string}>|null=null,currentPath='';
+    let presenceEnabled=false;
     const drafts=new Map<string,{text:string;base:string}>();
     const stalePaths=new Set<string>();
     type LocalView={spec: any; comments: any[]; revision: number; rendered: string|null; history: {text:string;time:number}[]};
@@ -447,7 +455,7 @@ interface Window {
       const navigate=()=>{
       draft();currentPath=target.path;base=doc.markdown;mountMedia();needsReview=stalePaths.has(currentPath);setText(drafts.get(currentPath)?.text??base);
       if(!view().history.length)rememberVersion(base);
-      title.textContent=doc.title;document.title=doc.title+' · aide';render();draft();
+      title.textContent=doc.title;document.title=doc.title+' · aide';render();draft();notifyPresence();
       apply.disabled=!connected||!changed();status.textContent=options.t(changed()?'有未应用修改':'已连接工作台');
       if(target.anchor){const el=[...preview.querySelectorAll<HTMLElement>('[id]')].find(x=>x.id===target.anchor);el?.scrollIntoView({block:'start'});}
       scheduleAuto();
@@ -478,7 +486,7 @@ interface Window {
       }
       if(m.type==='state'&&validText(m.markdown)&&Number.isSafeInteger(m.version)&&typeof m.title==='string'){
         if(initialized)return;
-        initialized=true;connected=true;assetsEnabled=m.assets===true;mediaPath=validDocumentPath(m.path)?m.path:'document.md';version=m.version;base=m.markdown;title.textContent=m.title;document.title=m.title+' · aide';
+        initialized=true;connected=true;presenceEnabled=m.presence===true;assetsEnabled=m.assets===true;mediaPath=validDocumentPath(m.path)?m.path:'document.md';version=m.version;base=m.markdown;title.textContent=m.title;document.title=m.title+' · aide';
         let saved: any=null;try{saved=JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{}
         let stale=false;
         if(Array.isArray(m.documents)){
@@ -525,8 +533,24 @@ interface Window {
     };
     editor.addEventListener('scroll',()=>syncScroll(editor,preview),{passive:true});
     preview.addEventListener('scroll',()=>syncScroll(preview,editor),{passive:true});
+    // An opted-in workbench receives a short plain excerpt near the caret.
+    // This is not an apply operation and cannot alter the document version.
+    let typingUntil=0;
+    const notifyPresence=(typing=false)=>{
+      if(!presenceEnabled||!connected||closing||options.blocked()||settingValue)return;
+      const start=editor.selectionStart,end=editor.selectionEnd;
+      if(typing)typingUntil=Date.now()+3000;
+      const editing=typingUntil>Date.now()&&changed()&&!document.hidden;
+      channel.postMessage({type:'presence',scope:options.scope(),documentPath:currentPath,away:document.hidden,
+        start,end,typing:editing,preview:editing?editor.value.slice(Math.max(0,start-80),start+24):''});
+    };
+    editor.addEventListener('focus',()=>notifyPresence());
+    editor.addEventListener('select',()=>notifyPresence());
+    document.addEventListener('visibilitychange',()=>notifyPresence());
+    const presenceTimer=setInterval(()=>{if(!document.hidden&&presenceEnabled)notifyPresence();},2000);
     editor.addEventListener('input',()=>{
       if(settingValue)return;
+      notifyPresence(true);
       draft();apply.disabled=!connected||!changed();if(connected)status.textContent=options.t(changed()?'有未应用修改':'已连接工作台');
       clearTimeout(renderTimer);renderTimer=setTimeout(render,150);scheduleAuto();
     });
@@ -572,7 +596,7 @@ interface Window {
     },1000);
     hello();
     window.addEventListener('pagehide',()=>{
-      clearInterval(heartbeat);clearTimeout(renderTimer);clearTimeout(autoTimer);for(const w of assetWait.values()){clearTimeout(w.timer);w.reject(Error('Page closed'));}assetWait.clear();for(const p of assetUrls.values())void p.then(url=>URL.revokeObjectURL(url)).catch(()=>{});assetUrls.clear();channel.close();
+      clearInterval(heartbeat);clearInterval(presenceTimer);clearTimeout(renderTimer);clearTimeout(autoTimer);for(const w of assetWait.values()){clearTimeout(w.timer);w.reject(Error('Page closed'));}assetWait.clear();for(const p of assetUrls.values())void p.then(url=>URL.revokeObjectURL(url)).catch(()=>{});assetUrls.clear();channel.close();
       window.AideMarkdownExport?.close();window.AideMarkdownMedia?.dispose(editor);
       window.AideMarkdownOutline?.dispose(preview);window.AideMarkdownReader?.dispose(preview);
       window.AideTextEditor?.dispose(editor);
