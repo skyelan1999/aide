@@ -15,13 +15,29 @@
     "docs/tasks/bench-python-package-evidence-20261229.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "原生 AIDE 使用 gpt-6-luna max 完成合成包写入，读取初始化和模块源码，独立审批通过。",
+      "确定性回归验证审核证据包含已验证初始化文件并排除未验证文件。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 测试并授权自主修复、构建和推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 8cd7fd99c942e29ddf12fbb72cbf8b6b40f8aa35 SHA-256 0db574b2a5833453c1435e9da7fa279ed55bcb13061551f95384176d29c284e8",
+    "confirmed_native_url": "https://127.0.0.1:18449",
+    "native_endpoint_confirmation": "本机隔离原生候选服务，依用户原生验收和自主修复授权运行。",
+    "native_health": {
+      "fingerprint": "89257007d49e1f2e2c6ff5f546c7f0eacffa79df5e3d604698b0603e731166a8",
+      "url": "https://127.0.0.1:18449",
+      "instanceId": "2026-12-29T15:41:09.581438Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -46,19 +62,28 @@
       ]
     },
     "verification": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "定向回归、竞态、构建、vet、文档检查与原生合成验收通过。",
+      "evidence": [
+        "修复前初始化文件回归失败，修复后定向与竞态通过。",
+        "go build ./internal/...、go vet ./internal/server、check_docs.py 通过。",
+        "原生 gpt-6-luna max 读取源码并完成一次经审批写入。",
+        "#1450 附修复前合成截图。"
+      ]
     },
     "documentation": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "更新会话审批文档。",
+      "evidence": [
+        "说明相对导入证据及权限限制。"
+      ]
     },
     "cleanup": {
-      "status": "pending",
-      "summary": "",
-      "evidence": []
+      "status": "pass",
+      "summary": "清理本次合成测试服务和凭据。",
+      "evidence": [
+        "合成容器和隔离原生服务已停止，临时凭据已清除，测试摘要保留本地。"
+      ]
     },
     "release": {
       "status": "pending",
@@ -66,7 +91,7 @@
       "evidence": []
     }
   },
-  "release_authorization": "",
-  "rollback": "",
-  "handoff": ""
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后以最新 main 的原生 AIDE 继续测试。"
 }
