@@ -286,3 +286,53 @@ func TestTerminalBenchPromptInputsDoNotDisplaceDependencies(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalBenchRelatedPythonRelativeImportIncludesPackageInitializer(t *testing.T) {
+	const entry = "/workspace/project/pkg/main.py"
+	const init = "/workspace/project/pkg/__init__.py"
+	const storage = "/workspace/project/pkg/storage.py"
+	const unrelated = "/workspace/other/__init__.py"
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchDependencyRead(init, "from .storage import initialize\n"),
+		benchDependencyRead(storage, "def initialize(): pass\n"),
+		benchDependencyRead(unrelated, "unrelated = True\n"),
+	}}
+	file := Change{Path: entry, Content: "from . import storage\n"}
+	related := terminalBenchRelatedFiles(task, file, func(ToolUse) bool { return true })
+	found := map[string]bool{}
+	for _, item := range related {
+		found[item.Path] = true
+	}
+	if !found[init] || !found[storage] || found[unrelated] {
+		t.Fatalf("package evidence mismatch: initializer=%t module=%t unrelated=%t", found[init], found[storage], found[unrelated])
+	}
+	related = terminalBenchRelatedFiles(task, file, func(use ToolUse) bool {
+		return !strings.Contains(use.Args, init)
+	})
+	for _, item := range related {
+		if item.Path == init {
+			t.Fatal("unverified package initializer was included")
+		}
+	}
+}
+
+func TestBenchPythonRelativeImportIncludesObservedAncestorInitializers(t *testing.T) {
+	const entry = "/app/project/pkg/sub/main.py"
+	const parent = "/app/project/pkg/__init__.py"
+	const nested = "/app/project/pkg/sub/__init__.py"
+	const module = "/app/project/pkg/helper.py"
+	observed := map[string]string{
+		parent: "", nested: "", module: "",
+		"/app/project/__init__.py": "",
+	}
+	refs := terminalBenchPythonImportPathsMatching(entry, "from .. import helper\n", observed)
+	for _, p := range []string{parent, nested, module} {
+		if !refs[p] {
+			t.Errorf("missing observed dependency %s", p)
+		}
+	}
+	refs = terminalBenchPythonImportPathsMatching(entry, "from . import helper\n", map[string]string{module: ""})
+	if refs[parent] || refs[nested] {
+		t.Fatal("unobserved initializers were included")
+	}
+}

@@ -1,0 +1,97 @@
+{
+  "id": "bench-python-package-evidence-20261229",
+  "request": "修复 Harbor 相对 Python 导入时审核证据遗漏已观察包初始化文件的问题",
+  "baseline": "e1f756f560c5d5521077161eb26b84f7c9207058",
+  "initial_status": "基于 e1f756f5 的独立工作树。原工作区未提交的用户改动保持不变。",
+  "acceptance": [
+    "相对导入包含已验证的包初始化源码和直接依赖。",
+    "未观察、未验证或无关的文件继续排除。",
+    "相关测试、竞态、构建、检查和原生合成验收通过。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_file_dependencies_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/bench-python-package-evidence-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生 AIDE 使用 gpt-6-luna max 完成合成包写入，读取初始化和模块源码，独立审批通过。",
+      "确定性回归验证审核证据包含已验证初始化文件并排除未验证文件。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 测试并授权自主修复、构建和推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 8cd7fd99c942e29ddf12fbb72cbf8b6b40f8aa35 SHA-256 0db574b2a5833453c1435e9da7fa279ed55bcb13061551f95384176d29c284e8",
+    "confirmed_native_url": "https://127.0.0.1:18449",
+    "native_endpoint_confirmation": "本机隔离原生候选服务，依用户原生验收和自主修复授权运行。",
+    "native_health": {
+      "fingerprint": "89257007d49e1f2e2c6ff5f546c7f0eacffa79df5e3d604698b0603e731166a8",
+      "url": "https://127.0.0.1:18449",
+      "instanceId": "2026-12-29T15:41:09.581438Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对审核缺失包初始化源码的证据并复现。",
+      "evidence": [
+        "Issue #1450，合成回归修复前 initializer=false。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在相对导入候选中加入包祖先初始化文件。",
+      "evidence": [
+        "候选限定同一根目录，依旧要求已观察且实时复核。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现有界候选选择并添加回归。",
+      "evidence": [
+        "覆盖直接模块、未验证文件和嵌套包。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向回归、竞态、构建、vet、文档检查与原生合成验收通过。",
+      "evidence": [
+        "修复前初始化文件回归失败，修复后定向与竞态通过。",
+        "go build ./internal/...、go vet ./internal/server、check_docs.py 通过。",
+        "原生 gpt-6-luna max 读取源码并完成一次经审批写入。",
+        "#1450 附修复前合成截图。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新会话审批文档。",
+      "evidence": [
+        "说明相对导入证据及权限限制。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清理本次合成测试服务和凭据。",
+      "evidence": [
+        "合成容器和隔离原生服务已停止，临时凭据已清除，测试摘要保留本地。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后以最新 main 的原生 AIDE 继续测试。"
+}
