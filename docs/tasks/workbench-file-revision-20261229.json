@@ -19,17 +19,18 @@
       "确认日用 Aide 无运行任务、无未保存输入后按授权构建并启动，在日用原生工作台打开本地 pp365 测试服务的合成文件。",
       "有权限的远端保存显示作者中文名字及修改位置，本机经宿主分块提交的版本标记为本机 Aide。工作台实例保持不变，方案缩放保持 125%，点击变更可定位至任务。",
       "输入时收到远端新版本，输入焦点和草稿保留。失焦后自动保存暂停。比较、合并到草稿、手动保存后通过服务端独立回读确认两处修改。",
-      "撤销分享后显示同步暂不可用，保留当前视图。测试引用已移除，日用引用 ID 集合与验收前一致。"
+      "撤销分享后显示同步暂不可用，保留当前视图。测试引用已移除，日用引用 ID 集合与验收前一致。",
+      "同步上游并合入已验证的审批续办后，空闲重建日用原生程序。对工作区合成项目调用宿主分块保存，重新核对文件字节和来源标志，原生界面原位显示本机写入位置。验收后已关闭并清理临时文件。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "Aide 0.1.19.0 RC6 9ac14f240e3acb65662b745e3017b5bc5f0ed69b-dirty.91457b4babfabefd6ebfd30a2293fe469a93613a6f91f92eb5cabb77e9d9b484 (macOS daily)",
+    "runtime_identity": "Aide 0.1.19.0 RC6 f7075c3f8e53b378bdfdb494926945a48e4dcfff-dirty.88b26a60c548d8413ded830124dd179db1df0e3c0bc407b1f10c0675ae6af8dd (macOS daily)",
     "native_health": {
-      "fingerprint": "24a86ee8e2a189d9a6f3bdd6a8f3a9c90c03f9f8669ad519e9e1afb0a7cf9b00",
+      "fingerprint": "b37720ca69a397edc97c7c914a18a9bef3ede56dff4c6e9e316b4e892470b3e3",
       "url": "https://127.0.0.1:9999",
-      "instanceId": "2026-12-29T06:41:40.657003004Z"
+      "instanceId": "2026-12-29T07:21:48.376638758Z"
     }
   },
   "stages": {
@@ -92,5 +93,5 @@
   },
   "release_authorization": "",
   "rollback": "撤回本次 file.revision 相关改动，空闲时重新构建并重启日用 Aide。原有文件打开和保存接口继续可用。",
-  "handoff": "日用 Aide 已使用本地构建。此变更需工作台选用版本检查能力，远端账号名需 pp365 版本元数据支持。"
+  "handoff": "按本次授权合并至主分支。工作台可选用版本检查能力，远端账号名需服务端版本元数据支持。Aide 不发布。"
 }
