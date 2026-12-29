@@ -52,6 +52,8 @@ type localMCPGrant struct {
 	mode         string
 	workspaceID  string
 	workspaceRev uint64
+	pp           *mcpPPBound
+	ppProposals  int
 	notes        int
 	drafts       int
 	reads        int
@@ -72,7 +74,7 @@ func localMCPTools() []localMCPTool {
 			map[string]bool{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}}
 	}
 	zone := map[string]any{"type": "string", "maxLength": 80, "description": "IANA time zone, such as Asia/Shanghai."}
-	return []localMCPTool{
+	tools := []localMCPTool{
 		tool("get_current_datetime", "Current date/time from the verified Aide Current Time plugin (local host clock).", map[string]any{"timeZone": zone}),
 		tool("get_week_number", "Calculate an ISO-8601 week using the verified Aide Current Time plugin.", map[string]any{"timeZone": zone, "date": map[string]any{"type": "string", "format": "date", "maxLength": 10}}),
 		{Name: localMCPReadTool, Description: "Read metadata, a bounded SHA-256, or a 16 KiB UTF-8 window from a file explicitly allowed in this local workspace token. Mode list returns a bounded directory listing inside an authorized directory. Never reads reference sources.",
@@ -93,6 +95,10 @@ func localMCPTools() []localMCPTool {
 			}, "required": []string{"name", "content"}, "additionalProperties": false},
 			Annotations: map[string]bool{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
 	}
+	for _, t := range mcpPPTools {
+		tools = append(tools, t.schema())
+	}
+	return tools
 }
 
 func localMCPLocalRequest(r *http.Request, requireOrigin bool) bool {
@@ -141,7 +147,11 @@ func localMCPDecode(w http.ResponseWriter, r *http.Request, dst any) error {
 	if err != nil || kind != "application/json" || r.URL.RawQuery != "" {
 		return errors.New("expected application/json and no query string")
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	limit := int64(16 << 10)
+	if r.URL.Path == localMCPPath {
+		limit = 256 << 10
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	d.DisallowUnknownFields()
 	if err = d.Decode(dst); err != nil {
 		return err
@@ -260,16 +270,23 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				available = append(available, tool.Name)
 			}
 		}
-		jsonOut(w, http.StatusOK, map[string]any{"enabled": enabled, "mode": mode, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath})
+		a.mu.Lock()
+		var refs []mcpPPReference
+		if a.mcpPPInstalledLocked() != "" {
+			refs = a.mcpPPReferencesLocked()
+		}
+		a.mu.Unlock()
+		jsonOut(w, http.StatusOK, map[string]any{"ppReferences": refs, "enabled": enabled, "mode": mode, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath})
 	case http.MethodPost:
 		var in struct {
-			Action      string   `json:"action"`
-			Consent     bool     `json:"consent"`
-			Mode        string   `json:"mode"`
-			Tools       []string `json:"tools"`
-			ReadFiles   []string `json:"readFiles"`
-			ReadDirs    []string `json:"readDirs"`
-			WorkspaceID string   `json:"workspaceId"`
+			Action       string   `json:"action"`
+			Consent      bool     `json:"consent"`
+			Mode         string   `json:"mode"`
+			Tools        []string `json:"tools"`
+			PPReferences []string `json:"ppReferences"`
+			ReadFiles    []string `json:"readFiles"`
+			ReadDirs     []string `json:"readDirs"`
+			WorkspaceID  string   `json:"workspaceId"`
 		}
 		if localMCPDecode(w, r, &in) != nil {
 			fail(w, http.StatusBadRequest, errors.New("Invalid MCP settings request"))
@@ -360,14 +377,20 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			} else if len(in.ReadFiles) != 0 || len(in.ReadDirs) != 0 {
 				scopeErr = localMCPProjectDenied
 			}
+			pp, ppErr := a.bindMCPPPGrantLocked(selected, in.PPReferences, in.Consent, in.WorkspaceID, mode)
 			a.mu.Unlock()
+			if ppErr != nil {
+				cancel()
+				fail(w, http.StatusBadRequest, errors.New("请选择当前工作区内允许 AI 访问的 pp365 引用，并确认权限"))
+				return
+			}
 			if scopeErr != nil {
 				cancel()
 				fail(w, http.StatusBadRequest, errors.New("Select 1–8 ordinary local workspace files or directories for MCP reads"))
 				return
 			}
 			revoke()
-			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev, readFiles: files, readDirs: dirs}
+			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev, readFiles: files, readDirs: dirs, pp: pp}
 			a.addLocalMCPAudit(localMCPAuditEvent{Action: "token", Operation: mode, Outcome: "ok"})
 			jsonOut(w, http.StatusOK, map[string]any{"token": bearer, "expiresAt": expires})
 			return
@@ -475,7 +498,7 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 			defer a.mu.Unlock()
 			currentLock := a.loadLockStateLocked()
 			if g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision || currentLock.Locked || currentLock.Gen != lock.Gen ||
-				!a.localMCPProjectAvailableLocked(projectReply, g.mode) {
+				!a.localMCPReplyAllowedLocked(g, projectReply) {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
@@ -517,16 +540,46 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(map[string]any{"tools": out}, 0, "")
 	case "tools/call":
-		var p struct {
-			Name      string            `json:"name"`
-			Arguments map[string]string `json:"arguments"`
-			// Protocol bookkeeping only; never forward it to tools or use it for authorization.
-			Meta map[string]json.RawMessage `json:"_meta"`
+		var request struct {
+			Name      string                     `json:"name"`
+			Arguments json.RawMessage            `json:"arguments"`
+			Meta      map[string]json.RawMessage `json:"_meta"`
 		}
 		params := json.NewDecoder(bytes.NewReader(req.Params))
 		params.DisallowUnknownFields()
 		audit = &localMCPAuditEvent{Action: "tools/call"}
-		parseErr := params.Decode(&p)
+		parseErr := params.Decode(&request)
+		if t := mcpPPDefinition(request.Name); parseErr == nil && t != nil {
+			audit.Tool = t.name
+			if !g.tools[t.name] {
+				reply(nil, -32602, "Unapproved tool")
+				return
+			}
+			projectReply = t.name
+			data, err := a.callMCPPP(r.Context(), g, t, request.Arguments, lock.Gen)
+			if err != nil {
+				reply(map[string]any{"isError": true, "content": []any{map[string]string{"type": "text", "text": err.Error()}}}, 0, "")
+				return
+			}
+			payload, err := json.Marshal(data)
+			if err != nil || len(payload) > 220<<10 {
+				reply(nil, -32602, "结果较大，请调小 limit 后分页读取")
+				return
+			}
+			reply(map[string]any{"content": []any{map[string]string{"type": "text", "text": string(payload)}}, "structuredContent": data}, 0, "")
+			return
+		}
+		var p struct {
+			Name      string
+			Arguments map[string]string
+		}
+		p.Name = request.Name
+		if parseErr == nil && len(request.Arguments) > 0 {
+			parseErr = json.Unmarshal(request.Arguments, &p.Arguments)
+		}
+		if len(req.Params) > 16<<10 {
+			parseErr = errors.New("request too large")
+		}
 		if parseErr == nil {
 			for _, tool := range localMCPTools() {
 				if p.Name == tool.Name {

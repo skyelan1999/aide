@@ -247,11 +247,11 @@ func (a *App) recordProjectProposal(task *Task, p map[string]any, c *approvedPro
 	return "已生成 PP 修改提案 " + proposalDisplayPath(f) + "，审批前未写入。审批后请用相同来源的 pp_open 回读。", nil
 }
 
-func (a *App) writeProjectProposal(ctx context.Context, t proposalTarget, f Change, current func() error) error {
+func (a *App) writeProjectProposal(ctx context.Context, t proposalTarget, f Change, current func() error) (string, error) {
 	output := f.Project
 	stage := &pluginDocumentStage{Path: a.projectBlob(output.ID), Size: output.Size, Version: f.BaseHash, ExpectedSHA256: output.SHA256}
 	if stage.Path == "" || len(output.SHA256) != 64 {
-		return errors.New("PP 提案暂存无效")
+		return "", errors.New("PP 提案暂存无效")
 	}
 	admit := func() error {
 		if err := ctx.Err(); err != nil {
@@ -267,39 +267,40 @@ func (a *App) writeProjectProposal(ctx context.Context, t proposalTarget, f Chan
 	}
 	selection, err := workbenchFileSelection(selector, f.Path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if t.source.Type == "pp365" {
 		_, rev, ok := strings.Cut(output.ReferenceVersion, ".")
 		if !ok {
-			return errPP365Conflict
+			return "", errPP365Conflict
 		}
 		d := &pluginDocumentBinding{SnapshotVersion: f.BaseHash, RemoteRevision: rev, RemoteReferenceVersion: output.ReferenceVersion}
 		if _, err = a.commitPP365Document(ctx, selection, stage, d, admit, false); err != nil {
-			return err
+			return "", err
 		}
 		file, digest, revision, size, e := a.stagePP365Snapshot(ctx, t.source, f.Path, true)
 		if file != "" {
 			defer os.Remove(file)
 		}
 		if e != nil || digest != output.SHA256 || revision != d.RemoteReferenceVersion || size != output.Size {
-			return &documentReadbackError{errors.New("pp365 已写入，回读版本或摘要不一致，请核对")}
+			return "", &documentReadbackError{errors.New("pp365 已写入，回读版本或摘要不一致，请核对")}
 		}
+		return hash([]byte(revision)), nil
 	} else {
 		if _, err = a.commitPluginDocument(ctx, selection, stage, admit, current); err != nil {
-			return err
+			return "", err
 		}
 		fs, e := a.pluginDocumentFS(ctx, selection, false)
 		if e != nil {
-			return &documentReadbackError{e}
+			return "", &documentReadbackError{e}
 		}
 		defer fs.Close()
 		digest, e := pluginDocumentVersion(ctx, fs, f.Path)
 		if e != nil || digest != output.SHA256 {
-			return &documentReadbackError{errors.New("PP 已写入，回读校验失败，请核对")}
+			return "", &documentReadbackError{errors.New("PP 已写入，回读校验失败，请核对")}
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func (f Change) verifiedProject() bool {

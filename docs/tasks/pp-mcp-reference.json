@@ -1,0 +1,98 @@
+{
+  "id": "pp-mcp-reference",
+  "request": "Support external MCP clients on explicitly selected pp365 project references, with manual approval, verified readback and a daily desktop client test.",
+  "baseline": "e1f756f560c5d5521077161eb26b84f7c9207058",
+  "initial_status": "",
+  "acceptance": [
+    "Only explicitly approved pp365 references and tools are reachable from local MCP. Revocation, lock, workspace, plugin, source and permission changes fail closed.",
+    "Stage versioned edits and validate, submit manual approval, verify same-source version and digest on fresh read.",
+    "Run scoped synthetic Doubao integration against installed daily Aide."
+  ],
+  "scope": [
+    "internal/server/local_mcp*.go",
+    "internal/server/web MCP control",
+    "scripts/aide-mcp-docker.py",
+    "MCP tests, docs and task receipt",
+    "internal/server/plugin_sources.go",
+    "internal/server/document_proposals.go",
+    "internal/server/project_stream.go",
+    "internal/server/workflow.go"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "After an idle check, rebuilt the daily service and tested with the installed licensed worker and an explicitly scoped synthetic pp365 reference. No isolated Aide instance was used.",
+      "Real Doubao Work STDIO client completed 17 PP calls across ten tools. The approval-pending file was still byte-identical to the original on the test pp365 instance.",
+      "Applied one proposal in the native Aide UI. The client verified the approved version and SHA-256 on the same reference. An independent read and reopening in the daily workbench confirmed the intended changes and preservation of the other two branches.",
+      "After native acceptance, only English settings strings and test coverage changed in the host. Type checks, translation coverage and Chromium settings checks passed on the final client source."
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily macOS Aide v0.1.19.0 RC6 at localhost:9999, image ef546796dfeb, local ProfessionalProject client on 0.5.24.",
+    "native_health": {
+      "fingerprint": "bfd6d0a502f5658814655ca10ec2929b5f1c3aafcc63b4abe485fbda571695bb",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T14:57:13.279442554Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Scoped plugin MCP with deferred manual review. No public release or real project writes.",
+      "evidence": [
+        "Clean daily host baseline e1f756f5, existing local MCP list and project proposal path inspected."
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Bind an explicit source and installed plugin to the grant. Retain bounded operations in memory, replay against pinned source, reuse staged project proposals.",
+      "evidence": [
+        "local_mcp.go, project_stream.go, plugin_stage_receipts.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Expose named reference operations with bounded, in-memory editing. Keep source identity, manual review and verified remote version bound to the file proposal.",
+      "evidence": [
+        "internal/server/local_mcp_pp.go, local_mcp.go, local_mcp_write.go and the plugin source and project proposal handlers.",
+        "Settings require explicit reference and tool selection. The local Docker STDIO relay accepts bounded requests and larger responses."
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Targeted server, compiled settings and daily client integration checks passed.",
+      "evidence": [
+        "go build ./internal/..., go vet ./internal/server, targeted go test ./internal/server for LocalMCP, MCPPP, PluginSource, ProjectProposal, PP365, ProjectStream, DocumentProposal and FileApply.",
+        "npm run build:web, npm run typecheck, node scripts/test_i18n_coverage.cjs, node scripts/browser-local-mcp.cjs.",
+        "Wrong source, stale parent revision, stale draft and mismatched scheme identity were refused. A large multibyte edit was staged without a write.",
+        "agent-route verify quick passed all 372 checks. Daily native validation and documentation checks passed."
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document the external client setup, proposal state and verification procedure.",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Removed temporary connections, test data and helpers. Retained native review history and a local rollback backup.",
+      "evidence": [
+        "Uninstalled the temporary client connector, revoked the grant and test share, removed the synthetic reference and checked all prior reference IDs. Shut down the test pp365 service and removed its test volumes."
+      ]
+    },
+    "release": {
+      "status": "skipped",
+      "summary": "Merge the host changes into main only. No Aide Release.",
+      "evidence": [
+        "Host scope is source delivery. The plugin follows its separate release process."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revoke test grant, restore MCP mode, roll back local build and client from daily backup when needed.",
+  "handoff": "Daily Aide is running with the functional changes. The subsequent English wording is in the source and compiled web assets for the next build. New external calls require a fresh scoped grant. Host is for source update only. No isolated Aide release tests."
+}

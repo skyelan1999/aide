@@ -52,6 +52,7 @@ type Change struct {
 	Before          string              `json:"before"`
 	Applied         bool                `json:"applied,omitempty"`
 	VerifiedHash    string              `json:"verifiedHash,omitempty"`
+	VerifiedVersion string              `json:"verifiedVersion,omitempty"` // Opaque pp365 version from the verified readback.
 
 	NoSymlinks bool `json:"noSymlinks,omitempty"` // captured host file-binding constraint
 }

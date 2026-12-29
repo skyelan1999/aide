@@ -28,6 +28,11 @@ func (a *App) localMCPNoteAvailableLocked() bool {
 }
 
 func (a *App) localMCPToolAvailable(name, mode string) bool {
+	if t := mcpPPDefinition(name); t != nil {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.mcpPPInstalledLocked() != "" && a.mcpPPAllowedLocked(t, mode)
+	}
 	if name == localMCPReadTool || name == localMCPDraftTool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -41,7 +46,19 @@ func (a *App) localMCPToolAvailable(name, mode string) bool {
 	return mode == localMCPReadWrite && a.localMCPNoteAvailableLocked()
 }
 
+func (a *App) localMCPReplyAllowedLocked(g *localMCPGrant, name string) bool {
+	if t := mcpPPDefinition(name); t != nil {
+		return a.mcpPPCurrentLocked(g, t)
+	}
+	return a.localMCPProjectAvailableLocked(name, g.mode)
+}
+
 func (a *App) localMCPGrantToolAvailable(g *localMCPGrant, name string) bool {
+	if t := mcpPPDefinition(name); t != nil {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.mcpPPCurrentLocked(g, t)
+	}
 	if name == localMCPReadTool || name == localMCPDraftTool {
 		a.mu.Lock()
 		defer a.mu.Unlock()

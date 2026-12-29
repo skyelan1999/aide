@@ -190,6 +190,31 @@ func (a *App) startPluginSources(ctx context.Context, caller ...string) (string,
 			fail(w, 400, errors.New("invalid source request"))
 			return
 		}
+		if ref, bound := ctx.Value(mcpPPSourceKey{}).(mcpPPReference); bound {
+			switch in.Operation {
+			case "sources":
+				for _, ar := range areas {
+					if ar.root == "workspace" && ar.source == "" {
+						jsonOut(w, 200, map[string]any{"sources": []any{map[string]any{"id": "workspace", "workspaceKey": pluginSourceLabel(ar)["workspaceKey"]}}})
+						return
+					}
+				}
+			case "stageFile":
+				if in.Source == ref.ID && in.Path == ref.Path && in.Slot == "path" {
+					if ar, ok := pluginSourceArea(areas, ref.ID); ok && ar.origin == ref.origin {
+						break
+					}
+				}
+				fallthrough
+			default:
+				fail(w, 403, localMCPProjectDenied)
+				return
+			}
+			if in.Operation != "stageFile" {
+				fail(w, 403, localMCPProjectDenied)
+				return
+			}
+		}
 		timeout := 90 * time.Second
 		if in.Operation == "checkoutFile" && (len(caller) != 2 || caller[0] != "pp-customer" || !customerWriteTool(caller[1])) {
 			fail(w, 403, errors.New("此工具没有流式写回权限"))
@@ -375,7 +400,8 @@ func (a *App) pluginSourceRequest(ctx context.Context, areas []knowledgeArea, te
 		var marker string
 		var expected int64 = -1
 		if ar.kind == "pp365" {
-			name, _, rev, size, err := a.stagePP365Document(ctx, ar.src, in.Path)
+			remoteOnly, _ := ctx.Value(mcpPPVerifyKey{}).(bool)
+			name, _, rev, size, err := a.stagePP365Snapshot(ctx, ar.src, in.Path, remoteOnly)
 			if err != nil {
 				return nil, err
 			}

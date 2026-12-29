@@ -426,7 +426,7 @@
             {
               "id": "local-mcp",
               "type": "local-mcp",
-              "label": "允许本机 Codex 通过 MCP 调用插件"
+              "label": "允许本机 AI 客户端通过 MCP 调用插件"
             }
           ]
         },

@@ -15638,9 +15638,9 @@ function renderDebugAccessControl() {
 controlRenderers['debug-access'] = renderDebugAccessControl;
 
 function renderLocalMCPControl() {
-  type LocalMCPStatus = { enabled: boolean; mode: 'read-only' | 'read-write'; expiresAt: string | null; availableTools: string[]; authorizedTools: string[] };
+  type LocalMCPStatus = { enabled: boolean; mode: 'read-only' | 'read-write'; expiresAt: string | null; availableTools: string[]; authorizedTools: string[]; ppReferences?: {referenceId:string;path:string;writable:boolean}[] };
   const wrap = el('div', 'settings-control dbg-wrap');
-  const name = t('允许本机 Codex 通过 MCP 调用插件');
+  const name = t('允许本机 AI 客户端通过 MCP 调用插件');
   const warning = t('警告：持有短期令牌的受信本机客户端可以调用你选定的工具，并接收结果。不要共享令牌或公开端口；关闭后立即撤销。默认只读，不开放终端或远程访问。');
   const head = el('div', 'control-label'); head.append(el('span', '', name));
   const label = el('label', 'dbg-row');
@@ -15662,9 +15662,13 @@ function renderLocalMCPControl() {
     const option = document.createElement('option'); option.value = value; option.textContent = labelText; permissions.append(option);
   }
   const modeLabel = el('label', 'dbg-row'); modeLabel.append(el('span', '', t('MCP 访问权限')), permissions);
-  const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记提案和任务草稿，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
+  const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记、任务草稿和所选 PP 引用的变更提案，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
   const options = el('fieldset', 'dbg-card'); options.append(el('legend', '', t('为新令牌选择工具')));
   const workspaceScope = el('p','section-desc',t('文件读取范围：当前工作区内允许访问的文件，无需填写路径。'));
+  const ppRead = ['pp_list_references','pp_open','pp_list_schemes','pp_read_scheme','pp_validate','pp_verify'];
+  const ppWrite = ['pp_create_branch','pp_update_scheme','pp_update_management','pp_save'];
+  const ppScope = el('fieldset','dbg-card') as HTMLFieldSetElement;
+  const ppSelected = new Set<string>();
   const draftKey = () => { const w = typeof state === 'undefined' ? '' : state.config?.workspaceId; return w ? 'aide:local-mcp:draft:v1:' + w : ''; };
   const draftWorkspace = draftKey();
   const readDraft = () => {
@@ -15680,20 +15684,22 @@ function renderLocalMCPControl() {
   const revoke = el('button', 'quiet', t('立即吊销')) as HTMLButtonElement; revoke.type = 'button';
   const buttonRow = el('div', 'dbg-row'); buttonRow.append(generate, revoke);
   const config = el('pre', 'dbg-token');
-  const copyConfig = el('button', 'quiet', t('复制 Codex 配置（不含令牌）')) as HTMLButtonElement; copyConfig.type = 'button';
+  const copyConfig = el('button', 'quiet', t('复制连接配置（不含令牌）')) as HTMLButtonElement; copyConfig.type = 'button';
   const mode = document.createElement('select');
-  mode.setAttribute('aria-label', t('Codex MCP 连接方式'));
-  for (const [value, labelText] of [['direct', t('直接连接本机 Aide')], ['docker', t('Docker Desktop 本机适配器')]]) {
+  mode.setAttribute('aria-label', t('MCP 连接方式'));
+  for (const [value, labelText] of [['direct', t('直接连接本机 Aide')], ['docker', t('Docker Desktop 本机适配器')], ['stdio', t('豆包工作等客户端 · 标准输入输出')]]) {
     const option = document.createElement('option'); option.value = value; option.textContent = labelText; mode.append(option);
   }
-  const formatConfig = () => mode.value === 'docker'
+  const formatConfig = () => mode.value === 'stdio'
+    ? JSON.stringify({mcpServers:{aide_local:{command:'python3',args:['ABSOLUTE_PATH_TO_AIDE_MCP_DOCKER_PY','FULL_LOCAL_AIDE_CONTAINER_ID']}}},null,2)
+    : mode.value === 'docker'
     ? '[mcp_servers.aide_local]\ncommand = "python"\nargs = ["ABSOLUTE_PATH_TO_AIDE_MCP_DOCKER_PY", "FULL_LOCAL_AIDE_CONTAINER_ID"]\nenv_vars = ["AIDE_MCP_TOKEN"]'
     : '[mcp_servers.aide_local]\nurl = ' + JSON.stringify(location.origin + '/mcp') + '\nbearer_token_env_var = "AIDE_MCP_TOKEN"';
   const syncConfig = () => { config.textContent = formatConfig(); };
-  if (draft?.connection === 'docker') mode.value = 'docker';
+  if (draft?.connection === 'docker' || draft?.connection === 'stdio') mode.value = draft.connection;
   syncConfig(); mode.onchange = () => { syncConfig(); saveDraft(); };
-  body.append(modeLabel, options, workspaceScope, buttonRow, tokenBox, mode, config, copyConfig,
-    el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过 Codex 本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
+  body.append(modeLabel, options, workspaceScope, ppScope, buttonRow, tokenBox, mode, config, copyConfig,
+    el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过客户端本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
   body.hidden = true;
   let current: LocalMCPStatus | null = null, busy = false, generation = 0;
   let selected = new Set<string>(Array.isArray(draft?.tools) ? draft.tools.filter((x: unknown) => typeof x === 'string') : []);
@@ -15735,7 +15741,11 @@ function renderLocalMCPControl() {
     toggle.disabled = busy || !current;
     body.hidden = !current?.enabled;
     workspaceScope.hidden = !selected.has('aide_read_workspace_file');
-    generate.disabled = busy || selected.size === 0;
+    ppScope.hidden = !selected.has('pp_open');
+    ppScope.disabled = busy;
+    const ppMissing = !ppScope.hidden && (!ppSelected.size || ppSelected.size > 8 ||
+      (selected.has('pp_save') && !current?.ppReferences?.some(ref => ppSelected.has(ref.referenceId) && ref.writable)));
+    generate.disabled = busy || selected.size === 0 || ppMissing;
     revoke.disabled = busy || !current?.expiresAt;
     options.disabled = busy;
     permissions.disabled = busy || !current?.enabled;
@@ -15757,6 +15767,40 @@ function renderLocalMCPControl() {
       bit.onchange = () => { if (bit.checked) selected.add(id); else selected.delete(id); hasDraft = true; saveDraft(); show(); };
       const item = el('label', 'dbg-row'); item.append(bit, el('span', '', description)); options.append(item);
     }
+    const refs = result.ppReferences || [];
+    for (const id of ppSelected) if (!refs.some(ref=>ref.referenceId===id)) ppSelected.delete(id);
+    ppScope.replaceChildren(el('legend','',t('授权的 pp365 引用（最多 8 个）')));
+    const refreshPP = () => {
+      ppScope.querySelectorAll('label').forEach(item=>item.remove());
+      for (const ref of refs) {
+        const bit = document.createElement('input');
+        bit.type = 'checkbox'; bit.checked = ppSelected.has(ref.referenceId);
+        bit.onchange = () => { if (bit.checked) ppSelected.add(ref.referenceId); else ppSelected.delete(ref.referenceId); show(); };
+        const item = el('label','dbg-row');
+        item.append(bit,el('span','',ref.path+' · '+(ref.writable?t('读写'):t('只读'))+' · '+ref.referenceId.slice(-8))); ppScope.append(item);
+      }
+    };
+    if (!refs.length) ppScope.append(el('small','',t('请先在文件面板添加允许 AI 访问的 pp365 引用。')));
+    refreshPP();
+    const group = (tools:string[],description:string) => {
+      if (!tools.every(id=>allowed.has(id))) { tools.forEach(id=>selected.delete(id)); return; }
+      const bit = document.createElement('input');
+      bit.type='checkbox'; bit.checked=tools.every(id=>selected.has(id));
+      if (!bit.checked) tools.forEach(id=>selected.delete(id));
+      bit.onchange=()=>{
+        tools.forEach(id=>bit.checked?selected.add(id):selected.delete(id));
+        if (tools===ppWrite && bit.checked) ppRead.forEach(id=>selected.add(id));
+        if (tools===ppRead && !bit.checked) { ppWrite.forEach(id=>selected.delete(id)); ppSelected.clear(); }
+        hasDraft=true; saveDraft(); show();
+        for(const [group,box] of ppChecks) box.checked=group.every(id=>selected.has(id));
+      };
+      ppChecks.set(tools,bit);
+      const item=el('label','dbg-row');item.append(bit,el('span','',description)); options.append(item);
+    };
+    const ppChecks = new Map<string[],HTMLInputElement>();
+    group(ppRead,t('PP · 读取和核验选中的引用'));
+    if (ppRead.every(id=>allowed.has(id))) group(ppWrite,t('PP · 编辑草稿并提交审批（需选中可写引用）'));
+    else ppWrite.forEach(id=>selected.delete(id));
     if (!allowed.size) options.append(el('small', '', t('没有可授权的工具。请核对访问权限、工作区模式及插件启用状态。')));
     if (!result.expiresAt) forgetToken();
     show();
@@ -15793,9 +15837,14 @@ function renderLocalMCPControl() {
     if (draftWorkspace !== draftKey()) { toast(t('工作区已切换，请重新打开设置')); return; }
     const read = selected.has('aide_read_workspace_file');
     const workspaceId = state.config?.workspaceId || '';
-    if (read && !workspaceId) { toast(t('工作区已切换，请重新打开设置')); return; }
+    const pp = selected.has('pp_open');
+    if ((read || pp) && !workspaceId) { toast(t('工作区已切换，请重新打开设置')); return; }
     if (read && !window.confirm(t('此令牌可读取当前工作区内允许访问的文件，包括之后新增的文件。继续生成？'))) return;
-    void mutate({ action: 'token', tools: [...selected], ...(read ? {readDirs: ['.'], consent: true, workspaceId} : {}) });
+    if (pp) {
+      const files = (current?.ppReferences || []).filter(ref=>ppSelected.has(ref.referenceId)).map(ref=>ref.path+' · '+ref.referenceId.slice(-8));
+      if (!files.length || !window.confirm((selected.has('pp_save') ? t('允许读取并为下列引用提交变更提案。审批前不会写入。') : t('允许读取下列引用中的方案、风险和关键记录。'))+'\n'+files.join('\n'))) return;
+    }
+    void mutate({ action: 'token', tools: [...selected], ...(pp ? {ppReferences:[...ppSelected],consent:true,workspaceId} : {}), ...(read ? {readDirs: ['.'], consent: true, workspaceId} : {}) });
   };
   revoke.onclick = () => { void mutate({ action: 'revoke' }); };
   copyToken.onclick = action(async () => {

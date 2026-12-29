@@ -429,8 +429,9 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 		a.workbenchWrites.applying = workbenchWriteTarget{revision, f.Source, f.Path}
 		a.mu.Unlock()
 		var writeErr error
+		var verifiedVersion string
 		if f.Project != nil {
-			writeErr = a.writeProjectProposal(r.Context(), targets[i], f, current)
+			verifiedVersion, writeErr = a.writeProjectProposal(r.Context(), targets[i], f, current)
 		} else {
 			writeErr = a.writeProposalTarget(targets[i], f)
 		}
@@ -459,6 +460,7 @@ func (a *App) applyDocumentProposalLocked(w http.ResponseWriter, r *http.Request
 		}
 		task.Files[i].Applied = true
 		if f.Project != nil {
+			task.Files[i].VerifiedVersion, files[i].VerifiedVersion = verifiedVersion, verifiedVersion
 			task.Files[i].VerifiedHash = f.Project.SHA256
 			files[i].VerifiedHash = f.Project.SHA256
 		} else if targets[i].source.Type == "pp365" {
