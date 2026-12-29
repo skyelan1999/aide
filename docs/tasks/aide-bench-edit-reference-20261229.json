@@ -1,0 +1,78 @@
+{
+  "id": "aide-bench-edit-reference-20261229",
+  "request": "修复 Harbor 分段编辑模型复制长快照标识出错，支持经当前读取验证的短标识，保留独立审核和版本边界。",
+  "baseline": "0293ab3fc06abcc3ebc685eaa20a6d2e46a0286a",
+  "initial_status": "从最新 main 创建独立工作树，保留主工作区原有改动。",
+  "acceptance": [
+    "分段读取返回短 snapshotRef，局部编辑可使用该引用。",
+    "完整 snapshotID 继续有效，错误引用、跨路径、过期版本和未读取锚点仍拒绝。",
+    "完成定向回归、竞态检查、原生 AIDE 验收和 CI。"
+  ],
+  "scope": [
+    "internal/server/harness_runtime.go",
+    "internal/server/terminal_bench_edit.go",
+    "internal/server/terminal_bench_edit_test.go",
+    "internal/server/terminal_bench_files.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-edit-reference-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次出现 11 次长快照标识格式错误，原文锚点均已读取。",
+      "evidence": [
+        "本地试次证据与合成基线回归。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "短引用仅解析为当前路径的完整版本。",
+      "evidence": [
+        "继续核验已读锚点、实时版本与独立审批。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "返回短引用并支持受约束的局部编辑。",
+      "evidence": [
+        "完整标识和原有拒绝边界保留。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向、相关读取与编辑回归、竞态和 vet 通过。",
+      "evidence": [
+        "原生候选验收待完成。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录引用解析与版本核验规则。",
+      "evidence": [
+        "更新会话审批文档。"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 继续测试。"
+}

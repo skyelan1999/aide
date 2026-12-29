@@ -20,7 +20,7 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 	left, right := strings.Repeat("a", 65536), strings.Repeat("b", 65536)
 	hashBefore := approvalFingerprint(left + old + right)
 	id := approvalFingerprint(version)
-	for _, scenario := range []string{"success", "delete", "line-read", "cross-path", "unsafe-path", "subagent", "read-only", "unread", "unseen-anchor", "mismatched-id", "missing-id", "empty-anchor", "ambiguous", "stale", "bad-link", "manual", "budget", "exact-budget", "changed-after-review", "bad-readback", "oversized", "whole-budget"} {
+	for _, scenario := range []string{"success", "delete", "line-read", "cross-path", "unsafe-path", "subagent", "read-only", "unread", "unseen-anchor", "mismatched-id", "missing-id", "short-id", "bad-short-id", "malformed-id", "short-id-stale", "empty-anchor", "ambiguous", "stale", "bad-link", "manual", "budget", "exact-budget", "changed-after-review", "bad-readback", "oversized", "whole-budget"} {
 		t.Run(scenario, func(t *testing.T) {
 			next := "heading = '湖蓝'\nrows = 23\n"
 			if scenario == "delete" {
@@ -72,7 +72,7 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 					switch scenario {
 					case "ambiguous":
 						s.Error = "non-unique anchor"
-					case "stale":
+					case "stale", "short-id-stale":
 						s.Version = "range:v2"
 					case "read-only":
 						s.WriteDenied = true
@@ -143,6 +143,9 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 				if !strings.HasSuffix(result, old) {
 					t.Fatalf("read failed: %s", result)
 				}
+				if !whole && !strings.Contains(result, "snapshotRef="+id[:12]+" ") {
+					t.Fatal("range read did not include the matching short snapshot reference")
+				}
 				task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Args: mustJSON(read), Result: result})
 			}
 			switch scenario {
@@ -160,11 +163,20 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 				write["oldText"] = ""
 			case "missing-id":
 				delete(write, "snapshotID")
+			case "short-id", "short-id-stale":
+				write["snapshotID"] = id[:12]
+			case "bad-short-id":
+				write["snapshotID"] = strings.Repeat("0", 12)
+			case "malformed-id":
+				write["snapshotID"] = id[:47] + strings.Repeat("0", 15)
 			case "oversized":
 				write["content"] = strings.Repeat("x", 32769)
 			}
 			result := run("write_file", write)
-			success := scenario == "success" || scenario == "delete" || scenario == "line-read" || scenario == "exact-budget"
+			if scenario == "malformed-id" && !strings.Contains(result, "snapshotID="+id[:12]) {
+				t.Errorf("missing actionable short snapshot ID: %s", result)
+			}
+			success := scenario == "success" || scenario == "delete" || scenario == "line-read" || scenario == "short-id" || scenario == "exact-budget"
 			committed := success || scenario == "changed-after-review" || scenario == "bad-readback"
 			reviewed := committed || scenario == "manual" || scenario == "budget" || whole
 			if success != (result == "Harbor file verified "+path+" SHA256 "+hashAfter) || committed != (writes.Load() == 1) || reviewed != (reviews.Load() == 1) || writes.Load() > 1 || reviews.Load() > 1 {

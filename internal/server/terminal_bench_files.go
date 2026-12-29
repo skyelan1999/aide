@@ -683,7 +683,8 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 			return "Harbor file missing: " + p + " (write_file can propose creation)", nil
 		}
 		if partial {
-			meta := fmt.Sprintf("snapshotID=%s range=%s size=%d", approvalFingerprint(before.Version), before.RangeKind, before.FileSize)
+			snapshot := approvalFingerprint(before.Version)
+			meta := fmt.Sprintf("snapshotID=%s snapshotRef=%s range=%s size=%d", snapshot, snapshot[:12], before.RangeKind, before.FileSize)
 			if before.RangeKind == "lines" {
 				meta += fmt.Sprintf(" nextOffset=%d", before.NextOffset)
 			} else {
