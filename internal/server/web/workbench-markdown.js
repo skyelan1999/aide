@@ -178,7 +178,15 @@
                     send({ type: 'unavailable' });
                     return;
                 }
-                send({ type: 'state', title: options.title, markdown, version, ...(options.path ? { path: options.path } : {}), ...(documents ? { documents: [...documents.values()] } : {}), assets: options.assets === true });
+                send({ type: 'state', title: options.title, markdown, version, ...(options.path ? { path: options.path } : {}), ...(documents ? { documents: [...documents.values()] } : {}), assets: options.assets === true, presence: options.presence === true });
+                return;
+            }
+            if (m.type === 'presence' && options.presence === true && m.scope === options.scope) {
+                if (documents && !documents.has(m.documentPath) || typeof m.preview !== 'string' || m.preview.length > 200 ||
+                    !Number.isSafeInteger(m.start) || !Number.isSafeInteger(m.end) || m.start < 0 || m.end < m.start)
+                    return;
+                options.emit({ event: 'markdown.presence', sessionId: id, documentPath: documents ? m.documentPath : options.path,
+                    away: m.away === true, typing: m.typing === true, preview: m.typing === true ? m.preview : '', start: m.start, end: m.end });
                 return;
             }
             if (m.type === 'bye' && m.scope === options.scope) {
@@ -374,6 +382,7 @@
         const channel = new BroadcastChannel(channelName(id)), storageKey = 'aide-workbench-markdown-draft-' + id;
         let version = -1, base = '', connected = false, pending = '', initialized = false, closing = false, lastContact = Date.now(), renderTimer;
         let documents = null, currentPath = '';
+        let presenceEnabled = false;
         const drafts = new Map();
         const stalePaths = new Set();
         const views = new Map();
@@ -730,6 +739,7 @@
                 document.title = doc.title + ' · aide';
                 render();
                 draft();
+                notifyPresence();
                 apply.disabled = !connected || !changed();
                 status.textContent = options.t(changed() ? '有未应用修改' : '已连接工作台');
                 if (target.anchor) {
@@ -792,6 +802,7 @@
                     return;
                 initialized = true;
                 connected = true;
+                presenceEnabled = m.presence === true;
                 assetsEnabled = m.assets === true;
                 mediaPath = validDocumentPath(m.path) ? m.path : 'document.md';
                 version = m.version;
@@ -907,9 +918,28 @@
         };
         editor.addEventListener('scroll', () => syncScroll(editor, preview), { passive: true });
         preview.addEventListener('scroll', () => syncScroll(preview, editor), { passive: true });
+        // An opted-in workbench receives a short plain excerpt near the caret.
+        // This is not an apply operation and cannot alter the document version.
+        let typingUntil = 0;
+        const notifyPresence = (typing = false) => {
+            if (!presenceEnabled || !connected || closing || options.blocked() || settingValue)
+                return;
+            const start = editor.selectionStart, end = editor.selectionEnd;
+            if (typing)
+                typingUntil = Date.now() + 3000;
+            const editing = typingUntil > Date.now() && changed() && !document.hidden;
+            channel.postMessage({ type: 'presence', scope: options.scope(), documentPath: currentPath, away: document.hidden,
+                start, end, typing: editing, preview: editing ? editor.value.slice(Math.max(0, start - 80), start + 24) : '' });
+        };
+        editor.addEventListener('focus', () => notifyPresence());
+        editor.addEventListener('select', () => notifyPresence());
+        document.addEventListener('visibilitychange', () => notifyPresence());
+        const presenceTimer = setInterval(() => { if (!document.hidden && presenceEnabled)
+            notifyPresence(); }, 2000);
         editor.addEventListener('input', () => {
             if (settingValue)
                 return;
+            notifyPresence(true);
             draft();
             apply.disabled = !connected || !changed();
             if (connected)
@@ -1011,6 +1041,7 @@
         hello();
         window.addEventListener('pagehide', () => {
             clearInterval(heartbeat);
+            clearInterval(presenceTimer);
             clearTimeout(renderTimer);
             clearTimeout(autoTimer);
             for (const w of assetWait.values()) {
