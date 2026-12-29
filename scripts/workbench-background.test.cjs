@@ -171,6 +171,15 @@ function setup(initial='off'){
  assert.equal(ws.aideUI.get('backgroundStrength'),22);ws.aideUI.set('backgroundStrength',90);assert.equal(ws.aideUI.get('backgroundStrength'),50);ws.aideUI.set('backgroundStrength',NaN);assert.equal(ws.aideUI.get('backgroundStrength'),22);ws.aideUI.set('backgroundStrength',-1);assert.equal(ws.aideUI.get('backgroundStrength'),10);
  ws.storage({key:'aide.ui',newValue:JSON.stringify({background:'local',backgroundStrength:36})});assert.equal(ws.aideUI.get('backgroundStrength'),36);
  ws.storage({key:'aide.ui',newValue:JSON.stringify({background:'local'})});assert.equal(ws.aideUI.get('background'),'local');ws.storage({key:'aide.ui',newValue:'{}'});assert.equal(ws.aideUI.get('background'),'studio');
+ // Platform styling must work before first paint, including WebView2 without client hints.
+ for(const [navigator,expected] of [
+  [{userAgentData:{platform:'Windows'}},'windows'],[{platform:'Win32'},'windows'],
+  [{userAgentData:{platform:'Linux'},platform:'Win32'},undefined],[{platform:'MacIntel'},undefined],[{},undefined]
+ ]){
+  const attributes={};
+  vm.runInNewContext(settings,{window:{navigator,matchMedia:ws.matchMedia,addEventListener(){},dispatchEvent(){}},document:{documentElement:{setAttribute:(k,v)=>attributes[k]=v}},Event:class{}});
+  assert.equal(attributes['data-platform'],expected);
+ }
  // Fresh defaults, preserved explicit background choices and system-owned motion.
  for(const background of [undefined,'off','studio','starlink','eye-comfort','local'])for(const motion of ['full','reduced','system']){
   const values={'aide.ui':JSON.stringify({background,motion,theme:'dark'})},attributes={},queries={};

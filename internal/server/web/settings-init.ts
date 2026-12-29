@@ -47,6 +47,9 @@ interface Window {
   var SYSTEM_QUERY = '(prefers-color-scheme: dark)';
 
   var root = document.documentElement;
+  // Set before first paint. WebView2 can omit client hints on local pages.
+  var platform = capabilityNavigator.userAgentData?.platform || capabilityNavigator.platform;
+  if (/^Win(?:dows|32|64)$/i.test(platform)) root.setAttribute('data-platform', 'windows');
   var media = window.matchMedia ? window.matchMedia(SYSTEM_QUERY) : null;
   var uiSubscribers: any[] = [];
   var themeSubscribers: any[] = [];

@@ -953,7 +953,7 @@ body.file-view-mode .file-view-preview.file-view-immersive iframe{flex:1;width:1
 .files-scroll .source-chips{flex-shrink:0;flex-direction:column;align-items:stretch;gap:6px;padding:9px 12px;background:var(--panel)}
 .files-scroll .file-tools{flex-shrink:0}
 .source-track{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;min-width:0}
-.source-track-wrap{width:100%;min-width:0}
+.source-track-wrap{width:100%;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-padding-block:4px}
 .source-track .system-docs{order:-2;border-color:var(--line-mid);background:var(--surface)}
 .src-add span{white-space:nowrap}
 @media(max-width:600px){.src-add span{display:none}.src-add{padding:0 7px}}
@@ -993,8 +993,10 @@ body.file-view-mode .file-view-preview.file-view-immersive iframe{flex:1;width:1
 .root-tabs button.active{background:var(--surface);color:var(--brand-text);box-shadow:0 1px 3px var(--shadow-1),inset 0 0 0 1px var(--line-faint)}
 .root-tabs button.active span{color:var(--brand-text);opacity:.75}
 #file-panel .root-tabs button[data-root="context"] i18n-text{letter-spacing:.36em;padding-inline-start:.36em}
-.files-scroll .source-chips{gap:7px;padding:3px 12px 11px;background:transparent;border-bottom:1px solid var(--line-faint)}
-.source-track{gap:7px}
+/* Keep Add and the file tools reachable even with many references. Only the
+   list scrolls inside the group. Short lists still size to their contents. */
+.files-scroll .source-chips{gap:7px;padding:3px 12px 11px;background:transparent;border-bottom:1px solid var(--line-faint);max-height:max(94px,min(56%,100% - 208px))}
+.source-track{gap:7px;container:source-rows / inline-size}
 .src-chip{position:relative;min-height:38px;height:auto;border-radius:9px;background:var(--surface);border-color:var(--line-soft-2);box-shadow:0 1px 2px var(--shadow-1);transition:transform .16s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease}
 .src-chip:hover{transform:translateY(-1px);border-color:var(--line-mid);box-shadow:0 3px 10px var(--shadow-1)}
 .src-chip.active{background:color-mix(in srgb,var(--brand) 8%,var(--surface));border-color:var(--brand);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 18%,transparent),0 2px 8px var(--shadow-1)}
@@ -1004,8 +1006,26 @@ body.file-view-mode .file-view-preview.file-view-immersive iframe{flex:1;width:1
 .src-ico{width:15px;height:15px;align-items:center;justify-content:center}
 .src-ico svg{width:14px;height:14px}
 .src-fixed{font-size:8px;letter-spacing:.01em;padding:2px 5px;background:var(--bg-inset)}
-.src-edit,.src-lock,.src-del,.src-test{min-height:36px;width:34px}
+.src-edit,.src-lock,.src-del,.src-test{min-height:36px;width:var(--src-control,34px)}
+.src-lock,.src-del{padding:0}
 .src-test{width:auto;font-size:9px}
+.src-chip button:focus-visible{outline-offset:-2px}
+@container source-rows (max-width:210px){
+  .src-chip{--src-control:26px}
+  .src-main{padding-inline:6px;gap:4px}
+}
+@container source-rows (max-width:260px){
+  .src-fixed{max-width:46%;padding-inline:3px;line-height:1.2;text-align:center}
+}
+/* The sidebar resizes independently of the window. Keep DOM and keyboard
+   order intact: edit, name and visibility above the relay and access controls. */
+@container source-rows (max-width:350px){
+  .src-chip:has(>.src-test){flex-wrap:wrap}
+  .src-chip:has(>.src-test) .src-main{flex:1 0 calc(100% - 2 * var(--src-control,34px))}
+  .src-chip .src-test,.src-test~button{min-height:30px;border-top:1px solid var(--line-soft-2)}
+  .src-chip .src-test{flex:1 1 0;min-width:0;padding:2px 3px;font-size:10px;white-space:normal;overflow-wrap:anywhere}
+  .src-ai-visibility+.src-test{border-left:0}
+}
 .src-add{width:100%;min-height:34px;gap:6px;border-radius:8px;background:color-mix(in srgb,var(--surface) 70%,transparent);font-size:10px}
 .src-add:hover{background:var(--selected)}
 .file-tools{position:sticky;top:0;z-index:2;align-items:center;gap:7px;margin:0;padding:9px 12px;background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line-faint)}

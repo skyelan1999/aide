@@ -114,6 +114,17 @@ int wmain(int argc,wchar_t** argv){
    chrome.apply(window,bar,palette);TabCtrl_DeleteAllItems(bar);
    for(int i=0;i<count;i++){TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(i?L"项目终端 · Device Terminal":L"Aide · AI 开发工作台");TabCtrl_InsertItem(bar,i,&item);}
    TabCtrl_SetCurSel(bar,count>1?1:0);layout();RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN|RDW_UPDATENOW);pump();
+#ifndef AIDE_VISUAL_BEFORE
+   // Record left-side hover in wide views and idle overflow in narrow ones.
+   // Do not move the runner's physical pointer or depend on its position.
+   SendMessageW(bar,WM_MOUSELEAVE,0,0);
+   if(count>1&&!narrow&&!Chrome::scroller(bar)){
+    RECT selected{};TabCtrl_GetItemRect(bar,1,&selected);
+    SendMessageW(bar,WM_MOUSEMOVE,0,MAKELPARAM(selected.left+chrome.px(16),chrome.height()/2));
+    if(chrome.hoveredClose!=1)throw std::runtime_error("Selected tab did not target left close");
+   }
+   RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);DwmFlush();
+#endif
    auto name=std::to_wstring(dpi)+L"-"+(dark?L"dark":L"light")+L"-"+(narrow?L"narrow":L"wide")+L"-"+std::to_wstring(count)+L".bmp";
    capture(fs::path(argv[1])/name);
   }

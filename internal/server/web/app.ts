@@ -10173,10 +10173,11 @@ async function probeSourceRelay(src?: any) {
   toast(result.rw && !result.remoteWritable ? t('中继已连接；远程脚本只读，写入前请重新下载部署') : t(result.remoteWritable && result.rw ? '中继已连接 · 读写' : '中继已连接 · 只读'));
   if (state.source === src.id) await loadFiles();
 }
-async function loadSourcesList() {
+async function loadSourcesList({revealId = '', select = false} = {}) {
   state.sources = (await api('/sources')).sources || [];
+  if (select && revealId) state.source = revealId;
   if (state.root === 'context' && !state.source) state.source = defaultContextSourceID();
-  renderSourceChips();
+  renderSourceChips(revealId);
   if (state.attachments.some((a: SessionFileAttachment)=>a.root==='source' || a.root==='context')) renderAttachments();
 }
 function sourceIconSVG(type?: any) {
@@ -10194,12 +10195,24 @@ function sourceLockSVG(locked?: any) {
     : '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-3.2"/>';
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
 }
-function renderSourceChips() {
+function renderSourceChips(revealId = '') {
   const host = $('source-chips');
   const visible = state.root === 'context';
+  const reopening = host.classList.contains('hidden');
   host.classList.toggle('hidden', !visible);
   if (!visible) return;
-  const track = $('source-track');
+  const track = $('source-track'), scroll = track.parentElement;
+  // WebKit resets the scroll offset when rebuilding the reference list.
+  // Keep scroll and keyboard focus local to the current workspace.
+  const workspace = state.config?.workspaceId || '';
+  const sameWorkspace = track.dataset.workspace === workspace;
+  const savedTop = sameWorkspace ? scroll.scrollTop : 0;
+  const reveal = revealId || (reopening || !sameWorkspace || track.dataset.selection !== state.source ? state.source : '');
+  // A mouse-selected row is also the starting point of the next Tab.
+  const focused = sameWorkspace && track.querySelector('button:focus');
+  const focusIndex = focused ? Array.from(focused.parentElement.children).indexOf(focused) : -1;
+  track.dataset.workspace = workspace;
+  track.dataset.selection = state.source || '';
   track.replaceChildren();
   const enabled = state.sources.filter((x?: any) => x.enabled);
   const systemDocs = enabled.find((x?: any) => x.id === 'system-docs');
@@ -10210,6 +10223,7 @@ function renderSourceChips() {
     const displayName = src.builtin ? t(src.name) : src.name;
     const loc = src.type === 'relay' ? src.config.host + ':' + src.config.port + ' · ' + src.config.path : src.config.path || src.config.command || src.config.url || (src.config.host ? ('//' + src.config.host + (src.config.path || '')) : '');
     const wrap = el('div', 'src-chip' + (state.source === src.id ? ' active' : '') + (src.id === 'system-docs' ? ' system-docs' : ''));
+    wrap.dataset.sourceId = src.id;
     const main = el('button', 'src-main');
     main.type = 'button';
     main.title = t(src.rw ? '{0} · 读写' : '{0} · 只读', (src.type ? src.type + ' · ' : '') + (loc || displayName));
@@ -10287,11 +10301,24 @@ function renderSourceChips() {
       del.title = t("删除来源 {0}", displayName);
       del.setAttribute('aria-label', t("删除来源 {0}", displayName));
       del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-      del.onclick = action(async (ev?: any) => { ev.stopPropagation(); if (confirm(t('删除来源「{0}」？', displayName))) { await api('/sources', { method: 'PUT', body: JSON.stringify({ sources: state.sources.filter((x?: any) => !x.builtin && x.id !== src.id) }) }); await loadSourcesList(); if (state.source === src.id) { state.source = defaultContextSourceID(); state.dir = '.'; await loadFiles(); } } });
+      del.onclick = action(async (ev?: any) => { ev.stopPropagation(); if (confirm(t('删除来源「{0}」？', displayName))) { await api('/sources', { method: 'PUT', body: JSON.stringify({ sources: state.sources.filter((x?: any) => !x.builtin && x.id !== src.id) }) }); await loadSourcesList(); if (state.source === src.id) { state.source = defaultContextSourceID(); state.dir = '.'; renderSourceChips(); await loadFiles(); } } });
       wrap.append(del);
     }
     track.append(wrap);
+    if (focused && focused.parentElement.dataset.sourceId === src.id) {
+      const next = wrap.children[focusIndex];
+      if (next?.className === focused.className) next.focus({preventScroll:true});
+    }
   });
+  scroll.scrollTop = savedTop;
+  if (reveal) {
+    const row = [...track.children].find(item => item.dataset.sourceId === reveal);
+    if (row) {
+      const bounds = scroll.getBoundingClientRect(), rect = row.getBoundingClientRect();
+      if (rect.top < bounds.top) scroll.scrollTop += rect.top - bounds.top;
+      else if (rect.bottom > bounds.bottom) scroll.scrollTop += rect.bottom - bounds.bottom;
+    }
+  }
 }
 $('source-add').onclick = () => {
   editingSourceID = '';
@@ -10492,13 +10519,14 @@ $('source-form').onsubmit = action(async (event?: any) => {
   await api('/sources', { method: 'PUT', body: JSON.stringify(payload) });
   $('source-dialog').close();
   editingSourceID = '';
-  await loadSourcesList();
-  if (type === 'relay' || (type === 'sftp' && src.config.relayHost)) {
+  const relay = type === 'relay' || (type === 'sftp' && !!src.config.relayHost);
+  await loadSourcesList({revealId:id, select:!relay});
+  if (relay) {
     // Saving a new relay must work before the remote script exists.
     if (previous && state.source === id) { state.dir = '.'; try { await loadFiles(); } catch {} }
     toast(t('配置已保存，请下载脚本到远程设备运行后检测中继')); return;
   }
-  state.source = id; state.dir = '.'; await loadFiles();
+  state.dir = '.'; await loadFiles();
   const added = state.sources.find((item?: any) => item.id === id);
   toast(previous ? t('来源配置已保存') : t("已添加来源：{0}", added?.name || name));
 });
