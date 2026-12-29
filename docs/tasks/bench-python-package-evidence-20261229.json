@@ -1,0 +1,72 @@
+{
+  "id": "bench-python-package-evidence-20261229",
+  "request": "修复 Harbor 相对 Python 导入时审核证据遗漏已观察包初始化文件的问题",
+  "baseline": "e1f756f560c5d5521077161eb26b84f7c9207058",
+  "initial_status": "基于 e1f756f5 的独立工作树。原工作区未提交的用户改动保持不变。",
+  "acceptance": [
+    "相对导入包含已验证的包初始化源码和直接依赖。",
+    "未观察、未验证或无关的文件继续排除。",
+    "相关测试、竞态、构建、检查和原生合成验收通过。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_file_dependencies_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/bench-python-package-evidence-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对审核缺失包初始化源码的证据并复现。",
+      "evidence": [
+        "Issue #1450，合成回归修复前 initializer=false。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在相对导入候选中加入包祖先初始化文件。",
+      "evidence": [
+        "候选限定同一根目录，依旧要求已观察且实时复核。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现有界候选选择并添加回归。",
+      "evidence": [
+        "覆盖直接模块、未验证文件和嵌套包。"
+      ]
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "",
+  "handoff": ""
+}

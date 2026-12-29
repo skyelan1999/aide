@@ -147,6 +147,21 @@ func terminalBenchPythonImportPathsMatching(parent, content string, observed map
 			// The root is not a Python package parent for relative imports.
 			continue
 		}
+		// Importing a module through a package also executes the package
+		// initializers on the way to that module. Consider only ordinary
+		// in-root paths, and only previously observed files when available.
+		for dir, depth := path.Dir(parent), 0; dir != root && depth < 16 &&
+			strings.HasPrefix(dir, root+"/") && len(result) < 128; dir, depth = path.Dir(dir), depth+1 {
+			candidate, err := benchPath(path.Join(dir, "__init__.py"))
+			if err != nil || benchPathRoot(candidate) != root {
+				continue
+			}
+			if observed == nil {
+				result[candidate] = true
+			} else if _, ok := observed[candidate]; ok {
+				result[candidate] = true
+			}
+		}
 		if name != "" {
 			add(base, name)
 		}
