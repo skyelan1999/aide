@@ -1,0 +1,77 @@
+{
+  "id": "aide-bench-image-suppression-20261229",
+  "request": "修复 Harbor 已复用图像回执仍被重复请求导致试次暂停的问题，保留图像版本和权限边界。",
+  "baseline": "d50742cc721ee58b65afefe7402a96ce638a5d4d",
+  "initial_status": "基于待合并的快照引用修复，保留主工作区原有改动。",
+  "acceptance": [
+    "被抑制的有效图像回执触发一轮临时移除 view_image。",
+    "无效回执、视觉模型和普通会话保持原行为。",
+    "通过定向、竞态、原生验证和 CI。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_image_loop.go",
+    "internal/server/terminal_bench_image_loop_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/aide-bench-image-suppression-20261229.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "原生试次重复请求已抑制的图像并最终暂停。",
+      "evidence": [
+        "本地试次共 30 次图像调用，已核对回执和暂停原因。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "对通过现有解析器核验的抑制回执启用单轮恢复。",
+      "evidence": [
+        "保留版本、路径、裁剪及模型能力边界。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "统一抑制消息前缀并识别其有效回执。",
+      "evidence": [
+        "恢复后工具按原机制重新提供。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "合成回归、相关图像测试、竞态和 vet 通过。",
+      "evidence": [
+        "修复前测试复现工具未被临时移除。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录图像回执的恢复方式。",
+      "evidence": [
+        "更新会话审批文档。"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退。",
+  "handoff": "合并后使用最新 main 原生 AIDE 继续测试。"
+}
