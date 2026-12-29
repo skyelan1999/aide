@@ -20,7 +20,7 @@ async function start(){
  if(head.done || !/^[0-9a-f]{64}$/.test(token))process.exit(2);
  let version='2025-11-25';
  for await(const line of input){
-  if(Buffer.byteLength(line)>16384)process.exit(2);
+  if(Buffer.byteLength(line)>262144)process.exit(2);
   let rpc; try{rpc=JSON.parse(line);}catch{process.exit(2);}
   const defined=Object.prototype.hasOwnProperty.call(rpc,'id');
   if(rpc.method==='server/discover' && defined){
@@ -29,7 +29,7 @@ async function start(){
   try{
    const body=await new Promise((resolve,reject)=>{
     const req=https.request({hostname:'127.0.0.1',servername:'localhost',port:8080,path:'/mcp',
-     method:'POST',ca,allowPartialTrustChain:true,timeout:5000,
+     method:'POST',ca,allowPartialTrustChain:true,timeout:rpc.method==='tools/call' && rpc.params?.name?.startsWith('pp_') ? 1800000 : 10000,
      headers:{Authorization:'Bearer '+token, 'Content-Type':'application/json',
      'Content-Length':Buffer.byteLength(line),Accept:'application/json, text/event-stream',
      'MCP-Protocol-Version':version}},res=>{
@@ -37,7 +37,7 @@ async function start(){
       if(res.statusCode!==200){res.resume();reject(Error('Aide MCP request rejected'));return;}
       let bytes=0; const parts=[];res.on('data',chunk=>{
        bytes+=chunk.length;
-       if(bytes>32768){res.destroy(Error('Response too large'));return;}
+       if(bytes>1048576){res.destroy(Error('Response too large'));return;}
        parts.push(chunk);
       });
       res.on('error',reject);
@@ -87,8 +87,8 @@ def main():
         assert proc.stdin is not None
         proc.stdin.write((token + "\n").encode("ascii"))
         proc.stdin.flush()
-        for line in iter(lambda: sys.stdin.buffer.readline(16386), b""):
-            if len(line) > 16385:
+        for line in iter(lambda: sys.stdin.buffer.readline(262146), b""):
+            if len(line) > 262145:
                 raise SystemExit("MCP message too large.")
             proc.stdin.write(line)
             proc.stdin.flush()
