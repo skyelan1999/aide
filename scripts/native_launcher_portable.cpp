@@ -41,6 +41,10 @@ int main(int argc,char** argv){
    const auto input=nlohmann::json::parse(std::cin);
    std::cout<<nlohmann::json(aide_build_sources::uncredentialedPipIndex(input.get<std::string>()));return 0;
   }
+  if(argc==2&&std::string(argv[1])=="kit-failure"){
+   auto input=nlohmann::json::parse(std::cin);
+   std::cout<<nlohmann::json(aide_build_sources::kitFailure(input.get<std::string>()));return 0;
+  }
   if(argc==2&&std::string(argv[1])=="build-sources"){
    auto input=nlohmann::json::parse(std::cin);
    std::cout<<nlohmann::json(aide_build_sources::fallback(input["output"],input["dockerfile"],input.value("arguments",aide_build_sources::Values{})));return 0;

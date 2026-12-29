@@ -63,16 +63,82 @@ if ($RecycleBootstrapCache) {
     }
     exit 0
 }
-$command = @('buildx', 'build', '--builder', $env:AIDE_BOOT_BUILDER, '--load', '--pull=false',
+function Start-AideMirrorBuilder {
+    # Never update the default builder, a remote builder or an existing custom node.
+    $name = $env:AIDE_BOOT_BUILDER
+    if ($env:DOCKER_HOST -or $name -cnotmatch '^aide-bootstrap-[a-f0-9]{12}$') { return $false }
+    $receipt = @([IO.File]::ReadAllLines($env:AIDE_BOOT_RECEIPT))
+    if ($receipt.Count -ne 1 -or $receipt[0] -cne $name) { return $false }
+    $context = (& docker.exe context show 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $context -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$') { return $false }
+    $endpoint = (& docker.exe context inspect $context --format '{{.Endpoints.docker.Host}}' 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $endpoint -cnotmatch '^npipe:////\./pipe/') { return $false }
+    $inventory = @(& docker.exe buildx ls --format json 2>$null)
+    if ($LASTEXITCODE -ne 0 -or ($inventory -join "`n").Length -gt 1048576) { return $false }
+    $entries = @($inventory | Where-Object { $_ } | ForEach-Object { ConvertFrom-Json -InputObject $_ -ErrorAction Stop } | Where-Object { $_.Name -ceq $name })
+    if ($entries.Count -ne 1) { return $false }
+    $builder = $entries[0]
+    $nodes = @($builder.Nodes)
+    if ($builder.Driver -cne 'docker-container' -or $builder.Dynamic -isnot [bool] -or $builder.Dynamic -or $nodes.Count -ne 1 -or
+        $nodes[0].Endpoint -cne $context -or $nodes[0].Name -cne ($name + '0') -or $nodes[0].Status -cnotin @('inactive','stopped') -or
+        ($nodes[0].DriverOpts.image -and $nodes[0].DriverOpts.image -cne 'moby/buildkit:buildx-stable-1')) { return $false }
+    $configure = @('buildx','create','--name',$name,'--node',($name + '0'),'--driver','docker-container',
+        '--driver-opt','memory=4g,memory-swap=4g,cpu-period=100000,cpu-quota=200000,restart-policy=no','--driver-opt')
+    $kit = 'docker.m.daocloud.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c'
+    Write-Host '[Aide] Retrying BuildKit with a digest-pinned mirror on the inactive checkout builder.'
+    & docker.exe @configure ('image=' + $kit) $context | Out-Host
+    if ($LASTEXITCODE -ne 0) { return $false }
+    try {
+        & docker.exe buildx inspect --bootstrap $name | Out-Null
+        $ready = $LASTEXITCODE -eq 0
+    } finally {
+        & docker.exe @configure 'image=moby/buildkit:buildx-stable-1' $context | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot restore the owned builder default' }
+    }
+    return $ready
+}
+
+# Only parse literal public switches. Never source .env or forward its secrets.
+function Get-AideSwitch($name, $default) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if ($value) { return $value }
+    if (Test-Path -LiteralPath '.env' -PathType Leaf) {
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path (Get-Location) '.env'))) {
+            if ($line -cmatch ('^\s*(?:export\s+)?' + $name + '\s*=\s*["'']?([a-z0-9]+)["'']?\s*(?:#.*)?$')) { $default = $Matches[1] }
+        }
+    }
+    return $default
+}
+
+$command = @('buildx', 'build', '--builder', $env:AIDE_BOOT_BUILDER, '--load', '--pull=false', '--progress', 'plain',
     '--target', 'native-launcher', '--file', 'Dockerfile', '--build-arg',
     ('AIDE_LAUNCHER_ARCH=' + $env:AIDE_BOOT_ARCH), '--tag', $env:AIDE_BOOT_IMAGE)
-$enabled = $env:AIDE_CN_SOURCE_FALLBACK -ne '0'
+$enabled = (Get-AideSwitch 'AIDE_CN_SOURCE_FALLBACK' '1') -ne '0'
+$mode = Get-AideSwitch 'AIDE_BUILD_SOURCE' 'auto'
+if ($mode -cnotin @('auto','standard','china')) { Write-Host 'Invalid AIDE_BUILD_SOURCE.'; exit 2 }
 if (-not $enabled) { $command += @('--build-arg', 'AIDE_CN_SOURCE_FALLBACK=0') }
+$china = $enabled -and $mode -ceq 'china'
+if ($china) { $command += @('--build-arg','AIDE_APT_SOURCE=china') }
 $defaults = [IO.File]::ReadAllText((Join-Path (Get-Location) 'Dockerfile'))
+$mirror = 'docker.m.daocloud.io/library/'
+$bases = @{}
+$overrides = @{}
+foreach ($key in @('PYTHON_BASE', 'NODE_BASE', 'GO_BASE')) {
+    $match = [regex]::Match($defaults, '(?m)^ARG ' + $key + '=([^\r\n ]+)')
+    if (-not $match.Success) { continue }
+    $ref = $match.Groups[1].Value
+    $canonical = $ref -creplace '^(docker\.m\.daocloud\.io/library/|docker\.io/library/|docker\.io/|library/)', ''
+    if ($canonical -cnotmatch '^(python|node|golang)(:[A-Za-z0-9_.-]+)?(@sha256:[a-f0-9]{64})?$') { continue }
+    $bases[$key] = $canonical
+    if ($china -or $ref.StartsWith($mirror)) { $overrides[$key] = $mirror + $canonical }
+}
 $mapped = @{}
-for ($attempt = 0; $attempt -le 3; $attempt++) {
+$bootRetried = $false
+for ($attempt = 0; $attempt -le 4; $attempt++) {
+    $argsForBuild = $command
+    foreach ($key in $overrides.Keys) { $argsForBuild += @('--build-arg', ($key + '=' + $overrides[$key])) }
     $tail = New-Object Text.StringBuilder
-    & docker.exe @command '.' 2>&1 | ForEach-Object {
+    & docker.exe @argsForBuild '.' 2>&1 | ForEach-Object {
         $text = $_.ToString()
         Write-Host $text
         [void]$tail.AppendLine($text)
@@ -80,23 +146,33 @@ for ($attempt = 0; $attempt -le 3; $attempt++) {
     }
     $code = $LASTEXITCODE
     if ($code -eq 0) { exit 0 }
-    if (-not $enabled -or $attempt -eq 3) { exit $code }
-    $errors = (($tail.ToString() -split "`n") | Where-Object { $_ -cmatch 'ERROR|error:' }) -join "`n"
-    if ($errors -cnotmatch 'failed to (resolve source metadata|authorize|fetch (anonymous |oauth )?token|do request)|pull access denied|unexpected status from (HEAD|GET)') { exit $code }
+    if (-not $enabled -or $attempt -eq 4) { exit $code }
+    $vertices = @{}
+    $errors = ''
+    foreach ($line in ($tail.ToString() -split "`n")) {
+        $id = ''
+        if ($line -match '^#([0-9]+) ') { $id = $Matches[1] }
+        if ($id -and $line -match 'load metadata for | FROM |pulling image |resolve (docker\.io|docker\.m\.daocloud\.io)/') { $vertices[$id] = $line }
+        if ($line -notmatch 'ERROR|error:|failed to solve:|failed to build:|Error response from daemon' -or
+            $line -match 'no space left|checksum mismatch|digest mismatch|certificate signed by unknown|x509:|failed to verify|out of memory') { continue }
+        if ($line -match 'failed to (resolve source metadata|authorize|fetch (anonymous |oauth )?token|do request)|pull access denied|unexpected status from (HEAD|GET)|429 Too Many Requests|toomanyrequests|TLS handshake timeout|i/o timeout|context deadline exceeded|connection (timed out|refused|reset)|no such host|temporary failure in name resolution|network is unreachable|unexpected EOF|: EOF|50[0234] (bad gateway|gateway timeout|service unavailable|internal server error)') {
+            $errors += $vertices[$id] + "`n" + $line + "`n"
+        }
+    }
+    if (-not $bootRetried -and $errors -match 'moby/buildkit:buildx-stable-1|/v2/moby/buildkit/manifests/') {
+        $bootRetried = $true
+        try { if (Start-AideMirrorBuilder) { continue } } catch { Write-Host '[Aide] Unable to verify the checkout builder or bootstrap BuildKit.' }
+        exit $code
+    }
     $changed = $false
-    foreach ($key in @('PYTHON_BASE', 'NODE_BASE', 'GO_BASE')) {
-        if ($mapped.ContainsKey($key)) { continue }
-        $match = [regex]::Match($defaults, '(?m)^ARG ' + $key + '=([^\r\n ]+)')
-        if (-not $match.Success) { continue }
-        $ref = $match.Groups[1].Value
-        $canonical = $ref -creplace '^(docker\.io/library/|docker\.io/|library/)', ''
-        if ($canonical -cnotmatch '^(python|node|golang)(:[A-Za-z0-9_.-]+)?(@sha256:[a-f0-9]{64})?$') { continue }
-        if (-not $errors.Contains($ref) -and -not $errors.Contains($canonical)) { continue }
-        $command += @('--build-arg', ($key + '=docker.m.daocloud.io/library/' + $canonical))
+    foreach ($key in $bases.Keys) {
+        $canonical = $bases[$key]
+        if ($mapped.ContainsKey($key) -or -not $errors.Contains($canonical)) { continue }
+        if ($overrides[$key]) { $overrides[$key] = $canonical } else { $overrides[$key] = $mirror + $canonical }
         $mapped[$key] = $true
         $changed = $true
     }
     if (-not $changed) { exit $code }
-    Write-Host '[Aide] Base image pull failed; matching the same tag/digest in the mainland DaoCloud mirror (once per base)...'
+    Write-Host '[Aide] Retrying matching public base images with the same tag/digest on the alternate source.'
 }
 exit 1

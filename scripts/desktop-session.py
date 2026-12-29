@@ -67,13 +67,20 @@ def session(root, start=False, command=run, health=host_health):
     if not (root / 'scripts/aide.sh').is_file() or not (root / 'compose.yaml').is_file():
         raise ValueError('Select an Aide installation directory')
     if start:
-        # An already healthy installation needs no launcher or resource changes.
+        # A healthy container can survive a native desktop quit.
         try:
             session(root, start=False, command=command, health=health)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             running = False
         else:
             running = True
+    if start and running and (root / 'scripts/license-component-control.sh').is_file():
+        # Reopen the user-session service without changing the live container.
+        try:
+            subprocess.run(['bash', 'scripts/license-component-control.sh', 'start'], cwd=root,
+                           timeout=145, stdout=subprocess.DEVNULL, check=True)
+        except (OSError, subprocess.SubprocessError):
+            print('Aide license service unavailable. Check the license center.', file=sys.stderr)
     if start and not running:
         for directory in (root / '.aide-data', root / '.aide-data/desktop'):
             if directory.is_symlink():

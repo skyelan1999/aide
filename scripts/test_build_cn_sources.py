@@ -58,6 +58,28 @@ class SourcePlanTests(unittest.TestCase):
                     capture_output=True, text=True, check=True)
                 self.assertEqual(json.loads(result.stdout), expected)
 
+    def test_windows_pull_failures_correlate_by_vertex(self):
+        prefix = '#3 [internal] load metadata for docker.io/library/golang:1.26-bookworm\n'
+        prefix += '#7 [internal] load metadata for docker.io/library/node:24-bookworm-slim\n'
+        prefix += '#7 CANCELED\n'
+        for reason in ('TLS handshake timeout', '429 Too Many Requests', 'unexpected EOF',
+                       'no such host', 'i/o timeout', 'connection reset by peer',
+                       'x509: certificate signed by unknown authority', 'checksum mismatch', 'no space left'):
+            error = prefix + '#3 ERROR: ' + reason
+            result = subprocess.run([str(self.binary), 'build-sources'],
+                input=json.dumps(dict(output=error, dockerfile=DEFAULTS)), capture_output=True, text=True, check=True)
+            expected = {} if reason.startswith(('x509', 'checksum', 'no space')) else {
+                'GO_BASE': 'docker.m.daocloud.io/library/golang:1.26-bookworm'}
+            self.assertEqual(json.loads(result.stdout), expected, reason)
+        boot = '#1 pulling image moby/buildkit:buildx-stable-1\n'
+        for output, expected in [(boot + '#1 ERROR: i/o timeout', True),
+                                 (boot + '#2 ERROR: i/o timeout', False),
+                                 (boot + '#1 ERROR: no space left on device', False),
+                                 ('ERROR: Get https://registry-1.docker.io/v2/moby/buildkit/manifests/buildx-stable-1: EOF', True)]:
+            result = subprocess.run([str(self.binary), 'kit-failure'], input=json.dumps(output),
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout), expected, output)
+
     def test_windows_release_index_ignores_stale_mirror_and_unknown_urls(self):
         def release(root, rc):
             tag = f'v0.1.19.0-RC{rc}'

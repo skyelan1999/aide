@@ -15,17 +15,69 @@
   required(d({L"buildx",L"create",L"--name",wide(builder),L"--driver",L"docker-container",L"--driver-opt",L"memory=4g,memory-swap=4g,cpu-period=100000,cpu-quota=200000,restart-policy=no"}),"Cannot create this installation build environment");
   privateDirectory(root/L".aide-data/build");write(root/L".aide-data/build/owner.json",json{{"version",1},{"scope",scope},{"builder",builder}}.dump());
  }
- void buildWithMainlandFallback(Args arguments,const std::string& file,const json& values,const char* message){
-  aide_build_sources::Values supplied;for(auto item=values.begin();item!=values.end();++item)if(!item.value().is_null())supplied[item.key()]=item.value().is_string()?item.value().get<std::string>():item.value().dump();
+ bool bootstrapMirror(){
+  if(nativeInterrupted()||!env(L"DOCKER_HOST").empty())return false;
+  auto scope=buildScope(),name="aide-"+scope;
+  if(buildOwner(scope).is_null())return false;
+  auto current=d({L"context",L"show"},10000);auto context=trim(current.out);
+  if(current.code||!std::regex_match(context,std::regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}")))return false;
+  auto info=d({L"context",L"inspect",wide(context),L"--format",L"{{.Endpoints.docker.Host}}"},10000);
+  if(info.code||trim(info.out).rfind("npipe:////./pipe/",0)!=0)return false;
+  auto inventory=d({L"buildx",L"ls",L"--format",L"json"},15000);
+  if(inventory.code||inventory.out.size()>1024*1024)return false;
+  std::istringstream lines(inventory.out);std::string line;std::vector<json> builders;
+  while(std::getline(lines,line))if(!trim(line).empty())builders.push_back(parseJson(line));
+  if(!aide_build_cache::ownedBuilder(builders,name,context,false))return false;
+  auto configure=[&](const std::string& source){
+   return d({L"buildx",L"create",L"--name",wide(name),L"--node",wide(name+"0"),L"--driver",L"docker-container",
+    L"--driver-opt",L"memory=4g,memory-swap=4g,cpu-period=100000,cpu-quota=200000,restart-policy=no",
+    L"--driver-opt",wide("image="+source),wide(context)},30000);
+  };
+  say("BuildKit pull failed; retrying with a digest-pinned mirror in this installation's inactive builder.");
+  if(configure(aide_build_sources::kitMirror).code)return false;
+  // Restore the normal source even if bootstrap times out or is cancelled.
+  auto restoreSource=[&](){
+   struct Restore {bool old=observeNativeStop;Restore(){observeNativeStop=false;}~Restore(){observeNativeStop=old;}} restore;
+   required(configure(aide_build_sources::kitDefault),"Could not restore the owned builder's default image");
+  };
+  Result ready;
+  try{ready=d({L"buildx",L"inspect",L"--bootstrap",wide(name)},180000);}
+  catch(...){restoreSource();throw;}
+  restoreSource();
+  requiredBuild(ready,"BuildKit cannot start from either source. Check Docker Desktop DNS and registry access.");
+  return true;
+ }
+ void buildWithMainlandFallback(Args arguments,const std::string& file,json& values,const char* message){
+  aide_build_sources::Values supplied;
+  for(auto item=values.begin();item!=values.end();++item)if(!item.value().is_null())supplied[item.key()]=item.value().is_string()?item.value().get<std::string>():item.value().dump();
+  auto dockerfile=read(root/fs::u8path(file));
+  auto enabled=supplied["AIDE_CN_SOURCE_FALLBACK"]!="0";
+  auto apply=[&](const aide_build_sources::Values& plan){
+   for(const auto& item:plan){
+    auto prefix=wide(item.first+"="),value=prefix+wide(item.second);
+    auto old=std::find_if(arguments.begin(),arguments.end(),[&](const std::wstring& a){return a.rfind(prefix,0)==0;});
+    if(old==arguments.end())arguments.insert(arguments.end()-1,{L"--build-arg",value});else *old=value;
+    supplied[item.first]=item.second;values[item.first]=item.second;
+   }
+  };
+  if(enabled&&supplied["AIDE_BUILD_SOURCE"]=="china")apply(aide_build_sources::bases(dockerfile,supplied,"",true));
+  arguments.insert(arguments.end()-1,{L"--progress",L"plain"});
   aide_build_sources::Values switched;
+  bool bootRetried=false;
   auto result=d(arguments,7200000);
-  for(int attempt=0;result.code&&attempt<3;++attempt){
-   auto fallback=aide_build_sources::fallback(result.out+"\n"+result.err,read(root/fs::u8path(file)),supplied);
-   for(const auto& item:switched)fallback.erase(item.first);
-   if(fallback.empty())break;
-   switched.insert(fallback.begin(),fallback.end());
-   say("Base image pull failed; retrying the same tags/digests on the alternate official-image source (once per base)...");
-   for(const auto& item:fallback){supplied[item.first]=item.second;arguments.insert(arguments.end()-1,{L"--build-arg",wide(item.first+"="+item.second)});}
+  while(enabled&&result.code&&!nativeInterrupted()){
+   auto output=result.out+"\n"+result.err;
+   if(!bootRetried&&aide_build_sources::kitFailure(output)){
+    bootRetried=true;
+    if(!bootstrapMirror())break;
+   }else{
+    auto fallback=aide_build_sources::fallback(output,dockerfile,supplied);
+    for(const auto& item:switched)fallback.erase(item.first);
+    if(fallback.empty())break;
+    switched.insert(fallback.begin(),fallback.end());
+    say("Base image pull failed; retrying the same tags/digests on the alternate official-image source (once per base)...");
+    apply(fallback);
+   }
    result=d(arguments,7200000);
   }
   requiredBuild(result,message);
@@ -39,7 +91,13 @@
   auto configuredBuild=config()["services"]["aide"]["build"];auto file=configuredBuild.value("dockerfile","Dockerfile");arguments.insert(arguments.end(),{L"--file",wide(file)});
   if(configuredBuild.contains("network"))arguments.insert(arguments.end(),{L"--network",wide(configuredBuild["network"].get<std::string>())});
   auto values=configuredBuild.value("args",json::object());values["AIDE_VERSION"]=identity.first;values["AIDE_COMMIT"]=commit;values["AIDE_SRC_SHA"]=source;values["AIDE_RUNTIME_MODE"]="source";
+  auto sourceMode=values.value("AIDE_BUILD_SOURCE","auto");
+  if(sourceMode!="auto"&&sourceMode!="standard"&&sourceMode!="china")throw std::runtime_error("AIDE_BUILD_SOURCE must be auto, standard or china");
+  bool preferChina=sourceMode=="china"&&values.value("AIDE_CN_SOURCE_FALLBACK","1")!="0";
+  if(preferChina)values["AIDE_APT_SOURCE"]="china";
   auto publicIndex=env(L"PIP_INDEX_URL");
+  if(preferChina&&publicIndex.empty()&&!values.contains("PIP_INDEX_URL")&&values.value("PIP_OFFLINE","0")!="1")
+   values["PIP_INDEX_URL"]="https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/";
   if(!publicIndex.empty()&&(!values.contains("PIP_INDEX_URL")||values["PIP_INDEX_URL"].is_null()))values["PIP_INDEX_URL"]=utf8(publicIndex);
   if(values.contains("PIP_INDEX_URL")&&!values["PIP_INDEX_URL"].is_null()){
    auto index=values["PIP_INDEX_URL"].get<std::string>();
@@ -68,7 +126,7 @@
   if(force)arguments.push_back(L"--no-cache");arguments.push_back(L".");say("Building current source and embedded runtime components in the owned builder...");buildWithMainlandFallback(arguments,file,values,"Source build failed; no Release substitution was performed");
   auto built=inspect(ref);if(!runtime(built,platform,true)||label(built,"aide.runtime-profile")!="source"||label(built,"aide.srcsha")!=source||label(built,"aide.installation")!=scope)throw std::runtime_error("Built source image identity/fingerprint/installation did not verify");
   auto hostRef="aide:native-"+scope;Args native={L"buildx",L"build",L"--builder",wide(builder),L"--load",L"--pull=false",L"--target",L"native-launcher",L"--file",L"Dockerfile",L"--label",wide("aide.installation="+scope),L"--label",L"aide.build-role=native-launcher",L"--build-arg",wide("AIDE_LAUNCHER_ARCH="+hostArch()),L"--tag",wide(hostRef),L"."};
-  auto nativeValues=json::object();for(auto key:{"AIDE_CN_SOURCE_FALLBACK","PYTHON_BASE","NODE_BASE","GO_BASE"})if(values.contains(key)&&!values[key].is_null()){nativeValues[key]=values[key];auto value=values[key].is_string()?values[key].get<std::string>():values[key].dump();native.insert(native.end()-1,{L"--build-arg",wide(std::string(key)+"="+value)});}
+  auto nativeValues=json::object();for(auto key:{"AIDE_CN_SOURCE_FALLBACK","AIDE_BUILD_SOURCE","AIDE_APT_SOURCE","PYTHON_BASE","NODE_BASE","GO_BASE"})if(values.contains(key)&&!values[key].is_null()){nativeValues[key]=values[key];auto value=values[key].is_string()?values[key].get<std::string>():values[key].dump();native.insert(native.end()-1,{L"--build-arg",wide(std::string(key)+"="+value)});}
   say("Building the current native Windows host inside Docker...");buildWithMainlandFallback(native,"Dockerfile",nativeValues,"Native host build failed; existing startup configuration retained");
   auto created=d({L"create",L"--network",L"none",L"--entrypoint",L"/bin/true",wide(hostRef)});required(created,"Cannot extract compiled native host");auto cid=trim(created.out);if(!digest(cid))throw std::runtime_error("Invalid extraction container identity");
   auto dir=stateRoot/L"compiled";privateDirectory(dir);auto temporary=dir/(L"extract-"+std::to_wstring(GetCurrentProcessId())+L".exe");realPath(temporary);

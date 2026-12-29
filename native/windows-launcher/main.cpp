@@ -520,7 +520,19 @@ public:
   }
   throw std::runtime_error("Directory helper did not stop; update refused");
  }
- void prepareLicense(){
+ bool stopLicense(bool backendStopped=false){
+  try{
+   auto base=aide_license::userDirectory();
+   auto descriptor=base/L"bridge/connection.json";
+   realPath(base);realPath(base/L"bridge");realPath(descriptor);
+   if(!fs::exists(descriptor))return true;
+   auto meta=aide_license::connection(descriptor);
+   if(!meta.is_null()&&aide_license::retire(root,descriptor,meta,backendStopped))return true;
+  }catch(const std::exception&){}
+  say("License service exit unconfirmed. Check for active requests or another installation. Credentials retained.");
+  return false;
+ }
+ void prepareLicense(bool checkStopped=false){
   try{
    auto base=aide_license::userDirectory();
    auto bridge=base/L"bridge", core=base/L"core", descriptor=bridge/L"connection.json";
@@ -529,19 +541,18 @@ public:
    auto runtime=embeddedHelper("license-runtime");
    using aide_license::RuntimeState;
    auto state=aide_license::inspect(descriptor,embedded_license_runtime_sha256);
-   if(state==RuntimeState::Legacy){
-    say("Legacy license service detected; restart Windows after saving work.");
-    MessageBoxW(nullptr,L"检测到旧版授权服务，无法安全切换。请保存工作并重启 Windows，再启动 Aide。请勿删除设备凭据。",L"Aide 授权服务更新",MB_OK|MB_ICONWARNING);
-    return;
-   }
-   if(state==RuntimeState::Retirable){
-    if(!aide_license::retire(descriptor,embedded_license_runtime_sha256))
-     throw std::runtime_error("Cannot safely retire the previous license runtime");
-    auto deadline=GetTickCount64()+95000;
-    while(fs::exists(descriptor)&&aide_license::inspect(descriptor,embedded_license_runtime_sha256)!=RuntimeState::Current){
-     if(nativeInterrupted()||GetTickCount64()>=deadline)
-      throw std::runtime_error("Previous license service is still draining");
-     Sleep(250);
+   if(state==RuntimeState::Legacy||state==RuntimeState::Retirable){
+    auto meta=aide_license::connection(descriptor);
+    bool stopped=false;
+    if(state==RuntimeState::Legacy&&checkStopped){
+     auto running=compose({L"ps",L"--status",L"running",L"-q",L"aide"});
+     stopped=!running.code&&trim(running.out).empty();
+    }
+    if(meta.is_null()||meta.value("runtimeSHA256","")==embedded_license_runtime_sha256||
+       !aide_license::retire(root,descriptor,meta,stopped)){
+     say("Previous license service busy or not owned. Stop the owning Aide installation before retrying.");
+     MessageBoxW(nullptr,L"旧授权服务正在使用或无法确认归属。请保存工作并停止原 Aide 服务，再启动新版 Aide。设备授权已保留。",L"Aide 授权服务更新",MB_OK|MB_ICONWARNING);
+     return;
     }
     state=aide_license::inspect(descriptor,embedded_license_runtime_sha256);
    }
@@ -676,7 +687,13 @@ public:
  void start(bool builtActivation=false){
   if(nativeInterrupted()||fs::exists(stateRoot/L"stop"))throw std::runtime_error("Native startup stopped by operator");disk();engine(allowDesktop);cleanOwnedContainers();
   if(openExisting&&!container().empty()&&healthy()){prepareLicense();reusedRunning=true;say("Aide is already healthy; reopening its existing workbench.");return;}
-  write(root/L".cache/aide-manual-stop","");selectImage();data();port();prepareDirectory();prepareLicense();if(builtActivation)stopForBuiltActivation();if(nativeInterrupted())throw std::runtime_error("Native startup stopped by operator");say("Starting Aide...");required(compose({L"up",L"-d",L"--no-build",L"--pull",L"never"},300000),"Compose startup failed");if(!deferHelpers)helpers();
+  write(root/L".cache/aide-manual-stop","");selectImage();data();port();prepareDirectory();
+  if(builtActivation)stopForBuiltActivation();
+  prepareLicense(true);
+  if(nativeInterrupted())throw std::runtime_error("Native startup stopped by operator");
+  say("Starting Aide...");
+  required(compose({L"up",L"-d",L"--no-build",L"--pull",L"never"},300000),"Compose startup failed");
+  if(!deferHelpers)helpers();
   waitHealthy();save();if(!deferHelpers)browser();
  }
  bool stop(){
@@ -685,8 +702,8 @@ public:
    catch(const std::exception&){helpersStopped=false;say("An owned host helper did not confirm stop; application stop will still run.");}
   auto component=root/L"scripts/codex-host-control.cjs",connection=root/L".aide-data/storage/data/host-components/codex-bridge.json";realPath(component);realPath(connection);
   if(fs::exists(component)&&fs::exists(connection))try{auto node=findExe(L"node.exe");if(node.empty())throw std::runtime_error("Host Node.js unavailable");required(run(node,{component.wstring(),L"stop",L"--root",root.wstring(),L"--docker",docker.wstring()},15000),"Codex host component did not confirm stop");}catch(const std::exception&){helpersStopped=false;say("Codex host component stop is unconfirmed; application stop will still run.");}
-  if(docker.empty()||!fs::exists(docker)||d({L"info"},15000).code){say("Native host tasks stopped; Docker engine/CLI is unavailable, data retained.");return false;}
-  engine(false);cleanOwnedContainers();required(compose({L"stop"}),"Cannot stop current Aide project");say("Current Aide project stopped; connected workbenches erase visible content; data retained.");return helpersStopped;
+  if(docker.empty()||!fs::exists(docker)||d({L"info"},15000).code){stopLicense();say("Native host tasks stopped; Docker engine/CLI is unavailable, data retained.");return false;}
+  engine(false);cleanOwnedContainers();required(compose({L"stop"}),"Cannot stop current Aide project");helpersStopped=stopLicense(true)&&helpersStopped;say("Current Aide project stopped; connected workbenches erase visible content; data retained.");return helpersStopped;
  }
  void cleanCache(bool dryRun){engine(false);if(dryRun){say("Dry run: docker builder prune --all --force (build cache only).");return;}required(d({L"builder",L"prune",L"--all",L"--force"},900000),"Build cache cleanup failed");say("Unused build cache removed; containers, images, volumes and user files retained.");}
 #include "lifecycle_commands.hpp"
@@ -787,6 +804,7 @@ int wmain(int argc,wchar_t** argv){
    else if(a==L"--maintenance-contract"){std::cout<<"aide-maintenance=2\n";return 0;}
    else if(a==L"--source-update-contract"){std::cout<<"aide-source-update=1\n";return 0;}
    else if(a==L"--launcher-contract"){std::cout<<"aide-launcher-contract=2\n";return 0;}
+   else if(a==L"--windows-license-lifecycle-contract"){std::cout<<"aide-windows-license-lifecycle=1\n";return 0;}
    else if(a==L"--windows-desktop-stop-contract"){std::cout<<"aide-windows-desktop-stop=1\n";return 0;}
    else if(a==L"--windows-terminal-viewer-contract"){std::cout<<"aide-windows-terminal-viewer=1\n";return 0;}
    else if(a==L"--windows-lan-remote-access-contract"){std::cout<<"aide-windows-lan-remote-access=1\n";return 0;}
@@ -797,7 +815,7 @@ int wmain(int argc,wchar_t** argv){
    stateRoot=fs::absolute(root)/L".aide-data/native";privateDirectory(stateRoot);
    return nativeMaintenanceWorker(fs::absolute(root),generation,maintenanceAction);
   }
-  if(action==L"start"&&!noBrowser&&!dryRun&&openOwnedDesktop(root))return 0;
+
   desktopAction=action==L"desktop";
   if(action==L"desktop-stop"){stopOwnedDesktop(root);return 0;}
   auto compiledRoot=fs::absolute(root)/L".aide-data/native";auto compiledReceipt=compiledRoot/L"compiled-launcher.json";
@@ -811,6 +829,8 @@ int wmain(int argc,wchar_t** argv){
     stateRoot=compiledRoot;
     auto supports=[&](const wchar_t* flag,const char* expected){auto probe=run(target,{flag},5000);return !probe.code&&trim(probe.out)==expected;};
     bool compatible=supports(L"--launcher-contract","aide-launcher-contract=2");
+    if(compatible&&(action==L"stop"||action==L"start"||action==L"start-built"||action==L"open"||action==L"desktop"))
+     compatible=supports(L"--windows-license-lifecycle-contract","aide-windows-license-lifecycle=1");
     if(compatible&&action==L"stop")compatible=supports(L"--windows-desktop-stop-contract","aide-windows-desktop-stop=1");
     if(compatible&&(action==L"start"||action==L"start-built"||action==L"refresh-helpers"))
      compatible=supports(L"--windows-lan-remote-access-contract","aide-windows-lan-remote-access=1");
@@ -836,6 +856,11 @@ int wmain(int argc,wchar_t** argv){
    status["stopRequired"]=fs::exists(stateRoot/L"host-stop-required");if(status["stopRequired"].get<bool>()){status["stopRequiredReason"]=aide_host::diagnostic(read(stateRoot/L"host-stop-required",8192),{},512);status["recoveryCommand"]="recover-stop";}std::cout<<status.dump(2)<<'\n';return 0;
   }
   Launcher app(root);app.noBrowser=noBrowser;app.force=force;app.openExisting=action==L"start";privateDirectory(app.root/L".aide-data");stateRoot=app.root/L".aide-data/native";privateDirectory(stateRoot);nativeStopPath=stateRoot/L"stop";
+  if(action==L"start"&&!noBrowser&&!dryRun&&openOwnedDesktop(root)){
+   NativeLock control(stateRoot/L"control.lock");
+   if(control.owns()&&!fs::exists(nativeStopPath))app.prepareLicense();
+   return 0;
+  }
   if(action==L"desktop"){
    auto directory=stateRoot/L"desktop";privateDirectory(directory);auto identity=fs::weakly_canonical(app.root).wstring();if(!identity.empty())CharLowerBuffW(identity.data(),DWORD(identity.size()));auto identityFile=directory/L"identity";write(identityFile,utf8(identity));auto className=L"AideDesktop_"+wide(sha256(identityFile));
    desktopOwnership.h=CreateMutexW(nullptr,TRUE,(L"Local\\"+className).c_str());if(!desktopOwnership.valid())throw winFailure("Desktop ownership unavailable",GetLastError());
@@ -845,8 +870,23 @@ int wmain(int argc,wchar_t** argv){
   if(action==L"verify")return app.verify();
   if(action==L"supervise"){pause=false;SetConsoleCtrlHandler(nativeConsoleControl,TRUE);return nativeSupervise(app);}
   if(action==L"worker-port"||action==L"worker-update"){pause=false;if(!std::regex_match(generation,std::regex("[a-f0-9]{32}")))throw std::runtime_error("Missing native worker generation");return nativeWorkerLoop(app,action==L"worker-port"?"port":"update",generation);}
-  if(action==L"desktop"){app.restore();app.engine(false);return app.desktop();}
-  if(action==L"status"||action==L"open"){NativeLock lifecycle(stateRoot/L"startup.lock");if(!lifecycle.owns())throw std::runtime_error("Lifecycle is busy; use host-status for nonblocking task status");app.restore();app.engine(false);if(!app.healthy())return 1;if(action==L"status")app.noBrowser=true;app.browser();return 0;}
+  if(action==L"desktop"){
+   app.restore();app.engine(false);
+   {
+    NativeLock control(stateRoot/L"control.lock");
+    if(control.owns()&&!fs::exists(nativeStopPath)&&app.healthy())app.prepareLicense();
+   }
+   // A full stop already owns control.lock and will retire after Compose.
+   // Never block desktop exit waiting for that lock, nor stop on tab close.
+   auto retireDesktop=[&](){
+    NativeLock control(stateRoot/L"control.lock");
+    if(control.owns())app.stopLicense();
+   };
+   int result;
+   try{result=app.desktop();}catch(...){retireDesktop();throw;}
+   retireDesktop();return result;
+  }
+  if(action==L"status"||action==L"open"){NativeLock lifecycle(stateRoot/L"startup.lock");if(!lifecycle.owns())throw std::runtime_error("Lifecycle is busy; use host-status for nonblocking task status");app.restore();app.engine(false);if(!app.healthy())return 1;if(action==L"status")app.noBrowser=true;else app.prepareLicense();app.browser();return 0;}
   std::unique_ptr<NativeLock> control;
   if(action==L"stop"||action==L"recover-stop"||action==L"host-stop"||action==L"clean"||action==L"docker_clean"){
    for(int i=0;i<150;i++){if(action!=L"stop"||i>0)write(nativeStopPath,"");control=std::make_unique<NativeLock>(stateRoot/L"control.lock");if(control->owns())break;control.reset();Sleep(100);}if(!control)throw std::runtime_error("Another explicit host action has not stopped yet");

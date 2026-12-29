@@ -89,6 +89,31 @@ class BundledLicenseTests(unittest.TestCase):
                     client.mac_program(Path(tmp))
 
     @unittest.skipUnless(os.name == 'posix', 'Unix bridge')
+    def test_linux_stop_is_generation_and_installation_scoped(self):
+        with patch.dict(sys.modules, license_component=client):
+            linux = load('license_linux')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp):
+            root = Path(tmp)
+            base = linux.base_dir()
+            linux.stop(root)
+            base.mkdir(parents=True)
+            (base / 'supervisor.lock').touch()
+            (base / 'supervisor.ready').write_text('1234')
+            generation = 'a' * 32
+            receipt = base / 'supervisor.json'
+            receipt.write_text(json.dumps(dict(root=str(root), generation=generation)))
+            request = base / ('stop-' + generation)
+            with patch.object(linux.fcntl, 'flock', side_effect=BlockingIOError):
+                with self.assertRaisesRegex(ValueError, 'different installation'):
+                    linux.stop(root / 'other')
+            self.assertFalse(request.exists())
+            with patch.object(linux.fcntl, 'flock', side_effect=[BlockingIOError, None]), \
+                    patch.object(linux.time, 'sleep', side_effect=lambda _: self.assertTrue(request.exists())):
+                linux.stop(root)
+            self.assertFalse(request.exists())
+            linux.stop(root)
+
+    @unittest.skipUnless(os.name == 'posix', 'Unix bridge')
     def test_linux_private_bridge_and_peer_selection(self):
         with patch.dict(sys.modules, license_component=client):
             linux = load('license_linux')
@@ -131,7 +156,7 @@ class MacLicenseRebindTests(unittest.TestCase):
         self.helper.write_bytes(b'synthetic helper')
         self.base = self.root / 'service'
         self.plist = self.root / 'service.plist'
-        for name, value in [('BASE', self.base), ('PLIST', self.plist)]:
+        for name, value in [('BASE', self.base), ('PLIST', self.plist), ('LOGIN_PLIST', self.root / 'login.plist')]:
             replace = patch.object(client, name, value)
             replace.start()
             self.addCleanup(replace.stop)
@@ -144,16 +169,58 @@ class MacLicenseRebindTests(unittest.TestCase):
         self.ctl = self.launch.start()
         self.addCleanup(self.launch.stop)
 
+    def test_stop_migrates_login_job_then_start_reuses_settings(self):
+        self.plist.rename(client.LOGIN_PLIST)
+        descriptor = self.base / 'bridge/connection.json'
+        def launch(action, *args, **kwargs):
+            if action == 'bootout':
+                descriptor.unlink()
+            return descriptor.exists() or action == 'bootstrap'
+        self.ctl.side_effect = launch
+        with patch.object(client.subprocess, 'check_output', return_value='path = ' + str(client.LOGIN_PLIST)), \
+                patch.object(client, 'healthy', return_value=True):
+            client.stop_mac(self.root)
+            self.assertFalse(client.LOGIN_PLIST.exists())
+            self.assertEqual(plistlib.loads(self.plist.read_bytes()), self.prior)
+            client.stop_mac(self.root)
+            client.activate_mac(self.root, self.helper)
+        actions = [call.args[0] for call in self.ctl.call_args_list]
+        self.assertEqual(actions.count('bootout'), 1)
+        self.assertEqual(actions.count('bootstrap'), 1)
+
+    def test_stop_rejects_foreign_job_unverified_path_and_busy_service(self):
+        with self.assertRaisesRegex(ValueError, 'different installation'):
+            client.stop_mac(self.root / 'another')
+        with patch.object(client.subprocess, 'check_output', return_value='path = elsewhere'):
+            with self.assertRaisesRegex(ValueError, 'registration'):
+                client.stop_mac(self.root)
+        with patch.object(client.subprocess, 'check_output', return_value='path = ' + str(self.plist)), \
+                patch.object(client, 'healthy', return_value=False), \
+                patch.object(client.time, 'monotonic', side_effect=[0, 61]):
+            with self.assertRaisesRegex(RuntimeError, 'idle'):
+                client.stop_mac(self.root)
+        self.assertEqual([c.args[0] for c in self.ctl.call_args_list], ['print', 'print'])
+
+    def test_failed_migration_preserves_login_configuration(self):
+        self.plist.rename(client.LOGIN_PLIST)
+        self.ctl.side_effect = [True, True, False, RuntimeError('bootstrap'), True, True]
+        with patch.object(client, 'healthy', return_value=True):
+            with self.assertRaisesRegex(RuntimeError, 'bootstrap'):
+                client.activate_mac(self.root, self.helper)
+        self.assertFalse(self.plist.exists())
+        self.assertEqual(plistlib.loads(client.LOGIN_PLIST.read_bytes()), self.prior)
+        self.assertEqual(self.ctl.call_args.args[-1], str(client.LOGIN_PLIST))
+
     def test_background_agent_migrates_only_when_idle_and_only_once(self):
         legacy = dict(self.prior, ProcessType='Background')
         self.plist.write_bytes(plistlib.dumps(legacy))
         self.ctl.side_effect = [True, True, False, True, True]
-        with patch.object(client, 'healthy', side_effect=[False, True, True]) as probe, \
+        with patch.object(client, 'healthy', side_effect=[False, True, True, True]) as probe, \
                 patch.object(client.time, 'sleep'):
             client.activate_mac(self.root, self.helper)
             client.activate_mac(self.root, self.helper)
         self.assertEqual([c.kwargs.get('require_idle') for c in probe.call_args_list],
-                         [True, True, None])
+                         [True, True, None, None])
         self.assertEqual([c.args[0] for c in self.ctl.call_args_list],
                          ['print', 'bootout', 'print', 'bootstrap', 'print'])
         self.assertEqual(plistlib.loads(self.plist.read_bytes()), dict(legacy, ProcessType='Standard'))
@@ -162,7 +229,8 @@ class MacLicenseRebindTests(unittest.TestCase):
     def test_same_file_keeps_service_replaced_file_rebinds_once(self):
         with patch.object(client, 'healthy') as probe:
             client.activate_mac(self.root, self.helper)
-            probe.assert_not_called()
+            probe.assert_called_once_with(self.base)
+            probe.reset_mock()
             self.assertEqual([c.args[0] for c in self.ctl.call_args_list], ['print'])
             self.ctl.reset_mock()
             replacement = self.root / 'replacement'

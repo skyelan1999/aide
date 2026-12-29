@@ -70,9 +70,15 @@ case "$MODE" in
   build|clean|stop|docker_clean|clean-cache|verify|release) exec python3 scripts/launcher.py "$@" ;;
   test) exec python3 scripts/test_go_snapshot.py ;;
 esac
+ensure_license_service() {
+  if [[ -f scripts/license-component-control.sh ]]; then
+    DOCKER_BIN="${DOCKER_BIN:-}" bash scripts/license-component-control.sh start || echo "内置授权组件未就绪，请检查系统凭据服务和启动日志。" >&2
+  fi
+}
 # Reopen the existing native desktop before any Docker or resource setup.
 if [[ "$MODE" == start && "$START_BUILT" == 0 && "${AIDE_OPEN_BROWSER:-1}" != 0 && "$(uname -s)" == Darwin ]]; then
   if [[ -f scripts/build-macos-desktop.py ]] && python3 scripts/build-macos-desktop.py --root "$PROJECT_DIR" --open-running >/dev/null; then
+    ensure_license_service
     echo "Aide 已在运行，已打开现有工作台。"
     exit 0
   fi
@@ -82,9 +88,11 @@ if [[ "$MODE" == start && "$START_BUILT" == 0 && "${AIDE_OPEN_BROWSER:-1}" != 0 
   if python3 scripts/desktop-session.py --root "$PROJECT_DIR" --check-running >/dev/null 2>&1; then
     if [[ "$(uname -s)" == Darwin && -f scripts/build-macos-desktop.py ]] &&
        python3 scripts/build-macos-desktop.py --root "$PROJECT_DIR" --open-existing >/dev/null 2>&1; then
+      ensure_license_service
       echo "Aide 已在运行，已打开现有工作台。"
       exit 0
     elif python3 scripts/desktop-session.py --root "$PROJECT_DIR" --open-running >/dev/null 2>&1; then
+      ensure_license_service
       echo "Aide 已在运行，已打开现有工作台。"
       exit 0
     fi
@@ -117,14 +125,6 @@ fi
 if [[ "$MODE" == start || "$MODE" == start-image || "$MODE" == start-bundle ]]; then
   aide_check_engine_resources
   aide_configure_memory_limit "$DOCKER_BIN" "$PROJECT_DIR"
-  if [[ -f scripts/license-component-control.sh ]]; then
-    DOCKER_BIN="$DOCKER_BIN" bash scripts/license-component-control.sh || echo "内置授权组件未就绪，请检查系统凭据服务和启动日志。" >&2
-    if LICENSE_OVERRIDE="$(bash scripts/license-component-control.sh prepare)"; then
-      if [[ -n "$LICENSE_OVERRIDE" ]]; then launcher_append_compose_override "$DOCKER_BIN" "$LICENSE_OVERRIDE"; fi
-    else
-      echo "PP 授权组件连接目录不可用；Aide 继续启动，请检查组件启动日志。" >&2
-    fi
-  fi
 fi
 
 # A/B restarts must address the Compose project that owns the already-running
@@ -348,6 +348,15 @@ case "$MODE" in
         exit 1
       fi
       export AIDE_IMAGE="$IMG"
+      fi
+    fi
+    # Append after offline image selection, which resets COMPOSE_FILE.
+    ensure_license_service
+    if [[ -f scripts/license-component-control.sh ]]; then
+      if LICENSE_OVERRIDE="$(bash scripts/license-component-control.sh prepare)"; then
+        if [[ -n "$LICENSE_OVERRIDE" ]]; then launcher_append_compose_override "$DOCKER_BIN" "$LICENSE_OVERRIDE"; fi
+      else
+        echo "PP 授权组件连接目录不可用，请检查组件启动日志。" >&2
       fi
     fi
     if [[ "$REUSE_RUNNING" != 1 ]]; then

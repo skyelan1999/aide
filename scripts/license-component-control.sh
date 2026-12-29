@@ -2,6 +2,11 @@
 # Use the host client already shipped with this installation.
 set -eu
 managed="$(dirname -- "$0")/license_component.py"
+case "${1:-start}" in
+  stop) exec python3 "$managed" stop ;;
+  start|prepare) ;;
+  *) echo "Usage: license-component-control.sh [start|stop|prepare]" >&2; exit 2 ;;
+esac
 case "$(uname -s)" in
   Darwin)
     service=com.skyelan.aide.pp-offline-license
@@ -10,7 +15,7 @@ case "$(uname -s)" in
     if [ "${1:-start}" = start ] && [ -f "$managed" ]; then
       exec python3 "$managed"
     fi
-    [ -f "$plist" ] || exit 0
+    [ -f "$managed" ] || [ -f "$plist" ] || exit 0
     ;;
   Linux)
     bridge="${XDG_CONFIG_HOME:-$HOME/.config}/aide/pp-offline-license/bridge"
