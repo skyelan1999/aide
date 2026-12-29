@@ -850,7 +850,7 @@ func (a *App) viewBenchImage(ctx context.Context, t *Task, args map[string]any) 
 		}
 		if repeated {
 			data, _ := json.Marshal(receipt)
-			return "Harbor 图像重复查看已抑制：本次未重新发送图像。复用最近的 pixelGrid 和 regionSummary，继续实际操作或核验。需要其他区域时指定不同 crop。已核验的既有回执 " + string(data), nil
+			return terminalBenchImageSuppressedPrefix + string(data), nil
 		}
 	}
 	select {

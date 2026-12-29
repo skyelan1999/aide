@@ -7,6 +7,8 @@ import (
 
 const terminalBenchImageNeededPrefix = "AIDE_NEEDS_IMAGE:"
 
+const terminalBenchImageSuppressedPrefix = "Harbor 图像重复查看已抑制：本次未重新发送图像。复用最近的 pixelGrid 和 regionSummary，继续实际操作或核验。需要其他区域时指定不同 crop。已核验的既有回执 "
+
 const terminalBenchImageRecoveryInstruction = "【AIDE 执行控制】同一图像回执已重复返回。下一轮暂不提供 view_image。请复用最近的 pixelGrid 和 regionSummary，推进实际操作或核验。网格是近似数据，不能证明已理解图像。若确实需要不同的图像区域，只回复 AIDE_NEEDS_IMAGE: 后接包含 path 和 crop 的 JSON，下一轮会恢复工具。不要用 shell 绕过图像或文件桥接。"
 
 const terminalBenchImageRestoredInstruction = "【AIDE 执行控制】view_image 已恢复。若需更多证据，请请求不同的具体裁剪。复用已有回执并继续实际操作或核验。"
@@ -64,7 +66,17 @@ func terminalBenchRepeatedImageReceipt(task *Task, args map[string]any, sourceHa
 }
 
 func terminalBenchShouldRecoverImage(task *Task, call ToolCall, result string, repeats int, textOnly bool) bool {
-	if task == nil || !task.TerminalBenchBridgeRequired || !textOnly || repeats != 3 || call.Function.Name != "view_image" {
+	if task == nil || !task.TerminalBenchBridgeRequired || !textOnly || call.Function.Name != "view_image" {
+		return false
+	}
+	// Suppressed views contain a verified prior receipt rather than a fresh
+	// raster. Give the model a tool-free recovery turn even when other crops
+	// interrupted the exact-repeat count.
+	if receipt, suppressed := strings.CutPrefix(result, terminalBenchImageSuppressedPrefix); suppressed {
+		_, valid := terminalBenchParseImageReceipt(ToolUse{Tool: "view_image", Args: call.Function.Arguments, Result: receipt})
+		return valid
+	}
+	if repeats != 3 {
 		return false
 	}
 	_, valid := terminalBenchParseImageReceipt(ToolUse{Tool: "view_image", Args: call.Function.Arguments, Result: result})
