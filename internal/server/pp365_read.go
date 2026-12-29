@@ -132,6 +132,7 @@ func (a *App) receivePP365(ctx context.Context, src Source, c *pp365Client, opts
 	if err != nil {
 		return result, err
 	}
+	c.stageLegacy.Store(res.Header.Get("Accept-Patch") == "" && res.Header.Get("X-PP365-Stream-Delta") == "")
 	result.version = c.binding + "." + rev
 	size := res.ContentLength
 	switch opts.mode {

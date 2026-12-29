@@ -21141,8 +21141,8 @@ function renderLocalMCPControl() {
     const options = el('fieldset', 'dbg-card');
     options.append(el('legend', '', t('为新令牌选择工具')));
     const workspaceScope = el('p', 'section-desc', t('文件读取范围：当前工作区内允许访问的文件，无需填写路径。'));
-    const ppRead = ['pp_list_references', 'pp_open', 'pp_list_schemes', 'pp_read_scheme', 'pp_validate', 'pp_verify'];
-    const ppWrite = ['pp_create_branch', 'pp_update_scheme', 'pp_update_management', 'pp_save'];
+    const ppRead = ['pp_list_references', 'pp_open', 'pp_list_schemes', 'pp_read_scheme', 'pp_read_project', 'pp_validate', 'pp_verify'];
+    const ppWrite = ['pp_create_branch', 'pp_update_scheme', 'pp_update_management', 'pp_update_project', 'pp_save'];
     const ppScope = el('fieldset', 'dbg-card');
     const ppSelected = new Set();
     const draftKey = () => { const w = typeof state === 'undefined' ? '' : state.config?.workspaceId; return w ? 'aide:local-mcp:draft:v1:' + w : ''; };

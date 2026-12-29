@@ -45,6 +45,7 @@ type pp365Session struct {
 
 type pp365Client struct {
 	presenceSupported    atomic.Bool
+	stageLegacy          atomic.Bool
 	fetch                chan struct{} // one active transfer per grant
 	stopWarm             context.CancelFunc
 	mu                   sync.Mutex

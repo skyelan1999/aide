@@ -1,0 +1,102 @@
+{
+  "id": "pp-delta-control-20261230",
+  "request": "Support conditional delta saves for staged project documents, transfer measurements and scoped project controls from Aide and MCP.",
+  "baseline": "09ea6e21821a51c8c8100d32917d6e91b0a4ccf6",
+  "initial_status": "One unrelated untracked task document was present and excluded.",
+  "acceptance": [
+    "Preserve exact CAS, permission and approval checks for delta, full and unchanged staged saves.",
+    "Support scoped PP project reads and business edits through Aide and MCP.",
+    "Measure elapsed time and request and response payload sizes in the daily native workbench on an approved pp365 reference. Verify restoration of the exact original bytes."
+  ],
+  "scope": [
+    "internal/server/*pp365*",
+    "internal/server/plugin_file_*",
+    "internal/server/local_mcp_pp*",
+    "internal/server/web/app.*",
+    "docs/architecture/local-plugin-mcp.md",
+    "docs/tasks/pp-delta-control-20261230.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "Checked idle state before updating daily Aide. No isolated host. Inspected the native MCP read and write grant controls and opened an authorized pp365 document via the reference panel.",
+      "Native autosave returned measured delta request and response body counts and elapsed time. Checked the single business change and its audit entry before a conditional rollback. Reopened the same reference and verified the complete original bytes. A subsequent clean save reported zero upload.",
+      "With the rebuilt daily host tested native plugin capability discovery and scoped STDIO MCP schedule, stock, relation and delivery queries, a staged edit, validation and independent saved view. The temporary token was revoked. No MCP approval was issued."
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Daily macOS Aide v0.1.19.0 RC6 at localhost:9999, Docker image de7113df9e0c. Local licensed ProfessionalProject 0.5.24 with client changes.",
+    "native_health": {
+      "fingerprint": "6e511c3365b049f2fe7853f2cfb9d8610470469f7ec7989c157e832460223999",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T18:35:54.323026835Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "Keep approved changes bound to the selected reference. Permit a controlled reversible native test with recovery history.",
+      "evidence": [
+        "internal/server/plugin_pp365_delta.go",
+        "internal/server/local_mcp_pp.go"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "Only the selected revision can supply the delta base. Return measured payload sizes. Reuse approved project proposals for MCP writes.",
+      "evidence": [
+        "internal/server/plugin_pp365_delta.go",
+        "internal/server/local_mcp_pp.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "Negotiate staged writes with the server, enforce the pinned version, return upload receipts and expose scoped domain requests with tool restrictions.",
+      "evidence": [
+        "internal/server/plugin_pp365_stream.go",
+        "internal/server/plugin_pp365_delta.go",
+        "internal/server/local_mcp_pp.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Host tests, quick checks, native save and scoped client verification passed.",
+      "evidence": [
+        "go test ./internal/server -run \"PP365|Staged|ProjectStream|MCPPP|LocalMCP|PluginDocument\" -count=1",
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "npm run build:ts",
+        "npm run typecheck",
+        "python3 scripts/agent-route.py verify quick (372 checks)",
+        "internal/server/plugin_pp365_delta_test.go"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "Document data and command discovery, grant and approval behavior.",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "Restored the approved reference, closed the test workbench and revoked temporary MCP access. Kept the local rollback backup outside version control.",
+      "evidence": [
+        "Verified the fresh reference bytes and the absence of temporary grants. Excluded unrelated files."
+      ]
+    },
+    "release": {
+      "status": "skipped",
+      "summary": "Source merge only. No Aide release.",
+      "evidence": [
+        "No release requested."
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "Revert the host integration commit and restore the previous local client backup. Existing servers and full uploads remain supported.",
+  "handoff": "Merge tested source changes only. Server rollout and public releases are separate."
+}

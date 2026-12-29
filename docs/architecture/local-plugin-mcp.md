@@ -30,6 +30,8 @@
 | `pp_create_branch` | 传 name、branch、parentSchemeId 和该父版的 expectedRevision。仅空项目省略父版。用返回的 changes 中的真实 schemeId。 |
 | `pp_update_scheme` | 指定 schemeId、expectedRevision 和 operations，一批 1 至 50 项。显式声明当前方案时在 Markdown 中使用 `{{schemeId}}`。 |
 | `pp_update_management` | 风险用 risk/upsert，关键记录用 keyRecord/add。更新状态使用 status 并提供 id、status。 |
+| `pp_read_project` | query=capabilities 获取领域及参数清单。inspect 使用 JSON Pointer，schedule、relation、delivery、stock 分别查询排期、关系、交付和库存。field、calculate、validate、overtime、compare 和 export 按返回的 nextOffset 分段读取。 |
+| `pp_update_project` | operation 选择已声明的业务命令，payload 只传业务参数。须传 reason、expectedVersion 和已有的 draftId。与方案编辑使用同一个审批草稿。 |
 | `pp_validate` | 传最新 draftId，核对变更清单和身份提示。 |
 | `pp_save` | 用最新 draftId 提交一次，proposal_pending 表示待人工审批。每次授权最多提交三个提案。 |
 | `pp_verify` | 审批后按原 referenceId 直接回读 pp365。只有 approvedAndApplied 与 verified 均为 true 才可报告该提案保存完成。 |

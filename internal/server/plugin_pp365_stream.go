@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -51,51 +50,40 @@ func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection
 	if stage.ExpectedSHA256 != "" && (stage.ExpectedSHA256 != digest || d.RemoteReferenceVersion != c.binding+"."+d.RemoteRevision) {
 		return "", errPP365Conflict
 	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
+	started := time.Now()
+	body, err := a.planPP365Save(ctx, src, c, token, stage, d, f, digest)
+	if err != nil {
 		return "", err
 	}
 	if err = admit(); err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.origin+"/v1/documents/"+c.doc+"/stream", io.NewSectionReader(f, 0, stage.Size))
-	if err != nil {
-		return "", err
-	}
-	req.ContentLength = stage.Size
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/vnd.professional-project.stream+json")
-	req.Header.Set("If-Match", `"`+d.RemoteRevision+`"`)
-	req.Header.Set("X-Content-SHA256", digest)
-	transport, ok := c.http.Transport.(*http.Transport)
-	if !ok {
-		return "", errors.New("pp365 传输配置不可用")
-	}
-	streamTransport := transport.Clone()
-	streamTransport.ResponseHeaderTimeout = 0
-	// Let older servers, stale revisions and revoked grants reject the request
-	// before sending a potentially multi-gigabyte body.
-	req.Header.Set("Expect", "100-continue")
-	streamTransport.ExpectContinueTimeout = 2 * time.Second
-	defer streamTransport.CloseIdleConnections()
-	streamClient := *c.http
-	streamClient.Transport = streamTransport
-	streamClient.Timeout = 0 // cancellation and deadline come from the save operation
-	res, err := streamClient.Do(req)
-	if err != nil {
-		return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return "", pp365StreamError(res)
-	}
-	var revision struct {
+	report := &ppSaveTransfer{Mode: body.mode, FileBytes: stage.Size, UploadBytes: body.size}
+	revision := struct {
 		ID string `json:"id"`
+	}{d.RemoteRevision}
+	if body.mode != "unchanged" {
+		sent := time.Now()
+		res, err := sendPP365Save(ctx, c, token, d.RemoteRevision, digest, stage.Size, body)
+		if err != nil {
+			return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return "", pp365StreamError(res)
+		}
+		data, e := io.ReadAll(io.LimitReader(res.Body, 4097))
+		report.RequestMs = time.Since(sent).Milliseconds()
+		report.DownloadBytes = int64(len(data))
+		revision.ID = ""
+		if e != nil || len(data) > 4096 || json.Unmarshal(data, &revision) != nil || !pp365ID.MatchString(revision.ID) || res.Header.Get("ETag") != `"`+revision.ID+`"` {
+			return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
+		}
+		a.noteRemoteWrite(c, revision.ID)
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&revision) != nil || !pp365ID.MatchString(revision.ID) || strings.Trim(res.Header.Get("ETag"), `"`) != revision.ID {
-		return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
-	}
-	a.noteRemoteWrite(c, revision.ID)
+	report.ElapsedMs = time.Since(started).Milliseconds()
 	a.mu.Lock()
+	d.Transfer = report
 	old := d.Snapshot
 	d.Snapshot = stage.Path
 	d.SnapshotVersion = digest
@@ -107,7 +95,7 @@ func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection
 		_ = os.Remove(old)
 	}
 	// Proposal writes perform their own independent remote readback.
-	if cacheOnSuccess {
+	if cacheOnSuccess && body.mode != "unchanged" {
 		a.cachePP365Save(ctx, src, c, revision.ID, stage.Size, io.NewSectionReader(f, 0, stage.Size), digest)
 	}
 	return digest, nil
