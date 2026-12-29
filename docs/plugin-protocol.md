@@ -645,3 +645,19 @@ pp365 引用通过带版本条件的流式请求写入。失败时可调用
 该能力与宿主提供的通用文档保存确认按钮分开，且不授予模型工具写入权限。
 成功时 `version` 为文件内容的 SHA-256。pp365 保存还返回
 `referenceVersion`，供工作台比较后续远端版本，两者不可混用。
+
+### 在工作台检查文件版本
+
+握手包含 `file.revision` 时，工作台可通过 `files.select` 发送
+`{action:"revision",mode:"open",source,path,version}`。对 pp365 引用，
+`version` 传入已打开的引用版本，对工作区文件传入已打开内容的 SHA-256。
+宿主在查询前后校验授权。查询只读取文件属性或发送已授权的 HEAD 请求，
+不下载正文，不改变保存绑定。旧宿主未提供此能力时跳过检查。
+
+成功时 `result.revision` 是供比较的版本标记，`size` 为字节数。
+`origin` 为 `file`、`remote` 或 `aide`。宿主仅在近期本机写入记录中
+匹配到对应文件和版本时将新版本标为 `aide`。已批准的写入正在进行时
+可返回 `{writing:true,origin:"aide"}`，工作台应稍后重查。
+本机文件的 `sameContent:true` 表示已知内容一致。pp365 新版本可带
+`account` 账号名，`multiple:true` 表示跨过中间版本，名字只对应最后一版。
+写入仍需使用打开文件时取得的版本和原有审批流程。

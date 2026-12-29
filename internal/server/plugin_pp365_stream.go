@@ -94,6 +94,7 @@ func (a *App) commitPP365Document(ctx context.Context, s pluginDocumentSelection
 	if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&revision) != nil || !pp365ID.MatchString(revision.ID) || strings.Trim(res.Header.Get("ETag"), `"`) != revision.ID {
 		return "", errors.New("pp365 保存结果未确认，请重新打开核对版本")
 	}
+	a.noteRemoteWrite(c, revision.ID)
 	a.mu.Lock()
 	old := d.Snapshot
 	d.Snapshot = stage.Path

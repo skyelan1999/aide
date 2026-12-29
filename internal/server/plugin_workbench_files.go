@@ -113,7 +113,7 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 	raw, _ := json.Marshal(req.Arguments)
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&args) != nil || (args.Action != "sources" && args.Action != "browse" && args.Action != "bind" && args.Action != "target" && args.Action != "clear") {
+	if decoder.Decode(&args) != nil || (args.Action != "sources" && args.Action != "browse" && args.Action != "bind" && args.Action != "target" && args.Action != "revision" && args.Action != "clear") {
 		fail(w, 400, errors.New("invalid file selection request"))
 		return
 	}
@@ -152,6 +152,10 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 		if ok && src.Type == "pp365" {
 			timeout = 24 * time.Hour
 		}
+	}
+	if args.Action == "revision" {
+		// Never hold the single-flight workbench bridge for a download.
+		timeout = 5 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	b.Cancel = cancel
@@ -261,6 +265,27 @@ func (a *App) callWorkbenchFiles(w http.ResponseWriter, r *http.Request, req wor
 		a.mu.Lock()
 		remote, remoteOK := a.findSource(s.Source)
 		a.mu.Unlock()
+		if args.Action == "revision" {
+			if args.Mode != "open" || args.Path == "." || !workbenchFileAccessMatches(access, args.Path) || (args.Version != nil && len(*args.Version) > 128) {
+				fail(w, 400, errors.New("invalid revision selection"))
+				return
+			}
+			known := ""
+			if args.Version != nil {
+				known = *args.Version
+			}
+			hint, err := a.workbenchFileRevision(ctx, s, remote, known)
+			if err != nil {
+				fail(w, 409, err)
+				return
+			}
+			if err = current(); err != nil {
+				fail(w, 409, err)
+				return
+			}
+			jsonOut(w, 200, map[string]any{"requestId": req.RequestID, "status": "result", "result": hint})
+			return
+		}
 		if remoteOK && remote.Type == "pp365" {
 			if args.Action == "browse" {
 				if args.Path != "." {
