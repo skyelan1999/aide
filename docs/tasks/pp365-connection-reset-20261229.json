@@ -1,0 +1,100 @@
+{
+  "id": "pp365-connection-reset-20261229",
+  "request": "修复 pp365 连接重置，并在日用原生 Aide 从市场更新 PP，使用指定的 pp365 引用只读验收。",
+  "baseline": "ca4bd70784e8f5fc8462b0d49ab4332f977d6ff6",
+  "initial_status": "既有未跟踪的三份 iCloud 任务副本保留。",
+  "acceptance": [
+    "首次握手被重置或在握手阶段超时可在原有证书绑定下恢复，取消、证书错误不重试。",
+    "只读版本核对或下载在响应头之前断连时有限重试。保持缓存授权、强版本校验及写入语义。",
+    "在日用 Aide 通过市场更新 PP，用指定公网引用只读打开并重开，记录运行环境及实际结果。"
+  ],
+  "scope": [
+    "internal/server 下的 pp365 客户端及回归测试",
+    "docs/plugin-protocol.md 和本任务记录",
+    "日用原生客户端与 pp365 公网只读联调，不改动用户项目、系统信任或网络配置"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "空闲后重建日用 Aide，原有暂停会话保持暂停。通过原生窗口官方插件市场从 0.5.21 更新至 0.5.22 并启用，未重新授权。安装清单的市场包、客户端摘要与发布结果一致，除宿主管理的清单外，28 个客户端文件与市场包逐字节一致。",
+      "从引用面板独立打开同一份指定公网 pp365 项目四次，均显示来自 pp365、已保存、已连接 0.5.22。首轮和末轮只读查看方案架构与文档预览，无连接错误。项目中原有一条高风险或逾期变更提示。未编辑或写入。",
+      "四轮测试期间服务容器总发送量增加 25,640 字节，未重启。加密缓存摘要、标识及修改时间不变。后三轮捕获到三个不同的读取快照，各 17,900,388 字节，SHA-256 完全一致。首轮只核对界面和流量。",
+      "新版本授权核心用 100 项合成任务运行计算与内存保存各三轮，均通过。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，构建 ca4bd70784e8f5fc8462b0d49ab4332f977d6ff6-dirty.40fb5fb9748e6c4b8fa5ff60618fa6945180aebf8ee3e0a0b4047828c07d7f97，ProfessionalProject 0.5.22，官方市场安装包 SHA-256 22eea7d3756720cad1d3c90ba54da67d76b0d9687a521526d8464b029e0feed4",
+    "native_health": {
+      "fingerprint": "a2523f9112d16ced65fd82cde461eebc57ae96f5774df36cb21895cf7c2d2d79",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-29T07:53:14.823952672Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "只读核查连接、升级插件并验证引用。未要求发布。",
+      "evidence": [
+        "docs/architecture.md",
+        "docs/tasks/pp365-reference-cache.json"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "公网实测部分客户端在服务端回应证书前就收到重置。沿用原有证书绑定握手恢复路径，对只读响应头之前的连接中断单独处理。",
+      "evidence": [
+        "internal/server/source_pp365.go",
+        "internal/server/pp365_read.go",
+        "internal/server/plugin_source_stream_checkout.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "带指纹的 HTTPS 连接在握手阶段遇到超时或断连时保留身份校验重连一次。无请求体的版本检查和读取在收到响应头前遇到断连时，若传输层尚未换过连接，最多补发一次。取消、校验失败或权限错误不会触发该恢复。保存和凭据兑换未增加补发。",
+      "evidence": [
+        "internal/server/source_pp365.go",
+        "internal/server/source_pp365_tls_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "修改前 5 个回归场景失败。修改后 17 项 pp365 测试、5 项竞态检测、Linux/amd64 服务端测试包编译、372 项快速检查和日用原生联调通过。Windows 原生后端的额外编译检查受既有 Unix 系统调用阻挡。",
+      "evidence": [
+        "go test ./internal/server -run PP365",
+        "go vet ./internal/server",
+        "go build ./internal/...",
+        "日用 Aide 原生工作台的功能验证见 native_aide_validation。",
+        "go test -race ./internal/server，覆盖握手恢复、读取重试、半途断开和缓存",
+        "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c ./internal/server",
+        "python3 scripts/agent-route.py verify quick --task pp365-connection-reset-20261229",
+        "python3 scripts/agent-route.py native-check pp365-connection-reset-20261229",
+        "python3 scripts/agent-route.py native-source-check"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录恢复条件、取消、证书校验、只读与保存边界，保留独立公网客户端诊断结果。",
+      "evidence": [
+        "docs/plugin-protocol.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已结束临时观测，未修改原项目、引用配置、证书信任或网络配置。保留既有未跟踪文件，详情仅在本机验收目录中。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅更新日用 Aide，安装已发布的市场插件，不发布新版本。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤回本任务修改的引用传输逻辑，在空闲后重建日用 Aide。引用、文件和缓存格式不变。",
+  "handoff": "本地修复已在日用 Aide 生效，公网服务未变更。macOS 系统 curl 在当前路径仍可遇到证书返回前的连接重置，使用可信服务端证书的 Node.js 24 检查可正常返回 HTTP 204。未在公网主动制造断连。服务端直接编译为 Windows 原生程序受既有 Unix 系统调用约束，Windows 桌面版使用容器后端，未做 Windows 真机验收。"
+}
