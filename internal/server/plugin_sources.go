@@ -190,6 +190,24 @@ func (a *App) startPluginSources(ctx context.Context, caller ...string) (string,
 			fail(w, 400, errors.New("invalid source request"))
 			return
 		}
+		// Only the project adapter can resolve the local account. The caller
+		// cannot select another identity via arguments, including on MCP replay.
+		if in.Operation == "project-actor" {
+			if len(caller) != 2 || caller[0] != mcpPPPlugin || (caller[1] != "pp_status" && caller[1] != "pp_open" && caller[1] != "pp_update") {
+				fail(w, 403, errors.New("project identity unavailable"))
+				return
+			}
+			actor, e := a.projectActor()
+			if e != nil {
+				fail(w, 403, e)
+				return
+			}
+			if _, bound := ctx.Value(mcpPPSourceKey{}).(mcpPPReference); bound {
+				actor["channel"] = "mcp"
+			}
+			jsonOut(w, 200, actor)
+			return
+		}
 		if ref, bound := ctx.Value(mcpPPSourceKey{}).(mcpPPReference); bound {
 			switch in.Operation {
 			case "sources":

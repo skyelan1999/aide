@@ -45,6 +45,7 @@ type pp365Session struct {
 
 type pp365Client struct {
 	presenceSupported    atomic.Bool
+	presenceNames        atomic.Bool
 	stageLegacy          atomic.Bool
 	fetch                chan struct{} // one active transfer per grant
 	stopWarm             context.CancelFunc

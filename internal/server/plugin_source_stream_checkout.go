@@ -44,6 +44,7 @@ func (c *pp365Client) headRevision(ctx context.Context, token string) (string, *
 	rev, err := pp365ResponseRevision(res)
 	if err == nil {
 		c.presenceSupported.Store(res.Header.Get("X-PP365-Presence") == "1")
+		c.presenceNames.Store(res.Header.Get("X-PP365-Presence-Names") == "1")
 	}
 	return rev, res, err
 }
