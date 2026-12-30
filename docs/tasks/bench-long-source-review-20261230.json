@@ -1,0 +1,98 @@
+{
+  "id": "bench-long-source-review-20261230",
+  "request": "修复 Terminal-Bench 长 Python 文件分段读取后辅助审批丢失源码证据的问题，并使用原生 AIDE 验证。",
+  "baseline": "c409d07e198a2820f229f99045d167fae9b57a32",
+  "initial_status": "基于 c409d07e 的独立工作树，原工作区用户改动保持不变。",
+  "acceptance": [
+    "长入口的重叠读取不挤占完整源码证据。",
+    "仅同一快照且实时核验成功的分段可被合并选择，缺段和不同版本保持原处理。",
+    "定向测试、竞态、构建、vet、文档检查和原生合成验收通过。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_entry_ranges.go",
+    "internal/server/terminal_bench_entry_ranges_test.go",
+    "docs/architecture/session-approval.md",
+    "docs/tasks/bench-long-source-review-20261230.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生 AIDE gpt-6-luna max 在隔离容器内读取长合成入口并完成独立审批，命令输出经核验，1 次审批通过。",
+      "原生模型选择非重叠分段。重叠与旧版本边界由确定性回归覆盖。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求原生 AIDE 测试，并授权自主修复、构建和推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 候选源码 c7245d3d，二进制 SHA-256 896a421627d2ccb7318230b0f5abd7513588a530f4b6251818411fc51a86bffa",
+    "confirmed_native_url": "https://127.0.0.1:18450",
+    "native_endpoint_confirmation": "用户要求使用本机原生 AIDE 验收并授权隔离候选测试。",
+    "native_health": {
+      "fingerprint": "13ee0cbbdbe918f33071dda0091a9ab0c171207d4797f160c7e997843abbcba4",
+      "url": "https://127.0.0.1:18450",
+      "instanceId": "2026-12-30T02:21:10.662975Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现重叠片段挤占长入口证据的问题。",
+      "evidence": [
+        "#1455 附修复前合成测试实际失败截图。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "从同一快照选择覆盖入口的已核验分段。",
+      "evidence": [
+        "不同版本和不完整覆盖沿用已有处理，审批独立进行。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "添加有界分段选择并补充回归。",
+      "evidence": [
+        "覆盖重叠、实时核验失败、缺段和不同版本。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向检查和原生合成执行通过。",
+      "evidence": [
+        "go build ./internal/...、go vet ./internal/server、相关 Python/Review/Range/Evidence 测试通过。",
+        "新增测试竞态检查通过。原有版本隔离回归通过。",
+        "原生 gpt-6-luna max 有界读取、独立审批和命令输出核验通过。",
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新会话审批文档。",
+      "evidence": [
+        "说明覆盖选择、实时核验、预算和权限边界。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "清理合成测试资源。",
+      "evidence": [
+        "合成容器已停止。候选服务在记录原生健康收据后停止，测试摘要保留本地。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并在 CI 通过后合并。",
+  "rollback": "通过普通 PR 回退代码和关联文档。",
+  "handoff": "合并后使用最新 main 原生 AIDE 继续 Terminal-Bench 测试。"
+}
