@@ -13,13 +13,22 @@
     "仅修改 Aide 主仓库。保留本地提交保护、官方目录固定提交校验和插件安装授权。"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
+    "status": "pass",
+    "evidence": [
+      "用户授权空闲时重建、重启并验证后推送。确认普通与归档会话均无运行或排队任务，执行 build.command，核对 /healthz、/api/config、Docker 健康及镜像源码指纹。",
+      "日用服务刷新 /api/plugin-market?refresh=1，GitHub 目录 9799ceb，未使用过期缓存。通过目录的 downloadURL 验证 Terminal 1.8.14（1328858 字节）和 ProfessionalProject 0.5.26（61058491 字节）。响应头、目录 SHA-256、长度和 ZIP CRC 一致。27 个已安装插件的版本及启用状态一致。",
+      "重启前后均有 350 个普通会话和 40 个归档会话。一个等待澄清的会话重启后转为暂停，保留 244 条工具记录及 16 条检查点消息，可继续。"
+    ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": ""
+    "runtime_identity": "macOS 日用 Aide 0.1.19.0 RC6，构建提交 4a1d254c68f795506360648109610538fef71583，镜像 f0b74630fe1a，源码指纹 70c8769247e8f08fd081767fa77209df7607e43b24c99e14ad246c2db36c629e。",
+    "native_health": {
+      "fingerprint": "ccc62362794ca8d602dc723fef89a977a7ab97e7efc6aec0517aef1f212c54fd",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-30T06:54:30.143599882Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -47,12 +56,14 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "已完成定向测试和公开市场网络验证，等待日用服务空闲。",
+      "status": "pass",
+      "summary": "当前源码定向测试、并发检查、交叉编译、公开市场和日用原生下载验收通过。",
       "evidence": [
         "Go 1.26 Linux ARM64，Node.js 24.19.0。市场、插件升级及源码更新定向测试通过。go build ./internal/... 与 go vet ./internal/server 通过。",
         "Windows amd64/arm64 的 aide-local-mounts 交叉编译通过。Go race 定向测试通过。",
-        "GitHub 目录 9799ceb 读取成功，AtomGit 与 Gitee 的 main 均为 3046bd9。模拟 GitHub 断网及 AtomGit 429 时，真实 Gitee 下载并核验 Terminal 1.8.14 和 ProfessionalProject 0.5.26。"
+        "GitHub 目录 9799ceb 读取成功，AtomGit 与 Gitee 的 main 均为 3046bd9。模拟 GitHub 断网及 AtomGit 429 时，真实 Gitee 下载并核验 Terminal 1.8.14 和 ProfessionalProject 0.5.26。",
+        "提交后 python3 scripts/agent-route.py verify quick 372 项通过。go test -mod=vendor -count=1 ./cmd/aide-local-mounts 通过。",
+        "日用 Aide 通过真实市场目录完成两个 ZIP 的只读下载。Windows 实机无加速网络及原生构建未复测。"
       ]
     },
     "documentation": {
@@ -64,8 +75,8 @@
       ]
     },
     "cleanup": {
-      "status": "in_progress",
-      "summary": "核对本次修改及测试临时文件。",
+      "status": "pass",
+      "summary": "确认仅提交本次修复、回归和文档，临时构建与测试数据位于仓库外或忽略目录。",
       "evidence": [
         "git diff --check 通过。"
       ]
@@ -80,5 +91,5 @@
   },
   "release_authorization": "",
   "rollback": "使用 git revert 回退本次源码提交，再用对应平台的原生构建脚本恢复服务。",
-  "handoff": "待日用服务空闲后按用户授权重建并验证。Windows 无加速实机验收待复测。缺少原始错误截图，未新建 Issue。"
+  "handoff": "日用 Aide 已运行本次修复。Windows 实机无加速网络仍待复测。两家国内市场镜像的 main 仍落后于 GitHub，缺少目标提交时可能返回 404。缺少原始错误截图，未新建 Issue。"
 }
