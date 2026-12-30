@@ -1,0 +1,94 @@
+{
+  "id": "bench-main-native-attest-20261230",
+  "request": "核验最新 main 的原生 AIDE 和市场只读功能并补齐 CI 所需原生验收收据",
+  "baseline": "57d903cd9147034ef9af8eb4d0f21acfc5600f15",
+  "initial_status": "最新 main 57d903cd 的 CI 因缺少匹配源码的原生验收收据而失败。独立工作树仅补充验收记录。",
+  "acceptance": [
+    "原生 AIDE 使用指定模型完成冒烟。",
+    "原生市场目录和公开 ZIP 下载核对摘要。",
+    "记录更新查询的实际结果和平台限制，并通过原生源码门禁。"
+  ],
+  "scope": [
+    "docs/tasks/bench-main-native-attest-20261230.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "macOS 原生 AIDE gpt-6-luna max 完成模型冒烟，未调用工具。",
+      "原生插件市场目录返回 200，公开 compare ZIP 返回 200，字节数和 SHA-256 已核对。",
+      "更新查询出现 HTTP 502，上游报告 403。镜像故障切换和 Windows 日用环境未在此原生冒烟中验证。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用本机原生 AIDE 测试，并授权自主构建与推送。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 57d903cd9147034ef9af8eb4d0f21acfc5600f15 SHA-256 cbe1606986f2397e5c7cb7acc3d1bc9c32f1febc64d5c46ac8752a9f6fe51db7",
+    "confirmed_native_url": "https://127.0.0.1:18721",
+    "native_endpoint_confirmation": "用户要求原生 AIDE 测试并授权隔离候选构建和验收。",
+    "native_health": {
+      "fingerprint": "69d6b96f73427c4334c6fe3bc112326d62926458d45329954bba4eb20532f293",
+      "url": "https://127.0.0.1:18721",
+      "instanceId": "2026-12-30T04:55:34.412983Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对当前 main 的原生验收门禁。",
+      "evidence": [
+        "CI quick 报告当前源码没有匹配的原生验收。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已构建的最新原生 AIDE 进行只读验收。",
+      "evidence": [
+        "不更改产品代码或日用服务。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补充本次原生验收记录。",
+      "evidence": [
+        "沿用 agent-route 原生健康收据流程。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验原生模型和市场下载。",
+      "evidence": [
+        "模型冒烟完成。",
+        "市场目录与公开 ZIP 返回 200，SHA-256 一致。",
+        "更新查询返回 502，上游报告 403。Windows 日用及镜像故障切换未在此验收中验证。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录真实验收范围和限制。",
+      "evidence": [
+        "本任务仅补充原生收据。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留用于正式基准的原生服务。",
+      "evidence": [
+        "只读查询未安装插件。测试摘要保留本地。"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自主修复、推送并跟踪 CI。",
+  "rollback": "通过普通 PR 回退验收记录。",
+  "handoff": "CI 通过后用最新 main 构建并交接原生基准队列。"
+}
