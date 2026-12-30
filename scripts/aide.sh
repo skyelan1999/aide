@@ -182,7 +182,7 @@ if [[ "$MODE" == start-bundle ]]; then
     fi
     if [[ ! -f docker-images/SHA256SUMS && -n "${BUNDLE_RELEASE_TAG:-}" ]]; then
       command -v curl >/dev/null 2>&1 || { echo "缺少 curl，无法下载 SHA256SUMS。" >&2; exit 1; }
-      for sums_source in "$SUMS_URL" "https://atomgit.com/skyelan/aide/releases/download/$BUNDLE_RELEASE_TAG/SHA256SUMS"; do
+      for sums_source in "$SUMS_URL" "https://atomgit.com/skyelan/aide/releases/download/$BUNDLE_RELEASE_TAG/SHA256SUMS" "https://gitee.com/skyelan/aide/releases/download/$BUNDLE_RELEASE_TAG/SHA256SUMS"; do
         if curl -q --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 22 --max-filesize 1048576 --output docker-images/SHA256SUMS.partial "$sums_source" &&
           awk -v name="${RELEASE_IMAGE##*/}" '{file=$2; sub(/^\*/, "", file); if (file == name && length($1)==64 && $1 ~ /^[0-9a-f]+$/) ok=1} END{exit !ok}' docker-images/SHA256SUMS.partial; then
           break
@@ -201,8 +201,11 @@ if [[ "$MODE" == start-bundle ]]; then
       [[ "$EXPECTED_HASH" =~ ^[[:xdigit:]]{64}$ ]] || { echo "SHA256SUMS 中没有 $ARCHIVE_NAME 的有效校验值。" >&2; exit 1; }
       downloaded=0
       for attempt in {1..8}; do
-        image_source="$IMAGE_URL"
-        if (( attempt % 2 == 0 )); then image_source="https://atomgit.com/skyelan/aide/releases/download/$BUNDLE_RELEASE_TAG/$ARCHIVE_NAME"; fi
+        case $((attempt % 3)) in
+          1) image_source="$IMAGE_URL" ;;
+          2) image_source="https://atomgit.com/skyelan/aide/releases/download/$BUNDLE_RELEASE_TAG/$ARCHIVE_NAME" ;;
+          0) image_source="https://gitee.com/skyelan/aide/releases/download/$BUNDLE_RELEASE_TAG/$ARCHIVE_NAME" ;;
+        esac
         if curl -q --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 8 --speed-time 16 --speed-limit 1 --continue-at - --output "$IMAGE_ARCHIVE.partial" "$image_source"; then
           if command -v shasum >/dev/null 2>&1; then ACTUAL_HASH="$(shasum -a 256 "$IMAGE_ARCHIVE.partial" | awk '{print $1}')";
           elif command -v sha256sum >/dev/null 2>&1; then ACTUAL_HASH="$(sha256sum "$IMAGE_ARCHIVE.partial" | awk '{print $1}')";

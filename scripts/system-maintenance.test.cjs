@@ -99,6 +99,9 @@ async function tick() {
   }};
   await tick();
   assert.match(status.textContent, /AtomGit/);
+  response.result.message = 'AtomGit 备份连接失败，正在从 Gitee 备份拉取。';
+  await tick();
+  assert.match(status.textContent, /Gitee/);
   response.result = {id: 'test-request', action: 'source-update', state: 'error', message: '工作树有已跟踪的未提交改动'};
   await tick();
   assert.match(status.textContent, /未提交/);

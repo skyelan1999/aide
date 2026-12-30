@@ -28,6 +28,21 @@ const marketAtomGitRaw = marketAtomGitAPI + "raw/"
 const marketAtomGitRefPath = "/" + marketAtomGitRepository + ".git/info/refs"
 const marketAtomGitGitRef = "https://atomgit.com" + marketAtomGitRefPath + "?" + marketGitRefQuery
 
+const marketGiteeRepository = "skyelan/aide-pkg-shop"
+const marketGiteeRef = "https://gitee.com/api/v5/repos/" + marketGiteeRepository + "/branches/main"
+const marketGiteeRaw = "https://gitee.com/" + marketGiteeRepository + "/raw/"
+const marketGiteeGitRefPath = "/" + marketGiteeRepository + ".git/info/refs"
+const marketGiteeGitRef = "https://gitee.com" + marketGiteeGitRefPath + "?" + marketGitRefQuery
+const marketGiteeGitAPI = "https://gitee.com/api/v5/repos/" + marketGiteeRepository + "/git/"
+
+type marketMirror struct {
+	host, raw, ref, gitRef, gitAPI string
+}
+
+var atomGitMarket = marketMirror{"atomgit.com", marketAtomGitRaw, marketAtomGitRef, marketAtomGitGitRef, marketAtomGitGitAPI}
+var giteeMarket = marketMirror{"gitee.com", marketGiteeRaw, marketGiteeRef, marketGiteeGitRef, marketGiteeGitAPI}
+var marketSources = [...]marketMirror{{host: "github.com", raw: marketRaw}, atomGitMarket, giteeMarket}
+
 // AtomGit serves files through its API, with the commit supplied as a ref.
 func marketFileURL(base, revision, file string) string {
 	if base == marketAtomGitRaw {
@@ -290,19 +305,37 @@ func officialMarketRequest(u *url.URL) bool {
 	if u.Host == "github.com" {
 		return u.Path == marketGitRefPath && u.RawQuery == marketGitRefQuery
 	}
+	if u.Host == "gitee.com" {
+		if u.Path == marketGiteeGitRefPath {
+			return u.RawQuery == marketGitRefQuery
+		}
+		if u.Path == "/api/v5/repos/"+marketGiteeRepository+"/branches/main" {
+			return u.RawQuery == ""
+		}
+		git := "/api/v5/repos/" + marketGiteeRepository + "/git/"
+		if sha, ok := strings.CutPrefix(u.Path, git+"trees/"); ok {
+			return marketRevision.MatchString(sha) && u.RawQuery == "recursive=1"
+		}
+		if sha, ok := strings.CutPrefix(u.Path, git+"blobs/"); ok {
+			return marketRevision.MatchString(sha) && u.RawQuery == ""
+		}
+	}
 	if u.Host == "atomgit.com" {
 		return u.Path == marketAtomGitRefPath && u.RawQuery == marketGitRefQuery
 	}
 	if u.Host == "api.github.com" {
 		return u.Path == "/repos/"+marketRepository+"/git/ref/heads/main" && u.RawQuery == ""
 	}
-	if u.Host == "raw.githubusercontent.com" && u.RawQuery == "" {
+	if (u.Host == "raw.githubusercontent.com" || u.Host == "gitee.com") && u.RawQuery == "" {
 		prefix := "/" + marketRepository + "/"
+		if u.Host == "gitee.com" {
+			prefix = "/" + marketGiteeRepository + "/raw/"
+		}
 		if !strings.HasPrefix(u.Path, prefix) {
 			return false
 		}
 		rev, file, ok := strings.Cut(strings.TrimPrefix(u.Path, prefix), "/")
-		return ok && marketRevision.MatchString(rev) && marketFileAllowed(file)
+		return ok && marketRevision.MatchString(rev) && (marketFileAllowed(file) || u.Host == "gitee.com" && marketPartFile.MatchString(file))
 	}
 	if u.Host != "api.atomgit.com" {
 		return false
@@ -316,9 +349,10 @@ func officialMarketRequest(u *url.URL) bool {
 		return u.RawQuery == ""
 	}
 	if strings.HasPrefix(route, "raw/") {
+		file := strings.TrimPrefix(route, "raw/")
 		q, err := url.ParseQuery(u.RawQuery)
 		return err == nil && len(q) == 1 && len(q["ref"]) == 1 &&
-			marketRevision.MatchString(q.Get("ref")) && marketFileAllowed(strings.TrimPrefix(route, "raw/"))
+			marketRevision.MatchString(q.Get("ref")) && (marketFileAllowed(file) || marketPartFile.MatchString(file))
 	}
 	if strings.HasPrefix(route, "git/blobs/") {
 		return u.RawQuery == "" && marketRevision.MatchString(strings.TrimPrefix(route, "git/blobs/"))
@@ -336,13 +370,28 @@ func officialMarketRequest(u *url.URL) bool {
 	return false
 }
 
+// Gitee issues a signed redirect for raw files. Never accept the CDN as a
+// starting URL, or allow that redirect to change the pinned revision or file.
+func marketFileRedirect(from, to *url.URL) bool {
+	if !officialMarketRequest(from) || from.Host != "gitee.com" || !strings.HasPrefix(from.Path, "/"+marketGiteeRepository+"/raw/") {
+		return false
+	}
+	if to == nil || to.Scheme != "https" || to.Host != "raw.giteeusercontent.com" || to.User != nil ||
+		to.Fragment != "" || to.RawPath != "" || to.Path != from.Path || len(to.RawQuery) > 1536 {
+		return false
+	}
+	q, err := url.ParseQuery(to.RawQuery)
+	return err == nil && len(q) == 1 && len(q["signature"]) == 1 && q.Get("signature") != ""
+}
+
 type officialMarketTransport struct {
 	direct, proxied http.RoundTripper
 	proxy           func(*http.Request) (*url.URL, error)
 }
 
 func (t officialMarketTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Method != http.MethodGet || !officialMarketRequest(req.URL) {
+	signed := req.Response != nil && req.Response.Request != nil && marketFileRedirect(req.Response.Request.URL, req.URL)
+	if req.Method != http.MethodGet || (!officialMarketRequest(req.URL) && !signed) {
 		return nil, errors.New("官方市场代理请求超出官方 HTTPS 目录")
 	}
 	proxy, err := t.proxy(req)

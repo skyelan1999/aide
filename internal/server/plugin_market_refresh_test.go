@@ -92,7 +92,7 @@ func TestPluginMarketOversizedReadmeExplainsBytesAndRecovers(t *testing.T) {
 		switch r.URL.String() {
 		case "https://api.github.com/repos/" + marketRepository + "/git/ref/heads/main":
 			return upgradeResponse([]byte(`{"object":{"sha":"` + next + `"}}`)), nil
-		case marketFileURL(marketAtomGitRaw, next, "catalog.json"):
+		case marketFileURL(marketAtomGitRaw, next, "catalog.json"), marketFileURL(marketGiteeRaw, next, "catalog.json"):
 			return nil, fmt.Errorf("mirror offline")
 		case marketRaw + next + "/catalog.json":
 			entry.Readme = readme
@@ -119,7 +119,7 @@ func TestPluginMarketOversizedReadmeExplainsBytesAndRecovers(t *testing.T) {
 	bad := refresh()
 	const expected = "官方市场插件 market-fixture：使用说明（readme）过长：33325 字节，上限 32768 字节"
 	if !bad.Stale || bad.Revision != cached.Revision || len(bad.Plugins) != 1 ||
-		bad.Plugins[0].ID != entry.ID || bad.RefreshError != expected || strings.Contains(bad.RefreshError, "终") {
+		bad.Plugins[0].ID != entry.ID || !strings.Contains(bad.RefreshError, expected) || strings.Contains(bad.RefreshError, "终") {
 		t.Fatalf("bad refresh lost a safe diagnostic or cache: %+v", bad)
 	}
 	readme = strings.Repeat("终", 10922) + "xx" // exactly 32 KiB

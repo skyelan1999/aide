@@ -51,8 +51,8 @@ func TestSourceUpdateRemoteAndBuildSelection(t *testing.T) {
 		"ssh://git@gitee.com/skyelan/aide.git", "git@atomgit.com:skyelan/aide.git",
 	} {
 		remotes := sourceUpdateRemotes("origin", address)
-		if len(remotes) != 2 || !strings.Contains(remotes[0], "github.com/skyelan1999/aide") ||
-			!strings.Contains(remotes[1], "atomgit.com/skyelan/aide") {
+		if len(remotes) != 3 || !strings.Contains(remotes[0], "github.com/skyelan1999/aide") ||
+			remotes[1] != "https://atomgit.com/skyelan/aide.git" || remotes[2] != "https://gitee.com/skyelan/aide.git" {
 			t.Fatalf("unexpected official sources for %q: %v", address, remotes)
 		}
 	}
@@ -138,6 +138,23 @@ func TestSourceUpdateFastForwardsWithFallback(t *testing.T) {
 	}
 	if refs := sourceTestGit(t, checkout, "for-each-ref", "--format=%(refname)", "refs/aide-source-update/"); refs != "" {
 		t.Fatalf("temporary refs retained: %s", refs)
+	}
+}
+
+func TestSourceUpdateGiteeFallback(t *testing.T) {
+	origin, checkout := sourceTestCheckout(t)
+	sourceTestWrite(t, origin, "tracked.txt", "updated")
+	sourceTestGit(t, origin, "commit", "-am", "update")
+	var messages []string
+	source, err := sourceUpdateCheckoutUsing(checkout, func(m string) { messages = append(messages, m) },
+		func(_, _ string) []string {
+			return []string{filepath.Join(origin, "missing"), filepath.Join(origin, "second-missing"), origin}
+		})
+	if err != nil || source != "Gitee 备份" || len(messages) != 3 || !strings.Contains(messages[2], "Gitee") {
+		t.Fatalf("second fallback: %q, %v, %v", source, err, messages)
+	}
+	if sourceTestGit(t, checkout, "rev-parse", "HEAD") != sourceTestGit(t, origin, "rev-parse", "HEAD") {
+		t.Fatal("failed to fast-forward using Gitee")
 	}
 }
 

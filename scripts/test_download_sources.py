@@ -30,11 +30,13 @@ def fixture(root, rc, sha='sha256:' + digest):
 
 
 class DownloadTests(unittest.TestCase):
-    def select(self, mirror, upstream):
-        mapping = {releases.ATOMGIT_API: mirror, releases.API: upstream}
+    def select(self, mirror, upstream, second=()):
+        mapping = {releases.ATOMGIT_API: mirror, releases.API: upstream, releases.GITEE_API: second}
         with patch.object(releases, 'release_index', side_effect=mapping.__getitem__) as fetch:
             result = releases.latest_full('arm64')
         expected = [releases.API] if result[3][0].startswith(releases.GITHUB_DOWNLOAD) else [releases.API, releases.ATOMGIT_API]
+        if result[3][0].startswith(releases.GITEE_DOWNLOAD):
+            expected.append(releases.GITEE_API)
         self.assertEqual([call.args[0] for call in fetch.call_args_list], expected)
         return result
 
@@ -44,7 +46,7 @@ class DownloadTests(unittest.TestCase):
         tag, name, sha, urls = self.select([domestic], [upstream])
         self.assertEqual(tag, upstream['tag_name'])
         self.assertEqual(sha, digest)
-        self.assertEqual(urls, [r['assets'][0]['browser_download_url'] for r in (upstream, domestic)])
+        self.assertEqual(urls, [r['assets'][0]['browser_download_url'] for r in (upstream, domestic, fixture(releases.GITEE_DOWNLOAD, 10))])
         self.assertTrue(all(url.endswith('/' + name) for url in urls))
         with self.assertRaises(ValueError):
             self.select([domestic], [])
@@ -57,9 +59,16 @@ class DownloadTests(unittest.TestCase):
                         fixture(releases.ATOMGIT_DOWNLOAD, 10, 'sha256:' + '0'*64)]:
             tag, name, sha, urls = self.select([invalid], [upstream])
             self.assertEqual(sha, digest)
-            self.assertEqual(urls, [root + tag + '/' + name for root in (releases.GITHUB_DOWNLOAD, releases.ATOMGIT_DOWNLOAD)])
+            self.assertEqual(urls, [root + tag + '/' + name for root in (releases.GITHUB_DOWNLOAD, releases.ATOMGIT_DOWNLOAD, releases.GITEE_DOWNLOAD)])
         with self.assertRaises(ValueError):
             self.select([fixture('https://invalid.example/', 11)], [])
+
+    def test_gitee_after_both_sources_fail(self):
+        second = fixture(releases.GITEE_DOWNLOAD, 6)
+        tag, name, _, urls = self.select([], [], [second])
+        self.assertEqual(urls, [releases.GITEE_DOWNLOAD + tag + '/' + name])
+        first = fixture(releases.ATOMGIT_DOWNLOAD, 6)
+        self.assertEqual(self.select([first], [], [second])[3], [first['assets'][0]['browser_download_url'], *urls])
 
     def test_release_partial_is_never_promoted_on_failure(self):
         with tempfile.TemporaryDirectory() as d:

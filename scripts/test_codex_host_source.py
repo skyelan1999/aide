@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -108,6 +109,56 @@ class SourceTests(unittest.TestCase):
         self.assertEqual([u.split('/')[2] for u in self.urls], ['codeload.github.com', 'gitee.com'])
         self.assertTrue(all(self.lock['commit'] in u for u in self.urls))
         self.assertEqual([p.name for p in self.cache.iterdir()], [self.lock['sha256']+'.tar.gz'])
+
+    def test_pinned_atomgit_tar_is_cached_and_staged_without_network(self):
+        tar = b'git archive of the pinned commit'
+        digest = hashlib.sha256(tar).hexdigest()
+        self.lock['tarSha256'] = digest
+        self.statuses = [429]
+        def archive(commit, target):
+            self.assertEqual(commit, self.lock['commit'])
+            self.assertEqual(self.hits, 1)
+            target.write_bytes(tar)
+        with patch.object(source, 'download_atomgit', side_effect=archive) as git:
+            path = self.prepare()
+            self.assertEqual(path.name, digest + '.tar')
+            self.assertEqual(path.read_bytes(), tar)
+            self.assertEqual(self.prepare(), path)
+            self.assertEqual(self.hits, 1)
+            git.assert_called_once()
+        pin = self.root / 'pin.json'
+        pin.write_text(json.dumps(self.lock))
+        bundle = self.root / 'bundle'
+        subprocess.run([sys.executable, str(ROOT/'scripts/build-codex-host.py'), '--prepare-only',
+                        '--pin', str(pin), '--cache-dir', str(self.cache), '--bundle-dir', str(bundle)],
+                       capture_output=True, text=True, check=True)
+        staged = source.prepare_source(self.lock, cache_dir=self.root/'empty', bundle_dir=bundle)
+        self.assertEqual(staged, bundle / path.name)
+        staged.write_bytes(b'corrupt')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            source.prepare_source(self.lock, bundle_dir=bundle)
+
+    def test_corrupt_atomgit_or_missing_git_retries_gitee(self):
+        self.lock['tarSha256'] = '0' * 64
+        for effect in (lambda commit, target: target.write_bytes(b'corrupt'), FileNotFoundError('git')):
+            self.statuses = [404, 200]
+            self.urls.clear()
+            with patch.object(source, 'download_atomgit', side_effect=effect) as git:
+                path = self.prepare()
+                git.assert_called_once()
+                self.assertEqual([url.split('/')[2] for url in self.urls], ['codeload.github.com', 'gitee.com'])
+                self.assertTrue(all(self.lock['commit'] in u for u in self.urls))
+                self.assertEqual(path.read_bytes(), self.data)
+                self.assertEqual(list(self.cache.iterdir()), [path])
+                path.unlink()
+
+    def test_disabled_fallback_skips_both_mirrors(self):
+        self.lock['tarSha256'] = '0' * 64
+        self.statuses = [404, 200]
+        with patch.dict(os.environ, AIDE_CN_SOURCE_FALLBACK='0'), patch.object(source, 'download_atomgit') as git:
+            self.prepare()
+            git.assert_not_called()
+            self.assertEqual([url.split('/')[2] for url in self.urls], ['codeload.github.com', 'github.com'])
 
     def test_permanent_http_and_bad_checksum_are_bounded(self):
         self.statuses = [404, 404, 404]

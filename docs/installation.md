@@ -35,9 +35,9 @@ shasum -a 256 -c SHA256SUMS
 
 ## 源码安装与更新
 
-开发和获取最新源码请优先使用 [GitHub 主仓库](https://github.com/skyelan1999/aide)。GitHub 不可用时可从 [AtomGit 镜像](https://atomgit.com/skyelan/aide) 克隆，镜像同步可能有延迟。macOS 和 Linux 源码启动器默认分项测速并选择公共依赖源，可用 `AIDE_BUILD_SOURCE=china` 或 `standard` 指定首选。Aide 源码更新和插件市场优先使用 GitHub，异常时切换到 AtomGit。各项依赖的候选源、校验和关闭方式见[下载源说明](architecture/launcher-contract.md#插件市场与软件更新)。
+开发和获取最新源码请优先使用 [GitHub 主仓库](https://github.com/skyelan1999/aide)。GitHub 不可用时，可依次尝试 [AtomGit 镜像](https://atomgit.com/skyelan/aide) 和 [Gitee 镜像](https://gitee.com/skyelan/aide)。镜像同步可能有延迟。macOS 和 Linux 源码启动器默认分项测速并选择公共依赖源，可用 `AIDE_BUILD_SOURCE=china` 或 `standard` 指定首选。Aide 源码更新、插件市场和 Codex Bridge 源码下载按 GitHub、AtomGit、Gitee 的顺序尝试。安装、更新和下载插件 ZIP 共用校验。国内源优先按 4 MiB 分片下载大插件，自动合并成原始 ZIP。各项依赖的候选源、校验和关闭方式见[下载源说明](architecture/launcher-contract.md#插件市场与软件更新)。
 
-更新优先使用 [GitHub Releases](https://github.com/skyelan1999/aide/releases)，只在需要备用源时访问 [AtomGit 发行页](https://atomgit.com/skyelan/aide/releases)。Git 仓库同步只包含代码、分支和标签。若 AtomGit 没有对应的发布附件，下载完整安装包仍需访问 GitHub。
+更新优先使用 [GitHub Releases](https://github.com/skyelan1999/aide/releases)，失败时依次尝试 [AtomGit 发行页](https://atomgit.com/skyelan/aide/releases) 和 [Gitee 发行页](https://gitee.com/skyelan/aide/releases)。Git 镜像同步不包含发行附件。如果两个备份站都没有同一版本且校验通过的安装包，下载完整安装包仍需访问 GitHub。
 
 ```bash
 git clone https://github.com/skyelan1999/aide.git

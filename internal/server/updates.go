@@ -103,7 +103,7 @@ func (a *App) requireReleaseUpdateRuntime(w http.ResponseWriter) bool {
 }
 
 func (a *App) checkUpdates(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 14*time.Second)
 	defer cancel()
 	releases, err := a.officialReleases(ctx)
 	if err != nil {
@@ -185,7 +185,7 @@ func fetchReleases(ctx context.Context, client *http.Client, endpoint string) ([
 	if err != nil {
 		return nil, err
 	}
-	if endpoint == atomgitReleases {
+	if endpoint == atomgitReleases || endpoint == giteeReleases {
 		req.Header.Set("Accept", "application/json")
 	} else {
 		req.Header.Set("Accept", "application/vnd.github+json")

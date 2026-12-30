@@ -31,9 +31,15 @@ func (a *App) marketClient() *http.Client {
 	if a.pluginUpdateClient == nil && os.Getenv(marketUseEnvProxy) == "1" {
 		c.Transport = officialMarketTransport{direct: c.Transport, proxied: officialMarketProxyTransport, proxy: http.ProxyFromEnvironment}
 	}
-	// The official API and raw endpoints serve pinned files directly.
+	prior := base.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return errors.New("市场下载不能离开官方目录地址")
+		if len(via) != 1 || !marketFileRedirect(via[0].URL, req.URL) {
+			return errors.New("市场下载不能离开官方目录地址")
+		}
+		if prior != nil {
+			return prior(req, via)
+		}
+		return nil
 	}
 	return &c
 }
@@ -73,20 +79,34 @@ func marketGitMainRef(raw []byte) (string, error) {
 	return "", errors.New(invalid)
 }
 
-func marketMirrorRevision(ctx context.Context, client *http.Client) (string, error) {
+func (m marketMirror) revision(ctx context.Context, client *http.Client) (string, error) {
+	// Gitee's REST branch lookup can consume the entire remaining tool budget.
+	if m == giteeMarket {
+		quick, cancel := context.WithTimeout(ctx, 3*time.Second)
+		raw, err := pluginFetch(quick, client, m.gitRef, 512<<10)
+		cancel()
+		if err == nil {
+			if sha, err := marketGitMainRef(raw); err == nil {
+				return sha, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
 	var branch struct {
 		Commit struct {
 			ID  string `json:"id"`
 			SHA string `json:"sha"`
 		}
 	}
-	ref, err := pluginFetch(ctx, client, marketAtomGitRef, 1<<20)
+	ref, err := pluginFetch(ctx, client, m.ref, 1<<20)
 	if err != nil {
 		var status pluginFetchHTTPStatus
-		if errors.As(err, &status) && (status == http.StatusForbidden || status == http.StatusTooManyRequests) {
+		if m != giteeMarket && errors.As(err, &status) && (status == http.StatusForbidden || status == http.StatusTooManyRequests) {
 			// The public Git ref advertisement can remain available when the
 			// anonymous REST quota is exhausted. It never fetches packfiles.
-			fallback, backupErr := pluginFetch(ctx, client, marketAtomGitGitRef, 512<<10)
+			fallback, backupErr := pluginFetch(ctx, client, m.gitRef, 512<<10)
 			if backupErr == nil {
 				if sha, parseErr := marketGitMainRef(fallback); parseErr == nil {
 					return sha, nil
@@ -136,18 +156,12 @@ func marketDiscoverRevision(ctx context.Context, client *http.Client) (string, e
 }
 
 func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marketSnapshot) (marketSnapshot, error) {
-	// Reserve time for the second source even under the tool's 15s deadline.
+	// Leave both mirrors a turn under the 15s plugin tool deadline.
 	primary, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
 	rev, err := marketDiscoverRevision(primary, client)
-	read := func(c context.Context, base, revision string) (marketSnapshot, error) {
-		var snapshot marketSnapshot
-		snapshot.Revision = revision
-		snapshot.Source = "github.com"
-		if base == marketAtomGitRaw {
-			snapshot.Source = "atomgit.com"
-		}
-		b, err := pluginFetch(c, client, marketFileURL(base, revision, "catalog.json"), 2<<20)
+	read := func(c context.Context, source marketMirror, revision string, confirmed bool) (marketSnapshot, error) {
+		snapshot := marketSnapshot{Revision: revision, Source: source.host, GitHubConfirmed: confirmed}
+		b, err := pluginFetch(c, client, marketFileURL(source.raw, revision, "catalog.json"), 2<<20)
 		if err == nil {
 			err = json.Unmarshal(b, &snapshot.Catalog)
 		}
@@ -158,39 +172,51 @@ func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marke
 	}
 	if err == nil {
 		var snapshot marketSnapshot
-		snapshot, err = read(primary, marketRaw, rev)
+		snapshot, err = read(primary, marketSources[0], rev, true)
 		if err == nil {
-			snapshot.GitHubConfirmed = true
+			cancel()
 			return snapshot, nil
 		}
 	}
 	cancel()
+	// A confirmed upstream commit is binding on both mirrors. With GitHub
+	// offline, do not let a delayed main displace an already confirmed cache.
+	failures := fmt.Errorf("GitHub：%w", err)
+	for _, mirror := range marketSources[1:] {
+		if ctx.Err() != nil {
+			return marketSnapshot{}, ctx.Err()
+		}
+		budget := 4 * time.Second
+		if mirror == giteeMarket {
+			budget = sourceIdleTimeout
+		}
+		attempt, stop := context.WithTimeout(ctx, budget)
+		candidate, confirmed := rev, rev != ""
+		var mirrorErr error
+		if !confirmed {
+			candidate, mirrorErr = mirror.revision(attempt, client)
+			if mirrorErr == nil && (cached.GitHubConfirmed || cached.Source == "github.com") {
+				if cached.Revision != candidate {
+					mirrorErr = errors.New("无法确认 GitHub 最新提交，备份版本与已验证目录不同，保留原目录")
+				} else {
+					confirmed = true
+				}
+			}
+		}
+		var snapshot marketSnapshot
+		if mirrorErr == nil {
+			snapshot, mirrorErr = read(attempt, mirror, candidate, confirmed)
+		}
+		stop()
+		if mirrorErr == nil {
+			return snapshot, nil
+		}
+		failures = errors.Join(failures, fmt.Errorf("%s：%w", mirror.host, mirrorErr))
+	}
 	if ctx.Err() != nil {
 		return marketSnapshot{}, ctx.Err()
 	}
-	// Do not resolve the mirror's moving branch when GitHub already supplied
-	// a commit. If GitHub is unreachable, a different SHA cannot prove freshness.
-	confirmed := rev != ""
-	if !confirmed {
-		var mirrorErr error
-		rev, mirrorErr = marketMirrorRevision(ctx, client)
-		if mirrorErr != nil {
-			return marketSnapshot{}, fmt.Errorf("官方市场备用目录不可用：%w", mirrorErr)
-		}
-		if cached.GitHubConfirmed || cached.Source == "github.com" {
-			if cached.Revision != rev {
-				return marketSnapshot{}, errors.New("无法确认 GitHub 最新提交，AtomGit 版本与已验证目录不同，保留原目录")
-			}
-			confirmed = true
-		}
-	}
-	snapshot, mirrorErr := read(ctx, marketAtomGitRaw, rev)
-	if mirrorErr != nil {
-		// Keep the upstream validation diagnostic when both sources fail.
-		return marketSnapshot{}, err
-	}
-	snapshot.GitHubConfirmed = confirmed
-	return snapshot, nil
+	return marketSnapshot{}, failures
 }
 
 func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, bool, error) {

@@ -12,23 +12,27 @@ import (
 const (
 	githubReleases     = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=20"
 	atomgitReleases    = "https://api.atomgit.com/api/v5/repos/skyelan/aide/releases?per_page=20"
+	giteeReleases      = "https://gitee.com/api/v5/repos/skyelan/aide/releases?per_page=20"
 	githubReleaseRoot  = "https://github.com/skyelan1999/aide/releases"
 	atomgitReleaseRoot = "https://atomgit.com/skyelan/aide/releases"
+	giteeReleaseRoot   = "https://gitee.com/skyelan/aide/releases"
 )
+
+var releaseSources = []struct{ api, root string }{
+	{githubReleases, githubReleaseRoot},
+	{atomgitReleases, atomgitReleaseRoot},
+	{giteeReleases, giteeReleaseRoot},
+}
 
 type releaseAsset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 	Digest             string `json:"digest"`
-	backup             string
+	backups            []string
 }
 
 func releaseDownloadURLs(asset releaseAsset) []string {
-	urls := []string{asset.BrowserDownloadURL}
-	if asset.backup != "" {
-		urls = append(urls, asset.backup)
-	}
-	return urls
+	return append([]string{asset.BrowserDownloadURL}, asset.backups...)
 }
 
 func (a *App) releaseClient() *http.Client {
@@ -47,7 +51,7 @@ func (a *App) releaseClient() *http.Client {
 			if via[0].URL.Host != "github.com" {
 				return errors.New("升级包来源无效")
 			}
-		case "atomgit.com", "github.com":
+		case "atomgit.com", "github.com", "gitee.com":
 			if u.Host != via[0].URL.Host || u.Path != via[0].URL.Path {
 				return errors.New("升级包地址不匹配")
 			}
@@ -66,23 +70,26 @@ func (a *App) releaseClient() *http.Client {
 // A slower or differently dated mirror must never change the selected version.
 func (a *App) officialReleases(ctx context.Context) ([]githubRelease, error) {
 	client := a.releaseClient()
-	endpoints := []string{githubReleases, atomgitReleases}
-	if a.updateAPIBase != "" {
-		endpoints = []string{a.updateAPIBase}
-	}
 	var failures error
-	for _, endpoint := range endpoints {
+	for i, source := range releaseSources {
+		endpoint := source.api
+		if a.updateAPIBase != "" {
+			if i != 0 {
+				break
+			}
+			endpoint = a.updateAPIBase
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		c, cancel := context.WithTimeout(ctx, 5*time.Second)
+		c, cancel := context.WithTimeout(ctx, 4*time.Second)
 		list, err := fetchReleases(c, client, endpoint)
 		cancel()
 		if err != nil {
 			failures = errors.Join(failures, err)
 			continue
 		}
-		releases := verifiedReleases(list, endpoint == atomgitReleases)
+		releases := verifiedReleases(list, i)
 		if len(releases) > 0 {
 			return releases, nil
 		}
@@ -90,11 +97,9 @@ func (a *App) officialReleases(ctx context.Context) ([]githubRelease, error) {
 	return nil, failures
 }
 
-func verifiedReleases(list []githubRelease, domestic bool) []githubRelease {
-	root := githubReleaseRoot
-	if domestic {
-		root = atomgitReleaseRoot
-	}
+func verifiedReleases(list []githubRelease, sourceIndex int) []githubRelease {
+	root := releaseSources[sourceIndex].root
+	domestic := sourceIndex != 0
 	var out []githubRelease
 	seen := make(map[string]bool)
 	for _, r := range list {
@@ -121,9 +126,11 @@ func verifiedReleases(list []githubRelease, domestic bool) []githubRelease {
 			if asset.Digest != "" && (!strings.HasPrefix(asset.Digest, "sha256:") || !marketSHA.MatchString(strings.TrimPrefix(asset.Digest, "sha256:"))) {
 				continue
 			}
-			// A backup download of an upstream asset must match GitHub's digest.
-			if !domestic && asset.Digest != "" {
-				asset.backup = atomgitReleaseRoot + path
+			// Only try the identical tag, platform and digest on lower priority hosts.
+			if asset.Digest != "" {
+				for _, mirror := range releaseSources[sourceIndex+1:] {
+					asset.backups = append(asset.backups, mirror.root+path)
+				}
 			}
 			r.Assets = append(r.Assets, asset)
 		}

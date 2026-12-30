@@ -15,6 +15,7 @@ RUN --mount=type=cache,target=/root/.cache/aide/libredwg \
     && cp docker/libredwg/source.json docker/libredwg/README.md scripts/build-dwg-converter.sh /opt/aide/dwg/
 
 FROM ${AIDE_DEPENDENCY_IMAGE} AS codex-host
+ARG AIDE_CN_SOURCE_FALLBACK=1
 USER root
 ENV GOCACHE=/root/.cache/go-build
 WORKDIR /src

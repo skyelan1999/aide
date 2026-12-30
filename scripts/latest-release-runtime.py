@@ -22,6 +22,9 @@ API = "https://api.github.com/repos/skyelan1999/aide/releases?per_page=100"
 ATOMGIT_API = "https://api.atomgit.com/api/v5/repos/skyelan/aide/releases?per_page=100"
 ATOMGIT_DOWNLOAD = "https://atomgit.com/skyelan/aide/releases/download/"
 GITHUB_DOWNLOAD = "https://github.com/skyelan1999/aide/releases/download/"
+GITEE_API = "https://gitee.com/api/v5/repos/skyelan/aide/releases?per_page=100"
+GITEE_DOWNLOAD = "https://gitee.com/skyelan/aide/releases/download/"
+RELEASE_SOURCES = ((API, GITHUB_DOWNLOAD), (ATOMGIT_API, ATOMGIT_DOWNLOAD), (GITEE_API, GITEE_DOWNLOAD))
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(?:-RC[0-9]+)?\Z")
 IMAGE = re.compile(r"aide-[A-Za-z0-9._-]+-linux-(amd64|arm64)-image\.tar\.gz\Z")
 MAX_PACKAGE = 2 * 1024**3
@@ -41,7 +44,7 @@ class OfficialRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request(url: str, timeout: int = 15):
-    accept = "application/json" if url in (API, ATOMGIT_API) else "application/octet-stream"
+    accept = "application/json" if url in (API, ATOMGIT_API, GITEE_API) else "application/octet-stream"
     req = urllib.request.Request(url, headers={"User-Agent": "aide-startup-updater", "Accept": accept})
     return urllib.request.build_opener(OfficialRedirect()).open(req, timeout=timeout)
 
@@ -64,9 +67,8 @@ def latest_full(arch):
         base, _, rc = tag[1:].partition("-RC")
         return (*map(int, base.split(".")), not rc, int(rc or 0))
 
-    # The mirror is not a competing publication channel. Once GitHub pins a
-    # package, only the same filename and SHA-256 may be used on either host.
-    for endpoint, root in ((API, GITHUB_DOWNLOAD), (ATOMGIT_API, ATOMGIT_DOWNLOAD)):
+    # Pin the first usable index. All fallback URLs share its filename and digest.
+    for index, (endpoint, root) in enumerate(RELEASE_SOURCES):
         candidates = {}
         releases = release_index(endpoint)
         for item in releases:
@@ -75,7 +77,7 @@ def latest_full(arch):
             tag = item.get("tag_name")
             if not isinstance(tag, str) or not TAG.fullmatch(tag) or len(tag) > 80:
                 continue
-            if not item.get("published_at") and not (root == ATOMGIT_DOWNLOAD and item.get("created_at")):
+            if not item.get("published_at") and not (root != GITHUB_DOWNLOAD and item.get("created_at")):
                 continue
             name = f"aide-{tag}-full-linux-{arch}.zip"
             url = f"{root}{tag}/{name}"
@@ -92,9 +94,7 @@ def latest_full(arch):
         if candidates:
             tag = max(candidates, key=version)
             name, digest, url = candidates[tag]
-            urls = [url]
-            if root == GITHUB_DOWNLOAD:
-                urls.append(f"{ATOMGIT_DOWNLOAD}{tag}/{name}")
+            urls = [url] + [f"{mirror}{tag}/{name}" for _, mirror in RELEASE_SOURCES[index + 1:]]
             return tag, name, digest, urls
     raise ValueError(f"No verified official full Release for linux/{arch}")
 

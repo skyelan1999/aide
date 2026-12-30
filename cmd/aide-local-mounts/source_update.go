@@ -99,7 +99,7 @@ func sourceUpdateRemotes(remote, address string) []string {
 	if (strings.EqualFold(host, "github.com") && strings.EqualFold(path, "skyelan1999/aide")) ||
 		(strings.EqualFold(host, "gitee.com") && strings.EqualFold(path, "skyelan/aide")) ||
 		(strings.EqualFold(host, "atomgit.com") && strings.EqualFold(path, "skyelan/aide")) {
-		return []string{"https://github.com/skyelan1999/aide.git", "https://atomgit.com/skyelan/aide.git"}
+		return []string{"https://github.com/skyelan1999/aide.git", "https://atomgit.com/skyelan/aide.git", "https://gitee.com/skyelan/aide.git"}
 	}
 	return []string{remote}
 }
@@ -206,11 +206,13 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 	for i, remote := range candidates {
 		if i == 0 {
 			notify("正在从主源拉取 main。")
-		} else {
+		} else if i == 1 {
 			notify("主源连接失败，正在从 AtomGit 备份拉取。")
+		} else {
+			notify("AtomGit 备份连接失败，正在从 Gitee 备份拉取。")
 		}
 		timeout := 2 * time.Minute
-		if len(candidates) > 1 && i == 0 {
+		if i+1 < len(candidates) {
 			timeout = 30 * time.Second
 		}
 		_, fetchErr := sourceGit(root, timeout, "-c", "http.lowSpeedTime=30", "-c", "http.lowSpeedLimit=1024",
@@ -286,7 +288,10 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 			return "", errors.New("Git 快进失败，可能存在冲突文件，请检查工作树")
 		}
 	}
-	if used > 0 {
+	if used == 2 {
+		return "Gitee 备份", nil
+	}
+	if used == 1 {
 		return "AtomGit 备份", nil
 	}
 	return "主源", nil
@@ -360,8 +365,8 @@ func executeSourceUpdate(root, docker, id string) error {
 		return err
 	}
 	message = "源码已核对，原生构建已完成。"
-	if source == "AtomGit 备份" {
-		message = "已使用 AtomGit 备份核对源码并完成构建，备份站可能尚未同步最新提交。"
+	if source == "AtomGit 备份" || source == "Gitee 备份" {
+		message = "已使用 " + source + " 核对源码并完成构建，备份站可能尚未同步最新提交。"
 	}
 	return maintenanceResult(dir, id, "source-update", "done", message)
 }

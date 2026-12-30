@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 MAX_SOURCE = 32 << 20
+ATOMGIT = 'https://atomgit.com/skyelan/aide-pkg-CodexBridge.git'
 
 
 def source_lock(pin):
@@ -29,7 +30,19 @@ def source_lock(pin):
     for key, pattern in (("commit", r"[a-f0-9]{40}"), ("sha256", r"[a-f0-9]{64}"), ("version", r"\d+\.\d+\.\d+")):
         if not isinstance(lock.get(key), str) or not re.fullmatch(pattern, lock[key]):
             raise ValueError("Invalid source lock")
+    if 'tarSha256' in lock and not (isinstance(lock['tarSha256'], str) and re.fullmatch('[a-f0-9]{64}', lock['tarSha256'])):
+        raise ValueError('Invalid source lock')
     return lock
+
+
+def archive_digest(lock, path):
+    if 'tarSha256' in lock and pathlib.Path(path).suffix == '.tar':
+        return lock['tarSha256']
+    return lock['sha256']
+
+
+def archive_name(lock, digest):
+    return digest + ('.tar.gz' if digest == lock['sha256'] else '.tar')
 
 
 def checked_archive(path, digest):
@@ -84,20 +97,45 @@ def verified_copy(source, destination, digest):
     return destination
 
 
+def download_atomgit(commit, target):
+    # AtomGit's public archive page can return HTML. Fetch only the pinned
+    # commit into a disposable bare repository, without a checkout or prompts.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_TERMINAL_PROMPT='0', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+               GCM_INTERACTIVE='Never')
+    with tempfile.TemporaryDirectory(prefix='aide-bridge-') as repo:
+        def git(*args, timeout=3, output=subprocess.DEVNULL):
+            subprocess.run(['git', '-c', 'credential.helper=', '-c', 'http.followRedirects=false',
+                            '-c', 'http.lowSpeedTime=15', '-c', 'http.lowSpeedLimit=1024', *args],
+                           cwd=repo, env=env, timeout=timeout, check=True, stdin=subprocess.DEVNULL,
+                           stdout=output, stderr=subprocess.DEVNULL)
+
+        git('init', '-q', '--bare')
+        git('fetch', '--depth=1', '--no-tags', '--no-recurse-submodules', ATOMGIT, commit, timeout=22)
+        with target.open('wb') as out:
+            git('archive', '--format=tar', f'--prefix=aide-pkg-CodexBridge-{commit}/', commit, output=out)
+
+
 def download_source(lock, destination):
     repository = 'skyelan1999/aide-pkg-CodexBridge'
     commit = lock['commit']
     candidates = ['https://codeload.github.com/%s/tar.gz/%s' % (repository, commit)]
     if os.environ.get('AIDE_CN_SOURCE_FALLBACK') != '0':
+        if 'tarSha256' in lock:
+            candidates.append(ATOMGIT)
         candidates.append('https://gitee.com/skyelan/aide-pkg-CodexBridge/repository/archive/%s.tar.gz' % commit)
-    candidates.append('https://github.com/%s/archive/%s.tar.gz' % (repository, commit))
+    if ATOMGIT not in candidates:
+        candidates.append('https://github.com/%s/archive/%s.tar.gz' % (repository, commit))
     for attempt, url in enumerate(candidates, 1):
         with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.source-', suffix='.tar.gz', delete=False) as out:
             temporary = pathlib.Path(out.name)
         try:
-            # The public Gitee archive endpoint sometimes returns an HTML page
-            # to urllib. Prefer the CLI when available, with no user curl config.
-            if url.startswith('https://gitee.com/') and shutil.which('curl'):
+            digest = lock['tarSha256'] if url == ATOMGIT else lock['sha256']
+            target = destination.with_name(archive_name(lock, digest))
+            if url == ATOMGIT:
+                download_atomgit(commit, temporary)
+            # The Gitee archive can return HTML to urllib. Prefer curl without user config.
+            elif url.startswith('https://gitee.com/') and shutil.which('curl'):
                 subprocess.run(['curl', '-q', '--fail', '--silent', '--show-error', '--location',
                                 '--proto', '=https', '--proto-redir', '=https',
                                 '--max-filesize', str(MAX_SOURCE), '--connect-timeout', '8',
@@ -114,10 +152,10 @@ def download_source(lock, destination):
                         if size > MAX_SOURCE:
                             raise ValueError('Source archive too large')
                         out.write(chunk)
-            checked_archive(temporary, lock['sha256'])
+            checked_archive(temporary, digest)
             print('Codex Bridge source verified from ' + url.split('/')[2], file=sys.stderr, flush=True)
-            os.replace(temporary, destination)
-            return destination
+            os.replace(temporary, target)
+            return target
         except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as failure:
             if attempt == len(candidates):
                 if isinstance(failure, ValueError):
@@ -130,34 +168,38 @@ def download_source(lock, destination):
 
 
 def prepare_source(lock, archive=None, cache_dir=None, bundle_dir=None):
-    digest = lock['sha256']
     if archive:
-        return checked_archive(archive, digest)
+        return checked_archive(archive, archive_digest(lock, archive))
+    digests = [lock['sha256']]
+    if 'tarSha256' in lock:
+        digests.append(lock['tarSha256'])
     if bundle_dir:
-        bundled = pathlib.Path(bundle_dir) / (digest + '.tar.gz')
-        if bundled.exists() or bundled.is_symlink():
-            return checked_archive(bundled, digest)
+        for digest in digests:
+            bundled = pathlib.Path(bundle_dir) / archive_name(lock, digest)
+            if bundled.exists() or bundled.is_symlink():
+                return checked_archive(bundled, digest)
     cache = cache_directory(cache_dir or pathlib.Path.home() / '.cache/aide/codex-host-sources')
-    source = cache / (digest + '.tar.gz')
-    if source.exists() or source.is_symlink():
-        # Never follow links, and never trust a previous download without hashing.
+    for digest in digests:
+        source = cache / archive_name(lock, digest)
         if source.is_symlink():
             raise ValueError('Source cache entry must not be a symbolic link')
-        try:
-            return checked_archive(source, digest)
-        except ValueError:
-            print('Codex Bridge source cache failed checksum/size validation; downloading a verified replacement.', file=sys.stderr, flush=True)
-    return download_source(lock, source)
+        if source.exists():
+            try:
+                return checked_archive(source, digest)
+            except ValueError:
+                print('Codex Bridge source cache failed checksum/size validation; trying verified alternatives.', file=sys.stderr, flush=True)
+    return download_source(lock, cache / archive_name(lock, lock['sha256']))
 
 
 def build(pin, out, archive=None, cache_dir=None, bundle_dir='docker/host-sources'):
     lock = source_lock(pin)
-    version, digest = lock['version'], lock['sha256']
+    version = lock['version']
     archive = prepare_source(lock, archive, cache_dir, bundle_dir)
+    digest = archive_digest(lock, archive)
     with tempfile.TemporaryDirectory(prefix='codex-host-build-') as tmp:
         tmp = pathlib.Path(tmp)
         # Extract only our private, verified copy, not a mutable shared cache file.
-        source = verified_copy(archive, tmp / 'source.tar.gz', digest)
+        source = verified_copy(archive, tmp / archive_name(lock, digest), digest)
         root=tmp/'source';root.mkdir();size=0
         with tarfile.open(source) as tar:
             for member in tar:
@@ -199,9 +241,10 @@ def main():
         if args.prepare_only:
             lock = source_lock(args.pin)
             source = prepare_source(lock, args.archive, args.cache_dir, args.bundle_dir)
-            destination = pathlib.Path(args.bundle_dir) / (lock['sha256'] + '.tar.gz')
+            digest = archive_digest(lock, source)
+            destination = pathlib.Path(args.bundle_dir) / archive_name(lock, digest)
             if source != destination:
-                verified_copy(source, destination, lock['sha256'])
+                verified_copy(source, destination, digest)
             print('Codex Bridge source ready: ' + lock['commit'] + ' (SHA-256 verified)', flush=True)
         else:
             build(args.pin, args.out, args.archive, args.cache_dir, args.bundle_dir)

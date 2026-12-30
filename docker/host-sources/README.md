@@ -1,7 +1,13 @@
 # Pinned host source staging
 
-The source launcher stages the archive named `<sha256>.tar.gz` here after
-verifying `docker/codex-host-source.json`. Archives are generated, ignored by
+The source launcher stages `<sha256>.tar.gz` or `<tarSha256>.tar` here after
+verifying the corresponding digest in `docker/codex-host-source.json`.
+Online preparation tries GitHub codeload, then a shallow Git fetch from AtomGit,
+then the Gitee archive. The Git path exports the pinned commit into a tar file.
+When updating the lock, compute `tarSha256` over the decompressed, verified
+GitHub tarball. It covers the entire archive without platform-specific gzip bytes.
+
+Archives are generated, ignored by
 Git, and copied into Docker build context for offline component compilation.
 They are never trusted without checking the lock checksum again.
 

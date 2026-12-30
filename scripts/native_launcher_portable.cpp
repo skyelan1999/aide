@@ -25,11 +25,11 @@ int main(int argc,char** argv){
    auto input=nlohmann::json::parse(std::cin);
    nlohmann::json calls=nlohmann::json::array();
    auto selected=aide_releases::latest([&](const std::string& url){
-    const auto* source=url==aide_releases::githubApi?"github":"atomgit";
+    const auto* source=url==aide_releases::githubApi?"github":url==aide_releases::atomgitApi?"atomgit":"gitee";
     calls.push_back(source);
-    return input.at(source);
+    return input.value(source,nlohmann::json::array());
    },input.at("arch").get<std::string>());
-   std::cout<<nlohmann::json{{"tag",selected.tag},{"url",selected.url},{"digest",selected.hash},{"calls",calls}};
+   std::cout<<nlohmann::json{{"tag",selected.tag},{"url",selected.url},{"digest",selected.hash},{"calls",calls},{"urls",aide_releases::downloadURLs(selected.url)}};
    return 0;
   }
   if(argc==2&&std::string(argv[1])=="build-proxy"){

@@ -61,7 +61,7 @@ func pluginResolvedIPAllowed(host string, ip net.IP) bool {
 		return false
 	}
 	switch strings.ToLower(host) {
-	case "atomgit.com", "api.atomgit.com", "api.github.com", "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com":
+	case "gitee.com", "raw.giteeusercontent.com", "atomgit.com", "api.atomgit.com", "api.github.com", "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com":
 		return true
 	}
 	return false

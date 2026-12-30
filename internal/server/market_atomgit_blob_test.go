@@ -73,7 +73,7 @@ func TestMarketAtomGitBlobFallback(t *testing.T) {
 	if _, err := a.marketPackage(context.Background(), s, p); err != nil || len(calls) != len(want) {
 		t.Fatalf("verified cache not reused: %v, %v", err, calls)
 	}
-	if _, err := a.marketAtomGitTree.blob(context.Background(), a.marketClient(), s.Revision, p); err != nil {
+	if _, err := a.marketTree.blob(context.Background(), a.marketClient(), atomGitMarket, s.Revision, p); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != len(want)+1 || calls[len(calls)-1] != want[len(want)-1] {
@@ -122,7 +122,7 @@ func TestMarketAtomGitBlobRejectsInvalidObjects(t *testing.T) {
 				}
 				return upgradeResponse(blobData), nil
 			})}
-			if _, err := (&marketAtomGitTreeCache{}).blob(context.Background(), client, s.Revision, p); err == nil {
+			if _, err := (&marketGitTreeCache{}).blob(context.Background(), client, atomGitMarket, s.Revision, p); err == nil {
 				t.Fatal("invalid object accepted")
 			}
 		})
@@ -170,7 +170,7 @@ func TestMarketAtomGitGitRefFallback(t *testing.T) {
 					}
 					return upgradeResponse([]byte("<html>gateway error</html>")), nil
 				})}
-				got, err := marketMirrorRevision(context.Background(), client)
+				got, err := atomGitMarket.revision(context.Background(), client)
 				if !slices.Equal(calls, []string{marketAtomGitRef, marketAtomGitGitRef}) || valid && (err != nil || got != sha) || !valid && err == nil {
 					t.Fatalf("revision=%s err=%v calls=%v", got, err, calls)
 				}
@@ -185,7 +185,7 @@ func TestMarketAtomGitGitRefLive(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	rev, err := marketMirrorRevision(ctx, (&App{}).marketClient())
+	rev, err := atomGitMarket.revision(ctx, (&App{}).marketClient())
 	if err != nil || !marketRevision.MatchString(rev) {
 		t.Fatalf("AtomGit main: %s, %v", rev, err)
 	}
@@ -200,7 +200,7 @@ func TestMarketAtomGitBlobLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	client := (&App{}).marketClient()
-	rev, err := marketMirrorRevision(ctx, client)
+	rev, err := atomGitMarket.revision(ctx, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,14 +213,14 @@ func TestMarketAtomGitBlobLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	remaining := map[string]bool{"pp-customer": true, "pp-leadership": true, "professional-project": true}
-	var cache marketAtomGitTreeCache
+	var cache marketGitTreeCache
 	for _, p := range c.entries() {
 		if !remaining[p.ID] {
 			continue
 		}
 		delete(remaining, p.ID)
 		t.Run(p.ID, func(t *testing.T) {
-			raw, err := cache.blob(ctx, client, rev, p)
+			raw, err := cache.blob(ctx, client, atomGitMarket, rev, p)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,9 +257,9 @@ func TestMarketAtomGitTreePagination(t *testing.T) {
 		}
 		return upgradeResponse(testMarketJSON(t, map[string]any{"tree": pages[page]})), nil
 	})}
-	var cache marketAtomGitTreeCache
+	var cache marketGitTreeCache
 	for range 2 {
-		got, err := cache.object(t.Context(), client, revision, p)
+		got, err := cache.object(t.Context(), client, atomGitMarket, revision, p)
 		if err != nil || got != object {
 			t.Fatalf("object %s, err %v", got, err)
 		}
@@ -281,7 +281,7 @@ func TestMarketAtomGitRawLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	client := (&App{}).marketClient()
-	revision, err := marketMirrorRevision(ctx, client)
+	revision, err := atomGitMarket.revision(ctx, client)
 	if err != nil {
 		t.Fatal(err)
 	}

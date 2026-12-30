@@ -33,6 +33,9 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	if p.BundledPackage != nil {
 		limit = maxBundledPlugin
 	}
+	if p.Bytes <= 0 || p.Bytes > limit || !marketSHA.MatchString(p.SHA256) {
+		return nil, errors.New("官方插件包信息无效")
+	}
 	name := p.SHA256 + ".zip"
 	matches := func(b []byte) bool {
 		sum := sha256.Sum256(b)
@@ -66,16 +69,32 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	cacheHasRoom := count < 64 && used+p.Bytes <= 256<<20
 	client := a.marketClient()
 	var b []byte
-	for _, base := range []string{marketRaw, marketAtomGitRaw} {
+	var failures error
+	type attempt struct {
+		source marketMirror
+		parts  bool
+	}
+	queue := make([]attempt, 0, 5)
+	for _, source := range marketSources {
+		queue = append(queue, attempt{source, source.gitAPI != "" && p.Bytes > marketPartBytes})
+	}
+	for len(queue) > 0 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		b, err = pluginFetch(withPluginDownloadProgress(ctx, p.Bytes), client, marketFileURL(base, s.Revision, p.Package), limit)
-		if base == marketAtomGitRaw {
-			var status pluginFetchHTTPStatus
-			if errors.As(err, &status) && (status == http.StatusForbidden || status == http.StatusTooManyRequests) {
-				b, err = a.marketAtomGitTree.blob(ctx, client, s.Revision, p)
+		next := queue[0]
+		queue = queue[1:]
+		source := next.source
+		if next.parts {
+			b, err = source.fetchParts(ctx, client, s.Revision, p)
+			// Give the second mirror's parts priority over a whole-file fallback
+			// on a lagging mirror. Never retry 429 or corrupted chunks there.
+			if errors.Is(err, errMarketPartsMissing) {
+				queue = append(queue, attempt{source: source})
+				continue
 			}
+		} else {
+			b, err = a.fetchMarketZIP(ctx, client, source, s.Revision, p, limit)
 		}
 		if err == nil && !matches(b) {
 			err = errors.New("官方插件包摘要或大小不匹配，未安装")
@@ -83,9 +102,13 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		if err == nil {
 			break
 		}
+		failures = errors.Join(failures, fmt.Errorf("%s：%w", source.host, err))
 	}
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, failures
 	}
 	reportPluginProgress(ctx, "verifying", 0, 0)
 	if err := validateMarketPackage(b, p); err != nil {

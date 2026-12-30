@@ -28,7 +28,7 @@ func (rt rewriteUpdateTransport) RoundTrip(req *http.Request) (*http.Response, e
 	clone := req.Clone(req.Context())
 	u, _ := url.Parse(rt.base)
 	clone.URL.Scheme, clone.URL.Host = u.Scheme, u.Host
-	clone.Host = u.Host
+	clone.Host = req.URL.Host
 	return rt.transport.RoundTrip(clone)
 }
 
@@ -108,6 +108,12 @@ func TestStageUpdatePackageAllowsSameVersionAndDowngrade(t *testing.T) {
 }
 
 func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
+	for _, mirror := range []string{"atomgit.com", "gitee.com"} {
+		t.Run(mirror, func(t *testing.T) { checkOnlineInstallMirror(t, mirror) })
+	}
+}
+
+func checkOnlineInstallMirror(t *testing.T, mirror string) {
 	tag := "v0.1.14.0-RC15"
 	platform := runtimePlatform()
 	imageName := "aide-" + tag + "-" + strings.ReplaceAll(platform, "/", "-") + "-image.tar.gz"
@@ -130,16 +136,28 @@ func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
 	}
 	assetName := "aide-" + tag + "-update-linux-" + strings.TrimPrefix(platform, "linux/") + ".zip"
 	assetURL := githubReleaseRoot + "/download/" + tag + "/" + assetName
-	var primaryAttempts, mirrorAttempts atomic.Int32
+	var primaryAttempts, atomAttempts, giteeAttempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v5/repos/skyelan/aide/releases" {
 			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"assets":[{"name":%q,"browser_download_url":%q}]}]`, tag, assetName, atomgitReleaseRoot+"/download/"+tag+"/"+assetName)
 			return
 		}
-		if "https://atomgit.com"+r.URL.Path == atomgitReleaseRoot+"/download/"+tag+"/"+assetName {
-			mirrorAttempts.Add(1)
+		if "https://"+r.Host+r.URL.Path == atomgitReleaseRoot+"/download/"+tag+"/"+assetName {
+			atomAttempts.Add(1)
 			if primaryAttempts.Load() != 1 {
 				t.Error("mirror requested before upstream failure")
+			}
+			if mirror == "gitee.com" {
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			_, _ = w.Write(bundle.Bytes())
+			return
+		}
+		if "https://"+r.Host+r.URL.Path == giteeReleaseRoot+"/download/"+tag+"/"+assetName {
+			giteeAttempts.Add(1)
+			if atomAttempts.Load() != 1 || mirror != "gitee.com" {
+				t.Error("unexpected Gitee download")
 			}
 			_, _ = w.Write(bundle.Bytes())
 			return
@@ -185,8 +203,8 @@ func TestOnlineInstallDownloadsVerifiesAndStagesOfficialBundle(t *testing.T) {
 			t.Fatal("online install did not complete")
 		}
 	}
-	if mirrorAttempts.Load() != 1 {
-		t.Fatal("expected a single mirror fallback for the same verified asset")
+	if atomAttempts.Load() != 1 || (mirror == "gitee.com" && giteeAttempts.Load() != 1) {
+		t.Fatal("expected one attempt per required mirror")
 	}
 	if !completed {
 		t.Fatal("online install did not complete before timeout")

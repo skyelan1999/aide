@@ -334,12 +334,15 @@ public:
  }
  // Shared native downloader for pinned snapshots and tagged thin packages.
  void downloadFile(const fs::path& destination,const std::string& url,const std::string& expected,uint64_t budget,const std::string& member=""){
-  try {
-   downloadFileOnce(destination,url,expected,budget,member);
-  } catch(const std::exception&) {
-   if(nativeInterrupted() || url.rfind(aide_releases::github,0)!=0)throw;
-   say("GitHub Release unavailable or unverifiable, trying AtomGit.");
-   downloadFileOnce(destination,aide_releases::atomgit+url.substr(aide_releases::github.size()),expected,budget,member);
+  const auto urls=aide_releases::downloadURLs(url);
+  for(size_t i=0;i<urls.size();++i){
+   try {
+    downloadFileOnce(destination,urls[i],expected,budget,member);
+    return;
+   } catch(const std::exception&) {
+    if(nativeInterrupted() || i+1==urls.size())throw;
+    say(urls[i+1].rfind(aide_releases::atomgit,0)==0?"Official Release unavailable or unverifiable, trying AtomGit.":"Official Release unavailable or unverifiable, trying Gitee.");
+   }
   }
  }
  void downloadFileOnce(const fs::path& destination,const std::string& url,const std::string& expected,uint64_t budget,const std::string& member){

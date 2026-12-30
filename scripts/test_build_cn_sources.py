@@ -110,12 +110,17 @@ class SourcePlanTests(unittest.TestCase):
         upstream = release('https://github.com/skyelan1999/aide', 10)
         invalid = release('https://example.com/skyelan/aide', 11)
         newer = release('https://atomgit.com/skyelan/aide', 12)
-        for gh, expected in [([upstream], upstream), ([], mirror)]:
+        second = release('https://gitee.com/skyelan/aide', 5)
+        for gh, atom, expected, attempts in [([upstream], [mirror, invalid, newer], upstream, 1),
+                                             ([], [mirror, invalid], mirror, 2), ([], [invalid], second, 3)]:
             result = subprocess.run([str(self.binary), 'release-sources'],
-                input=json.dumps(dict(arch='arm64', github=gh, atomgit=[mirror, invalid, newer] if gh else [mirror, invalid])),
+                input=json.dumps(dict(arch='arm64', github=gh, atomgit=atom, gitee=[second])),
                 capture_output=True, text=True, check=True)
             selection = json.loads(result.stdout)
-            self.assertEqual(selection['calls'], ['github'] if gh else ['github', 'atomgit'])
+            self.assertEqual(selection['calls'], ['github', 'atomgit', 'gitee'][:attempts])
+            roots = ['github.com/skyelan1999', 'atomgit.com/skyelan', 'gitee.com/skyelan']
+            suffix = selection['url'].split('/aide/releases/')[1]
+            self.assertEqual(selection['urls'], [f'https://{root}/aide/releases/{suffix}' for root in roots[attempts-1:]])
             self.assertEqual(selection['url'], expected['assets'][0]['browser_download_url'])
 
     def test_source_stalls_do_not_abort_local_work(self):

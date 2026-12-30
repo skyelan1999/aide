@@ -247,7 +247,11 @@ if a[-1].endswith('/healthz'):
     print('{"status":"ok","service":"aide","instanceId":"fixture-instance"}')
     sys.exit(0)
 out=pathlib.Path(a[a.index('--output')+1]); url=a[-1]
+with (root/'download-urls').open('a') as log:
+    print(url, file=log)
 if url.endswith('/SHA256SUMS'):
+    if not url.startswith('https://gitee.com/'):
+        sys.exit(22)
     name=os.environ['ARCHIVE_NAME']; digest=os.environ['ARCHIVE_HASH']
     out.write_text(f'{digest}  {name}\\n')
     sys.exit(0)
@@ -256,6 +260,8 @@ count=int(calls.read_text())+1 if calls.exists() else 1; calls.write_text(str(co
 if count == 1:
     out.write_bytes(payload[:len(payload)//2])
     sys.exit(18)
+if url.startswith('https://atomgit.com/'):
+    sys.exit(22)
 assert '--continue-at' in a and a[a.index('--continue-at')+1] == '-'
 with out.open('ab') as f: f.write(payload[len(out.read_bytes()):])
 ''')
@@ -265,7 +271,11 @@ with out.open('ab') as f: f.write(payload[len(out.read_bytes()):])
         result = self.run_start()
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual((self.root / 'docker-images' / archive_name).read_bytes(), payload)
-        self.assertEqual((self.root / 'curl-image-calls').read_text(), '2')
+        self.assertEqual((self.root / 'curl-image-calls').read_text(), '3')
+        roots = ['github.com/skyelan1999', 'atomgit.com/skyelan', 'gitee.com/skyelan']
+        expected_urls = [f'https://{root}/aide/releases/download/{tag}/{name}'
+                         for name in ('SHA256SUMS', archive_name) for root in roots]
+        self.assertEqual((self.root / 'download-urls').read_text().splitlines(), expected_urls)
         self.assertIn('"image", "load"', self.calls())
         self.assertEqual((self.root / 'opened-url').read_text().strip(), 'https://localhost:18097/')
 

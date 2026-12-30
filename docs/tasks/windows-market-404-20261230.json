@@ -1,0 +1,94 @@
+{
+  "id": "windows-market-404-20261230",
+  "request": "诊断 Windows 插件 404、429 和直接编译后，用户要求“把备份源都加一下吧，atomgit备份1gitee备份2”。仅插件市场预生成分片，GitHub 保持整包，国内安装、更新和下载 ZIP 自动拼回。",
+  "baseline": "1e413bd31017306c379c6af58b3323cfafa07c67",
+  "initial_status": "独立工作树从 c409d07e 快进到 1e413bd3。原工作树中已有的未跟踪文件均保留。",
+  "acceptance": [
+    "Aide 自有官方仓库按 GitHub → AtomGit → Gitee 依次拉取，覆盖插件目录、安装与更新、源码维护、CodexBridge 编译及软件更新。",
+    "主源成功即停。验证超时、404、403、429、损坏包、取消与镜像延迟。保留版本、路径、SHA-256 校验和只快进规则。",
+    "保留网络和日用服务，区分真实下载、模拟故障、各平台运行结果。",
+    "两个仓库均只在 main 提交。市场分片与整包同一提交，逐片和整包核验后交付 ZIP。"
+  ],
+  "scope": [
+    "Aide 官方源选择、构建和下载脚本、维护提示、相关测试及文档。用户提供 AtomGit CodexBridge 与 Gitee 三仓地址。",
+    "不改动第三方公共库镜像策略、用户网络、项目或仓库镜像设置。"
+  ],
+  "native_aide_validation": {
+    "status": "not_run",
+    "evidence": [
+      "Windows 已有 Aide 容器健康，市场缓存 GitHub 3083b56c。Windows 主机与日用容器均有 fake-IP，未验收无加速更新与冷编译。",
+      "本机日用容器只读核对市场缓存，同一 GitHub revision。没有执行安装或重建。",
+      "原生日用构建空间预检未通过，剩余约 14 GiB，所需 20 GiB。保持原服务与远程网络不变。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "Windows daily container d1f0a65c7818, source checkout c409d07e. Mac daily image de7113df9e0c."
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "已核对 Windows 端 404、429、直接编译和维护拉取，按后续要求增加双备用源与插件分片。",
+      "evidence": [
+        "GitHub 身份 skyelan1999。基线 main c409d07e。",
+        "2026-12-30 09:55 GitHub 3083b56c，AtomGit 778d7b31，按新提交访问目录和 Terminal 均为 404 Commit Not Found。10:00 AtomGit 公共 API 报 p_repoRobot 小时配额 429。同步后两边 main 相同，AtomGit 的 PP 整包通过摘要核对。",
+        "Windows CodexBridge 0.4.7 的 Gitee 归档 404，GitHub 归档 200。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "固定提交下载目录与 ZIP，区分 AtomGit、Gitee 的 Git API 与签名重定向。CodexBridge 备用 1 从固定 Git 提交导出 tar 并核验预置摘要，备用 2 使用 Gitee 同提交归档。软件更新仅尝试同名同摘要资产。分片按整包 SHA-256 寻址，目录和分片使用同一市场 main 提交。",
+      "evidence": [
+        "两家 CodexBridge Git refs 均为 3473449d，AtomGit Git 归档与通过校验的 GitHub 归档解压后字节相同。Gitee 三仓匿名 Git 引用可访问。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "应用双备用源，市场 ZIP 导出、安装和更新复用下载逻辑。",
+      "evidence": [
+        "internal/server/market_parts.go",
+        "internal/server/market_install.go",
+        "scripts/build-codex-host.py",
+        "cmd/aide-local-mounts/source_update.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本地构建和回归通过。日用服务部署、远端镜像同步和无加速 Windows 实机验收单独记录。",
+      "evidence": [
+        "同一 main 源码的无重复文件副本通过 go build ./internal/...、go vet ./internal/server、Linux amd64 server 包交叉编译、Windows amd64 挂载助手编译、市场与升级相关 Go 测试、源码维护 Go 测试。",
+        "verify quick 372 项通过，源码指纹 69d6b96f73427c4334c6fe3bc112326d62926458d45329954bba4eb20532f293。npm run typecheck、npm run build:web、前端维护交互、启动器与下载源 Python 测试 110 项通过。",
+        "双国内源 CodexBridge 实际源码归档通过预置摘要，0.4.7 的 macOS、Linux、Windows 各 x64 和 arm64 产物校验通过。在线升级故障注入验证备用槽。",
+        "市场 main 3046bd9。模拟主源失败与 AtomGit 429，按同一目录提交回放 39 个真实分片。3 个含加密核心的插件包和 1 个兼容包与正式原始 ZIP 字节相同。主源整包、镜像延迟、损坏片、缺片、错误整包摘要和 ZIP 响应已覆盖。",
+        "旧目录下实测两家国内站点下载 Terminal 和 ProfessionalProject。确认 404 时镜像落后，429 为站点接口限流。未将网络故障模拟计入 Windows 无加速实机验收。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充备份源、分片绑定、超时与镜像延迟说明。",
+      "evidence": [
+        "docs/architecture/plugin-market.md",
+        "docs/architecture/launcher-contract.md",
+        "docs/installation.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "提交范围仅限当前任务。保留原工作树未跟踪文件和本机缓存。",
+      "evidence": [
+        "市场分片已归入 main，核对 43 个文件后已移除本次临时数据分支。没有新增远端开发分支。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "市场 main 已推送，Aide 按用户授权直接推 main。本次未发行 Aide 软件包或镜像。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide-pkg-shop/commit/3046bd9c63f3cbc66661cf3b8a53c309428d705b"
+      ]
+    }
+  },
+  "release_authorization": "用户授权本地验证通过后市场及 Aide 直接推送 main，只清理未变更的临时分片分支。不改保护规则，不强推 main。",
+  "rollback": "恢复本次源码改动即可，不迁移用户数据。",
+  "handoff": "核对主线 CI，等待两家镜像同步 main 后进行国内分片端到端复测。未修改镜像设置。"
+}
