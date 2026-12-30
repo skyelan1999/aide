@@ -15,6 +15,55 @@ import (
 	"time"
 )
 
+func TestPluginMarketBrowsingDuringRefresh(t *testing.T) {
+	a, cached, _ := marketFixture(t, "2.0.0")
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	a.pluginUpdateClient = &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+		}
+		if strings.Contains(r.URL.Path, "/git/ref/") {
+			return upgradeResponse([]byte(`{"object":{"sha":"` + cached.Revision + `"}}`)), nil
+		}
+		raw, _ := json.Marshal(cached.Catalog)
+		return upgradeResponse(raw), nil
+	})}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, _, err := a.loadMarket(ctx, true); done <- err }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	browsed := make(chan marketSnapshot, 1)
+	go func() { snapshot, _, _ := a.loadMarket(ctx, false); browsed <- snapshot }()
+	select {
+	case snapshot := <-browsed:
+		if snapshot.Revision != cached.Revision {
+			t.Fatal("cached catalog lost during refresh")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cached catalog blocked on network refresh")
+	}
+	wait, stop := context.WithCancel(ctx)
+	stop()
+	if _, _, err := a.loadMarket(wait, true); err != context.Canceled {
+		t.Fatalf("waiting refresh ignored cancellation: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil || calls.Load() != 2 {
+		t.Fatalf("refresh failed or duplicated: calls=%d err=%v", calls.Load(), err)
+	}
+}
+
 func TestPluginMarketRefreshFailureVisibleWithoutLosingCache(t *testing.T) {
 	a, cached, _ := marketFixture(t, "2.0.0")
 	cached.Fetched = time.Now().Unix() - 1200

@@ -104,6 +104,6 @@ After closing the local output, request `api.sources({operation:'commit',slot})`
 
 ### Official marketplace proxy
 
-Aide connects directly to the official marketplace by default. An administrator may set `AIDE_OFFICIAL_MARKET_USE_ENV_PROXY=1` in the Aide service environment together with `HTTPS_PROXY` and `NO_PROXY`. Only official catalog, main branch discovery, and revision-pinned package HTTPS GET requests can use it. Third-party update requests and package integrity checks are unchanged.
+The official marketplace honors the service's `HTTPS_PROXY` and `NO_PROXY` settings by default. A failed proxy connection triggers a direct retry. Set `AIDE_OFFICIAL_MARKET_USE_ENV_PROXY=0` to require direct connections. Only official catalog, main branch discovery, and revision-pinned package HTTPS GET requests can use it. Third-party update requests and package integrity checks are unchanged.
 
 On HTTP 403 or 429 from the GitHub catalog API, refresh can read `refs/heads/main` from the same official repository’s read-only Git reference advertisement. Catalog and package requests stay pinned to that commit and retain validation. If the fallback fails, the last validated catalog stays available.

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -28,7 +27,7 @@ func (a *App) marketClient() *http.Client {
 		// The caller bounds the operation. Use a progress timeout for large ZIPs.
 		c.Timeout = 0
 	}
-	if a.pluginUpdateClient == nil && os.Getenv(marketUseEnvProxy) == "1" {
+	if a.pluginUpdateClient == nil && marketProxyEnabled() {
 		c.Transport = officialMarketTransport{direct: c.Transport, proxied: officialMarketProxyTransport, proxy: http.ProxyFromEnvironment}
 	}
 	prior := base.CheckRedirect
@@ -221,10 +220,10 @@ func fetchOfficialCatalog(ctx context.Context, client *http.Client, cached marke
 
 func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, bool, error) {
 	a.marketMu.Lock()
-	defer a.marketMu.Unlock()
 	var cached marketSnapshot
 	root, err := a.marketRoot()
 	if err != nil {
+		a.marketMu.Unlock()
 		return cached, false, err
 	}
 	defer root.Close()
@@ -242,13 +241,35 @@ func (a *App) loadMarket(ctx context.Context, refresh bool) (marketSnapshot, boo
 	}
 	age := time.Now().Unix() - cached.Fetched
 	if !refresh && cached.RefreshError == "" && cached.Fetched > 0 && age >= 0 && age < 600 {
+		a.marketMu.Unlock()
 		return cached, false, nil
 	}
 	// Browsing must not wait for the network: render a validated snapshot first.
 	if !refresh && cached.Revision != "" {
+		a.marketMu.Unlock()
 		return cached, true, nil
 	}
+	// Refresh once at a time, without holding the cache lock during network I/O.
+	// Cached browsing, installation and licensing can proceed during a refresh.
+	if pending := a.marketRefresh; pending != nil {
+		a.marketMu.Unlock()
+		select {
+		case <-pending:
+			return a.loadMarket(ctx, false)
+		case <-ctx.Done():
+			return cached, false, ctx.Err()
+		}
+	}
+	pending := make(chan struct{})
+	a.marketRefresh = pending
+	a.marketMu.Unlock()
 	fresh, err := fetchOfficialCatalog(ctx, a.marketClient(), cached)
+	a.marketMu.Lock()
+	defer a.marketMu.Unlock()
+	defer func() {
+		a.marketRefresh = nil
+		close(pending)
+	}()
 	if err != nil {
 		if cached.Revision != "" {
 			// Keep a validated catalog available, but do not hide why it could

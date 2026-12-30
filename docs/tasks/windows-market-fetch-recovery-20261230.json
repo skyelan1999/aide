@@ -1,0 +1,84 @@
+{
+  "id": "windows-market-fetch-recovery-20261230",
+  "request": "修复 Windows 源码更新拉取超时和插件市场更新不顺畅的问题",
+  "baseline": "e3a8bac4faab931cdc031e3c391e36bc68da930c",
+  "initial_status": "",
+  "acceptance": [
+    "慢速但持续有进度的 Git 拉取能完成，停滞时切换备源，重复检查复用本地提交。",
+    "GitHub 整包优先，国内分片失败时切换镜像，下载及安装前核对完整 ZIP。",
+    "浏览已有目录不受下载或网络刷新阻塞。日用 Aide 空闲后重建并只读核验市场。"
+  ],
+  "scope": [
+    "cmd/aide-local-mounts 的源码拉取、internal/server 的官方市场网络和缓存、回归测试及文档。",
+    "仅修改 Aide 主仓库。保留本地提交保护、官方目录固定提交校验和插件安装授权。"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求本地修复 Windows 更新和插件下载后直接推送。",
+      "evidence": [
+        "Windows 维护日志指向 Git 拉取失败。此前 Windows 启动器和 Docker 缓存编译通过。",
+        "用户报告市场 HTTP 404、429。GitHub 操作账号为 skyelan1999。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按活动状态判断拉取超时，缩短市场请求的锁持有时间。",
+      "evidence": [
+        "先核对 main 引用。拉取时使用 Git 进度，连续 25 秒无进度时切换备源。",
+        "市场下载按摘要串行，刷新共享进行中的请求。分片重试使用同一提交和同一校验清单。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "修复慢速拉取、目录被阻塞及国内镜像切换后的重复下载。",
+      "evidence": [
+        "cmd/aide-local-mounts/source_update.go",
+        "internal/server/market_fetch.go、market_install.go、market_parts.go、plugin_market.go"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "已完成定向测试和公开市场网络验证，等待日用服务空闲。",
+      "evidence": [
+        "Go 1.26 Linux ARM64，Node.js 24.19.0。市场、插件升级及源码更新定向测试通过。go build ./internal/... 与 go vet ./internal/server 通过。",
+        "Windows amd64/arm64 的 aide-local-mounts 交叉编译通过。Go race 定向测试通过。",
+        "GitHub 目录 9799ceb 读取成功，AtomGit 与 Gitee 的 main 均为 3046bd9。模拟 GitHub 断网及 AtomGit 429 时，真实 Gitee 下载并核验 Terminal 1.8.14 和 ProfessionalProject 0.5.26。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "同步超时、代理和市场分片行为。",
+      "evidence": [
+        "docs/architecture/launcher-contract.md、docs/architecture/plugin-market.md、docs/plugin-protocol.md、docs/en/plugin-protocol.md",
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "in_progress",
+      "summary": "核对本次修改及测试临时文件。",
+      "evidence": [
+        "git diff --check 通过。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次为源码直接推送。",
+      "evidence": [
+        "用户指令“本地修复，然后直接推送”。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "使用 git revert 回退本次源码提交，再用对应平台的原生构建脚本恢复服务。",
+  "handoff": "待日用服务空闲后按用户授权重建并验证。Windows 无加速实机验收待复测。缺少原始错误截图，未新建 Issue。"
+}

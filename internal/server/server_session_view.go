@@ -132,6 +132,11 @@ type App struct {
 	pluginRoutingRefresh      time.Time
 	pluginRoutingRunning      bool
 	marketMu                  sync.Mutex
+	marketRefresh             chan struct{}
+	marketDownloadMu          sync.Mutex
+	marketDownloads           map[string]chan struct{}
+	marketCacheMu             sync.Mutex
+	marketTreeMu              sync.Mutex
 	marketTree                marketGitTreeCache
 	marketInstallMu           sync.Mutex
 	pluginCalls               pluginCallQueues

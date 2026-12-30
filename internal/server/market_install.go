@@ -18,17 +18,38 @@ import (
 
 // ===== 市场包下载与安装（自 plugin_market.go 拆出，内容与顺序不变）=====
 
+// Coalesce the same ZIP without blocking catalog refreshes or other downloads.
+func (a *App) lockMarketDownload(ctx context.Context, digest string) (func(), error) {
+	for {
+		a.marketDownloadMu.Lock()
+		if a.marketDownloads == nil {
+			a.marketDownloads = make(map[string]chan struct{})
+		}
+		if done, ok := a.marketDownloads[digest]; ok {
+			a.marketDownloadMu.Unlock()
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		done := make(chan struct{})
+		a.marketDownloads[digest] = done
+		a.marketDownloadMu.Unlock()
+		return func() {
+			a.marketDownloadMu.Lock()
+			delete(a.marketDownloads, digest)
+			close(done)
+			a.marketDownloadMu.Unlock()
+		}, nil
+	}
+}
+
 func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugin) ([]byte, error) {
 	if p.Distribution == "private" {
 		return nil, errors.New("付费包不通过公开目录下载，请使用授权安装")
 	}
-	a.marketMu.Lock()
-	defer a.marketMu.Unlock()
-	root, err := a.marketRoot()
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
 	limit := int64(maxPluginBundle)
 	if p.BundledPackage != nil {
 		limit = maxBundledPlugin
@@ -36,6 +57,16 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	if p.Bytes <= 0 || p.Bytes > limit || !marketSHA.MatchString(p.SHA256) {
 		return nil, errors.New("官方插件包信息无效")
 	}
+	unlock, err := a.lockMarketDownload(ctx, p.SHA256)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	root, err := a.marketRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	name := p.SHA256 + ".zip"
 	matches := func(b []byte) bool {
 		sum := sha256.Sum256(b)
@@ -48,25 +79,6 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		}
 		return b, nil
 	}
-	// The cache boundary limits retained ZIPs; a verified download can still be served.
-	directory, e := root.Open(".")
-	if e != nil {
-		return nil, e
-	}
-	infos, e := directory.Readdir(-1)
-	directory.Close()
-	if e != nil {
-		return nil, e
-	}
-	count := 0
-	var used int64
-	for _, i := range infos {
-		if strings.HasSuffix(i.Name(), ".zip") {
-			count++
-			used += i.Size()
-		}
-	}
-	cacheHasRoom := count < 64 && used+p.Bytes <= 256<<20
 	client := a.marketClient()
 	var b []byte
 	var failures error
@@ -78,6 +90,15 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	for _, source := range marketSources {
 		queue = append(queue, attempt{source, source.gitAPI != "" && p.Bytes > marketPartBytes})
 	}
+	// A mirror may have the ZIP while its parts are still synchronizing.
+	// Prefer all parts sources first, then try each whole ZIP once.
+	if p.Bytes > marketPartBytes {
+		for _, source := range marketSources {
+			if source.gitAPI != "" {
+				queue = append(queue, attempt{source, false})
+			}
+		}
+	}
 	for len(queue) > 0 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -86,13 +107,11 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 		queue = queue[1:]
 		source := next.source
 		if next.parts {
-			b, err = source.fetchParts(ctx, client, s.Revision, p)
-			// Give the second mirror's parts priority over a whole-file fallback
-			// on a lagging mirror. Never retry 429 or corrupted chunks there.
-			if errors.Is(err, errMarketPartsMissing) {
-				queue = append(queue, attempt{source: source})
-				continue
+			other := atomGitMarket
+			if source == atomGitMarket {
+				other = giteeMarket
 			}
+			b, err = source.fetchParts(ctx, client, s.Revision, p, other)
 		} else {
 			b, err = a.fetchMarketZIP(ctx, client, source, s.Revision, p, limit)
 		}
@@ -114,7 +133,27 @@ func (a *App) marketPackage(ctx context.Context, s marketSnapshot, p marketPlugi
 	if err := validateMarketPackage(b, p); err != nil {
 		return nil, err
 	}
-	if cacheHasRoom {
+	// The cache boundary limits retained ZIPs; a verified download can still be served.
+	a.marketCacheMu.Lock()
+	defer a.marketCacheMu.Unlock()
+	directory, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	infos, err := directory.Readdir(-1)
+	directory.Close()
+	if err != nil {
+		return nil, err
+	}
+	count := 0
+	var used int64
+	for _, i := range infos {
+		if strings.HasSuffix(i.Name(), ".zip") {
+			count++
+			used += i.Size()
+		}
+	}
+	if count < 64 && used+p.Bytes <= 256<<20 {
 		if err = skillCacheWrite(root, name, b); err != nil {
 			return nil, err
 		}

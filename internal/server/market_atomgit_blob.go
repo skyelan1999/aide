@@ -22,7 +22,7 @@ type marketGitTreeEntry struct {
 
 // AtomGit paginates recursive trees and omits blob sizes from tree entries.
 // Gitee returns one tree including sizes. Never reuse entries across hosts.
-// Access is serialized by marketMu. Retain pages for the current pinned commit.
+// Access is serialized by marketTreeMu. Retain pages for the current pinned commit.
 type marketGitTreeCache struct {
 	mirror   marketMirror
 	revision string

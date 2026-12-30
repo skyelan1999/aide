@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func partsFixture(t *testing.T) (*App, marketSnapshot, []byte) {
@@ -25,6 +27,83 @@ func partsFixture(t *testing.T) (*App, marketSnapshot, []byte) {
 	p.Bytes, p.SHA256 = int64(len(data)), archiveHash(data)
 	cacheMarket(t, a, s)
 	return a, s, data
+}
+
+func TestMarketPartsResumeAcrossMirrors(t *testing.T) {
+	_, s, _ := marketFixture(t, "2.0.0")
+	p := s.Catalog.Plugins[0]
+	data := bytes.Repeat([]byte("x"), 2*marketPartBytes+17)
+	p.Bytes, p.SHA256 = int64(len(data)), archiveHash(data)
+	base := "parts/" + p.SHA256 + "/"
+	first, middle, last := data[:marketPartBytes], data[marketPartBytes:2*marketPartBytes], data[2*marketPartBytes:]
+	manifest := testMarketJSON(t, map[string]any{"schemaVersion": 1, "partBytes": marketPartBytes, "bytes": p.Bytes, "sha256": p.SHA256,
+		"parts": []string{archiveHash(first), archiveHash(middle), archiveHash(last)}})
+	var calls []string
+	client := &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+		u := r.URL.String()
+		calls = append(calls, u)
+		switch u {
+		case marketFileURL(atomGitMarket.raw, s.Revision, base+"manifest.json"):
+			return upgradeResponse(manifest), nil
+		case marketFileURL(atomGitMarket.raw, s.Revision, base+"0000.part"):
+			return upgradeResponse(first), nil
+		case marketFileURL(atomGitMarket.raw, s.Revision, base+"0001.part"):
+			return marketResponseStatus(429), nil
+		case marketFileURL(giteeMarket.raw, s.Revision, base+"0001.part"):
+			return upgradeResponse(middle), nil
+		case marketFileURL(giteeMarket.raw, s.Revision, base+"0002.part"):
+			return upgradeResponse(last), nil
+		default:
+			t.Fatalf("unnecessary or unpinned request %s", u)
+			return nil, nil
+		}
+	})}
+	got, err := atomGitMarket.fetchParts(t.Context(), client, s.Revision, p, giteeMarket)
+	if err != nil || !bytes.Equal(got, data) || len(calls) != 5 {
+		t.Fatalf("cross-mirror recovery: calls=%v err=%v", calls, err)
+	}
+}
+
+func TestMarketDownloadDoesNotBlockCatalog(t *testing.T) {
+	a, s, data := marketFixture(t, "2.0.0")
+	started, release := make(chan struct{}), make(chan struct{})
+	a.pluginUpdateClient = &http.Client{Transport: pluginUpgradeTransport(func(r *http.Request) (*http.Response, error) {
+		close(started)
+		select {
+		case <-release:
+			return upgradeResponse(data), nil
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+	})}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := a.marketPackage(ctx, s, s.Catalog.Plugins[0]); done <- err }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	listed := make(chan error, 1)
+	go func() { _, _, err := a.loadMarket(ctx, false); listed <- err }()
+	select {
+	case err := <-listed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("download blocked catalog access")
+	}
+	wait, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := a.lockMarketDownload(wait, s.Catalog.Plugins[0].SHA256); err != context.Canceled {
+		t.Fatalf("duplicate download ignored cancellation: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMarketPartsZIPAndInstall(t *testing.T) {
@@ -47,8 +126,11 @@ func TestMarketPartsZIPAndInstall(t *testing.T) {
 					return nil, errors.New("GitHub offline")
 				}
 				for i, m := range marketSources[1:] {
-					if mode == "unpublished" && u == marketFileURL(m.raw, s.Revision, p.Package) {
-						return upgradeResponse(data), nil
+					if u == marketFileURL(m.raw, s.Revision, p.Package) {
+						if mode == "unpublished" {
+							return upgradeResponse(data), nil
+						}
+						return marketResponseStatus(404), nil
 					}
 					mirror := mode
 					if i > 0 && mode != "both-bad" {

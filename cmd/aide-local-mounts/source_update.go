@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -118,6 +119,85 @@ func sourceGit(root string, timeout time.Duration, args ...string) (string, erro
 	return strings.TrimSpace(string(out)), err
 }
 
+// Git emits progress on stderr with --progress even without a terminal. Only
+// activity is retained: Git messages can contain URLs and credentials.
+type sourceGitActivity chan struct{}
+
+func (a sourceGitActivity) Write(p []byte) (int, error) {
+	if len(p) != 0 {
+		select {
+		case a <- struct{}{}:
+		default:
+		}
+	}
+	return len(p), nil
+}
+
+// A slow but progressing fetch must not be killed at the old 30s wall-clock
+// limit. Abort a silent fetch after 25s and let the caller try the next host.
+func sourceRunWithActivity(parent context.Context, root string, idle time.Duration, executable string, args ...string) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=Never")
+	cmd.WaitDelay = 2 * time.Second
+	activity := make(sourceGitActivity, 1)
+	cmd.Stdout, cmd.Stderr = io.Discard, activity
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	timer := time.NewTimer(idle)
+	defer timer.Stop()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-activity:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(idle)
+		case <-timer.C:
+			cancel()
+			<-done
+			return context.DeadlineExceeded
+		case <-parent.Done():
+			cancel()
+			<-done
+			return parent.Err()
+		}
+	}
+}
+
+// Probe only the advertised main ref first. An already-present commit needs
+// no pack transfer, which is common when a user clicks update twice.
+func sourceRemoteMain(root, remote string) (string, error) {
+	output, err := sourceGit(root, 10*time.Second, "-c", "http.lowSpeedTime=10", "-c", "http.lowSpeedLimit=1024",
+		"ls-remote", "--exit-code", "--heads", "--", remote, "refs/heads/main")
+	fields := strings.Fields(output)
+	if err != nil || len(fields) != 2 || fields[1] != "refs/heads/main" || len(fields[0]) != 40 {
+		return "", errors.New("无法核对远程 main")
+	}
+	if _, err = hex.DecodeString(fields[0]); err != nil {
+		return "", errors.New("远程提交标识无效")
+	}
+	return strings.ToLower(fields[0]), nil
+}
+
+func sourceFetchMain(root, remote, ref string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	return sourceRunWithActivity(ctx, root, 25*time.Second, "git", "-c", "http.lowSpeedTime=25", "-c", "http.lowSpeedLimit=1024",
+		"fetch", "--progress", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--",
+		remote, "refs/heads/main:"+ref)
+}
+
 func sourceAncestor(root, ancestor, descendant string) (bool, error) {
 	_, err := sourceGit(root, 15*time.Second, "merge-base", "--is-ancestor", ancestor, descendant)
 	if err == nil {
@@ -203,6 +283,7 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 	ref := "refs/aide-source-update/" + hex.EncodeToString(random[:])
 	defer func() { _, _ = sourceGit(root, 15*time.Second, "update-ref", "-d", ref) }()
 	used := -1
+	var target string
 	for i, remote := range candidates {
 		if i == 0 {
 			notify("正在从主源拉取 main。")
@@ -211,24 +292,24 @@ func sourceUpdateCheckoutUsing(root string, notify func(string), remotes func(st
 		} else {
 			notify("AtomGit 备份连接失败，正在从 Gitee 备份拉取。")
 		}
-		timeout := 2 * time.Minute
-		if i+1 < len(candidates) {
-			timeout = 30 * time.Second
+		tip, probeErr := sourceRemoteMain(root, remote)
+		if probeErr != nil {
+			continue
 		}
-		_, fetchErr := sourceGit(root, timeout, "-c", "http.lowSpeedTime=30", "-c", "http.lowSpeedLimit=1024",
-			"fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--",
-			remote, "refs/heads/main:"+ref)
-		if fetchErr == nil {
-			used = i
+		if local, err := sourceGit(root, 15*time.Second, "rev-parse", "--verify", tip+"^{commit}"); err == nil && local == tip {
+			target, used = tip, i
+			break
+		}
+		if err := sourceFetchMain(root, remote, ref); err != nil {
+			continue
+		}
+		if fetched, err := sourceGit(root, 15*time.Second, "rev-parse", "--verify", ref+"^{commit}"); err == nil {
+			target, used = fetched, i
 			break
 		}
 	}
 	if used < 0 {
 		return "", errors.New("远程拉取失败，工作树未更新。请检查网络和 main 分支")
-	}
-	target, err := sourceGit(root, 15*time.Second, "rev-parse", "--verify", ref+"^{commit}")
-	if err != nil {
-		return "", errors.New("无法核对拉取的提交")
 	}
 	againBranch, againHead, err := sourceCheckout(root)
 	if err != nil || againBranch != branch || againHead != head {

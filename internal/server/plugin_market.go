@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const marketRepository = "skyelan1999/aide-pkg-shop"
@@ -288,10 +290,24 @@ func (a *App) marketRoot() (*os.Root, error) {
 	return root.OpenRoot("cache/plugin-market")
 }
 
-// The generic plug-in updater must not use a forward proxy for arbitrary
-// sources. An administrator may opt in to the process proxy for the official
-// market only, where HTTPS hosts and repository paths are fixed.
+// Only the fixed official market may use the configured process proxy.
+// Setting this to 0 disables proxy use for the market as well.
 const marketUseEnvProxy = "AIDE_OFFICIAL_MARKET_USE_ENV_PROXY"
+
+func marketProxyEnabled() bool {
+	switch os.Getenv(marketUseEnvProxy) {
+	case "0":
+		return false
+	case "1":
+		return true
+	}
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		if strings.TrimSpace(os.Getenv(key)) != "" {
+			return true
+		}
+	}
+	return false
+}
 
 func marketFileAllowed(file string) bool {
 	return path.Clean(file) == file && (file == "catalog.json" ||
@@ -402,11 +418,19 @@ func (t officialMarketTransport) RoundTrip(req *http.Request) (*http.Response, e
 		// Honor NO_PROXY without dropping the ordinary direct dial policy.
 		return t.direct.RoundTrip(req)
 	}
-	return t.proxied.RoundTrip(req)
+	resp, err := t.proxied.RoundTrip(req)
+	if err != nil && req.Context().Err() == nil {
+		// A stale configured proxy must not prevent a direct official download.
+		return t.direct.RoundTrip(req)
+	}
+	return resp, err
 }
 
 var officialMarketProxyTransport = func() *http.Transport {
 	p := http.DefaultTransport.(*http.Transport).Clone()
 	p.Proxy = http.ProxyFromEnvironment
+	p.DialContext = (&net.Dialer{Timeout: 6 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	p.TLSHandshakeTimeout = 8 * time.Second
+	p.ResponseHeaderTimeout = 10 * time.Second
 	return p
 }()

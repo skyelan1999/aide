@@ -57,6 +57,9 @@ func marketInput(a *App, s marketSnapshot) map[string]any {
 }
 func TestOfficialMarketEnvironmentProxyScope(t *testing.T) {
 	a := &App{}
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv(marketUseEnvProxy, "")
 	if tr, ok := a.marketClient().Transport.(*http.Transport); !ok || tr.Proxy != nil {
 		t.Fatal("official market must default to its direct transport")
@@ -64,6 +67,15 @@ func TestOfficialMarketEnvironmentProxyScope(t *testing.T) {
 	t.Setenv(marketUseEnvProxy, "1")
 	if _, ok := a.marketClient().Transport.(officialMarketTransport); !ok {
 		t.Fatal("official market did not opt in to environment proxy")
+	}
+	t.Setenv(marketUseEnvProxy, "")
+	t.Setenv("HTTPS_PROXY", "http://proxy.invalid:8080")
+	if _, ok := a.marketClient().Transport.(officialMarketTransport); !ok {
+		t.Fatal("official market did not honor configured proxy")
+	}
+	t.Setenv(marketUseEnvProxy, "0")
+	if _, ok := a.marketClient().Transport.(*http.Transport); !ok {
+		t.Fatal("explicit proxy disable ignored")
 	}
 	if tr, ok := newPluginUpdateClient().Transport.(*http.Transport); !ok || tr.Proxy != nil {
 		t.Fatal("market opt-in changed the generic updater")
@@ -123,6 +135,14 @@ func TestOfficialMarketEnvironmentProxyScope(t *testing.T) {
 	check(ref, true)
 	if directCalls != 1 || proxyCalls != 4 {
 		t.Fatalf("unexpected forward counts: direct=%d proxy=%d", directCalls, proxyCalls)
+	}
+	useProxy = true
+	transport.proxied = pluginUpgradeTransport(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("proxy unavailable")
+	})
+	check(ref, true)
+	if directCalls != 2 {
+		t.Fatal("failed proxy did not retry directly")
 	}
 }
 

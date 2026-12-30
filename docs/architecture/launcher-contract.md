@@ -64,7 +64,7 @@ POSIX 源码 `build` 优先使用宿主 Node.js 24/npm 编译 TypeScript；宿�
 
 「设置 → 系统 → 运行维护 → 拉取最新并重新编译」仅在 Git 管理的源码工作树和支持该操作的本机维护服务同时存在时显示。Release 包和无 `.git` 的源码归档不提供此操作，服务端也拒绝请求。切换到 main 并快进至远程 main，保留原分支及其提交，成功核对后调用本机 `build.command`、`build.sh` 或 `build.bat`。构建和服务切换沿用对应脚本的现有流程，运行任务和通话可能中断，操作前需要在本机确认。
 
-官方 Aide 仓库优先从 GitHub 拉取。GitHub 和 AtomGit 各有 30 秒拉取时间，失败或超时即切换到下一站。最后的 Gitee 最多等待 120 秒。界面提示实际使用的备份站和可能的同步延迟。其他仓库使用 main 配置的远程地址，未配置时依次尝试 origin 和当前分支的远程地址。没有本地 main 时从远程 main 创建并设置跟踪。更新只允许快进，已跟踪文件有未提交改动、分支分叉或未跟踪文件会被覆盖时停止；本地领先提交保留。更新不会自动提交、推送、重置或暂存。Windows 会在拉取前确认 `build.bat` 与命令处理器可用，命令处理器优先取 `COMSPEC`，否则尝试 `SystemRoot\System32\cmd.exe`。Windows 构建失败时，日志位于 `.aide-data/native/maintenance-worker.log`。其他平台构建失败时保留已拉取的源码，具体构建输出见本机维护日志。
+官方 Aide 仓库依次使用 GitHub、AtomGit 和 Gitee。每站先用最多 10 秒核对 main 的提交号。已有该提交时跳过下载。需要拉取时，Git 连续 25 秒没有进度或单次拉取达到 15 分钟上限时切换到下一站。界面提示实际使用的备份站和可能的同步延迟。其他仓库使用 main 配置的远程地址，未配置时依次尝试 origin 和当前分支的远程地址。没有本地 main 时从远程 main 创建并设置跟踪。更新只允许快进，已跟踪文件有未提交改动、分支分叉或未跟踪文件会被覆盖时停止；本地领先提交保留。更新不会自动提交、推送、重置或暂存。Windows 会在拉取前确认 `build.bat` 与命令处理器可用，命令处理器优先取 `COMSPEC`，否则尝试 `SystemRoot\System32\cmd.exe`。Windows 构建失败时，日志位于 `.aide-data/native/maintenance-worker.log`。其他平台构建失败时保留已拉取的源码，具体构建输出见本机维护日志。
 
 ### 构建后切换
 

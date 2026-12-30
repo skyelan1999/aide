@@ -1,14 +1,66 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+// This subprocess exercises progress handling without relying on network speed.
+func TestSourceActivityHelper(t *testing.T) {
+	switch os.Getenv("AIDE_TEST_SOURCE_ACTIVITY") {
+	case "progress":
+		for range 20 {
+			fmt.Fprint(os.Stderr, ".")
+			time.Sleep(100 * time.Millisecond)
+		}
+		os.Exit(0)
+	case "stall":
+		time.Sleep(5 * time.Second)
+		os.Exit(0)
+	}
+}
+
+func TestSourceActivityAllowsProgressAndStopsStalls(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"progress", "stall"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("AIDE_TEST_SOURCE_ACTIVITY", mode)
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			// A race-instrumented subprocess can wait one second on exit.
+			err := sourceRunWithActivity(ctx, t.TempDir(), 1500*time.Millisecond, self, "-test.run=^TestSourceActivityHelper$")
+			if mode == "progress" && err != nil {
+				t.Fatalf("progressing command stopped: %v", err)
+			}
+			if mode == "stall" && err != context.DeadlineExceeded {
+				t.Fatalf("silent command should time out: %v", err)
+			}
+		})
+	}
+}
+
+func TestSourceRemoteMain(t *testing.T) {
+	origin, checkout := sourceTestCheckout(t)
+	want := sourceTestGit(t, origin, "rev-parse", "HEAD")
+	got, err := sourceRemoteMain(checkout, origin)
+	if err != nil || got != want {
+		t.Fatalf("remote main: %q, %v", got, err)
+	}
+	if _, err := sourceRemoteMain(checkout, filepath.Join(origin, "missing")); err == nil {
+		t.Fatal("missing source accepted")
+	}
+}
 
 func sourceTestGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
