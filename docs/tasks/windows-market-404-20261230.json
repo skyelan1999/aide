@@ -14,17 +14,23 @@
     "不改动第三方公共库镜像策略、用户网络、项目或仓库镜像设置。"
   ],
   "native_aide_validation": {
-    "status": "not_run",
+    "status": "pass",
     "evidence": [
-      "Windows 已有 Aide 容器健康，市场缓存 GitHub 3083b56c。Windows 主机与日用容器均有 fake-IP，未验收无加速更新与冷编译。",
-      "本机日用容器只读核对市场缓存，同一 GitHub revision。没有执行安装或重建。",
-      "原生日用构建空间预检未通过，剩余约 14 GiB，所需 20 GiB。保持原服务与远程网络不变。"
+      "确认日用服务没有运行中的会话，使用 build.command 重建、重启。核对 /healthz、/api/config、容器标识和源码指纹。前后均有 350 个普通会话、40 个归档会话，状态计数一致。",
+      "从日用 Aide 刷新市场，读取 GitHub 目录提交 3046bd9 和 9799ceb，均无回退缓存或刷新错误。按目录给出的 downloadURL 只读下载 Terminal 1.8.14、PPLeaderShip 0.1.9、PPCustomer 0.3.13 和 ProfessionalProject 0.5.26。",
+      "4 个 ZIP 的响应头、长度、SHA-256、压缩包 CRC 和原始字节核对通过。替换请求中的摘要返回 HTTP 409。已安装版本及启用状态不变。未执行安装或升级。",
+      "Windows 日用主机和容器仍使用原网络，未停用加速。Windows 无加速实机验收和冷编译尚未执行。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "Windows daily container d1f0a65c7818, source checkout c409d07e. Mac daily image de7113df9e0c."
+    "runtime_identity": "macOS 日用 Aide 0.1.19.0 RC6，构建提交 57d903cd9147034ef9af8eb4d0f21acfc5600f15，运行镜像 9763194e7c8b。",
+    "native_health": {
+      "fingerprint": "69d6b96f73427c4334c6fe3bc112326d62926458d45329954bba4eb20532f293",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-30T04:58:59.36680884Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -61,7 +67,10 @@
         "verify quick 372 项通过，源码指纹 69d6b96f73427c4334c6fe3bc112326d62926458d45329954bba4eb20532f293。npm run typecheck、npm run build:web、前端维护交互、启动器与下载源 Python 测试 110 项通过。",
         "双国内源 CodexBridge 实际源码归档通过预置摘要，0.4.7 的 macOS、Linux、Windows 各 x64 和 arm64 产物校验通过。在线升级故障注入验证备用槽。",
         "市场 main 3046bd9。模拟主源失败与 AtomGit 429，按同一目录提交回放 39 个真实分片。3 个含加密核心的插件包和 1 个兼容包与正式原始 ZIP 字节相同。主源整包、镜像延迟、损坏片、缺片、错误整包摘要和 ZIP 响应已覆盖。",
-        "旧目录下实测两家国内站点下载 Terminal 和 ProfessionalProject。确认 404 时镜像落后，429 为站点接口限流。未将网络故障模拟计入 Windows 无加速实机验收。"
+        "旧目录下实测两家国内站点下载 Terminal 和 ProfessionalProject。确认 404 时镜像落后，429 为站点接口限流。未将网络故障模拟计入 Windows 无加速实机验收。",
+        "对 Aide 下载模块注入 GitHub 失败，测试 Gitee 时另模拟 AtomGit 429。两站都从真实市场提交 3046bd9 下载 39 个分片，四个 ZIP 逐字节一致。两站合计验证 78 个分片。",
+        "市场页面通过浏览器实测。发现 Gitee 文件接口的末片比声明值短 72 字节，按返回的 Git 对象 ID 补取一次后校验通过。市场 9799ceb 只更改网页逻辑、测试和说明，目录、整包和分片保持不变。",
+        "日用主工作树重新运行 verify quick，372 项通过。Windows Desktop Check 的 amd64、arm64 和 native-ui 均通过。https://github.com/skyelan1999/aide/actions/runs/52682211625"
       ]
     },
     "documentation": {
@@ -75,7 +84,7 @@
     },
     "cleanup": {
       "status": "pass",
-      "summary": "提交范围仅限当前任务。保留原工作树未跟踪文件和本机缓存。",
+      "summary": "三份同内容的 iCloud 副本经确认后备份到仓库外。仅清理可再生的 Go 编译缓存，构建脚本按既有策略回收旧构建产物。",
       "evidence": [
         "市场分片已归入 main，核对 43 个文件后已移除本次临时数据分支。没有新增远端开发分支。"
       ]
@@ -84,11 +93,13 @@
       "status": "not_run",
       "summary": "市场 main 已推送，Aide 按用户授权直接推 main。本次未发行 Aide 软件包或镜像。",
       "evidence": [
-        "https://github.com/skyelan1999/aide-pkg-shop/commit/3046bd9c63f3cbc66661cf3b8a53c309428d705b"
+        "https://github.com/skyelan1999/aide-pkg-shop/commit/3046bd9c63f3cbc66661cf3b8a53c309428d705b",
+        "https://github.com/skyelan1999/aide-pkg-shop/commit/9799ceb5e420b624e2adc38e312604657f7bcde7",
+        "https://github.com/skyelan1999/aide/commit/57d903cd9147034ef9af8eb4d0f21acfc5600f15"
       ]
     }
   },
   "release_authorization": "用户授权本地验证通过后市场及 Aide 直接推送 main，只清理未变更的临时分片分支。不改保护规则，不强推 main。",
   "rollback": "恢复本次源码改动即可，不迁移用户数据。",
-  "handoff": "核对主线 CI，等待两家镜像同步 main 后进行国内分片端到端复测。未修改镜像设置。"
+  "handoff": "日用服务完成只读下载验收。国内镜像异步同步，不修改镜像配置。保留 Windows 远程连接，纯直连验收待具备独立网络条件后再做。"
 }
