@@ -986,6 +986,28 @@ history:
 		}
 		items = kept
 	}
+	// Overlapping chunks can consume the review budget before a complete
+	// entrypoint is shown. Keep a revalidated, covering set of its receipts.
+	if entry, ok := terminalBenchPythonSourceEntry(command); ok && verify != nil {
+		uses := make([]ToolUse, 0)
+		for _, item := range items {
+			if item.path == entry && item.rangeMode == "bytes" && item.use.Tool == "read_file" {
+				uses = append(uses, item.use)
+			}
+		}
+		selection := terminalBenchRedundantEntryRanges(entry, uses, verify)
+		kept := items[:0]
+		for _, item := range items {
+			if selection != nil && selection.drop[item.use] {
+				continue
+			}
+			if selection != nil && selection.keep[item.use] {
+				item.priority = terminalBenchVerifiedEntryPriority
+			}
+			kept = append(kept, item)
+		}
+		items = kept
+	}
 	// Prioritize already observed Python imports for this exact entry. This
 	// changes evidence ordering only; historical receipts still require the
 	// same live revalidation below.
@@ -1347,6 +1369,17 @@ history:
 		if size > availableBytes {
 			bodyLimit -= terminalBenchReviewReceiptMaxBytes
 		}
+	}
+	// A complete, live-verified entry takes precedence over the receipt
+	// reserve when it fits the overall evidence budget.
+	entryBytes := 0
+	for _, item := range items {
+		if item.priority == terminalBenchVerifiedEntryPriority {
+			entryBytes += len(item.key) + len(item.data) + 2
+		}
+	}
+	if entryBytes > 0 && entryBytes <= availableBytes {
+		bodyLimit = availableBytes
 	}
 	var out strings.Builder
 	shown := map[string]bool{}
