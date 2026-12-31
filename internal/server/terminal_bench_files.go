@@ -730,6 +730,9 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	gen, ws, rev, mode := t.approvalGeneration, a.wsID(), a.wsRevision, a.settings.SandboxMode
 	reviewCtx := withBenchApprovalBudget(ctx, t)
 	previousShell := terminalBenchPreviousShellObservation(t, p)
+	if previousShell == nil {
+		previousShell = terminalBenchPreviousCheckFailure(t, p, before)
+	}
 	snapshot := &Task{TerminalBenchBridgeRequired: true, Prompt: t.Prompt, ToolUses: append([]ToolUse(nil), t.ToolUses...)}
 	a.mu.Unlock()
 	files := []Change{{Path: p, Content: content, Before: before.Content, BaseHash: before.Hash, NoSymlinks: true, ApprovalPurpose: approvalPurposeFromContext(ctx)}}

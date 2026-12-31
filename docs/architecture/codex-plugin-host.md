@@ -5,6 +5,8 @@ Companion plugin: https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/15
 
 Codex Bridge 0.4.7 includes the ordered parallel tool handoff fix: [#1314](https://github.com/skyelan1999/aide/issues/1314), [PR #23](https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/23) and [PR #24](https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/24). The host source is pinned by commit and SHA256; plugin publication is tracked separately.
 
+The pinned host source includes the model check and context reporting from [#1464](https://github.com/skyelan1999/aide/issues/1464) and [Codex Bridge PR #25](https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/25). A reported model mismatch stops the turn before any tool handoff. When Codex provides valid usage, the bridge carries its context window as `usage.model_context_window`. The configured Aide window remains the local planning limit. The app-server turn accepts reasoning effort without a per-turn output-token limit.
+
 ## User flow
 
 Start the updated full Aide bundle, enable Codex Bridge 0.4.7, then use Install,

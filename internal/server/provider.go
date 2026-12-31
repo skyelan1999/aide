@@ -3,6 +3,7 @@ package server
 import (
 	"aide/internal/modelcaps"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -104,28 +105,29 @@ func (w *streamIdleWatch) stop() {
 
 // TokenUsage 一次模型调用的用量（FR-90）；Estimated 表示上游未返回 usage 时的估算值。
 type TokenUsage struct {
-	responseOutput    *openAIResponse
-	deepSeekReasoning *deepSeekReasoning
-	firstOutputAt     time.Time
-	lastOutputAt      time.Time
-	requestStartedAt  time.Time
-	reasoningTokens   int
-	reasoningStreamed bool
-	toolCallOutput    bool
-	ProviderID        string `json:"providerId,omitempty"`
-	KeyID             string `json:"keyId,omitempty"`
-	KeyLabel          string `json:"keyLabel,omitempty"`
-	ReasoningKnown    bool   `json:"reasoningKnown,omitempty"`
-	Reasoning         bool   `json:"reasoning,omitempty"`
-	Prompt            int    `json:"prompt"`
-	CacheHit          int    `json:"cacheHit,omitempty"`
-	CacheMiss         int    `json:"cacheMiss,omitempty"`
-	CacheKnown        bool   `json:"cacheKnown,omitempty"`
-	Completion        int    `json:"completion"`
-	Total             int    `json:"total"`
-	Estimated         bool   `json:"estimated,omitempty"`
-	Model             string `json:"model,omitempty"`
-	Provider          string `json:"provider,omitempty"` // R08：调用归属的 provider（baseURL 快照）
+	responseOutput     *openAIResponse
+	deepSeekReasoning  *deepSeekReasoning
+	firstOutputAt      time.Time
+	lastOutputAt       time.Time
+	requestStartedAt   time.Time
+	reasoningTokens    int
+	modelContextWindow int
+	reasoningStreamed  bool
+	toolCallOutput     bool
+	ProviderID         string `json:"providerId,omitempty"`
+	KeyID              string `json:"keyId,omitempty"`
+	KeyLabel           string `json:"keyLabel,omitempty"`
+	ReasoningKnown     bool   `json:"reasoningKnown,omitempty"`
+	Reasoning          bool   `json:"reasoning,omitempty"`
+	Prompt             int    `json:"prompt"`
+	CacheHit           int    `json:"cacheHit,omitempty"`
+	CacheMiss          int    `json:"cacheMiss,omitempty"`
+	CacheKnown         bool   `json:"cacheKnown,omitempty"`
+	Completion         int    `json:"completion"`
+	Total              int    `json:"total"`
+	Estimated          bool   `json:"estimated,omitempty"`
+	Model              string `json:"model,omitempty"`
+	Provider           string `json:"provider,omitempty"` // R08：调用归属的 provider（baseURL 快照）
 }
 
 func applyProviderRequestTiming(snapshot *RequestSnapshot, started time.Time, usage TokenUsage) {
@@ -185,8 +187,9 @@ func displayTokenCallTiming(call TokenCallRec) TokenCallRec {
 // providerUsage carries both DeepSeek's explicit cache counters and the
 // OpenAI-compatible prompt_tokens_details.cached_tokens fallback.
 type providerUsage struct {
-	ResponseOutput    *openAIResponse `json:"aide_response,omitempty"`
-	CompletionDetails struct {
+	ModelContextWindow json.RawMessage `json:"model_context_window"`
+	ResponseOutput     *openAIResponse `json:"aide_response,omitempty"`
+	CompletionDetails  struct {
 		ReasoningTokens *int `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
 	PromptTokens     int  `json:"prompt_tokens"`
@@ -201,6 +204,13 @@ type providerUsage struct {
 
 func applyPromptCacheUsage(dst *TokenUsage, src providerUsage) {
 	dst.responseOutput = src.ResponseOutput
+	// Optional provider metadata is observational. It cannot change the configured window.
+	if len(src.ModelContextWindow) != 0 {
+		var window int
+		if json.Unmarshal(src.ModelContextWindow, &window) == nil && window > 0 {
+			dst.modelContextWindow = window
+		}
+	}
 	if src.CompletionDetails.ReasoningTokens != nil {
 		dst.reasoningTokens = *src.CompletionDetails.ReasoningTokens
 	}

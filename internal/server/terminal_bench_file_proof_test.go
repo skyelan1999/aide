@@ -104,3 +104,34 @@ func TestTerminalBenchFileReviewIncludesHistoricalShellObservation(t *testing.T)
 		t.Fatal("failed command accepted")
 	}
 }
+
+func TestBenchCheckFailureRequiresCurrentReadAndBoundedHistory(t *testing.T) {
+	const target = "/app/value.txt"
+	current := benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Content: "41", Hash: approvalFingerprint("41")}
+	read := ToolUse{Tool: "read_file", Args: `{"path":"/app/value.txt"}`, Result: "Harbor file " + target + " SHA256 " + current.Hash + "\n41"}
+	failed := ToolUse{Tool: "run_shell", Args: `{"command":"./check"}`, Result: "⚠ 命令执行失败（exit code: 1）\n命令: ./check\n\n--- 原始输出 ---\nactual=41\n[stderr]\nexpected=42"}
+	denied := ToolUse{Tool: "write_file", Args: read.Args, Result: "独立审核未通过，文件未写入。"}
+	unknown := ToolUse{Tool: "run_shell", Args: failed.Args, Result: "command completion may be partial"}
+	for _, tc := range []struct {
+		name string
+		uses []ToolUse
+		want bool
+	}{
+		{"fresh read", []ToolUse{failed, read}, true},
+		{"declined edit", []ToolUse{failed, read, denied}, true},
+		{"no read", []ToolUse{read, failed}, false},
+		{"different version", []ToolUse{failed, {Tool: read.Tool, Args: read.Args, Result: read.Result + "!"}}, false},
+		{"later write", []ToolUse{failed, read, {Tool: "write_file", Args: read.Args, Result: "Harbor file verified"}}, false},
+		{"unconfirmed command", []ToolUse{failed, unknown, read}, false},
+		{"embedded failure", []ToolUse{{Tool: failed.Tool, Args: failed.Args, Result: "exit code: 0\n" + failed.Result}, read}, false},
+		{"subagent", []ToolUse{{Tool: failed.Tool, Who: "sub", Args: failed.Args, Result: failed.Result}, read}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := &Task{TerminalBenchBridgeRequired: true, ToolUses: tc.uses}
+			got := terminalBenchPreviousCheckFailure(task, target, current)
+			if (got != nil) != tc.want || got != nil && got.TargetReadAfterFailureSHA256 != current.Hash {
+				t.Errorf("unexpected observation %v", got)
+			}
+		})
+	}
+}

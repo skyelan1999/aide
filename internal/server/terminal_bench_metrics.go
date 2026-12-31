@@ -8,20 +8,23 @@ import (
 // Cumulative totals are independent of the bounded UI histories. Do not copy
 // authorization payloads, prompts, provider URLs or API keys into these entries.
 type terminalBenchUsage struct {
-	Count      int   `json:"count"`
-	Prompt     int   `json:"prompt"`
-	Completion int   `json:"completion"`
-	Total      int   `json:"total"`
-	ElapsedMS  int64 `json:"elapsedMs"`
-	Estimated  bool  `json:"estimated,omitempty"`
+	ReasoningTokens int   `json:"reasoningTokens,omitempty"`
+	Count           int   `json:"count"`
+	Prompt          int   `json:"prompt"`
+	Completion      int   `json:"completion"`
+	Total           int   `json:"total"`
+	ElapsedMS       int64 `json:"elapsedMs"`
+	Estimated       bool  `json:"estimated,omitempty"`
 }
 type terminalBenchMetrics struct {
-	PriorApprovals  map[string]int                `json:"priorApprovals,omitempty"`
-	Usage           map[string]terminalBenchUsage `json:"usage,omitempty"`
-	RequestProfiles map[string]int                `json:"requestProfiles,omitempty"`
-	ModelMismatch   bool                          `json:"modelMismatch,omitempty"`
-	ReadBatches     int                           `json:"readBatches,omitempty"`
-	ParallelReads   int                           `json:"parallelReads,omitempty"`
+	ModelContextWindow      int                           `json:"modelContextWindow,omitempty"`
+	ConfiguredContextWindow int                           `json:"configuredContextWindow,omitempty"`
+	PriorApprovals          map[string]int                `json:"priorApprovals,omitempty"`
+	Usage                   map[string]terminalBenchUsage `json:"usage,omitempty"`
+	RequestProfiles         map[string]int                `json:"requestProfiles,omitempty"`
+	ModelMismatch           bool                          `json:"modelMismatch,omitempty"`
+	ReadBatches             int                           `json:"readBatches,omitempty"`
+	ParallelReads           int                           `json:"parallelReads,omitempty"`
 }
 
 // All mutators run under App.mu. Count only evicted decisions here.
@@ -50,6 +53,12 @@ func (t *Task) benchUsage(purpose string, u TokenUsage, elapsed time.Duration) {
 	v.Count++
 	v.Prompt += u.Prompt
 	v.Completion += u.Completion
+	if u.reasoningTokens > 0 && u.reasoningTokens <= u.Completion && !u.Estimated {
+		v.ReasoningTokens += u.reasoningTokens
+	}
+	if purpose == "model" && u.modelContextWindow > 0 && !u.Estimated && u.Model == t.Model {
+		m.ModelContextWindow = u.modelContextWindow
+	}
 	v.Total += u.Total
 	v.ElapsedMS += elapsed.Milliseconds()
 	v.Estimated = v.Estimated || u.Estimated

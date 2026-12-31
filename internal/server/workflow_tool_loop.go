@@ -722,6 +722,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
 			a.mu.Lock()
+			if task.BenchMetrics != nil {
+				task.BenchMetrics.ConfiguredContextWindow = requestWindow
+			}
 			task.benchRequestProfile(body, cfg.Model, requestParams.MaxTokens)
 			a.captureRequestEvidenceLocked(task, input, body, cfg.Model)
 			if task.Parallel != nil && hasParallelBriefing(input) {
