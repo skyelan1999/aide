@@ -24,6 +24,7 @@ import (
 
 type pluginSourceRequest struct {
 	Operation   string   `json:"operation"`
+	Offset      int64    `json:"offset"`
 	Write       bool     `json:"write"`
 	SQLite      bool     `json:"sqlite"`
 	AllowCreate bool     `json:"allowCreate"`
@@ -210,6 +211,19 @@ func (a *App) startPluginSources(ctx context.Context, caller ...string) (string,
 		}
 		if ref, bound := ctx.Value(mcpPPSourceKey{}).(mcpPPReference); bound {
 			switch in.Operation {
+			case "pp-attachment-chunk":
+				files, _ := ctx.Value(mcpPPUploadKey{}).(mcpPPUploads)
+				if ctx.Err() != nil || len(caller) != 2 || caller[0] != mcpPPPlugin || caller[1] != "pp_update" {
+					fail(w, 403, localMCPProjectDenied)
+					return
+				}
+				part, e := files.part(in.Slot, in.Offset)
+				if e != nil {
+					fail(w, 403, localMCPProjectDenied)
+					return
+				}
+				jsonOut(w, 200, part)
+				return
 			case "sources":
 				for _, ar := range areas {
 					if ar.root == "workspace" && ar.source == "" {
