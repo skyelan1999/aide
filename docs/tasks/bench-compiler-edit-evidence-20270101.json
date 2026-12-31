@@ -1,0 +1,109 @@
+{
+  "id": "bench-compiler-edit-evidence-20270101",
+  "request": "核对原生 Harbor 局部编辑后的编译审核证据。为明确的 Coq 入口读取本次编辑的最新完整内容。 记录检查命令引用的文件版本，识别重复验证。 核对显式工作目录下的编译产物元数据。",
+  "baseline": "cbed33c3c5461cda88e2572c6f809ddfe0a33cc8",
+  "initial_status": "主线 cbed33c3，在独立工作树验证合成用例，保留正在进行的原生试次。",
+  "acceptance": [
+    "只有可识别的单条编译命令及本试次成功的局部编辑回执可提供完整入口证据。",
+    "独立审批仍须判断执行风险。来源不符、过期或语法不明确时不追加证据。",
+    "同一命令检查已核验的新版本时作为新工作。复用相同内容或修改无关路径时继续计数。",
+    "编译器的显式 /app 工作目录与相对工作目录产生相同的候选产物路径。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_coq_metadata.go",
+    "internal/server/terminal_bench_edit.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "docs/tasks/bench-compiler-edit-evidence-20270101.json",
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/terminal_bench_shell_repeat_purpose_test.go",
+    "internal/server/terminal_bench_path_metadata_test.go"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用既有合成会话，通过 Codex Bridge 和 gpt-6-luna max 完成精确回声。",
+      "工具循环通过真实隔离容器完成两次审批写入和两次检查，退出码 1 与 0，四次审批通过。",
+      "实际请求中四个文件工具包含路径边界说明，读取与图像查看标明只读输入目录。",
+      "隔离文件桥完成两次分段读取和逐段复核，核对三项只读路径元数据。",
+      "默认初始清单保留首次自检，后续没有新增工具调用时没有重复自检。",
+      "同一试次文件桥核验编译入口修改后摘要，仅向审核副本提供完整源码，过期回执被排除。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 2f46e4a3f6bd1266649bf0f8d7e04f9e0463f48b45d0dd83ccb5700139c786fa",
+    "confirmed_native_url": "https://127.0.0.1:19183",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "e2a9173f4a1b0cde0300fad2be0518f6ffc31bbe3c90403051a20f1aaae8c021",
+      "url": "https://127.0.0.1:19183",
+      "instanceId": "2026-12-31T18:02:10.025279Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对完整源码与局部写入回执",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1478",
+        "https://github.com/skyelan1999/aide/issues/1479",
+        "https://github.com/skyelan1999/aide/issues/1480"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用同一字面编译命令的入口识别和既有文件桥只读复核机制。 复用现有重复计数窗口，仅保存已核验路径与摘要。",
+      "evidence": [
+        "internal/server/terminal_bench_coq_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已核验的完整源码仅加入审批副本，要求回执摘要匹配。 成功的命令纳入相关输入版本。 仅对明确的工作目录参数补齐编译产物元数据候选。",
+      "evidence": [
+        "internal/server/terminal_bench_edit.go",
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/terminal_bench_coq_metadata.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归完整、过期、未知选项和复合命令的独立审批。 检查不同输入、相同重写、版本回退和无关写入。 核对工作目录参数和越界路径。",
+      "evidence": [
+        "TestBenchShellReviewCarriesToolIdentity",
+        "TestTerminalBenchReviewCoqOutputs",
+        "TestTerminalBenchExactEdit",
+        "TestTerminalBenchShellRepeatTracksVerifiedInputs"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录入口识别范围及验证条件。",
+      "evidence": [
+        "internal/server/terminal_bench_coq_metadata.go"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "限定独立工作树的变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退编译入口证据复核和成功命令版本识别变更。",
+  "handoff": "原生实例在前一试次结束后切换，核对隔离文件桥回读和审批测试。"
+}

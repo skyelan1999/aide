@@ -5,52 +5,59 @@ import (
 	"strings"
 )
 
-// coqReviewOutputPaths returns possible output locations for a deliberately
-// small subset of literal coqc invocations. These are metadata candidates only.
+// coqReviewSource limits evidence collection to one literal, local input.
 // Unknown flags, explicit output overrides and ambiguous commands are omitted.
-func coqReviewOutputPaths(words []string) []string {
+func coqReviewSource(words []string) string {
 	if len(words) < 2 || len(words) > 20 || path.Base(words[0]) != "coqc" {
-		return nil
+		return ""
 	}
 	var source string
 	for i := 1; i < len(words); i++ {
 		word := words[i]
 		if source != "" {
-			return nil
+			return ""
 		}
 		switch word {
 		case "-q", "-quiet", "-silent", "-vok", "-vos", "-noglob":
 			continue
 		case "-native-compiler":
 			if i+1 >= len(words) || words[i+1] != "no" {
-				return nil
+				return ""
 			}
 			i++
 		case "-Q", "-R":
 			if i+2 >= len(words) {
-				return nil
+				return ""
 			}
 			dir, logical := words[i+1], words[i+2]
-			if dir != "." {
+			// The literal /app root is the same working directory as ".".
+			// Its role here is a directory argument, never a file target.
+			if dir != "." && dir != "/app" {
 				if _, err := benchPath(dir); err != nil {
-					return nil
+					return ""
 				}
 			}
 			if !coqLogicalName(logical) {
-				return nil
+				return ""
 			}
 			i += 2
 		default:
 			if strings.HasPrefix(word, "-") || !strings.HasSuffix(word, ".v") {
-				return nil
+				return ""
 			}
 			p, err := benchPath(strings.TrimPrefix(word, "./"))
 			if err != nil || !coqSourceStem(strings.TrimSuffix(path.Base(p), ".v")) {
-				return nil
+				return ""
 			}
 			source = p
 		}
 	}
+	return source
+}
+
+// These paths are candidates for read-only metadata, not proof of a write.
+func coqReviewOutputPaths(words []string) []string {
+	source := coqReviewSource(words)
 	if source == "" {
 		return nil
 	}

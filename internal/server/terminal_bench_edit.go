@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"aide/internal/shellcmd"
 )
 
 const maxBenchEditFile = 4 << 20
@@ -107,9 +109,19 @@ func (a *App) applyBenchEdit(ctx context.Context, t *Task, b terminalBenchBridge
 // bridge. Enrich only the review copy, and only if the complete file still
 // matches that receipt. The approval model must still decide on execution.
 func (a *App) refreshTerminalBenchEditedEntry(ctx context.Context, task *Task, bridge terminalBenchBridge, snapshot *Task, command string) {
-	entry, ok := terminalBenchPythonSourceEntry(command)
-	if !ok || !snapshot.TerminalBenchBridgeRequired {
+	if !snapshot.TerminalBenchBridgeRequired {
 		return
+	}
+	entry, ok := terminalBenchPythonSourceEntry(command)
+	if !ok {
+		commands, joins, literal := shellcmd.LiteralCommands(command)
+		if !literal || len(commands) != 1 || len(joins) != 0 {
+			return
+		}
+		entry = coqReviewSource(commands[0])
+		if entry == "" {
+			return
+		}
 	}
 	for i := len(snapshot.ToolUses) - 1; i >= 0; i-- {
 		use := &snapshot.ToolUses[i]

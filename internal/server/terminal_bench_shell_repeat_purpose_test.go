@@ -49,3 +49,35 @@ func TestTerminalBenchShellRepeatKeepsExecutionAndReceiptDistinct(t *testing.T) 
 		}
 	}
 }
+
+func TestTerminalBenchShellRepeatTracksVerifiedInputs(t *testing.T) {
+	var scoped terminalBenchToolRepeats
+	global := toolRepeatCounts{bySignature: make(map[string]int)}
+	observe := func(call ToolCall, result string, ok bool) int {
+		return scoped.observe(call, result, ok, global.observe(call, result))
+	}
+	const file = "/app/src/check.txt"
+	check := readCall("run_shell", `{"command":"tool ./src/check.txt","timeoutSec":30}`)
+	write := func(path, content string) {
+		call := readCall("write_file", mustJSON(map[string]any{"path": path, "content": content}))
+		observe(call, "Harbor file verified "+path+" SHA256 "+approvalFingerprint(content), true)
+	}
+	for _, content := range []string{"one", "two", "three"} {
+		write(file, content)
+		if got := observe(check, "exit code: 0", true); got != 1 {
+			t.Fatalf("distinct verified input counted %d times, want 1", got)
+		}
+	}
+	write("/app/unrelated.txt", "other")
+	if got := observe(check, "exit code: 0", true); got != 2 {
+		t.Fatalf("unrelated write cleared the repetition count: %d", got)
+	}
+	write(file, "three")
+	if got := observe(check, "exit code: 0", true); got != 3 {
+		t.Fatalf("identical rewrite cleared the repetition count: %d", got)
+	}
+	write(file, "one")
+	if got := observe(check, "exit code: 0", true); got != 2 {
+		t.Fatalf("reverting the input must count the earlier check: %d", got)
+	}
+}
