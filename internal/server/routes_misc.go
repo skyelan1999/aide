@@ -9,4 +9,5 @@ import (
 func (a *App) registerMiscRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(localMCPAdminPath, a.localMCPAdmin)
 	mux.HandleFunc(localMCPAuditPath, a.localMCPAdmin)
+	mux.HandleFunc(localMCPAuditExportPath, a.localMCPAdmin)
 }

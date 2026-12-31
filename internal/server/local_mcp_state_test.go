@@ -62,7 +62,7 @@ func TestLocalMCPPersistSettingsAndAuditWithoutGrant(t *testing.T) {
 		Events     []localMCPAuditEvent
 		SaveFailed bool
 	}
-	if err := json.Unmarshal(report.Body.Bytes(), &log); err != nil || log.SaveFailed || len(log.Events) != 4 {
+	if err := json.Unmarshal(report.Body.Bytes(), &log); err != nil || log.SaveFailed || len(log.Events) != 5 || log.Events[4].Action != "authenticate" || log.Events[4].Outcome != "rejected" {
 		t.Fatal(report.Body.String())
 	}
 	row := log.Events[3]

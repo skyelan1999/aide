@@ -1,0 +1,92 @@
+{
+  "id": "mcp-named-connections",
+  "request": "Aide 对外 MCP 保留临时连接并支持永久连接、软件命名标签、详细连接审计",
+  "baseline": "061f73fc87af3d89d53bca28d6666022c3dc64a8",
+  "initial_status": "起始时工作树干净，已在原生验收前快进同步至 e9091042。",
+  "acceptance": [
+    "临时连接继续在 30 分钟后失效，永久连接保存散列并支持重启恢复、独立吊销和标签编辑。",
+    "恢复时核对工作区、插件与 PP 来源凭据；权限变化时拒绝不再适用的授权。",
+    "连接、请求、工具结果及标签修改可按连接和会话追溯，审计不保存令牌或正文。"
+  ],
+  "scope": [
+    "internal/server/local_mcp*.go",
+    "internal/server/routes_misc.go",
+    "internal/server/web/app.ts",
+    "internal/server/web/app.js",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "scripts/aide-mcp-docker.py",
+    "scripts/browser-local-mcp.cjs",
+    "docs/architecture/local-plugin-mcp.md",
+    "docs/user-guide.md",
+    "docs/tasks/mcp-named-connections.json"
+  ],
+  "native_aide_validation": {
+    "status": "not_run",
+    "evidence": [
+      "未更新或重启日用 Aide；原生交互未验收。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "保留临时连接，增加永久连接、软件标记和详细审计。",
+      "evidence": [
+        "用户当前需求"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "永久令牌仅持久化散列和绑定范围，恢复时核对来源身份；权限和锁状态继续限制调用。",
+      "evidence": [
+        "internal/server/local_mcp_connections.go",
+        "docs/architecture/local-plugin-mcp.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现连接管理、会话审计、日志轮转及设置页，并更新本机适配器。",
+      "evidence": [
+        "internal/server/local_mcp.go",
+        "internal/server/local_mcp_state.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "in_progress",
+      "summary": "已通过本机编译、定向并发和设置组件测试，待完成日用原生验收。",
+      "evidence": [
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "go test -race ./internal/server -run Test(LocalMCP|MCPPP) -count=1",
+        "npm run build:web，npm run typecheck，npm run check:ts-sources 和 scripts/browser-local-mcp.cjs"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充有效期、范围绑定、审计与恢复说明。",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md",
+        "docs/user-guide.md"
+      ]
+    },
+    "cleanup": {
+      "status": "not_run",
+      "summary": "原生验收后清理临时测试文件并吊销测试授权。",
+      "evidence": []
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "用户要求日用原生验收后合并推送，不发布 Aide Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本次源码及生成文件后重新构建；永久连接配置和审计文件保存在本机数据区。",
+  "handoff": "交互验收需在日用原生 Aide 更新后，用合成范围创建、重连、改名和吊销连接；PP 图形整理需在插件工作台核对。"
+}

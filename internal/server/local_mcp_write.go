@@ -81,7 +81,7 @@ func (a *App) localMCPProposeNote(g *localMCPGrant, args map[string]string, lock
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ls := a.loadLockStateLocked()
-	if g != a.localMCP.grant || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen ||
+	if !a.localMCPActiveLocked(g) || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen ||
 		g.mode != localMCPReadWrite || !g.tools[localMCPNoteTool] ||
 		g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision ||
 		!a.localMCPNoteAvailableLocked() || g.notes >= 3 || !localMCPArgsOK(localMCPNoteTool, args) {

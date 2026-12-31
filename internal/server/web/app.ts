@@ -15666,10 +15666,11 @@ function renderDebugAccessControl() {
 controlRenderers['debug-access'] = renderDebugAccessControl;
 
 function renderLocalMCPControl() {
-  type LocalMCPStatus = { enabled: boolean; mode: 'read-only' | 'read-write'; expiresAt: string | null; availableTools: string[]; authorizedTools: string[]; ppReferences?: {referenceId:string;path:string;writable:boolean}[] };
+  type MCPConnection = { id:string; name:string; software:string; tags:string[]; created:string; mode:string; tools:string[]; workspace:string };
+  type LocalMCPStatus = { enabled: boolean; mode: 'read-only' | 'read-write'; expiresAt: string | null; availableTools: string[]; authorizedTools: string[]; ppReferences?: {referenceId:string;path:string;writable:boolean}[]; connections?: MCPConnection[]; connectionsLoadFailed?:boolean };
   const wrap = el('div', 'settings-control dbg-wrap');
   const name = t('允许本机 AI 客户端通过 MCP 调用插件');
-  const warning = t('警告：持有短期令牌的受信本机客户端可以调用你选定的工具，并接收结果。不要共享令牌或公开端口；关闭后立即撤销。默认只读，不开放终端或远程访问。');
+  const warning = t('持有令牌的本机客户端可以调用选定工具并接收结果。关闭开关会暂停所有连接；永久连接可单独吊销。默认只读，不开放终端或远程访问。');
   const head = el('div', 'control-label'); head.append(el('span', '', name));
   const label = el('label', 'dbg-row');
   const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.disabled = true;
@@ -15680,8 +15681,8 @@ function renderLocalMCPControl() {
   const tokenBox = el('div', 'dbg-row'); tokenBox.hidden = true;
   const tokenField = document.createElement('input');
   tokenField.type = 'password'; tokenField.readOnly = true; tokenField.autocomplete = 'off';
-  tokenField.setAttribute('aria-label', t('本机 MCP 临时令牌'));
-  const copyToken = el('button', 'quiet', t('复制临时令牌')) as HTMLButtonElement; copyToken.type = 'button';
+  tokenField.setAttribute('aria-label', t('本机 MCP 令牌'));
+  const copyToken = el('button', 'quiet', t('复制令牌')) as HTMLButtonElement; copyToken.type = 'button';
   const tokenExpiry = el('small', '');
   tokenBox.append(tokenField, copyToken, tokenExpiry);
   const permissions = document.createElement('select');
@@ -15690,7 +15691,7 @@ function renderLocalMCPControl() {
     const option = document.createElement('option'); option.value = value; option.textContent = labelText; permissions.append(option);
   }
   const modeLabel = el('label', 'dbg-row'); modeLabel.append(el('span', '', t('MCP 访问权限')), permissions);
-  const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记、任务草稿和所选 PP 引用的变更提案，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
+  const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记、任务草稿和所选 PP 引用的变更提案，仍需在 Aide 中人工处理。切换权限会吊销临时令牌。重新开启读写会恢复原有永久读写连接。');
   const options = el('fieldset', 'dbg-card'); options.append(el('legend', '', t('为新令牌选择工具')));
   const workspaceScope = el('p','section-desc',t('文件读取范围：当前工作区内允许访问的文件，无需填写路径。'));
   const ppRead = ['pp_list_references','pp_open','pp_list_schemes','pp_read_scheme','pp_read_project','pp_validate','pp_verify'];
@@ -15708,8 +15709,20 @@ function renderLocalMCPControl() {
     if (!draftWorkspace || draftWorkspace !== draftKey()) return;
     try { localStorage.setItem(draftWorkspace, JSON.stringify({ tools:[...selected], connection:mode.value })); } catch { /* Optional local UI convenience only. */ }
   };
-  const generate = el('button', 'quiet', t('生成临时令牌')) as HTMLButtonElement; generate.type = 'button';
-  const revoke = el('button', 'quiet', t('立即吊销')) as HTMLButtonElement; revoke.type = 'button';
+  const lifetime = document.createElement('select'); lifetime.setAttribute('aria-label', t('连接有效期'));
+  for (const [v, text] of [['temporary', t('临时连接 · 30 分钟')], ['permanent', t('永久连接 · 手动吊销')]]) {
+    const option = document.createElement('option'); option.value = v; option.textContent = text; lifetime.append(option);
+  }
+  const connectionName = document.createElement('input'); connectionName.placeholder = t('例如：日常开发'); connectionName.maxLength = 80;
+  const softwareName = document.createElement('input'); softwareName.placeholder = t('例如：Codex、豆包工作'); softwareName.maxLength = 80;
+  const tagInput = document.createElement('input'); tagInput.placeholder = t('多个标签用逗号分隔，最多 8 个');
+  const connectionFields = el('div','dbg-card');
+  const fieldRow = (title:string, input:HTMLElement) => { const label = el('label','dbg-row'); label.append(el('span','',title),input); return label; };
+  connectionFields.append(fieldRow(t('连接有效期'),lifetime),fieldRow(t('连接名称'),connectionName),
+    fieldRow(t('客户端软件'),softwareName),fieldRow(t('标签'),tagInput));
+  const generate = el('button', 'quiet', t('生成令牌')) as HTMLButtonElement; generate.type = 'button';
+  const revoke = el('button', 'quiet', t('吊销临时令牌')) as HTMLButtonElement; revoke.type = 'button';
+  const connectionList = el('div','dbg-card');
   const buttonRow = el('div', 'dbg-row'); buttonRow.append(generate, revoke);
   const config = el('pre', 'dbg-token');
   const copyConfig = el('button', 'quiet', t('复制连接配置（不含令牌）')) as HTMLButtonElement; copyConfig.type = 'button';
@@ -15726,17 +15739,25 @@ function renderLocalMCPControl() {
   const syncConfig = () => { config.textContent = formatConfig(); };
   if (draft?.connection === 'docker' || draft?.connection === 'stdio') mode.value = draft.connection;
   syncConfig(); mode.onchange = () => { syncConfig(); saveDraft(); };
-  body.append(modeLabel, options, workspaceScope, ppScope, buttonRow, tokenBox, mode, config, copyConfig,
-    el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过客户端本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
+  body.append(modeLabel, connectionFields, options, workspaceScope, ppScope, buttonRow, tokenBox, connectionList, mode, config, copyConfig,
+    el('small', '', t('令牌只显示一次。永久连接会保存授权范围，工作区或 PP 凭据变化后需重新授权。请通过客户端本地进程的 AIDE_MCP_TOKEN 环境变量提供令牌。连接必须验证本机 TLS 证书。')));
   body.hidden = true;
   let current: LocalMCPStatus | null = null, busy = false, generation = 0;
   let selected = new Set<string>(Array.isArray(draft?.tools) ? draft.tools.filter((x: unknown) => typeof x === 'string') : []);
   let hasDraft = !!draft;
   const audit = document.createElement('details'); audit.className = 'dbg-card';
   const auditLabel = el('summary','',t('MCP 访问审计'));
-  const auditDescription = el('p','section-desc',t('仅保留最近 200 条授权操作及已验证令牌的工具调用。不记录令牌、任务正文或文件内容。'));
+  const auditDescription = el('p','section-desc',t('显示最近 2000 条连接和调用记录。日志轮转保存，可下载完整记录；不记录令牌、任务正文或文件内容。'));
   const auditRefresh = el('button','quiet',t('刷新 MCP 审计')) as HTMLButtonElement;
   auditRefresh.type = 'button';
+  const auditDownload = el('button','quiet',t('下载 MCP 审计')) as HTMLButtonElement; auditDownload.type = 'button';
+  auditDownload.onclick = action(async () => {
+    const res = await fetch('/api/local-mcp/audit/export', {headers:{Authorization:'Bearer '+state.token}});
+    if (!res.ok) throw new Error(t('下载失败'));
+    const url = URL.createObjectURL(await res.blob());
+    const link = document.createElement('a'); link.href = url; link.download = 'aide-mcp-audit.jsonl'; link.click();
+    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+  });
   const auditStatus = el('p','section-desc'); auditStatus.setAttribute('role','status');
   const auditEvents = el('ol','mcp-audit-events');
   async function loadAudit() {
@@ -15748,8 +15769,19 @@ function renderLocalMCPControl() {
       for (const row of [...result.events].reverse()) {
         const item = el('li','');
         const outcome = row.outcome === 'ok' ? t('成功') : row.outcome === 'not_saved' ? t('未保存') : row.outcome === 'error' ? t('执行失败') : t('已拒绝');
-        item.append(el('time','',new Date(row.at).toLocaleString()), el('span','', [row.tool || row.action, row.operation, outcome].filter(Boolean).join(' · ')));
-        if (row.path) item.append(el('code','',row.path));
+        const detail = document.createElement('details');
+        const summary = el('summary','',[row.name || t('未标记连接'), row.software, row.tool || row.action, outcome].filter(Boolean).join(' · '));
+        const metadata = [row.lifetime === 'permanent' ? t('永久连接 · 手动吊销') : row.lifetime === 'temporary' && t('临时连接 · 30 分钟'),
+          row.grantedTools?.join(', '), row.connectionId && t('连接 ID')+': '+row.connectionId,
+          row.sessionId && t('会话 ID')+': '+row.sessionId, row.requestId && t('请求 ID')+': '+row.requestId,
+          row.clientName && t('客户端报告')+': '+[row.clientName,row.clientVersion].filter(Boolean).join(' '),
+          row.peer && t('对端')+': '+row.peer, row.mode, row.operation, row.tags?.join(', '),
+          row.referenceId && t('引用 ID')+': '+row.referenceId, row.version && t('版本')+': '+row.version,
+          row.requestBytes && t('请求字节')+': '+row.requestBytes, row.resultBytes && t('结果字节')+': '+row.resultBytes,
+          row.previousName && t('原连接标记')+': '+[row.previousName,row.previousSoftware,...(row.previousTags || [])].filter(Boolean).join(' · '),
+          row.durationMs != null && row.durationMs+' ms', row.path].filter(Boolean);
+        detail.append(summary,el('pre','dbg-token',metadata.join('\n')));
+        item.append(el('time','',new Date(row.at).toLocaleString()),detail);
         rows.push(item);
       }
       auditEvents.replaceChildren(...rows);
@@ -15759,7 +15791,7 @@ function renderLocalMCPControl() {
   }
   audit.addEventListener('toggle', () => { if (audit.open) void loadAudit(); });
   auditRefresh.onclick = () => { void loadAudit(); };
-  audit.append(auditLabel,auditDescription,auditRefresh,auditStatus,auditEvents);
+  audit.append(auditLabel,auditDescription,auditRefresh,auditDownload,auditStatus,auditEvents);
   let tokenTimer = 0;
   function forgetToken() {
     clearTimeout(tokenTimer); tokenField.value = ''; tokenExpiry.textContent = ''; tokenBox.hidden = true;
@@ -15773,18 +15805,43 @@ function renderLocalMCPControl() {
     ppScope.disabled = busy;
     const ppMissing = !ppScope.hidden && (!ppSelected.size || ppSelected.size > 8 ||
       (selected.has('pp_save') && !current?.ppReferences?.some(ref => ppSelected.has(ref.referenceId) && ref.writable)));
-    generate.disabled = busy || selected.size === 0 || ppMissing;
+    const permanent = lifetime.value === 'permanent';
+    generate.disabled = busy || selected.size === 0 || ppMissing || (permanent &&
+      (!connectionName.value.trim() || !softwareName.value.trim() || !!current?.connectionsLoadFailed));
     revoke.disabled = busy || !current?.expiresAt;
     options.disabled = busy;
     permissions.disabled = busy || !current?.enabled;
     permissions.value = current?.mode ?? 'read-only';
-    status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启，当前没有有效令牌')) : t('本机 MCP 当前已关闭');
+    status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 临时令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启')) : t('本机 MCP 当前已关闭');
+  }
+  const tags = () => [...new Set(tagInput.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean))];
+  function renderConnections() {
+    connectionList.replaceChildren(el('strong','',t('永久连接')));
+    if (current?.connectionsLoadFailed) connectionList.append(el('p','dbg-warn',t('永久连接配置读取失败，请检查本地配置文件。')));
+    if (!current?.connections?.length) connectionList.append(el('small','',t('暂无永久连接')));
+    for (const item of current?.connections || []) {
+      const card = document.createElement('details');
+      card.append(el('summary','',[item.name,item.software,...(item.tags || [])].join(' · ')));
+      card.append(el('p','section-desc',new Date(item.created).toLocaleString()+' · '+item.mode+' · '+item.workspace),
+        el('p','section-desc',item.tools.join(', ')));
+      const nm = document.createElement('input'); nm.value = item.name; nm.maxLength = 80;
+      const sw = document.createElement('input'); sw.value = item.software; sw.maxLength = 80;
+      const tg = document.createElement('input'); tg.value = (item.tags || []).join(', ');
+      const save = el('button','quiet',t('保存标记')) as HTMLButtonElement; save.type='button';
+      const remove = el('button','quiet',t('吊销连接')) as HTMLButtonElement; remove.type='button';
+      save.onclick = () => { void mutate({action:'update_connection',connectionId:item.id,name:nm.value,software:sw.value,
+        tags:[...new Set(tg.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean))]}); };
+      remove.onclick = () => { if (window.confirm(t('确定永久吊销此连接？'))) void mutate({action:'revoke_connection',connectionId:item.id}); };
+      card.append(fieldRow(t('连接名称'),nm),fieldRow(t('客户端软件'),sw),fieldRow(t('标签'),tg),save,remove);
+      connectionList.append(card);
+    }
   }
   async function load() {
     const attempt = ++generation;
     const result = await api('/local-mcp') as LocalMCPStatus;
     if (attempt !== generation) return;
     current = result;
+    renderConnections();
     const allowed = new Set(result.availableTools);
     selected = new Set((hasDraft ? [...selected] : [...selected, ...result.authorizedTools]).filter(x => allowed.has(x)));
     options.replaceChildren(el('legend', '', t('为新令牌选择工具')));
@@ -15841,7 +15898,8 @@ function renderLocalMCPControl() {
       await load();
       if (audit.open) void loadAudit();
       if (req.action === 'token' && current?.enabled && result.token && wrap.isConnected) {
-        tokenField.value = result.token; tokenExpiry.textContent = t('有效期至 {0}', new Date(result.expiresAt).toLocaleString());
+        tokenField.value = result.token; tokenExpiry.textContent = result.expiresAt ?
+          t('有效期至 {0}', new Date(result.expiresAt).toLocaleString()) : t('永久连接，直到吊销');
         tokenBox.hidden = false;
         tokenTimer = window.setTimeout(forgetToken, 120000);
       }
@@ -15861,6 +15919,8 @@ function renderLocalMCPControl() {
     if (next === 'read-write' && !window.confirm(writeWarning)) return;
     void mutate({ action: 'set_mode', mode: next, consent: next === 'read-write' });
   };
+  lifetime.onchange = () => { forgetToken(); show(); };
+  connectionName.oninput = softwareName.oninput = () => show();
   generate.onclick = () => {
     if (draftWorkspace !== draftKey()) { toast(t('工作区已切换，请重新打开设置')); return; }
     const read = selected.has('aide_read_workspace_file');
@@ -15872,14 +15932,19 @@ function renderLocalMCPControl() {
       const files = (current?.ppReferences || []).filter(ref=>ppSelected.has(ref.referenceId)).map(ref=>ref.path+' · '+ref.referenceId.slice(-8));
       if (!files.length || !window.confirm((selected.has('pp_save') ? t('允许读取并为下列引用提交变更提案。审批前不会写入。') : t('允许读取下列引用中的方案、风险和关键记录。'))+'\n'+files.join('\n'))) return;
     }
-    void mutate({ action: 'token', tools: [...selected], ...(pp ? {ppReferences:[...ppSelected],consent:true,workspaceId} : {}), ...(read ? {readDirs: ['.'], consent: true, workspaceId} : {}) });
+    const permanent = lifetime.value === 'permanent';
+    if (tags().length > 8 || tags().some(x=>[...x].length > 32)) { toast(t('最多 8 个标签，每个不超过 32 字')); return; }
+    if (permanent && !window.confirm(t('永久连接重启后仍有效，直到手动吊销。确认授予所选权限？'))) return;
+    void mutate({ action: 'token', tools: [...selected], permanent, name:connectionName.value, software:softwareName.value,
+      tags:tags(), consent:permanent || pp || read, ...(pp ? {ppReferences:[...ppSelected],workspaceId} : {}),
+      ...(read ? {readDirs: ['.'], workspaceId} : {}) });
   };
   revoke.onclick = () => { void mutate({ action: 'revoke' }); };
   copyToken.onclick = action(async () => {
     if (tokenField.value) { await navigator.clipboard.writeText(tokenField.value); forgetToken(); toast(t('已复制')); }
   });
   copyConfig.onclick = action(async () => { await navigator.clipboard.writeText(formatConfig()); toast(t('已复制')); });
-  wrap.append(head, label, warn, status, body, el('small','section-desc',t('开关和权限模式会保存；重启后旧令牌失效，需重新生成。')), audit);
+  wrap.append(head, label, warn, status, body, el('small','section-desc',t('临时令牌重启后失效；永久连接保留授权范围，可单独吊销。')), audit);
   void load().catch(() => { status.textContent = t('无法读取本机 MCP 设置'); });
   return wrap;
 }
