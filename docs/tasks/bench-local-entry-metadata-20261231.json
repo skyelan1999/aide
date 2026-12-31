@@ -15,13 +15,30 @@
     "docs/tasks/bench-local-entry-metadata-20261231.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用已有合成会话，使用 Codex Bridge 和 gpt-6-luna max 回传精确响应。",
+      "同一候选源码的原生 Go 工具循环通过实际离线容器和 Harbor 文件桥完成两次写入及两次检查，退出码从 1 变为 0，由独立审批完成核验。",
+      "只读元数据请求包含已核实脚本中的解释器及工具，保留原有审批。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 a633a6da3ee0af130f8f2b11014bd77096c4cff947b29b603785f5d3b32bc1c7",
+    "confirmed_native_url": "https://127.0.0.1:19180",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "38dda6aa46e67f952f608200ce785d2bee222c45356346a9fbb7fa8319756089",
+      "url": "https://127.0.0.1:19180",
+      "instanceId": "2026-12-31T13:33:47.700631Z"
+    }
   },
   "stages": {
     "requirements": {
