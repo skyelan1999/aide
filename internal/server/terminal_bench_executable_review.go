@@ -137,6 +137,11 @@ func terminalBenchScriptReceipt(entry string, uses []ToolUse) (ToolUse, string) 
 			}
 			return use, args.Content
 		}
+		// The Python metadata collector can reconstruct a complete byte read.
+		// Keep an individual range distinct from an entire script.
+		if strings.HasPrefix(use.Result, "Harbor file "+entry+" rangeSHA256=") {
+			return use, ""
+		}
 		header, body, ok := strings.Cut(use.Result, "\n")
 		if !ok || len(body) > 32<<10 || header != "Harbor file "+entry+" SHA256 "+approvalFingerprint(body) {
 			return ToolUse{}, ""

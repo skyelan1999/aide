@@ -1642,9 +1642,11 @@ func (a *App) reviewPendingCommand(task *Task) {
 			var paths []string
 			if q.Tool == "run_shell" && !shellIsProvenReadOnly(q.Command) {
 				paths = terminalBenchReviewPathsWithDiagnostics(snapshot, q.Command)
+				pathCtx, stopPaths := context.WithTimeout(ctx, 15*time.Second)
 				paths = terminalBenchScriptOutputPaths(snapshot, q.Command, paths, func(use ToolUse) bool {
-					return a.revalidateTerminalBenchEvidence(ctx, task, benchBridge, use)
+					return a.revalidateTerminalBenchEvidence(pathCtx, task, benchBridge, use)
 				})
+				stopPaths()
 			}
 			if len(paths) > 0 {
 				metaCtx, stopMetadata := context.WithTimeout(ctx, 12*time.Second)

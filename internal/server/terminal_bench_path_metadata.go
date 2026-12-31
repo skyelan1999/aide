@@ -290,6 +290,16 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 		return paths
 	}
 	use, source := terminalBenchScriptReceipt(entry, task.ToolUses)
+	var rangesVerified bool
+	if source == "" && use.Tool == "read_file" {
+		latest, ok := terminalBenchRelatedByteRange(use, entry)
+		if !ok {
+			return paths
+		}
+		source, rangesVerified = terminalBenchRelatedRangeFile(task.ToolUses, entry, terminalBenchRelatedMaxBytes, func(part ToolUse) bool {
+			return part.Who != "sub" && terminalBenchRangeMetadata(part.Result, entry)["snapshotID"] == latest.version && verify(part)
+		})
+	}
 	if source == "" {
 		return paths
 	}
@@ -306,7 +316,7 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 			candidates = append(candidates, p)
 		}
 	}
-	if len(candidates) == 0 || !verify(use) {
+	if len(candidates) == 0 || (!rangesVerified && !verify(use)) {
 		return paths
 	}
 	sort.Strings(candidates)
