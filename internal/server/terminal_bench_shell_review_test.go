@@ -22,6 +22,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		pathMetadata, executeOnly bool
 	}{
 		{"local-script", "./check", true, false},
+		{"script-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
+		{"stale-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
+		{"edited-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
 		{"stale-script", "./check", true, false},
 		{"compiler", "coqc -q -vok -noglob -native-compiler no -Q . Top Main.v", true, false},
 		{"diagnostic-prefix", "pwd; stat /app/fixture/data.txt; sha256sum /app/fixture/data.txt; if [ -e /app/fixture/optional.txt ]; then true; fi", true, false},
@@ -37,6 +40,16 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			const entry = "/app/fixture.py"
 			const source = "label = 'fixture'\nprint(label, 42)\n"
 			edited := tc.name == "edited-entry" || tc.name == "stale-entry"
+			outputs := tc.name == "script-output" || tc.name == "stale-output" || tc.name == "edited-output"
+			const outputScript = "folder = '/app/out/'\nname = 'summary.txt'\nother = '/app/out/unlisted.txt'\n"
+			if outputs {
+				task.Prompt = "Write /app/out/summary.txt. Read /app/input.txt. Also see /app/out/unrelated.txt."
+				session.Messages[0].Content = task.Prompt
+				task.ToolUses = []ToolUse{{Tool: "read_file", Args: `{"path":"/app/fixture.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint(outputScript) + "\n" + outputScript}}
+			}
+			if tc.name == "edited-output" {
+				task.ToolUses = append(task.ToolUses, ToolUse{Tool: "write_file", Args: mustJSON(map[string]any{"path": entry, "content": "new", "oldText": "old", "snapshotID": approvalFingerprint("range:v1")}), Result: "Harbor file verified " + entry + " SHA256 " + approvalFingerprint(outputScript)})
+			}
 			if edited {
 				task.ToolUses = []ToolUse{
 					{Tool: "read_file", Args: `{"path":"/app/fixture.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint("old") + "\nold"},
@@ -74,11 +87,14 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 						jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Hash: approvalFingerprint(actual), Content: actual})
 						return
 					}
-					if !edited || req.Path != entry {
+					if (!edited && !outputs) || req.Path != entry {
 						t.Error("unexpected read path")
 					}
 					content := source
-					if tc.name == "stale-entry" {
+					if outputs {
+						content = outputScript
+					}
+					if tc.name == "stale-entry" || tc.name == "stale-output" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
@@ -98,6 +114,15 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 				case "path_metadata":
 					pathReads.Add(1)
+					if outputs {
+						want := []string{entry}
+						if tc.name != "stale-output" {
+							want = append(want, "/app/out", "/app/out/summary.txt")
+						}
+						if !slices.Equal(req.Paths, want) {
+							t.Errorf("output metadata paths = %q, want %q", req.Paths, want)
+						}
+					}
 					if tc.name == "diagnostic-prefix" && strings.Join(req.Paths, ",") != "/app/fixture/data.txt" {
 						t.Errorf("unexpected path candidates: %q", req.Paths)
 					}

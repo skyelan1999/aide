@@ -1,0 +1,116 @@
+{
+  "id": "bench-shell-review-byte-limit-20261231",
+  "request": "核对 Harbor 命令长度、已核实脚本的路径元数据及局部编辑的审核原文。",
+  "baseline": "dad7fdcd6e151e626b515414476051d8adeb9fcc",
+  "initial_status": "主线 dad7fdcd 上的独立工作树，正式回归运行中，原生服务单实例。",
+  "acceptance": [
+    "run_shell 主动说明审核 UTF-8 字节数上限和完整脚本的独立审核流程。",
+    "多字节超限命令在执行前拒绝，保留权限、审批与单命令超时。",
+    "仅在原任务列出且已核实的 Python 入口明确引用相应路径时，收集有限的路径元数据。",
+    "局部编辑审核可在核验当前全文、预览摘要、大小和文件保护后读取小文件的完整原文。"
+  ],
+  "scope": [
+    "internal/server/harness_runtime.go",
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_long_shell_test.go",
+    "scripts/benchmarks/harbor/README.md",
+    "docs/tasks/bench-shell-review-byte-limit-20261231.json",
+    "internal/server/terminal_bench_executable_review.go",
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "internal/server/terminal_bench_output_metadata_test.go",
+    "internal/server/assisted_approval_files.go",
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_edit_test.go"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用已有合成会话，使用 Codex Bridge 和 gpt-6-luna max 回传精确响应。",
+      "同一候选源码的原生 Go 工具循环通过实际离线容器和 Harbor 文件桥完成两次写入及两次检查，退出码从 1 变为 0，由独立审批完成核验。",
+      "实际发出的 run_shell 定义包含 UTF-8 字节上限、只读检查和完整文件提交流程。超限回归没有发出执行请求。已核实的 Python 脚本在独立审核中提供任务指定路径的只读元数据。小文件局部编辑回归确认原文摘要相符时附带原文，内容变化时不引用旧版。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 bb9701231889131c972339d99307967ff57e9117ca587c63b87a195eecc1c950",
+    "confirmed_native_url": "https://127.0.0.1:19181",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "bb139313b0247b2d67de33fadf542fea2ea4c58f54d35d51f34a89a303166414",
+      "url": "https://127.0.0.1:19181",
+      "instanceId": "2026-12-31T15:03:55.042026Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现命令审核提示、已知输出路径元数据及局部编辑原文缺失。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1470",
+        "https://github.com/skyelan1999/aide/issues/1471",
+        "https://github.com/skyelan1999/aide/issues/1472"
+      ]
+    },
+    "design": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "命令提示沿用审批上限，已核实脚本补充任务指定路径候选，局部编辑核对完整原文。",
+      "evidence": [
+        "internal/server/harness_runtime.go",
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_path_metadata.go",
+        "internal/server/terminal_bench_shell_review_test.go",
+        "internal/server/assisted_approval_files.go",
+        "internal/server/terminal_bench_files.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "Go 定向回归、竞态检测、vet 和文档检查通过。",
+      "evidence": [
+        "TestBenchShellAdvertisesReviewByteLimit",
+        "TestBenchOversizedShellReviewGivesFileToolGuidance",
+        "TestBenchToolChainReceiptsAndRevision",
+        "TestBenchShellReviewCarriesToolIdentity",
+        "TestTerminalBenchScriptOutputMetadataBoundaries",
+        "TestTerminalBenchPromptOutputMetadataBoundaries",
+        "TestTerminalBenchExactEdit/small-context",
+        "TestTerminalBenchExactEdit/changed-context"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充 Harbor 命令审核、输出路径证据和局部编辑原文边界。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "变更限定在独立工作树。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权评测执行链修复按 CI 流程合并到主线。",
+  "rollback": "回退本次工具说明与审核证据变更，保留评测记录。",
+  "handoff": "在固定主线提交上复核实际工具定义、写入与审批记录，继续逐题验证。"
+}

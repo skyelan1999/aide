@@ -55,3 +55,47 @@ func TestTerminalBenchPromptOutputMetadataLimit(t *testing.T) {
 		t.Fatalf("unexpected bounded candidates: %q", got)
 	}
 }
+
+func TestTerminalBenchScriptOutputMetadataBoundaries(t *testing.T) {
+	const entry = "/app/job.py"
+	const command = "python3 -I -S -B /app/job.py"
+	const source = "base = '/app/out/'\nname = 'result.txt'\nother = '/app/unlisted.txt'\n"
+	read := ToolUse{Tool: "read_file", Args: `{"path":"/app/job.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint(source) + "\n" + source}
+	task := &Task{TerminalBenchBridgeRequired: true, Prompt: "Write /app/out/result.txt, /app/out/other.txt, /app/private/result.txt, /app/secret.key.", ToolUses: []ToolUse{read}}
+	verify := func(ToolUse) bool { return true }
+	want := []string{entry, "/app/out", "/app/out/result.txt"}
+	if got := terminalBenchScriptOutputPaths(task, command, []string{entry}, verify); !reflect.DeepEqual(got, want) {
+		t.Fatalf("metadata paths %v, want %v", got, want)
+	}
+	if got := terminalBenchScriptOutputPaths(task, command, want, verify); !reflect.DeepEqual(got, want) {
+		t.Fatalf("duplicated metadata paths %v", got)
+	}
+	if got := terminalBenchScriptOutputPaths(task, command, nil, func(ToolUse) bool { return false }); len(got) != 0 {
+		t.Fatalf("stale metadata %v", got)
+	}
+	for _, cmd := range []string{command + " && ./test", "python3 -c 'print(1)'", "python3 /app/another.py"} {
+		if got := terminalBenchScriptOutputPaths(task, cmd, nil, verify); len(got) != 0 {
+			t.Fatalf("unexpected metadata for %q: %v", cmd, got)
+		}
+	}
+	many := make([]string, 15)
+	for i := range many {
+		many[i] = fmt.Sprintf("/app/file%02d", i)
+	}
+	if got := terminalBenchScriptOutputPaths(task, command, many, verify); len(got) != len(many) {
+		t.Fatalf("incomplete metadata pair: %v", got)
+	}
+	many[14] = "/app/out"
+	if got := terminalBenchScriptOutputPaths(task, command, many, verify); len(got) != 16 || got[15] != "/app/out/result.txt" {
+		t.Fatalf("missing last available candidate: %v", got)
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "write_file", Args: read.Args, Result: "rejected"})
+	if got := terminalBenchScriptOutputPaths(task, command, nil, verify); len(got) != 0 {
+		t.Fatalf("superseded metadata %v", got)
+	}
+	task.ToolUses = []ToolUse{read}
+	task.TerminalBenchBridgeRequired = false
+	if got := terminalBenchScriptOutputPaths(task, command, nil, verify); len(got) != 0 {
+		t.Fatalf("non-Harbor metadata %v", got)
+	}
+}

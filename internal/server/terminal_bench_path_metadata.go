@@ -278,6 +278,63 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 	return paths
 }
 
+// A Python entry may name a directory and a basename separately. Match
+// only paths explicitly named by the task. These are candidates for metadata,
+// never a claim that the script writes a particular path.
+func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, verify func(ToolUse) bool) []string {
+	if task == nil || !task.TerminalBenchBridgeRequired || verify == nil || len(paths) >= 16 {
+		return paths
+	}
+	_, entry, ok := terminalBenchPythonReviewTarget(command)
+	if !ok {
+		return paths
+	}
+	use, source := terminalBenchScriptReceipt(entry, task.ToolUses)
+	if source == "" {
+		return paths
+	}
+	literal := func(value string) bool {
+		return strings.Contains(source, "'"+value+"'") || strings.Contains(source, `"`+value+`"`)
+	}
+	var candidates []string
+	for p := range terminalBenchPromptFiles(task.Prompt) {
+		if p == entry || terminalBenchReadOnlyPath(p) || path.Dir(p) == benchPathRoot(p) {
+			continue
+		}
+		dir := path.Dir(p)
+		if literal(p) || (literal(dir) || literal(dir+"/")) && literal(path.Base(p)) {
+			candidates = append(candidates, p)
+		}
+	}
+	if len(candidates) == 0 || !verify(use) {
+		return paths
+	}
+	sort.Strings(candidates)
+	seen := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		seen[p] = true
+	}
+	for _, p := range candidates {
+		if seen[p] {
+			continue
+		}
+		dir := path.Dir(p)
+		if !seen[dir] {
+			if len(paths) > 14 {
+				break
+			}
+			paths = append(paths, dir)
+			seen[dir] = true
+		}
+		paths = append(paths, p)
+		seen[p] = true
+		if len(paths) == 16 {
+			break
+		}
+	}
+	return paths
+}
+
 // terminalBenchReviewPathsWithDiagnostics refreshes paths from successful
 // literal diagnostics when the same Python entry was previously refused.
 // These are bounded metadata candidates only; the current command still

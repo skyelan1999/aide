@@ -739,6 +739,16 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	root := benchPathRoot(p)
 	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before, previousShell: previousShell}
 	readCtx, stopReading := context.WithTimeout(ctx, 15*time.Second)
+	if localEdit && before.FileSize <= 32<<10 && before.FileSize > int64(len(before.Content)) {
+		// The edit window can omit declarations needed for independent review.
+		// A fresh full read is evidence only, never an agent read or write grant.
+		current, err := a.benchSnapshotForReview(readCtx, t, b, p, "", "", nil, true)
+		if err == nil && current.Exists && current.Regular && current.LinkCount == 1 &&
+			current.PathGuard == before.PathGuard && current.Hash == before.FileHash &&
+			int64(len(current.Content)) == before.FileSize && current.Content[before.ExcerptStart:before.ExcerptStart+int64(len(before.Content))] == before.Content {
+			proof.editedSource = current.Content
+		}
+	}
 	proof.relatedFiles = terminalBenchRelatedFiles(snapshot, files[0], func(use ToolUse) bool {
 		return a.revalidateTerminalBenchEvidence(readCtx, t, b, use)
 	})
