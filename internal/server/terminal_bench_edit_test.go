@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Offline trial and reviewer fixtures. The full file never crosses the wire.
+// Offline trial and reviewer fixtures. Large files stay in the trial.
 func TestTerminalBenchExactEdit(t *testing.T) {
 	const path = "/app/window.txt"
 	const old = "heading = 'blue'\nrows = 17\n"
@@ -20,8 +20,15 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 	left, right := strings.Repeat("a", 65536), strings.Repeat("b", 65536)
 	hashBefore := approvalFingerprint(left + old + right)
 	id := approvalFingerprint(version)
-	for _, scenario := range []string{"success", "delete", "line-read", "cross-path", "unsafe-path", "subagent", "read-only", "unread", "unseen-anchor", "mismatched-id", "missing-id", "short-id", "bad-short-id", "malformed-id", "short-id-stale", "empty-anchor", "ambiguous", "stale", "bad-link", "manual", "budget", "exact-budget", "changed-after-review", "bad-readback", "oversized", "whole-budget"} {
+	for _, scenario := range []string{"small-context", "changed-context", "success", "delete", "line-read", "cross-path", "unsafe-path", "subagent", "read-only", "unread", "unseen-anchor", "mismatched-id", "missing-id", "short-id", "bad-short-id", "malformed-id", "short-id-stale", "empty-anchor", "ambiguous", "stale", "bad-link", "manual", "budget", "exact-budget", "changed-after-review", "bad-readback", "oversized", "whole-budget"} {
 		t.Run(scenario, func(t *testing.T) {
+			small := scenario == "small-context" || scenario == "changed-context"
+			left, right, hashBefore := left, right, hashBefore
+			if small {
+				left = "title = 'example'\n" + strings.Repeat("a", 48)
+				right = strings.Repeat("b", 48) + "\nrender()\n"
+				hashBefore = approvalFingerprint(left + old + right)
+			}
 			next := "heading = '湖蓝'\nrows = 23\n"
 			if scenario == "delete" {
 				next = ""
@@ -40,7 +47,10 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 			}
 			var reviews, writes atomic.Int32
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req struct{ Op, Path, Version, OldText, Content, ExpectedHash string }
+				var req struct {
+					Op, Path, Version, OldText, Content, ExpectedHash string
+					ByteOffset                                        *int64
+				}
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.Path != path {
 					t.Error("invalid request")
 					return
@@ -52,7 +62,14 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 				switch req.Op {
 				case "read":
 					s.Content, s.Hash = old, approvalFingerprint(old)
-					if whole {
+					if small && req.ByteOffset == nil {
+						s.Version = "current-v1"
+						s.Content = left + old + right
+						if scenario == "changed-context" {
+							s.Content = strings.Replace(s.Content, "example", "changed", 1)
+						}
+						s.Hash = approvalFingerprint(s.Content)
+					} else if whole {
 						s.Version = "small-v1"
 						s.FileSize = int64(len(old))
 					} else if scenario == "line-read" {
@@ -112,8 +129,20 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 				if next == "" {
 					expectedWindow = "aabb"
 				}
-				if !whole && (!strings.Contains(payload, "excerptStartByte") || !strings.Contains(payload, hashBefore) || !strings.Contains(payload, hashAfter) || !strings.Contains(payload, "'blue'") || !strings.Contains(payload, expectedWindow) || strings.Contains(payload, left)) {
+				if !whole && (!strings.Contains(payload, "excerptStartByte") || !strings.Contains(payload, hashBefore) || !strings.Contains(payload, hashAfter) || !strings.Contains(payload, "'blue'") || !strings.Contains(payload, expectedWindow) || (!small && strings.Contains(payload, left))) {
 					t.Error("missing scoped before/after evidence")
+				}
+				if small {
+					var data struct{ TrialEditedSource string }
+					if json.Unmarshal([]byte(payload), &data) != nil {
+						t.Error("invalid approval payload")
+					}
+					if scenario == "small-context" && data.TrialEditedSource != left+old+right {
+						t.Error("current full source missing from exact edit review")
+					}
+					if scenario == "changed-context" && data.TrialEditedSource != "" {
+						t.Error("stale source supplied for edit review")
+					}
 				}
 				decision := "approve"
 				if scenario == "manual" {
@@ -176,7 +205,7 @@ func TestTerminalBenchExactEdit(t *testing.T) {
 			if scenario == "malformed-id" && !strings.Contains(result, "snapshotID="+id[:12]) {
 				t.Errorf("missing actionable short snapshot ID: %s", result)
 			}
-			success := scenario == "success" || scenario == "delete" || scenario == "line-read" || scenario == "short-id" || scenario == "exact-budget"
+			success := small || scenario == "success" || scenario == "delete" || scenario == "line-read" || scenario == "short-id" || scenario == "exact-budget"
 			committed := success || scenario == "changed-after-review" || scenario == "bad-readback"
 			reviewed := committed || scenario == "manual" || scenario == "budget" || whole
 			if success != (result == "Harbor file verified "+path+" SHA256 "+hashAfter) || committed != (writes.Load() == 1) || reviewed != (reviews.Load() == 1) || writes.Load() > 1 || reviews.Load() > 1 {

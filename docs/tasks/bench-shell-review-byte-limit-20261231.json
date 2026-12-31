@@ -1,12 +1,13 @@
 {
   "id": "bench-shell-review-byte-limit-20261231",
-  "request": "预先说明 Harbor 命令审核字节限制，补充已核实 Python 入口的输出路径只读元数据。",
+  "request": "核对 Harbor 命令长度、已核实脚本的路径元数据及局部编辑的审核原文。",
   "baseline": "dad7fdcd6e151e626b515414476051d8adeb9fcc",
   "initial_status": "主线 dad7fdcd 上的独立工作树，正式回归运行中，原生服务单实例。",
   "acceptance": [
     "run_shell 主动说明审核 UTF-8 字节数上限和完整脚本的独立审核流程。",
     "多字节超限命令在执行前拒绝，保留权限、审批与单命令超时。",
-    "仅在原任务列出且已核实的 Python 入口明确引用相应路径时，收集有限的路径元数据。"
+    "仅在原任务列出且已核实的 Python 入口明确引用相应路径时，收集有限的路径元数据。",
+    "局部编辑审核可在核验当前全文、预览摘要、大小和文件保护后读取小文件的完整原文。"
   ],
   "scope": [
     "internal/server/harness_runtime.go",
@@ -17,7 +18,10 @@
     "internal/server/terminal_bench_executable_review.go",
     "internal/server/terminal_bench_path_metadata.go",
     "internal/server/terminal_bench_shell_review_test.go",
-    "internal/server/terminal_bench_output_metadata_test.go"
+    "internal/server/terminal_bench_output_metadata_test.go",
+    "internal/server/assisted_approval_files.go",
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_edit_test.go"
   ],
   "native_aide_validation": {
     "status": "pending",
@@ -31,10 +35,11 @@
   "stages": {
     "requirements": {
       "status": "pass",
-      "summary": "复现模型调用前缺少命令字节限制说明，以及 Python 审核缺少已知目录和目标文件状态。",
+      "summary": "复现命令审核提示、已知输出路径元数据及局部编辑原文缺失。",
       "evidence": [
         "https://github.com/skyelan1999/aide/issues/1470",
-        "https://github.com/skyelan1999/aide/issues/1471"
+        "https://github.com/skyelan1999/aide/issues/1471",
+        "https://github.com/skyelan1999/aide/issues/1472"
       ]
     },
     "design": {
@@ -44,12 +49,14 @@
     },
     "implementation": {
       "status": "pass",
-      "summary": "命令提示沿用审批上限。核实完整读取或写入回执后，从任务与脚本的字面引用交集中选择元数据候选。",
+      "summary": "命令提示沿用审批上限，已核实脚本补充任务指定路径候选，局部编辑核对完整原文。",
       "evidence": [
         "internal/server/harness_runtime.go",
         "internal/server/assisted_approval.go",
         "internal/server/terminal_bench_path_metadata.go",
-        "internal/server/terminal_bench_shell_review_test.go"
+        "internal/server/terminal_bench_shell_review_test.go",
+        "internal/server/assisted_approval_files.go",
+        "internal/server/terminal_bench_files.go"
       ]
     },
     "verification": {
@@ -61,12 +68,14 @@
         "TestBenchToolChainReceiptsAndRevision",
         "TestBenchShellReviewCarriesToolIdentity",
         "TestTerminalBenchScriptOutputMetadataBoundaries",
-        "TestTerminalBenchPromptOutputMetadataBoundaries"
+        "TestTerminalBenchPromptOutputMetadataBoundaries",
+        "TestTerminalBenchExactEdit/small-context",
+        "TestTerminalBenchExactEdit/changed-context"
       ]
     },
     "documentation": {
       "status": "pass",
-      "summary": "补充 Harbor 命令审核、脚本提交与输出路径证据的范围。",
+      "summary": "补充 Harbor 命令审核、输出路径证据和局部编辑原文边界。",
       "evidence": [
         "scripts/benchmarks/harbor/README.md"
       ]
@@ -85,6 +94,6 @@
     }
   },
   "release_authorization": "用户授权评测执行链修复按 CI 流程合并到主线。",
-  "rollback": "回退命令说明和输出路径候选改动，保留评测记录。",
+  "rollback": "回退本次工具说明与审核证据变更，保留评测记录。",
   "handoff": "在固定主线提交上复核实际工具定义、写入与审批记录，继续逐题验证。"
 }
