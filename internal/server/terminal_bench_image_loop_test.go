@@ -74,6 +74,12 @@ func TestBenchTextImageRepeatGivesModelAnotherAction(t *testing.T) {
 			if !declaredToolNames(body.Tools)["view_image"] {
 				t.Error("image tool was not restored")
 			}
+			// The recovery marker describes an intended crop. The restored
+			// request must make the same region explicit to the next model turn.
+			restored := body.Messages[len(body.Messages)-1].Content
+			if !bytes.Contains([]byte(restored), []byte(`"crop":{"x":0,"y":0,"width":6,"height":4}`)) {
+				t.Errorf("restored view_image request lost the requested crop: %q", restored)
+			}
 			call := readCall("view_image", `{"path":"/app/fixture.png","crop":{"x":0,"y":0,"width":6,"height":4}}`)
 			call.ID = "different-crop"
 			msg.ToolCalls = []ToolCall{call}
@@ -209,7 +215,7 @@ func TestTerminalBenchImageRecoveryScope(t *testing.T) {
 		{"other tool", task, readCall("read_file", fixture.Args), fixture.Result, 3, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := terminalBenchShouldRecoverImage(tc.task, tc.call, tc.result, tc.repeats, tc.textOnly); got != tc.want {
+			if _, got := terminalBenchImageForRecovery(tc.task, tc.call, tc.result, tc.repeats, tc.textOnly); got != tc.want {
 				t.Fatalf("recovery=%t want %t", got, tc.want)
 			}
 		})
@@ -222,5 +228,25 @@ func TestTerminalBenchImageRecoveryScope(t *testing.T) {
 	}
 	if _, ok := withoutTerminalBenchImageTool([]any{imageViewTool}); ok {
 		t.Fatal("cannot remove the only available tool")
+	}
+}
+
+func TestBenchImageRestorationUsesOnlyVerifiedSourceBounds(t *testing.T) {
+	fixture := benchImageReviewFixture("/app/fixture.png", 0, 0, 100, 80)
+	receipt, ok := terminalBenchParseImageReceipt(fixture)
+	if !ok {
+		t.Fatal("invalid image fixture")
+	}
+	for _, raw := range []string{
+		`{"path":"/app/other.png","crop":{"x":0,"y":0,"width":6,"height":4}}`,
+		`{"path":"/app/fixture.png","crop":{"x":0,"y":0,"width":100,"height":80}}`,
+		`{"path":"/app/fixture.png","crop":{"x":99,"y":0,"width":6,"height":4}}`,
+		`{"path":"/app/fixture.png","crop":{"x":0,"y":0,"width":6,"height":0}}`,
+		`{"path":"/app/fixture.png","crop":{"x":0,"y":0,"width":6,"height":4,"extra":1}}`,
+		`{"path":"/app/fixture.png","crop":{"x":0,"y":0,"width":6,"height":4}} trailing`,
+	} {
+		if got := terminalBenchImageRestoration(terminalBenchImageNeededPrefix+raw, receipt); got != terminalBenchImageRestoredInstruction {
+			t.Errorf("unexpected crop hint for %q", raw)
+		}
 	}
 }

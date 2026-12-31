@@ -535,6 +535,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	readFileStagnationNudged := false
 	benchReadRecoveryPending := false
 	benchImageRecoveryPending := false
+	var benchImageRecoveryReceipt terminalBenchImageReceipt
 	partialResult := func(round int, out string, chain []Message, err error) (string, []Message, error) {
 		if errors.Is(err, errIncompleteProviderStream) {
 			err = errors.Join(errDeliveryIncomplete, err)
@@ -1246,7 +1247,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			if strings.TrimSpace(out) != "" {
 				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning})
 			}
-			input = append(input, Message{Role: "user", Content: terminalBenchImageRestoredInstruction})
+			input = append(input, Message{Role: "user", Content: terminalBenchImageRestoration(out, benchImageRecoveryReceipt)})
 			saveCheckpoint()
 			continue
 		}
@@ -1798,9 +1799,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			toolMessageIndex := len(input)
 			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, toolResultForModel(call.Function.Name, result))})
 			input = append(input, execution.ContextMessages...)
-			recoverImage := callIndex == len(calls)-1 && execution.OK && terminalBenchShouldRecoverImage(task, call, execution.Content, pauseRepeats, modelExplicitlyTextOnly(cfg))
-			if recoverImage {
-				if _, available := withoutTerminalBenchImageTool(tools); available {
+			if callIndex == len(calls)-1 && execution.OK && call.Function.Name == "view_image" {
+				receipt, recoverImage := terminalBenchImageForRecovery(task, call, execution.Content, pauseRepeats, modelExplicitlyTextOnly(cfg))
+				if _, available := withoutTerminalBenchImageTool(tools); recoverImage && available {
+					benchImageRecoveryReceipt = receipt
 					benchImageRecoveryPending = true
 					input = append(input, Message{Role: "user", Content: terminalBenchImageRecoveryInstruction})
 					a.publishStream(task.ID, streamEvent{Event: "note", Text: "已提示模型复用图像回执，下一轮恢复图像工具", Round: round})

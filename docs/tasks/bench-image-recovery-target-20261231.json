@@ -1,0 +1,77 @@
+{
+  "id": "bench-image-recovery-target-20261231",
+  "request": "调查 Harbor 图像恢复后回到已查看整图的问题，保留审批、证据核验和单实例要求。",
+  "baseline": "061f73fc87af3d89d53bca28d6666022c3dc64a8",
+  "initial_status": "独立工作树，原有用户文档未纳入。",
+  "acceptance": [
+    "恢复提示保留同一已核验图像上的新裁剪坐标，模型必须显式调用工具。",
+    "非法或重复区域不生成新提示，既有重复保护继续生效。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_image_loop.go",
+    "internal/server/terminal_bench_image_loop_test.go",
+    "internal/server/workflow_tool_loop.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-image-recovery-target-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "用户要求使用原生 AIDE 验证及复测，单实例运行。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现图像恢复提示遗漏已提出的裁剪参数。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1462"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只在已核验图像的有效新区域生成具体提示。",
+      "evidence": [
+        "internal/server/terminal_bench_image_loop.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "复用图像回执并检查新裁剪范围。",
+      "evidence": [
+        "internal/server/terminal_bench_image_loop_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充恢复轮的模型操作说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自行修复、推送并跟踪 CI，使用 skyelan1999。",
+  "rollback": "回退本次提交即可，历史证据保留。",
+  "handoff": ""
+}
