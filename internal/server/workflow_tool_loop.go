@@ -298,7 +298,12 @@ const codexRoutingBackoffCap = 5 * time.Minute
 const maxCodexRoutingRetries = 6 + int(codexRoutingRecoveryWindow/codexRoutingBackoffCap)
 
 func codexRoutingFailure(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "codex: workspace routing discovery failed")
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "codex: workspace routing discovery failed") ||
+		strings.Contains(message, "codex: workspace routing discovery timed out")
 }
 
 // Routing discovery can fail for several minutes per request. Once observed,
