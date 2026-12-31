@@ -31,15 +31,22 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"execute-only", executable + " --help", false, true},
 		{"edited-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 		{"stale-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
+		{"edited-compiler", "coqc -Q . Top Fixture.v", true, false},
+		{"stale-compiler", "coqc -Q . Top Fixture.v", true, false},
+		{"ambiguous-compiler", "coqc -unknown Fixture.v", true, false},
+		{"compound-compiler", "coqc Fixture.v && echo done", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t)
 			task := &Task{ID: "review-run", Prompt: "Inspect the fixture in the isolated trial.", Status: "running", AutoReview: true, TerminalBenchBridgeRequired: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, AgentRoot: a.snapshotAgentRootLocked(), Model: "test"}
 			session := &Session{ID: "review-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
 			a.sessions[session.ID] = session
-			const entry = "/app/fixture.py"
-			const source = "label = 'fixture'\nprint(label, 42)\n"
-			edited := tc.name == "edited-entry" || tc.name == "stale-entry"
+			entry, source := "/app/fixture.py", "label = 'fixture'\nprint(label, 42)\n"
+			compiler := strings.HasSuffix(tc.name, "-compiler")
+			if compiler {
+				entry, source = "/app/Fixture.v", "Definition answer := 42.\n"
+			}
+			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler
 			outputs := tc.name == "script-output" || tc.name == "stale-output" || tc.name == "edited-output"
 			const outputScript = "folder = '/app/out/'\nname = 'summary.txt'\nother = '/app/out/unlisted.txt'\n"
 			if outputs {
@@ -52,10 +59,16 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			}
 			if edited {
 				task.ToolUses = []ToolUse{
-					{Tool: "read_file", Args: `{"path":"/app/fixture.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint("old") + "\nold"},
+					{Tool: "read_file", Args: mustJSON(map[string]any{"path": entry}), Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint("old") + "\nold"},
 					{Tool: "write_file", Args: mustJSON(map[string]any{"path": entry, "snapshotID": approvalFingerprint("range:v1"), "oldText": "41", "content": "42"}), Result: "Harbor file verified " + entry + " SHA256 " + approvalFingerprint(source)},
 				}
+				if tc.name == "ambiguous-compiler" || tc.name == "compound-compiler" {
+					// Only the local edit receipt is available. An older read
+					// would independently trigger live revalidation.
+					task.ToolUses = task.ToolUses[1:]
+				}
 			}
+			before := slices.Clone(task.ToolUses)
 			a.benchBridges = make(map[string]terminalBenchBridge)
 			const script = "#!/bin/sh\nvalue=$(cat /app/value.txt)\nexpected=$(cat /app/expected.txt)\necho \"$value\"\n"
 			local := tc.name == "local-script" || tc.name == "stale-script"
@@ -87,14 +100,14 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 						jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Hash: approvalFingerprint(actual), Content: actual})
 						return
 					}
-					if (!edited && !outputs) || req.Path != entry {
+					if (!edited && !outputs) || req.Path != entry || tc.name == "ambiguous-compiler" || tc.name == "compound-compiler" {
 						t.Error("unexpected read path")
 					}
 					content := source
 					if outputs {
 						content = outputScript
 					}
-					if tc.name == "stale-entry" || tc.name == "stale-output" {
+					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
@@ -154,7 +167,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 					if edited {
 						evidence, _ := fields["terminalBenchReadOnlyEvidence"].(string)
-						if strings.Contains(evidence, source) != (tc.name == "edited-entry") || strings.Contains(evidence, "changed") {
+						if strings.Contains(evidence, source) != strings.HasPrefix(tc.name, "edited-") || strings.Contains(evidence, "changed") {
 							t.Errorf("edited entry evidence does not match the verified final file (bytes=%d)", len(evidence))
 						}
 					}
@@ -177,6 +190,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			_, ran := a.approvedShell(ctx, task, tc.command, 0)
 			if ran || shells.Load() != 0 || reviews.Load() != 1 {
 				t.Fatalf("ran=%v shell calls=%d reviews=%d", ran, shells.Load(), reviews.Load())
+			}
+			if edited && !slices.Equal(task.ToolUses, before) {
+				t.Fatal("approval must not replace the original edit receipt")
 			}
 			if tc.pathMetadata && pathReads.Load() != 1 {
 				t.Errorf("path metadata calls = %d, want 1", pathReads.Load())

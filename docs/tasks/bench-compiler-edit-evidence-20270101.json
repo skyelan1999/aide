@@ -1,0 +1,79 @@
+{
+  "id": "bench-compiler-edit-evidence-20270101",
+  "request": "核对原生 Harbor 局部编辑后的编译审核证据。为明确的 Coq 入口读取本次编辑的最新完整内容。",
+  "baseline": "cbed33c3c5461cda88e2572c6f809ddfe0a33cc8",
+  "initial_status": "主线 cbed33c3，在独立工作树验证合成用例，保留正在进行的原生试次。",
+  "acceptance": [
+    "只有可识别的单条编译命令及本试次成功的局部编辑回执可提供完整入口证据。",
+    "独立审批仍须判断执行风险。来源不符、过期或语法不明确时不追加证据。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_coq_metadata.go",
+    "internal/server/terminal_bench_edit.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "docs/tasks/bench-compiler-edit-evidence-20270101.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对完整源码与局部写入回执",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1478"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用同一字面编译命令的入口识别和既有文件桥只读复核机制。",
+      "evidence": [
+        "internal/server/terminal_bench_coq_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "已核验的完整源码仅加入审批副本，要求回执摘要匹配。",
+      "evidence": [
+        "internal/server/terminal_bench_edit.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "回归完整、过期、未知选项和复合命令的独立审批。",
+      "evidence": [
+        "TestBenchShellReviewCarriesToolIdentity",
+        "TestTerminalBenchReviewCoqOutputs",
+        "TestTerminalBenchExactEdit"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录入口识别范围及验证条件。",
+      "evidence": [
+        "internal/server/terminal_bench_coq_metadata.go"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "限定独立工作树的变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退编译入口证据复核变更。",
+  "handoff": "原生实例在前一试次结束后切换，核对隔离文件桥回读和审批测试。"
+}
