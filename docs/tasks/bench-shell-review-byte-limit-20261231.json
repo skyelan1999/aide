@@ -1,0 +1,80 @@
+{
+  "id": "bench-shell-review-byte-limit-20261231",
+  "request": "在 Harbor 的 run_shell 工具定义中预先说明审核字节上限与合规脚本提交方式。保持既有审批和隔离。",
+  "baseline": "dad7fdcd6e151e626b515414476051d8adeb9fcc",
+  "initial_status": "主线 dad7fdcd 上的独立工作树，正式回归运行中，原生服务单实例。",
+  "acceptance": [
+    "run_shell 主动说明审核 UTF-8 字节数上限和完整脚本的独立审核流程。",
+    "多字节超限命令在执行前拒绝，保留权限、审批与单命令超时。"
+  ],
+  "scope": [
+    "internal/server/harness_runtime.go",
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_long_shell_test.go",
+    "scripts/benchmarks/harbor/README.md",
+    "docs/tasks/bench-shell-review-byte-limit-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "合成用例复现模型收到的工具定义中缺少命令审核字节数。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1470"
+      ]
+    },
+    "design": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "使用同一个审批上限常量生成工具提示并核对命令长度。",
+      "evidence": [
+        "internal/server/harness_runtime.go",
+        "internal/server/assisted_approval.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "八项定向 Go 测试、go vet 和文档检查通过。",
+      "evidence": [
+        "TestBenchShellAdvertisesReviewByteLimit",
+        "TestBenchOversizedShellReviewGivesFileToolGuidance",
+        "TestBenchToolChainReceiptsAndRevision",
+        "TestBenchShellReviewCarriesToolIdentity"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新 Harbor 命令审核和脚本提交流程。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "变更限定在独立工作树。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权评测执行链修复按 CI 流程合并到主线。",
+  "rollback": "回退工具说明与审核常量引用，保留历史试次。",
+  "handoff": "在固定主线提交上复核实际工具定义、写入与审批记录，继续逐题验证。"
+}

@@ -1584,7 +1584,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 		reason = "无法关联真实用户任务授权，请手动确认"
 	case keyErr != nil:
 		reason = "审核模型配置或凭据不可用，请检查模型设置后重试或手动确认"
-	case len(prompt) > 16000 || len(q.Command) > 16000:
+	case len(prompt) > approvalIntentLimit || len(q.Command) > approvalIntentLimit:
 		reason = "任务授权或命令超过审核长度上限，请拆分后重试或手动确认"
 	default:
 		scope := "仅限授权任务允许且沙箱可执行范围内的操作；入口脚本按哈希绑定。仅当提供 operatorPinnedPurePythonArchive 时，宿主使用固定解释器 -I -S -B，从核验过 SHA-256 的内存归档加载列明的纯 Python 依赖，不处理 site、.pth、用户包或工作区导入路径；其他依赖与副作用须独立判断。"

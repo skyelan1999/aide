@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,7 +24,8 @@ func TestBenchOversizedShellReviewGivesFileToolGuidance(t *testing.T) {
 	}))
 	defer trial.Close()
 	a.benchBridges[session.ID] = terminalBenchBridge{SessionID: session.ID, URL: trial.URL, Token: "fixture"}
-	command := "python3 -c '" + strings.Repeat("x", approvalIntentLimit) + "'"
+	// A short character count can still exceed the UTF-8 byte limit.
+	command := "python3 -c '" + strings.Repeat("界", approvalIntentLimit/3+1) + "'"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	result, ran := a.approvedShell(ctx, task, command, 0)
@@ -41,4 +43,22 @@ func TestBenchOversizedShellReviewGivesFileToolGuidance(t *testing.T) {
 	if reason := commandManualReason("shell", command); reason != "命令超过审核长度上限，需要手动确认" {
 		t.Fatalf("ordinary shell policy changed: %q", reason)
 	}
+}
+
+func TestBenchShellAdvertisesReviewByteLimit(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, AgentToolsSet: true, AgentTools: []string{"run_shell"}}
+	for _, raw := range filterTaskTools(task, builtinTools) {
+		tool := raw.(map[string]any)["function"].(map[string]any)
+		if tool["name"] != "run_shell" {
+			continue
+		}
+		description := tool["description"].(string)
+		for _, want := range []string{fmt.Sprintf("%d UTF-8 bytes", approvalIntentLimit), "read_file", "write_file", "independent review", "short invocation"} {
+			if !strings.Contains(description, want) {
+				t.Errorf("run_shell description does not advertise %q before execution", want)
+			}
+		}
+		return
+	}
+	t.Fatal("missing Harbor run_shell definition")
 }
