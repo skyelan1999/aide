@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,8 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		name, command             string
 		pathMetadata, executeOnly bool
 	}{
+		{"local-script", "./check", true, false},
+		{"stale-script", "./check", true, false},
 		{"compiler", "coqc -q -vok -noglob -native-compiler no -Q . Top Main.v", true, false},
 		{"diagnostic-prefix", "pwd; stat /app/fixture/data.txt; sha256sum /app/fixture/data.txt; if [ -e /app/fixture/optional.txt ]; then true; fi", true, false},
 		{"execute-only", executable + " --help", false, true},
@@ -41,6 +44,11 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				}
 			}
 			a.benchBridges = make(map[string]terminalBenchBridge)
+			const script = "#!/bin/sh\nvalue=$(cat /app/value.txt)\nexpected=$(cat /app/expected.txt)\necho \"$value\"\n"
+			local := tc.name == "local-script" || tc.name == "stale-script"
+			if local {
+				task.ToolUses = []ToolUse{{Tool: "read_file", Args: `{"path":"/app/check"}`, Result: "Harbor file /app/check SHA256 " + approvalFingerprint(script) + "\n" + script}}
+			}
 			var shells, pathReads, reviews atomic.Int32
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
@@ -55,6 +63,17 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				}
 				switch req.Op {
 				case "read":
+					if local {
+						if req.Path != "/app/check" {
+							t.Error("unexpected script path")
+						}
+						actual := script
+						if tc.name == "stale-script" {
+							actual += "changed\n"
+						}
+						jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Hash: approvalFingerprint(actual), Content: actual})
+						return
+					}
 					if !edited || req.Path != entry {
 						t.Error("unexpected read path")
 					}
@@ -66,6 +85,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				case "python_runtime_metadata":
 					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
 				case "executable_metadata":
+					if local && (tc.name != "local-script" || strings.Join(req.Names, ",") != "/bin/sh,cat") {
+						t.Errorf("unexpected script metadata %v", req.Names)
+					}
 					if tc.name == "diagnostic-prefix" && strings.Join(req.Names, ",") != "stat,sha256sum" {
 						t.Errorf("unexpected executable candidates: %q", req.Names)
 					}
@@ -111,6 +133,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 							t.Errorf("edited entry evidence does not match the verified final file (bytes=%d)", len(evidence))
 						}
 					}
+					if local && (fields["terminalBenchExecutableMetadata"] != nil) != (tc.name == "local-script") {
+						t.Error("local script interpreter and command metadata do not match the verified source")
+					}
 					if tc.pathMetadata && fields["terminalBenchPathMetadata"] == nil {
 						t.Error("missing path metadata in reviewer payload")
 					}
@@ -132,5 +157,44 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				t.Errorf("path metadata calls = %d, want 1", pathReads.Load())
 			}
 		})
+	}
+}
+
+func TestBenchLocalScriptMetadataBoundaries(t *testing.T) {
+	const source = "#!/bin/sh\n# cat ignored\nvalue=$(cat /app/input)\ncat /app/input\n"
+	read := ToolUse{Tool: "read_file", Args: `{"path":"/app/check"}`, Result: "Harbor file /app/check SHA256 " + approvalFingerprint(source) + "\n" + source}
+	verify := func(ToolUse) bool { return true }
+	if got := terminalBenchScriptReviewNames("./check", []ToolUse{read}, verify); !slices.Equal(got, []string{"/bin/sh", "cat"}) {
+		t.Fatalf("missing verified candidates: %v", got)
+	}
+	for _, tc := range []struct {
+		name    string
+		command string
+		history []ToolUse
+	}{
+		{"missing", "./check", nil},
+		{"wrong-entry", "./other", []ToolUse{read}},
+		{"multiple", "./check && ./other", []ToolUse{read}},
+		{"partial", "./check", []ToolUse{{Tool: read.Tool, Args: read.Args, Result: strings.TrimSuffix(read.Result, "\n")}}},
+		{"forged", "./check", []ToolUse{{Tool: read.Tool, Args: read.Args, Result: read.Result + "cat /app/other\n"}}},
+		{"subtask", "./check", []ToolUse{{Who: "sub", Tool: read.Tool, Args: read.Args, Result: read.Result}}},
+		{"superseded", "./check", []ToolUse{read, {Tool: "write_file", Args: read.Args}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if names := terminalBenchScriptReviewNames(tc.command, tc.history, verify); len(names) != 0 {
+				t.Fatalf("unexpected metadata: %v", names)
+			}
+		})
+	}
+	for _, line := range []string{"value=$(cat $file)", "cat /app/x | head", "cat /app/x > /app/out", "$(cat /app/x)", "cat /app/x; cat /app/y", "echo 'cat /app/x'", "cat /app/x && cat /app/y", "value=$(cat $(pwd))"} {
+		if names := terminalBenchLiteralScriptNames("#!/bin/sh\n" + line); !slices.Equal(names, []string{"/bin/sh"}) {
+			t.Errorf("%q: %v", line, names)
+		}
+	}
+	if names := terminalBenchLiteralScriptNames("#!/usr/bin/env sh\ncat /app/x"); len(names) != 0 {
+		t.Fatalf("unexpected interpreter: %v", names)
+	}
+	if names := terminalBenchLiteralScriptNames("#!/bin/bash\ncat /app/x\nhead /app/x\nwc /app/x\nstat /app/x"); !slices.Equal(names, []string{"/bin/bash", "cat", "head", "wc"}) {
+		t.Fatalf("unexpected candidate bound: %v", names)
 	}
 }

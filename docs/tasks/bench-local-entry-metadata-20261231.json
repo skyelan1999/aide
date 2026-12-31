@@ -1,0 +1,97 @@
+{
+  "id": "bench-local-entry-metadata-20261231",
+  "request": "补齐 Harbor 独立审核中已读取且核验的本地脚本解释器及字面工具元数据，保留执行审批与路径隔离",
+  "baseline": "215b3fc5fc183027b003b6ff0d59470fc79eef4f",
+  "initial_status": "主线 215b3fc5，暂停新增正式评测，已有会话与记录保留在本机。",
+  "acceptance": [
+    "独立审批可查阅已读取且与当前快照一致的本地脚本解释器和有限的字面只读命令元数据。",
+    "旧版本、局部摘录、无效摘要和子任务记录不提供这类证据。保持原有工具权限和审批。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_executable_review.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "scripts/benchmarks/harbor/README.md",
+    "docs/tasks/bench-local-entry-metadata-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用已有合成会话，使用 Codex Bridge 和 gpt-6-luna max 回传精确响应。",
+      "同一候选源码的原生 Go 工具循环通过实际离线容器和 Harbor 文件桥完成两次写入及两次检查，退出码从 1 变为 0，由独立审批完成核验。",
+      "只读元数据请求包含已核实脚本中的解释器及工具，保留原有审批。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 a633a6da3ee0af130f8f2b11014bd77096c4cff947b29b603785f5d3b32bc1c7",
+    "confirmed_native_url": "https://127.0.0.1:19180",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "38dda6aa46e67f952f608200ce785d2bee222c45356346a9fbb7fa8319756089",
+      "url": "https://127.0.0.1:19180",
+      "instanceId": "2026-12-31T13:33:47.700631Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "排查本地脚本审核缺少解释器与工具解析依据。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1468"
+      ]
+    },
+    "design": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "读取当前试次已核实脚本中明确的解释器和字面只读命令，调用现有只读元数据接口。",
+      "evidence": [
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_executable_review.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "脚本元数据回归、工具链回归、竞态检测和静态检查通过。",
+      "evidence": [
+        "TestBenchShellReviewCarriesToolIdentity",
+        "TestBenchLocalScriptMetadataBoundaries",
+        "TestBenchToolChainReceiptsAndRevision",
+        "go test -race、go vet 与文档检查通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录元数据与独立审核的边界。",
+      "evidence": [
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "变更限定在隔离工作树。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权评测执行链相关修复直接推送和合并，沿用 CI 验证。",
+  "rollback": "回退此项脚本元数据变更，保留评测记录。",
+  "handoff": "通过隔离容器对照后，使用主线原生版本逐题验证历史通过项。"
+}
