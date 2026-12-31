@@ -16,13 +16,35 @@
     "docs/tasks/bench-inline-output-paths-20270101.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用既有合成会话，通过 Codex Bridge 和 gpt-6-luna max 完成精确回声。",
+      "工具循环通过真实隔离容器完成两次审批写入和两次检查，退出码 1 与 0，四次审批通过。",
+      "实际请求中四个文件工具包含路径边界说明，读取与图像查看标明只读输入目录。",
+      "隔离文件桥完成两次分段读取和逐段复核，核对三项只读路径元数据。",
+      "默认初始清单保留首次自检，后续没有新增工具调用时没有重复自检。",
+      "同一试次文件桥核验编译入口修改后摘要，仅向审核副本提供完整源码，过期回执被排除。",
+      "真实受限文件桥重新核验多行命令引用的历史分段模块，在无关回执超出证据数量限制时仍保留已核实源码。",
+      "长多行命令仅请求只读路径元数据。真实文件桥核验父目录存在且目标文件缺失，运行时探测和已读模块证据限制保持原样。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 f70ab7b56fa6e299a209a07e48df6fdfe17e45aea51e70a8e11d2f46f6b852bb",
+    "confirmed_native_url": "https://127.0.0.1:19185",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "dcf9932a0e1d27a31341ba24e489bb17c731616e7e4e48afeda924ce28591110",
+      "url": "https://127.0.0.1:19185",
+      "instanceId": "2026-12-31T21:30:13.092683Z"
+    }
   },
   "stages": {
     "requirements": {
