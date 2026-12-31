@@ -1,0 +1,78 @@
+{
+  "id": "bench-file-path-guidance-20261231",
+  "request": "核对原生 Harbor 文件工具声明和路径隔离规则。预先标明隐藏路径、链接和访问限制，保留现有检查。",
+  "baseline": "b954ac9b718942749aacb0a4132c4ee094e97df3",
+  "initial_status": "主线 b954ac9b，继续已有原生试次，在独立工作树回归。",
+  "acceptance": [
+    "Harbor 文件工具声明包括隐藏路径和链接限制，read_file 与 view_image 明确只读输入目录。",
+    "保留图像裁剪、校验字段和非 Harbor 工具声明。"
+  ],
+  "scope": [
+    "internal/server/harness_runtime.go",
+    "internal/server/terminal_bench_search.go",
+    "internal/server/terminal_bench_test.go",
+    "docs/tasks/bench-file-path-guidance-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对文件工具声明和现存路径限制。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1474"
+      ]
+    },
+    "design": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "统一文件路径提示，隔离图像工具的试次参数。",
+      "evidence": [
+        "internal/server/harness_runtime.go",
+        "internal/server/terminal_bench_search.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "保留路径限制及图像读取的回归覆盖。",
+      "evidence": [
+        "TestBenchFileToolsAdvertisePathBoundaries",
+        "TestBenchToolScope",
+        "TestTerminalBenchImageReadRequiresViewImage"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "工具参数直接说明适用的文件路径。",
+      "evidence": [
+        "internal/server/harness_runtime.go"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "限定独立工作树的变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退 Harbor 文件工具描述变更。",
+  "handoff": "通过原生试次和路径回归后核对实际请求。"
+}

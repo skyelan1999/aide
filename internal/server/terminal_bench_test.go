@@ -514,6 +514,32 @@ func TestTerminalBenchDistinctInputReadsCanComplete(t *testing.T) {
 	}
 }
 
+func TestBenchFileToolsAdvertisePathBoundaries(t *testing.T) {
+	task := &Task{TerminalBenchBridgeRequired: true, AgentToolsSet: true, AgentTools: []string{"read_file", "write_file", "view_image", "search_text"}}
+	original := mustJSON(imageViewTool)
+	tools := filterTaskTools(task, builtinTools)
+	if len(tools) != 4 || original != mustJSON(imageViewTool) {
+		t.Fatal("trial schema changed the shared tool catalog")
+	}
+	for _, raw := range tools {
+		fn := raw.(map[string]any)["function"].(map[string]any)
+		name := fn["name"].(string)
+		props := fn["parameters"].(map[string]any)["properties"].(map[string]any)
+		if name == "view_image" && (props["crop"] == nil || props["maxDimension"] == nil || props["sha256"] == nil) {
+			t.Fatal("trial image options dropped")
+		}
+		path := props["path"].(map[string]any)
+		description, _ := path["description"].(string)
+		if !strings.Contains(description, "hidden") || !strings.Contains(description, "symlinks") {
+			t.Errorf("%s path does not describe hidden components and symlinks", name)
+		}
+		shared := strings.Contains(description, "/shared") && strings.Contains(description, "read-only")
+		if shared != (name == "view_image" || name == "read_file") {
+			t.Errorf("%s path does not reflect the /shared read-only boundary", name)
+		}
+	}
+}
+
 func TestBenchToolScope(t *testing.T) {
 	task := &Task{TerminalBenchBridgeRequired: true}
 	for _, name := range []string{"list_files", "manage_plugins", "spawn_subagent", "submit_file_proposals", "apply_patch", "ask_user", "update_plan"} {
