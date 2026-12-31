@@ -22,13 +22,32 @@
     "internal/server/terminal_bench_completion_ledger_test.go"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
-    "isolated_authorization": "",
-    "isolated_authorized_actions": [],
-    "isolated_actions_used": [],
-    "runtime_identity": ""
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用既有合成会话，通过 Codex Bridge 和 gpt-6-luna max 完成精确回声。",
+      "工具循环通过真实隔离容器完成两次审批写入和两次检查，退出码 1 与 0，四次审批通过。",
+      "实际请求中四个文件工具包含路径边界说明，读取与图像查看标明只读输入目录。",
+      "隔离文件桥完成两次分段读取和逐段复核，核对三项只读路径元数据。",
+      "默认初始清单保留首次自检，后续没有新增工具调用时没有重复自检。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 1a3024689c2c1b69cbbcae09d18d25903d0fa7a925304b0bf54bebd6e952d67e",
+    "confirmed_native_url": "https://127.0.0.1:19182",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "cb8db8acb7afa936008d889a184c63064417f20b2f36ec1bf959811d82d3f23c",
+      "url": "https://127.0.0.1:19182",
+      "instanceId": "2026-12-31T16:11:02.452577Z"
+    }
   },
   "stages": {
     "requirements": {
