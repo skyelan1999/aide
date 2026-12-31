@@ -99,3 +99,48 @@ func TestTerminalBenchScriptOutputMetadataBoundaries(t *testing.T) {
 		t.Fatalf("non-Harbor metadata %v", got)
 	}
 }
+
+func TestTerminalBenchScriptOutputMetadataFromByteRanges(t *testing.T) {
+	const entry = "/app/job.py"
+	const command = "python3 -I -S -B /app/job.py"
+	const source = "base = '/app/out/'\nname = 'result.txt'\n"
+	const split = 15
+	version := approvalFingerprint("current")
+	first := benchRelatedByteRange(entry, source[:split], version, 0, len(source))
+	last := benchRelatedByteRange(entry, source[split:], version, split, len(source))
+	task := &Task{
+		TerminalBenchBridgeRequired: true,
+		Prompt:                      "Write /app/out/result.txt and /app/out/other.txt.",
+		ToolUses:                    []ToolUse{first, last},
+	}
+	want := []string{entry, "/app/out", "/app/out/result.txt"}
+	var checked []string
+	verify := func(use ToolUse) bool {
+		checked = append(checked, use.Args)
+		return true
+	}
+	got := terminalBenchScriptOutputPaths(task, command, []string{entry}, verify)
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(checked, []string{first.Args, last.Args}) {
+		t.Fatalf("complete ranges: got %v, verified %d parts, want %v and 2 verified parts", got, len(checked), want)
+	}
+	other := benchRelatedByteRange(entry, source[split:], approvalFingerprint("other"), split, len(source))
+	sub := first
+	sub.Who = "sub"
+	for _, uses := range [][]ToolUse{
+		{first}, {last}, {first, other}, {first, last, other}, {sub, last},
+		{first, last, {Tool: "write_file", Args: first.Args, Result: "rejected"}},
+	} {
+		task.ToolUses = uses
+		if got := terminalBenchScriptOutputPaths(task, command, nil, verify); len(got) != 0 {
+			t.Fatalf("incomplete, foreign or superseded receipt produced %v", got)
+		}
+	}
+	task.ToolUses = []ToolUse{first, last}
+	for _, stale := range task.ToolUses {
+		if got := terminalBenchScriptOutputPaths(task, command, nil, func(use ToolUse) bool {
+			return use.Args != stale.Args
+		}); len(got) != 0 {
+			t.Fatalf("stale range produced %v", got)
+		}
+	}
+}

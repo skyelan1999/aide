@@ -11,7 +11,7 @@ import (
 
 func terminalBenchSearchSchema() map[string]any {
 	return map[string]any{"type": "function", "function": map[string]any{"name": "search_text", "description": "Locate literal text in one UTF-8 trial file. Scans the first 192 KiB, returns up to 12 matches with byte offsets and 1-based lines. Use read_file to inspect before editing.", "parameters": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"path", "query"}, "properties": map[string]any{
-		"path":  map[string]any{"type": "string", "description": "Trial file under /app, /workspace, /results or /output."},
+		"path":  map[string]any{"type": "string", "description": terminalBenchFilePathGuidance},
 		"query": map[string]any{"type": "string", "description": "Nonempty literal, at most 256 UTF-8 bytes."},
 	}}}}
 }

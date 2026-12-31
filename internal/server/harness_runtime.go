@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 )
@@ -59,6 +60,9 @@ func taskToolDenied(task *Task, name string) bool {
 	}
 	return false
 }
+
+const terminalBenchFilePathGuidance = "Use a canonical task file under /app, /output, /workspace, or /results. Relative paths start in /app. Do not use hidden components (names beginning with a dot), symlinks, parent traversal or credential files."
+
 func filterTaskTools(task *Task, tools []any) []any {
 	filtered := make([]any, 0, len(tools))
 	for _, tool := range tools {
@@ -89,11 +93,15 @@ func filterTaskTools(task *Task, tools []any) []any {
 				for key, value := range fn {
 					functionCopy[key] = value
 				}
-				props := map[string]any{"path": map[string]any{"type": "string", "description": "Canonical task file under /app, /output, /workspace, or /results. Relative paths start in /app."}}
+				pathDescription := terminalBenchFilePathGuidance
+				if name == "read_file" || name == "view_image" {
+					pathDescription += " Task inputs under /shared are read-only."
+				}
+				props := map[string]any{"path": map[string]any{"type": "string", "description": pathDescription}}
 				required := []string{"path"}
 				switch name {
 				case "view_image":
-					functionCopy["description"] = "Inspect a trial PNG/JPEG under /app, /output, /workspace, or /results (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
+					functionCopy["description"] = "Inspect a trial PNG/JPEG (up to 4 MiB), optionally cropped in source pixels. Use this instead of printing encoded image data."
 				case "read_file":
 					functionCopy["description"] = "Read UTF-8 text from this Harbor trial only. Default reads return up to 32 KiB; large files can be read in line ranges (offset+limit) or UTF-8 byte ranges (byteOffset+byteLimit), up to 12 KiB per range. Continue with returned nextOffset/nextByteOffset until more=false. A repeated byte range may return the next verified chunk, marked with requestedByteOffset and servedByteOffset. A partial read permits only a reviewed unique oldText replacement in the returned range, using its short snapshotRef as snapshotID."
 					props["offset"] = map[string]any{"type": "integer", "minimum": 0, "description": "Optional 0-based line offset; pair with limit"}
@@ -126,7 +134,12 @@ func filterTaskTools(task *Task, tools []any) []any {
 				}
 				functionCopy["parameters"] = map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
 				if name == "view_image" {
-					functionCopy["parameters"] = fn["parameters"]
+					// Keep the image schema's crop and hash options local to this trial.
+					parameters := maps.Clone(fn["parameters"].(map[string]any))
+					imageProps := maps.Clone(parameters["properties"].(map[string]any))
+					imageProps["path"] = props["path"]
+					parameters["properties"] = imageProps
+					functionCopy["parameters"] = parameters
 				}
 				toolCopy["function"] = functionCopy
 				filtered = append(filtered, toolCopy)
