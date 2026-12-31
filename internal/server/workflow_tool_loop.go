@@ -77,11 +77,18 @@ func hasToolRoundBudgetNotice(input []Message, notice string) bool {
 	return false
 }
 
+// Keep only digests and paths, never file contents, in the bounded window.
+type terminalBenchRecentCall struct {
+	signature string
+	path      string
+	digest    string
+}
+
 // Track recent successful shell calls and suppressed reads separately from
 // lifetime counts for other tool results.
 type terminalBenchToolRepeats struct {
 	counts      toolRepeatCounts
-	recentCalls []string
+	recentCalls []terminalBenchRecentCall
 	imageCalls  []string
 }
 
@@ -107,6 +114,27 @@ func terminalBenchShellRepeatArguments(args string) string {
 		return args
 	}
 	return string(encoded)
+}
+
+// Repeating a check against a new verified input is new work. Returning to
+// the same content must still count, even after an intervening edit.
+func (c *terminalBenchToolRepeats) shellInputs(args string) string {
+	var request struct{ Command string }
+	if json.Unmarshal([]byte(args), &request) != nil {
+		return ""
+	}
+	var inputs strings.Builder
+	for _, p := range terminalBenchReviewPaths(request.Command) {
+		for i := len(c.recentCalls) - 1; i >= 0; i-- {
+			if write := c.recentCalls[i]; write.path == p {
+				inputs.WriteString(p)
+				inputs.WriteByte(0)
+				inputs.WriteString(write.digest)
+				break
+			}
+		}
+	}
+	return inputs.String()
 }
 
 func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
@@ -141,27 +169,39 @@ func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool
 	}
 	// Every tool call advances the window, including writes and reads. Hash
 	// receipts so the bounded window does not retain full tool output.
-	signature := ""
+	var current terminalBenchRecentCall
+	if ok && call.Function.Name == "write_file" {
+		var request struct{ Path string }
+		if json.Unmarshal([]byte(call.Function.Arguments), &request) == nil {
+			p, err := benchPath(request.Path)
+			digest, verified := strings.CutPrefix(result, "Harbor file verified "+p+" SHA256 ")
+			if err == nil && verified && validOutputLimitHash(digest) {
+				current.path, current.digest = p, digest
+			}
+		}
+	}
 	if successfulBenchShell(call, result, ok) || suppressedBenchRead(call, result) {
 		args := call.Function.Arguments
+		inputs := ""
 		if successfulBenchShell(call, result, ok) {
 			args = terminalBenchShellRepeatArguments(args)
+			inputs = c.shellInputs(args)
 		}
-		digest := sha256.Sum256([]byte(call.Function.Name + "\x00" + args + "\x00" + result))
-		signature = string(digest[:])
+		digest := sha256.Sum256([]byte(call.Function.Name + "\x00" + args + "\x00" + result + "\x00" + inputs))
+		current.signature = string(digest[:])
 	}
-	c.recentCalls = append(c.recentCalls, signature)
+	c.recentCalls = append(c.recentCalls, current)
 	if len(c.recentCalls) > terminalBenchToolRepeatWindow {
 		c.recentCalls = c.recentCalls[1:]
 	}
-	if signature != "" {
+	if current.signature != "" {
 		// A hard lifetime limit still catches persistent reads across progress.
 		if suppressedBenchRead(call, result) && lifetime >= 24 {
 			return lifetime
 		}
 		count := 0
 		for _, recent := range c.recentCalls {
-			if recent == signature {
+			if recent.signature == current.signature {
 				count++
 			}
 		}
