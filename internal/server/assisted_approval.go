@@ -1634,7 +1634,19 @@ func (a *App) reviewPendingCommand(task *Task) {
 				}
 				stopMetadata()
 			}
-			if paths := terminalBenchReviewPathsWithDiagnostics(snapshot, q.Command); q.Tool == "run_shell" && !shellIsProvenReadOnly(q.Command) && len(paths) > 0 {
+			if q.Tool == "run_shell" {
+				editCtx, stopEdit := context.WithTimeout(ctx, 15*time.Second)
+				a.refreshTerminalBenchEditedEntry(editCtx, task, benchBridge, snapshot, q.Command)
+				stopEdit()
+			}
+			var paths []string
+			if q.Tool == "run_shell" && !shellIsProvenReadOnly(q.Command) {
+				paths = terminalBenchReviewPathsWithDiagnostics(snapshot, q.Command)
+				paths = terminalBenchScriptOutputPaths(snapshot, q.Command, paths, func(use ToolUse) bool {
+					return a.revalidateTerminalBenchEvidence(ctx, task, benchBridge, use)
+				})
+			}
+			if len(paths) > 0 {
 				metaCtx, stopMetadata := context.WithTimeout(ctx, 12*time.Second)
 				var result map[string]any
 				err := a.exchangeBenchRequest(metaCtx, task, benchBridge, map[string]any{
@@ -1649,9 +1661,6 @@ func (a *App) reviewPendingCommand(task *Task) {
 			// Revalidation uses only the bounded file bridge and cannot run
 			// commands or write files. A failed or timed-out read drops the evidence.
 			readCtx, stopReading := context.WithTimeout(ctx, 15*time.Second)
-			if q.Tool == "run_shell" {
-				a.refreshTerminalBenchEditedEntry(readCtx, task, benchBridge, snapshot, q.Command)
-			}
 			reviewEvidence = terminalBenchReviewEvidence(snapshot, q.Command, func(use ToolUse) bool {
 				return a.revalidateTerminalBenchEvidence(readCtx, task, benchBridge, use)
 			})
@@ -1681,7 +1690,7 @@ func (a *App) reviewPendingCommand(task *Task) {
 			policy += "\n若命令包含同一 Python 入口的字面调用序列，静态证据仅对应共同入口。逐项审核每次调用的参数、条件、导出变量和副作用；证据不证明运行时环境或整个序列安全。"
 		}
 		if terminalBench {
-			policy += "\nterminalBenchPathMetadata 是字面参数、明确输出目录下任务列出的文件及少量可识别编译器推定的候选路径只读快照。同一 Python 入口曾被拒绝时，也可刷新本轮先前成功的字面 stat/readlink 路径及其父目录。Coq 的产物和缓存路径仅为候选，不保证列全或实际写入，不能证明命令使用该路径。Type=missing 表示已核实父目录且当时未发现该项，unavailable 表示无法核实，symlink 不提供目标。Mode、UID、Links 只适用于已观察到的对象。快照不能证明内容、命令的隐式输出或后续状态，也不授予读写或执行权限。仍须独立审核参数、依赖、挂载、链接和副作用；证据不足时保留人工审核。"
+			policy += "\nterminalBenchPathMetadata 是字面参数、明确输出目录下任务列出的文件、经核验的 Python 入口中与任务一致的字面路径及少量可识别编译器推定的候选路径只读快照。同一 Python 入口曾被拒绝时，也可刷新本轮先前成功的字面 stat/readlink 路径及其父目录。Coq 的产物和缓存路径仅为候选，不保证列全或实际写入，不能证明命令使用该路径。Type=missing 表示已核实父目录且当时未发现该项，unavailable 表示无法核实，symlink 不提供目标。Mode、UID、Links 只适用于已观察到的对象。快照不能证明内容、命令的隐式输出或后续状态，也不授予读写或执行权限。仍须独立审核参数、依赖、挂载、链接和副作用；证据不足时保留人工审核。"
 			policy += "\n复合语法无法完整解析时，路径和可执行文件元数据可能仅覆盖前面完整解析的字面诊断命令；后续语句及其副作用仍须独立审核。"
 		}
 		if terminalBench && q.Tool == "run_shell" && terminalBenchExecuteOnlyReviewCandidate(q.Command, executableMetadata) {

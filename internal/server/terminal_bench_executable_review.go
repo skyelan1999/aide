@@ -101,34 +101,49 @@ func terminalBenchScriptReviewNames(command string, uses []ToolUse, verify func(
 	if len(paths) == 0 || verify == nil {
 		return nil
 	}
-	entry := paths[0]
+	use, body := terminalBenchScriptReceipt(paths[0], uses)
+	if use.Tool != "read_file" {
+		return nil
+	}
+	names := terminalBenchLiteralScriptNames(body)
+	if len(names) == 0 || !verify(use) {
+		return nil
+	}
+	return names
+}
+
+// Only a complete read or verified after-image of the exact entry can
+// supply candidate names. Callers must revalidate its digest against the current trial.
+func terminalBenchScriptReceipt(entry string, uses []ToolUse) (ToolUse, string) {
 	for i, scanned := len(uses)-1, 0; i >= 0 && scanned < terminalBenchReviewEvidenceMaxCandidates; i, scanned = i-1, scanned+1 {
 		use := uses[i]
 		if use.Tool != "read_file" && use.Tool != "write_file" {
 			continue
 		}
-		var args struct{ Path string }
+		var args struct{ Path, Content string }
 		if json.Unmarshal([]byte(use.Args), &args) != nil {
-			return nil
+			return ToolUse{}, ""
 		}
 		p, err := benchPath(args.Path)
 		if err != nil || p != entry {
 			continue
 		}
-		if use.Tool != "read_file" || use.Who == "sub" {
-			return nil
+		if use.Who == "sub" {
+			return ToolUse{}, ""
+		}
+		if use.Tool == "write_file" {
+			if len(args.Content) > 32<<10 || use.Result != "Harbor file verified "+entry+" SHA256 "+approvalFingerprint(args.Content) {
+				return ToolUse{}, ""
+			}
+			return use, args.Content
 		}
 		header, body, ok := strings.Cut(use.Result, "\n")
 		if !ok || len(body) > 32<<10 || header != "Harbor file "+entry+" SHA256 "+approvalFingerprint(body) {
-			return nil
+			return ToolUse{}, ""
 		}
-		names := terminalBenchLiteralScriptNames(body)
-		if len(names) == 0 || !verify(use) {
-			return nil
-		}
-		return names
+		return use, body
 	}
-	return nil
+	return ToolUse{}, ""
 }
 
 var terminalBenchLiteralSubstitution = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*=\$\(([^()]+)\)$`)
