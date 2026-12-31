@@ -1,0 +1,90 @@
+{
+  "id": "pp-mcp-chunks-20261231",
+  "request": "给已授权的 PP 项目增加 MCP 大文件分块传输，改进操作指引，验证后推送。Aide 不发版。",
+  "baseline": "2f1ca3ca12a8caf092b841f709c64609581159e8",
+  "initial_status": "No tracked changes. Untracked local sync copies excluded from the build and commits.",
+  "acceptance": [
+    "已授权项目按块传送及读取附件，核验位置、大小、摘要和重试。",
+    "临时传输绑定授权、引用、草稿与版本；仍须人工审批、同源核验。",
+    "日用原生 Aide 使用合成项目验收。"
+  ],
+  "scope": [
+    "internal/server/local_mcp_pp*.go",
+    "internal/server/plugin_sources.go",
+    "internal/server/plugins_tool.go",
+    "docs/architecture",
+    "docs/tasks/pp-mcp-chunks-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用 MCP 标准输入输出连接读写同一授权引用。2,097,169 字节附件拆为 22 块，断线重连与重复发送后暂存成功。错误偏移、冲突重复、提前完成、错误摘要和已取消传输均被拒绝。",
+      "首轮仅人工批准本次合成提案，pp_verify 确认同源摘要。最终构建重开同一引用，22 块下载 1.10 秒，拼接字节及摘要与原件相同，独立读回和原生界面均确认关联。再次上传至草稿并校验，未重复提交。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，2f1ca3ca 工作树构建，2026-12-31 02:44:02 UTC 启动。仅测试本机临时服务上的合成项目。",
+    "native_health": {
+      "fingerprint": "cb55a886cc40b2f3d364db447333fcb8227507c9018d3ab168d9aeb7269f8b81",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-31T02:44:02.122298802Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "User requested large file support on authorized project references.",
+      "evidence": [
+        "internal/server/local_mcp_pp.go",
+        "internal/server/local_mcp.go"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "分块数据与草稿描述分开暂存，上传绑定授权和引用，按原始字节回执续传。",
+      "evidence": [
+        "已保存附件的后续读取复用已核验的内容，每次重查访问权和源版本。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现传输状态、终止、幂等分块、校验完成与按范围回读，保留原人工审批。",
+      "evidence": [
+        "internal/server/local_mcp_pp_upload.go 和 internal/server/local_mcp_pp_download.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "已完成日用原生服务端到端验证和 Go 回归。",
+      "evidence": [
+        "Go 项目引用与 MCP 定向测试、go build ./internal/...、go vet ./internal/server 通过。原生测试详见 native_aide_validation。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "提供分块上传与下载的操作说明和限制。",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "撤销临时令牌和分享，移除合成引用及其本地测试服务。",
+      "evidence": [
+        "恢复原引用清单和工作台，原有待审批会话未处理。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Aide 仅推送合并，不发版。",
+      "evidence": [
+        "用户明确排除 Aide Release。"
+      ]
+    }
+  },
+  "release_authorization": "User requested push, no Aide release. Daily service restart permitted only when idle without unsaved work; synthetic testing only.",
+  "rollback": "Revert this change and rebuild the daily service. Existing single request transfers remain compatible.",
+  "handoff": "使用前先查询 capabilities。临时传输仅在原授权和版本内有效，上传完成后还需关联、审批和核验。"
+}

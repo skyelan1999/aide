@@ -299,6 +299,9 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 			}
 		} else {
 			err = a.bindProjectResult(parent, dir, toolName, raw)
+			if download, ok := parent.Value(mcpPPDownloadKey{}).(*mcpPPDownload); ok && err == nil && toolName == "pp_open" {
+				err = a.captureMCPPPAttachment(parent, dir, raw, download)
+			}
 		}
 	}
 	return raw, err

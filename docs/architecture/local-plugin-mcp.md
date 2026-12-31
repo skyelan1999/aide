@@ -36,9 +36,27 @@
 | `pp_save` | 用最新 draftId 提交一次，proposal_pending 表示待人工审批。每次授权最多提交三个提案。 |
 | `pp_verify` | 审批后按原 referenceId 直接回读 pp365。只有 approvedAndApplied 与 verified 均为 true 才可报告该提案保存完成。 |
 
-各编辑请求都带 referenceId、从 pp_open 取得的 expectedVersion 和 reason。每次成功编辑返回新 draftId，继续修改、预览、校验、提交都传最新值。pp_save 同时传 expectedVersion。未传 draftId 的读取面向已保存文件。每份引用限一个临时草稿，累计最多 50 批、1 MiB。草稿和核验关联在本次授权内有效，已提交的审批记录在 Aide 会话中保留。并发变化时重新打开原引用，检查差异再决定如何编辑。不可用同名本地文件或其他会话的缓存代替核验。
+各编辑请求都带 referenceId、从 pp_open 取得的 expectedVersion 和 reason。每次成功编辑返回新 draftId，继续修改、预览、校验、提交都传最新值。pp_save 同时传 expectedVersion。未传 draftId 的读取面向已保存文件。每份引用限一个临时草稿，编辑描述累计最多 50 批、1 MiB，分块附件另计。草稿和核验关联在本次授权内有效，已提交的审批记录在 Aide 会话中保留。并发变化时重新打开原引用，检查差异再决定如何编辑。不可用同名本地文件或其他会话的缓存代替核验。
 
 支持流程的插件可以使用 `pp_read_project` 的 `query=workflow` 和 `pp_update_project` 的 `operation=workflow`。先查询 capabilities，按插件返回的参数声明操作。宿主提供本机当前账号，调用方不能指定其他账号。业务审批操作仍只生成草稿，写回原引用须单独通过 `pp_save` 和人工审批。
+
+### 分块传输 PP 附件
+
+先用 `pp_open` 核对引用及版本，再用 `pp_read_project` 查询 `capabilities`。只有 `result.attachmentTransfer.uploadOperation` 返回 `designAssetUpload` 才能分块上传。旧客户端仍可通过 `designAsset` 一次提交小文件。每次 JSON 请求总长限 256 KiB。
+
+每步调用 `pp_update_project`，使用同一 `referenceId`、`expectedVersion`、`reason` 和已有的最新 `draftId`，`operation` 固定为 `designAssetUpload`。依次传入以下 `payload`。
+
+| action | 其他字段 | 如何继续 |
+| --- | --- | --- |
+| begin | assetPath、mime、size、sha256 | 指定项目内全新 .assets 路径、MIME、原始字节数和小写 SHA-256。保留 uploadId、chunkBytes 及 nextOffset。 |
+| chunk | uploadId、offset、contentBase64 | 从 nextOffset 取最多 98,304 字节，将这一块独立编码为标准 Base64，无前缀。顺序发送，按回执移动。 |
+| status | uploadId | 网络中断后按 nextOffset 恢复。可重发内容相同的已确认区间。禁止跳过字节、覆盖或并发写。 |
+| abort | uploadId | 丢弃未完成的传输，保留此前草稿。 |
+| finish | uploadId | 验证长度和摘要。成功后取得新 draftId，核对 attachment 并在草稿内关联文件。 |
+
+每个引用同时传一个文件。单文件和同一草稿的分块附件合计上限均为 256 MiB。每个完成的文件计一批，文件字节不占编辑描述的 1 MiB 限额。重连原授权可从 `pp_open` 的 `pendingUpload` 找回进度。失去授权、重启服务或打开已变化的版本后，重新确认目标并重新上传。摘要不符会丢弃本次上传。遇到响应丢失，先查询暂存状态与附件清单，勿重复保存。
+
+下载用 `pp_read_project`，指定 `query=attachmentChunk`、`options.assetPath` 和顶层 `offset=0`。需要核对版本时在 options 传 `expectedSHA256`。每次单独解码 `result.contentBase64`，按原始字节偏移追加到文件，沿 `result.nextOffset` 读取到 null，再比对大小及 SHA-256。读取草稿时每次都传最新 draftId。完成传输仅代表草稿可用，按原流程校验、申请保存、由人审批并同源核验。
 
 ### MCP 访问审计
 

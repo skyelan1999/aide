@@ -37,8 +37,8 @@ var mcpPPTools = func() []mcpPPTool {
 		{"pp_read_scheme", "read", "Read saved or staged data. For nodes pass schemeId; add nodeId for Markdown. Follow nextOffset. risks and keyRecords are project-level.", false, nil, map[string]any{"schemeId": str(64), "nodeId": str(64), "section": enum("nodes", "diagrams", "risks", "keyRecords"), "offset": offset, "limit": limit}},
 		{"pp_create_branch", "stage", "Stage a branch. Pass version from pp_open as expectedVersion. Supply parentSchemeId and its expectedRevision unless no scheme exists. Use returned schemeId, revision and draftId.", true, []string{"name", "branch"}, map[string]any{"parentSchemeId": str(64), "expectedRevision": rev, "name": str(80), "branch": str(64)}},
 		{"pp_update_scheme", "stage", "Stage 1-50 edits to a draft. For example operations=[{\"action\":\"setMarkdown\",\"nodeId\":\"architecture\",\"markdown\":\"# Title\"}]. Use {{schemeId}} for the real ID. Pass the latest draftId to extend a draft.", true, []string{"schemeId", "expectedRevision", "operations"}, map[string]any{"schemeId": str(64), "expectedRevision": rev, "operations": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": map[string]any{"type": "object", "required": []string{"action"}, "additionalProperties": false, "properties": map[string]any{"action": enum("setMarkdown", "putNode", "removeNode", "createDiagram", "putDiagram", "removeDiagram"), "nodeId": str(64), "node": map[string]any{"type": "object"}, "markdown": map[string]any{"type": "string"}, "diagram": map[string]any{"type": "object"}, "diagramId": str(64), "id": str(64), "name": str(80), "template": enum("vertical", "horizontal", "free")}}}}},
-		{"pp_read_project", "project", "Inspect any granted PP project field, schedule, reports, scheme comparison or export, paged. Start with query=capabilities. Use field for a top-level property and offset for the next text chunk.", false, []string{"query"}, map[string]any{"query": enum("capabilities", "field", "calculate", "validate", "overtime", "export", "compare", "inspect", "schedule", "relation", "delivery", "stock", "workflow"), "field": str(128), "options": map[string]any{"type": "object"}, "offset": offset, "limit": limit}},
-		{"pp_update_project", "stage", "Stage a PP business operation. Get argument fields via pp_read_project capabilities. Use the latest draftId. Changes require pp_save and human approval.", true, []string{"operation", "payload"}, map[string]any{"operation": enum("update", "baseline", "delivery", "workflow", "design", "version", "mergeDesign", "procurement", "inventory", "freeze", "organization", "overtime", "designAsset"), "payload": map[string]any{"type": "object"}}},
+		{"pp_read_project", "project", "Inspect any granted PP project field, schedule, reports, scheme comparison or export, paged. Use query=attachmentChunk, options.assetPath and a byte offset for files. Start with query=capabilities. Use field for a top-level property and offset for the next text chunk.", false, []string{"query"}, map[string]any{"query": enum("capabilities", "field", "calculate", "validate", "overtime", "export", "compare", "inspect", "schedule", "relation", "delivery", "stock", "workflow", "attachmentChunk"), "field": str(128), "options": map[string]any{"type": "object"}, "offset": offset, "limit": limit}},
+		{"pp_update_project", "stage", "Stage a PP business operation. Get argument fields via pp_read_project capabilities. Use the latest draftId. For large attachments use designAssetUpload with payload.action=begin (assetPath,mime,size,sha256), chunk (uploadId,offset,contentBase64 up to 98304 raw bytes), status/abort/finish (uploadId). Only finish creates a draft edit. Changes require pp_save and human approval.", true, []string{"operation", "payload"}, map[string]any{"operation": enum("update", "baseline", "delivery", "workflow", "design", "version", "mergeDesign", "procurement", "inventory", "freeze", "organization", "overtime", "designAsset", "designAssetUpload"), "payload": map[string]any{"type": "object"}}},
 		{"pp_update_management", "stage", "Stage risk upsert (record: title, probability 1-5, impact 1-5, mitigation), keyRecord add (record: title, description, date YYYY-MM-DD), or status (id and status). Use latest draftId.", true, []string{"domain", "action"}, map[string]any{"domain": enum("risk", "keyRecord"), "action": enum("upsert", "add", "status"), "record": map[string]any{"type": "object"}, "id": str(64), "status": str(32)}},
 		{"pp_validate", "validate", "Validate saved content or supply draftId to replay edits and review the proposed changes. Does not save.", false, nil, nil},
 		{"pp_save", "save", "Submit the exact draft ONCE for manual approval in Aide. proposal_pending is NOT saved. After approval use pp_verify.", true, []string{"draftId"}, nil},
@@ -90,6 +90,10 @@ type mcpPPState struct {
 	ref                                   mcpPPReference
 	version, draftID                      string
 	edits                                 []map[string]any
+	download                              *mcpPPDownload
+	incoming                              *mcpPPUpload
+	uploads                               mcpPPUploads
+	cleanupRegistered                     bool
 	sessionID, proposalID, proposedDigest string
 }
 type mcpPPBound struct {
@@ -316,6 +320,39 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 			return nil, errors.New("已有待审批提案，请先在 Aide 中处理并调用 pp_verify")
 		}
 	}
+	var finishing *mcpPPUpload
+	if t.name == "pp_update_project" && args["operation"] == "designAssetUpload" {
+		if !a.localMCPGrantToolAvailable(g, "pp_save") {
+			return nil, localMCPProjectDenied
+		}
+		a.mu.Lock()
+		denied := toolDeniedIn(a.settings.DisabledTools, "pp_status")
+		a.mu.Unlock()
+		if denied {
+			return nil, localMCPProjectDenied
+		}
+		result, err := st.upload(g.ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		if result != nil {
+			result["referenceId"] = id
+			result["version"] = args["expectedVersion"]
+			if draft != "" {
+				result["draftId"] = draft
+			}
+			return result, nil
+		}
+		finishing = st.incoming
+	} else if t.write && st.incoming != nil {
+		return nil, errors.New("此引用正在上传，请先完成或取消传输")
+	} else if t.name == "pp_update_project" && args["operation"] == "designAsset" {
+		// The internal upload descriptor can only come from finish.
+		payload, _ := args["payload"].(map[string]any)
+		if _, ok := payload["uploadId"]; ok {
+			return nil, errMCPPPInvalid
+		}
+	}
 	edits := []map[string]any{}
 	if draft != "" {
 		edits = append(edits, st.edits...)
@@ -375,6 +412,30 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 	reads := &pluginStageReceipts{}
 	call = context.WithValue(call, pluginStageReceiptKey{}, reads)
 	call = context.WithValue(call, mcpPPSourceKey{}, st.ref)
+	if len(edits) > 0 && (finishing != nil || len(st.uploads) > 0) {
+		files := mcpPPUploads{}
+		for k, v := range st.uploads {
+			files[k] = v
+		}
+		if finishing != nil {
+			files[finishing.id] = finishing
+		}
+		call = context.WithValue(call, mcpPPUploadKey{}, files)
+	}
+	var download *mcpPPDownload
+	if t.view == "project" && args["query"] == "attachmentChunk" && draft == "" && st.version != "" {
+		if data, err := a.readMCPPPRange(call, st, args); data != nil || err != nil {
+			return data, err
+		}
+		download = &mcpPPDownload{}
+		defer func() {
+			if st.download != download {
+				download.close()
+			}
+		}()
+		q["stageAttachment"] = true
+		call = context.WithValue(call, mcpPPDownloadKey{}, download)
+	}
 	if t.view == "verify" {
 		call = context.WithValue(call, mcpPPVerifyKey{}, true)
 	}
@@ -409,18 +470,60 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 	}
 	data["referenceId"], data["path"], data["version"], data["sha256"] = id, st.ref.Path, hash([]byte(read.version)), read.hash
 	data["writable"] = st.ref.Writable && g.tools["pp_save"]
+	if download != nil && download.file != nil {
+		download.base = read
+		download.reply = data
+		st.download = download
+		st.cleanupOnExpiry(g.ctx)
+		time.AfterFunc(time.Until(download.expires), func() {
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			if st.download == download {
+				download.close()
+				st.download = nil
+			}
+		})
+	}
+	if t.view == "project" && args["query"] == "capabilities" {
+		// Older PP plugins do not consume the host's bounded transfer reader.
+		if caps, ok := data["result"].(map[string]any); ok {
+			if transfer, ok := caps["attachmentTransfer"].(map[string]any); ok && st.ref.Writable &&
+				a.localMCPGrantToolAvailable(g, "pp_update_project") && a.localMCPGrantToolAvailable(g, "pp_save") {
+				a.mu.Lock()
+				allowed := !toolDeniedIn(a.settings.DisabledTools, "pp_status")
+				a.mu.Unlock()
+				if allowed {
+					transfer["uploadOperation"] = "designAssetUpload"
+					transfer["draftFileBytes"] = mcpPPFileBudget
+					transfer["actions"] = []string{"begin", "chunk", "status", "finish", "abort"}
+				}
+			}
+		}
+	}
 	if t.view == "open" {
 		if read.version != st.version {
+			st.clearUploads()
 			st.edits = nil
 			st.draftID = ""
 		}
 		st.version = read.version
+		if st.incoming != nil {
+			data["pendingUpload"] = st.incoming.progress()
+		}
 		if st.draftID != "" {
 			data["pendingDraftId"] = st.draftID
 		}
 	}
 	if len(edits) > 0 {
 		if t.view == "stage" {
+			if finishing != nil {
+				if st.uploads == nil {
+					st.uploads = mcpPPUploads{}
+				}
+				st.uploads[finishing.id] = finishing
+				st.incoming = nil
+				data["attachment"] = map[string]any{"assetPath": finishing.path, "sha256": finishing.digest, "size": finishing.size}
+			}
 			st.edits = edits
 			st.draftID = newID()
 		}
@@ -436,6 +539,7 @@ func (a *App) callMCPPP(ctx context.Context, g *localMCPGrant, t *mcpPPTool, raw
 		}
 		retained = true
 		st.sessionID, st.proposalID, st.proposedDigest = session.ID, task.ID, candidate.output.SHA256
+		st.clearUploads()
 		st.edits, st.draftID = nil, ""
 		data["state"], data["sessionId"], data["proposalId"], data["proposedSHA256"] = "proposal_pending", session.ID, task.ID, st.proposedDigest
 		data["saved"] = false
@@ -502,7 +606,7 @@ func (a *App) ppOperationsAllowedLocked(edits []map[string]any, q map[string]any
 	if q["view"] == "project" {
 		query, _ := q["query"].(string)
 		switch query {
-		case "stock":
+		case "stock", "attachmentChunk":
 			if toolDeniedIn(a.settings.DisabledTools, "pp_status") {
 				return false
 			}
