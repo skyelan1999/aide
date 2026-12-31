@@ -65,3 +65,62 @@ func TestBenchInlinePythonStatementBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestBenchInlinePythonPrioritizesObservedModulesOnLiteralPaths(t *testing.T) {
+	const module = "/app/pkg/entry.py"
+	const source = "def greet(): return 'hello'\n"
+	const command = `/usr/local/bin/python3.11 -I -S -B -c 'import sys
+sys.path.extend(["/usr/local/lib/python3.11/site-packages", "/app", "/app/pkg"])
+from entry import greet
+print(greet())'`
+	inline, ok := terminalBenchPythonInlineEvidenceSource(command)
+	if !ok {
+		t.Fatal("literal inline source was not identified")
+	}
+	if got := terminalBenchPythonInlineEvidenceDepths(inline, map[string]string{module: source}, nil); got[module] != 1 {
+		t.Fatalf("missing candidate %q: %v", module, got)
+	}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{
+		benchRelatedByteRange(module, source, approvalFingerprint("range:fixture"), 0, len(source)),
+	}}
+	for i := 0; i < 20; i++ {
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(fmt.Sprintf("/app/a%02d.py", i), "# unrelated\n"))
+	}
+	evidence := terminalBenchReviewEvidence(task, command, func(ToolUse) bool { return true })
+	if !strings.Contains(evidence, source) {
+		t.Fatal("missing verified module in the bounded review payload")
+	}
+	evidence = terminalBenchReviewEvidence(task, command, func(use ToolUse) bool {
+		return !strings.Contains(use.Args, module)
+	})
+	if strings.Contains(evidence, source) {
+		t.Fatal("unverified module entered the review payload")
+	}
+}
+
+func TestBenchInlinePythonEvidenceOnlyAcceptsLiteralSource(t *testing.T) {
+	const prefix = "python3 -I -S -B -c "
+	const literal = "'from package import value\nprint(value)'"
+	for _, command := range []string{
+		"python3 -c " + literal,
+		prefix + literal + " && echo done",
+		prefix + literal + "\nother",
+		prefix + literal + " extra",
+		prefix + "\"from package import value\nprint(value)\"",
+		prefix + "'from package import value\nprint(value)' 'other'",
+		prefix + "'import package\n" + strings.Repeat("x", 8192) + "'",
+	} {
+		if _, ok := terminalBenchPythonInlineEvidenceSource(command); ok {
+			t.Fatal("ambiguous or oversized command selected review evidence")
+		}
+	}
+	if terminalBenchPythonMetadataRequest(prefix+literal) != nil {
+		t.Fatal("multiline evidence must not enable runtime inspection")
+	}
+	for _, path := range []string{"/app/../pkg", "/app/.cache", "/shared/pkg", "/outside", "/app/pkg/"} {
+		source := "sys.path.extend([\"" + path + "\"])\nfrom entry import greet"
+		if got := terminalBenchPythonInlineEvidenceDepths(source, map[string]string{"/app/pkg/entry.py": "pass"}, nil); len(got) != 0 {
+			t.Fatalf("invalid directory selected a file: %v", got)
+		}
+	}
+}

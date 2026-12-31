@@ -1046,7 +1046,7 @@ history:
 	}
 	// Literal inline Python has no entry file. Prioritize its observed local
 	// imports only after revalidating every source in the importing chain.
-	if _, source, ok := terminalBenchPythonInlineReviewTarget(command); ok && verify != nil {
+	if source, ok := terminalBenchPythonInlineEvidenceSource(command); ok && verify != nil {
 		sources := map[string]string{}
 		uses := map[string]ToolUse{}
 		full := map[string]bool{}

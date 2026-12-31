@@ -1,0 +1,81 @@
+{
+  "id": "bench-inline-source-evidence-20270101",
+  "request": "保留隔离的多行 Python 命令所引用的已读源码，复核失败时丢弃候选。",
+  "baseline": "e90910424c2d066b4f189c01962a580f10186254",
+  "initial_status": "主线 e9091042。复用当前试次的历史读取证据，单独回归合成用例。",
+  "acceptance": [
+    "多行字面命令和已声明的项目路径可用于已读源码的审核排序。",
+    "不改变命令判定、权限或运行时探测。跨来源、未验证和路径不明确时不得提供源码证据。"
+  ],
+  "scope": [
+    "internal/server/assisted_approval.go",
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_python_inline_evidence_test.go",
+    "docs/tasks/bench-inline-source-evidence-20270101.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对隔离命令的项目导入回执。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1483"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "多行字面参数仅用于审核证据候选排序。已有路径和回执均需受限文件桥复核。",
+      "evidence": [
+        "internal/server/terminal_bench_python_dependencies.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "识别已读项目模块及其字面导入目录。沿用现有依赖证据校验。",
+      "evidence": [
+        "internal/server/assisted_approval.go",
+        "internal/server/terminal_bench_python_runtime.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "复核完整来源、过期证据、越界、非字面参数和上限。",
+      "evidence": [
+        "TestBenchInlinePythonPrioritizesObservedModulesOnLiteralPaths",
+        "TestBenchInlinePythonEvidenceOnlyAcceptsLiteralSource",
+        "TestTerminalBenchPythonInlineReviewTarget"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明多行命令与静态审核证据的适用范围。",
+      "evidence": [
+        "internal/server/terminal_bench_python_runtime.go"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "限定独立工作树的变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退多行命令的已读依赖排序变更。",
+  "handoff": "试次完成并保存后复用原生合成会话，核对隔离文件桥。"
+}
