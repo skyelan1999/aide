@@ -1,0 +1,85 @@
+{
+  "id": "bench-codex-routing-timeout-20261231",
+  "request": "修复 Codex 工作区路由发现超时未使用现有有界恢复窗口的问题，回归验证后推送，跟踪 CI。",
+  "baseline": "061f73fc87af3d89d53bca28d6666022c3dc64a8",
+  "initial_status": "独立工作树基于 061f73fc，原工作树已有未提交文档。",
+  "acceptance": [
+    "Codex 工作区路由发现超时复用原有有界恢复窗口，三次失败后能发出第四次请求。",
+    "普通超时、永久错误、取消和已输出内容的保护行为维持现有约束。"
+  ],
+  "scope": [
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/provider_routing_timeout_test.go",
+    "docs/architecture/context-recovery.md",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-codex-routing-timeout-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "用户授权原生 AIDE 测试、修复和复测，当前同时只运行一个测试实例。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [],
+    "runtime_identity": "",
+    "confirmed_native_url": "https://127.0.0.1:18979",
+    "native_endpoint_confirmation": "用户授权本机测试用原生实例，遵守单实例约束。"
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "确认实际的 Codex 工作区路由超时消息。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1460"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "两种路由发现错误使用相同的恢复预算，普通推理超时保持短重试。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "识别 Codex 工作区路由发现超时，增加有界重试和流式恢复测试。",
+      "evidence": [
+        "internal/server/provider_routing_timeout_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "完成回归、编译、静态检查和并发安全测试。",
+      "evidence": [
+        "修复前第三次重试延迟为 0，次数上限为 2。修复后延迟 15 秒，恢复上限 15 次。",
+        "Go 路由与部分流恢复测试、定向 race、go build、go vet 和文档检查均通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "同步路由发现恢复条件和退避策略。",
+      "evidence": [
+        "docs/architecture/context-recovery.md",
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "改动限于当前任务，工作树与用户文档隔离。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自行修复、提交、推送并跟踪 CI，使用 skyelan1999。",
+  "rollback": "回退本次改动，保留独立运行的历史试次和会话。",
+  "handoff": "在本机原生服务核实恢复行为后跟踪 CI，继续验证真实上游请求。"
+}
