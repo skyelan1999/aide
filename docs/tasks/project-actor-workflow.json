@@ -1,0 +1,91 @@
+{
+  "id": "project-actor-workflow",
+  "request": "为项目插件补充当前 Aide 账号的离线身份与本机 MCP 流程操作",
+  "baseline": "3f0994c096ee2c38f6698538e4f46345b680e3e4",
+  "initial_status": "保留 44 个未跟踪的同步副本，不纳入本次提交。",
+  "acceptance": [
+    "当前 Aide 账号由宿主提供，账号名变化与无网络不影响同一份本机账号的标识，锁屏和其他插件不可调用。",
+    "原有授权的 MCP 项目工具可查询和暂存流程操作，保存仍需用户审批。",
+    "同文档多人协作状态独立展示，保留服务端账号归属，兼容旧版服务。"
+  ],
+  "scope": [
+    "internal/server 插件来源、实时协作、MCP 和定向测试",
+    "docs/architecture、插件协议与任务记录"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "已获本次日用实例空闲后更新、重启及合成项目联调授权，不操作真实项目或已有审批。",
+      "确认无活跃任务和未保存输入后重建、重启日用 Aide，未使用隔离 Aide。",
+      "原生工作台在合成工作区项目读取当前账号、操作待办并保存，独立回读成功。",
+      "日用原生工作台与本地模拟引用联调，两个独立账号的协作提示同时显示，退出后仅剩活动窗口。",
+      "本机 MCP 对临时授权引用执行查询和多次草稿操作，原文件独立回读未改变。未提交任何保存审批。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，3f0994c0 本地工作树构建，2026-12-30 11:24:52 UTC 启动",
+    "native_health": {
+      "fingerprint": "6d7461ece1b281b6e3591c7584b29d6eade0ce5d70f30cdc235c122f8aae90c2",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-30T11:24:52.362490385Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "支持项目协作、人员身份与无云端服务运行。",
+      "evidence": [
+        "用户指定本机账号绑定、离线使用和多账号状态并显。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "由宿主提供本机账号标识。临时协作的显示名与授权凭据分离。",
+      "evidence": [
+        "宿主身份独立于共享链接的临时显示名，文件读写继续使用既有授权。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "internal/server/plugin_project_actor.go、plugin_sources.go、local_mcp_pp.go 及工作台协作相关代码。",
+      "evidence": [
+        "internal/server/plugin_project_actor.go、plugin_sources.go、local_mcp_pp.go 及工作台协作相关代码。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "10 项宿主定向测试、内部包构建和服务端 vet 通过。Go overlay 排除已有未跟踪的同步副本，未删除原文件。日用原生功能验收见 native_aide_validation。",
+      "evidence": [
+        "10 项宿主定向测试、内部包构建和服务端 vet 通过。Go overlay 排除已有未跟踪的同步副本，未删除原文件。日用原生功能验收见 native_aide_validation。",
+        "原生验收与当前源代码指纹复核通过，客户运行时完整性验证和 15 项控制测试通过。",
+        "日用实例使用相同已跟踪源码。第一次检查还计入未跟踪的同步副本，在干净检出复核同一日用实例，记录仅含仓库文件的指纹。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "docs/plugin-protocol.md 和 docs/architecture/local-plugin-mcp.md。",
+      "evidence": [
+        "docs/plugin-protocol.md 和 docs/architecture/local-plugin-mcp.md。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已撤销临时测试令牌和分享、移除合成引用及样本、清理本地测试服务。确认原引用清单和原有审批未变。",
+      "evidence": [
+        "已撤销临时测试令牌和分享、移除合成引用及样本、清理本地测试服务。确认原引用清单和原有审批未变。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "Aide 仅合并到主分支，不执行版本发布。",
+      "evidence": [
+        "已按用户要求排除主程序 Release。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "保留账号数据和原项目，在空闲时恢复原宿主版本及已备份的插件文件。",
+  "handoff": "本机项目身份按 Aide 数据目录保持。分享显示名需要引用服务声明支持，不作为访问或审批凭据。"
+}

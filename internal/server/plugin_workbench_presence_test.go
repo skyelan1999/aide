@@ -83,26 +83,29 @@ func TestWorkbenchPresencePP365(t *testing.T) {
 		if r.Method == "HEAD" && r.URL.Path == "/v1/documents/"+doc+"/download" {
 			if enabled.Load() {
 				w.Header().Set("X-PP365-Presence", "1")
+				w.Header().Set("X-PP365-Presence-Names", "1")
 			}
 			servePP365Fixture(w, r, rev, []byte("test"), false)
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/v1/documents/"+doc+"/presence" {
 			var in struct {
-				Client string
-				Hint   presenceHint
+				Client      string
+				DisplayName string
+				Hint        presenceHint
 			}
-			if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Client) != 32 || in.Hint.Typing || in.Hint.Item != "1" {
+			if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Client) != 32 || in.DisplayName != "测试账户" || in.Hint.Typing || in.Hint.Item != "1" {
 				t.Error("invalid posted hint")
 			}
 			published.Add(1)
-			json.NewEncoder(w).Encode(map[string]any{"peers": []presencePeer{{"林工", presenceHint{View: "design", Label: "模块", Typing: true, Preview: "输入"}}}})
+			json.NewEncoder(w).Encode(map[string]any{"peers": []presencePeer{{Account: "林工", Hint: presenceHint{View: "design", Label: "模块", Typing: true, Preview: "输入"}}}})
 			return
 		}
 		w.WriteHeader(404)
 	}))
 	defer srv.Close()
 	a, key := fileAccessConfiguredFixture(t, func(a *App) {
+		a.settings.UserName = "测试账户"
 		src := Source{ID: "ref", Type: "pp365", Enabled: true}
 		link := fmt.Sprintf("%s/share/%s#access=%s&cert=%x", srv.URL, doc, grant, sha256.Sum256(srv.Certificate().Raw))
 		requireStatus(t, request(a, "PUT", "/api/sources", map[string]any{"sources": []Source{src}, "secrets": map[string]any{src.ID: map[string]string{"pp365": link}}}), 200)

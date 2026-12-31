@@ -41,8 +41,10 @@ func (h presenceHint) valid() bool {
 }
 
 type presencePeer struct {
-	Account string       `json:"account"`
-	Hint    presenceHint `json:"hint"`
+	Account     string       `json:"account"`
+	DisplayName string       `json:"displayName,omitempty"`
+	PeerID      string       `json:"peerId,omitempty"`
+	Hint        presenceHint `json:"hint"`
 }
 
 // A transient lane independent of the serialized document/save bridge. Owned
@@ -90,6 +92,7 @@ func (a *App) callWorkbenchPresence(w http.ResponseWriter, r *http.Request, req 
 		}
 	}
 	src, _ := a.findSource(s.Source)
+	name := projectDisplayName(a.settings.UserName)
 	slot := &b.presence
 	if !allowed || a.pluginWorkbenchBridges[key] != b || (s.Source != "" && src.Type != "pp365") || slot.busy || in.Seq <= slot.seq {
 		a.mu.Unlock()
@@ -126,7 +129,7 @@ func (a *App) callWorkbenchPresence(w http.ResponseWriter, r *http.Request, req 
 		if err == nil {
 			if c.presenceSupported.Load() {
 				scope = "remote"
-				peers, err = c.exchangePresence(ctx, token, slot.client, in.Seq, in.Hint)
+				peers, err = c.exchangePresence(ctx, token, slot.client, in.Seq, in.Hint, name)
 			} else {
 				target = remoteWriteTarget(c)
 			}
@@ -162,7 +165,7 @@ func (a *App) callWorkbenchPresence(w http.ResponseWriter, r *http.Request, req 
 		for _, other := range a.pluginWorkbenchBridges {
 			row := other.presence.local
 			if other != b && other.Ticket.ID == id && other.Revision == b.Revision && other.Ticket.Gen == b.Ticket.Gen && row != nil && row.target == target && now.Before(row.until) && now.Before(other.Expires) {
-				peers = append(peers, presencePeer{"本机 Aide", row.hint})
+				peers = append(peers, presencePeer{Account: "本机 Aide", DisplayName: name, Hint: row.hint, PeerID: hash([]byte(other.presence.client))[:16]})
 			}
 		}
 	}
@@ -171,8 +174,12 @@ func (a *App) callWorkbenchPresence(w http.ResponseWriter, r *http.Request, req 
 	jsonOut(w, 200, map[string]any{"requestId": req.RequestID, "status": "result", "result": map[string]any{"scope": scope, "peers": peers}})
 }
 
-func (c *pp365Client) exchangePresence(ctx context.Context, token, client string, seq uint64, hint *presenceHint) ([]presencePeer, error) {
-	body, _ := json.Marshal(map[string]any{"client": client, "seq": seq, "hint": hint})
+func (c *pp365Client) exchangePresence(ctx context.Context, token, client string, seq uint64, hint *presenceHint, name string) ([]presencePeer, error) {
+	input := map[string]any{"client": client, "seq": seq, "hint": hint}
+	if hint != nil && c.presenceNames.Load() && name != "" {
+		input["displayName"] = name
+	}
+	body, _ := json.Marshal(input)
 	res, err := c.do(ctx, http.MethodPost, "/v1/documents/"+c.doc+"/presence", token, body, "")
 	if err != nil {
 		return nil, err
@@ -184,7 +191,11 @@ func (c *pp365Client) exchangePresence(ctx context.Context, token, client string
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 384<<10)).Decode(&result) != nil || len(result.Peers) > 64 {
 		return nil, errPP365Auth
 	}
-	for _, p := range result.Peers {
+	for i, p := range result.Peers {
+		result.Peers[i].DisplayName = projectDisplayName(p.DisplayName)
+		if len(p.PeerID) > 32 {
+			result.Peers[i].PeerID = ""
+		}
 		if !p.Hint.valid() || p.Account == "" || len(p.Account) > 254 || strings.IndexFunc(p.Account, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
 			return nil, errPP365Auth
 		}
