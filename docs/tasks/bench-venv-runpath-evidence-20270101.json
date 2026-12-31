@@ -1,0 +1,80 @@
+{
+  "id": "bench-venv-runpath-evidence-20270101",
+  "request": "为隔离虚拟环境中明确的 runpy 入口补齐脚本审核与静态包证据。",
+  "baseline": "b16e02820db5c5a0bba8625ea61997f7197162b3",
+  "initial_status": "主线 b16e0282 的合成回归中没有返回脚本入口及静态运行环境请求。",
+  "acceptance": [
+    "同一虚拟环境的字面包目录与明确工作区脚本可供现有静态审核检查。",
+    "非字面、越界、跨环境、额外语句、不同版本及外部命令不得选为脚本入口。",
+    "脚本回执重新核对。独立审核仍须判断实际命令，保留运行环境及执行权限。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_venv_metadata_test.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "docs/tasks/bench-venv-runpath-evidence-20270101.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现隔离调用的入口缺失。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1487"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "识别严格限定的 runpy 字面调用，沿用已有入口静态核验。",
+      "evidence": [
+        "internal/server/terminal_bench_python_runtime.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "入口、虚拟环境根和版本均匹配时，支持原有源码复核与静态依赖核验。",
+      "evidence": [
+        "internal/server/terminal_bench_python_runtime.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "验证命令边界、审核载荷和原有写入回执，独立审核拒绝时无命令执行。",
+      "evidence": [
+        "TestTerminalBenchPythonVenvRunPathMetadata",
+        "TestBenchShellReviewCarriesToolIdentity/edited-runpath",
+        "go test ./internal/server"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录限制与复核方式。",
+      "evidence": [
+        "docs/tasks/bench-venv-runpath-evidence-20270101.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退隔离 runpy 的入口识别，保留已有脚本与内联源码检查。",
+  "handoff": "原试次结束后保存会话和评分。复用已授权的原生合成会话，验证静态入口请求和模型工具链。"
+}
