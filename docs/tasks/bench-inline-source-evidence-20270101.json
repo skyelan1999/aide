@@ -1,18 +1,21 @@
 {
   "id": "bench-inline-source-evidence-20270101",
-  "request": "保留隔离的多行 Python 命令所引用的已读源码，复核失败时丢弃候选。",
+  "request": "保留隔离的多行 Python 命令所引用的已读源码，复核失败时丢弃候选。 单一已编辑模块应可根据完整写入摘要核验源码。",
   "baseline": "e90910424c2d066b4f189c01962a580f10186254",
   "initial_status": "主线 e9091042。复用当前试次的历史读取证据，单独回归合成用例。",
   "acceptance": [
     "多行字面命令和已声明的项目路径可用于已读源码的审核排序。",
-    "不改变命令判定、权限或运行时探测。跨来源、未验证和路径不明确时不得提供源码证据。"
+    "不改变命令判定、权限或运行时探测。跨来源、未验证和路径不明确时不得提供源码证据。",
+    "只对单一直接导入的已编辑项目模块核验完整摘要。拒绝过期或不明确的回执。"
   ],
   "scope": [
     "internal/server/assisted_approval.go",
     "internal/server/terminal_bench_python_dependencies.go",
     "internal/server/terminal_bench_python_runtime.go",
     "internal/server/terminal_bench_python_inline_evidence_test.go",
-    "docs/tasks/bench-inline-source-evidence-20270101.json"
+    "docs/tasks/bench-inline-source-evidence-20270101.json",
+    "internal/server/terminal_bench_edit.go",
+    "internal/server/terminal_bench_shell_review_test.go"
   ],
   "native_aide_validation": {
     "status": "pending",
@@ -40,10 +43,11 @@
     },
     "implementation": {
       "status": "pass",
-      "summary": "识别已读项目模块及其字面导入目录。沿用现有依赖证据校验。",
+      "summary": "识别已读项目模块及其字面导入目录。沿用现有依赖证据校验。 单一明确的已编辑模块复用完整写入回执的只读复核。",
       "evidence": [
         "internal/server/assisted_approval.go",
-        "internal/server/terminal_bench_python_runtime.go"
+        "internal/server/terminal_bench_python_runtime.go",
+        "internal/server/terminal_bench_edit.go"
       ]
     },
     "verification": {
@@ -52,7 +56,8 @@
       "evidence": [
         "TestBenchInlinePythonPrioritizesObservedModulesOnLiteralPaths",
         "TestBenchInlinePythonEvidenceOnlyAcceptsLiteralSource",
-        "TestTerminalBenchPythonInlineReviewTarget"
+        "TestTerminalBenchPythonInlineReviewTarget",
+        "TestBenchShellReviewCarriesToolIdentity"
       ]
     },
     "documentation": {

@@ -31,6 +31,8 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"execute-only", executable + " --help", false, true},
 		{"edited-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 		{"stale-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
+		{"edited-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
+		{"stale-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"edited-compiler", "coqc -Q . Top Fixture.v", true, false},
 		{"stale-compiler", "coqc -Q . Top Fixture.v", true, false},
 		{"ambiguous-compiler", "coqc -unknown Fixture.v", true, false},
@@ -46,7 +48,8 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			if compiler {
 				entry, source = "/app/Fixture.v", "Definition answer := 42.\n"
 			}
-			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler
+			inline := strings.HasSuffix(tc.name, "-inline")
+			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler || inline
 			outputs := tc.name == "script-output" || tc.name == "stale-output" || tc.name == "edited-output"
 			const outputScript = "folder = '/app/out/'\nname = 'summary.txt'\nother = '/app/out/unlisted.txt'\n"
 			if outputs {
@@ -61,6 +64,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				task.ToolUses = []ToolUse{
 					{Tool: "read_file", Args: mustJSON(map[string]any{"path": entry}), Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint("old") + "\nold"},
 					{Tool: "write_file", Args: mustJSON(map[string]any{"path": entry, "snapshotID": approvalFingerprint("range:v1"), "oldText": "41", "content": "42"}), Result: "Harbor file verified " + entry + " SHA256 " + approvalFingerprint(source)},
+				}
+				if inline {
+					task.ToolUses = append(task.ToolUses, benchRelatedByteRange(entry, source[:12], approvalFingerprint("range:v2"), 0, len(source)))
 				}
 				if tc.name == "ambiguous-compiler" || tc.name == "compound-compiler" {
 					// Only the local edit receipt is available. An older read
@@ -107,7 +113,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					if outputs {
 						content = outputScript
 					}
-					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" {
+					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
