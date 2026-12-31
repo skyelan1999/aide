@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -99,4 +100,51 @@ func (a *App) applyBenchEdit(ctx context.Context, t *Task, b terminalBenchBridge
 		return after, errors.New("Harbor 局部编辑回读摘要或大小不匹配，不能确认写入，请先重新检查目标")
 	}
 	return after, nil
+}
+
+// An exact edit records only its replacement, but the verified receipt hashes
+// the whole file. Read the explicit entry through the pending review's existing
+// bridge. Enrich only the review copy, and only if the complete file still
+// matches that receipt. The approval model must still decide on execution.
+func (a *App) refreshTerminalBenchEditedEntry(ctx context.Context, task *Task, bridge terminalBenchBridge, snapshot *Task, command string) {
+	entry, ok := terminalBenchPythonSourceEntry(command)
+	if !ok || !snapshot.TerminalBenchBridgeRequired {
+		return
+	}
+	for i := len(snapshot.ToolUses) - 1; i >= 0; i-- {
+		use := &snapshot.ToolUses[i]
+		if use.Tool != "read_file" && use.Tool != "write_file" {
+			continue
+		}
+		var args struct{ Path, OldText, SnapshotID string }
+		if json.Unmarshal([]byte(use.Args), &args) != nil {
+			return
+		}
+		p, err := benchPath(args.Path)
+		if err != nil || p != entry {
+			continue
+		}
+		if use.Tool == "read_file" {
+			if strings.HasPrefix(use.Result, "Harbor file "+p+" SHA256 ") {
+				return
+			}
+			continue
+		}
+		prefix := "Harbor file verified " + p + " SHA256 "
+		if use.Who == "sub" || args.OldText == "" || args.SnapshotID == "" ||
+			!strings.HasPrefix(use.Result, prefix) || !validOutputLimitHash(strings.TrimPrefix(use.Result, prefix)) {
+			return
+		}
+		current, err := a.benchSnapshotForReview(ctx, task, bridge, p, "", "", nil, true)
+		if err != nil || !current.Exists || !current.Regular || current.LinkCount != 1 || use.Result != prefix+current.Hash {
+			return
+		}
+		// Use the existing complete-write evidence path, including its
+		// range invalidation and bounded review budget.
+		full, err := json.Marshal(map[string]string{"path": p, "content": current.Content})
+		if err == nil {
+			use.Args = string(full)
+		}
+		return
+	}
 }

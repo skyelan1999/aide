@@ -1643,6 +1643,9 @@ func (a *App) reviewPendingCommand(task *Task) {
 			// Revalidation uses only the bounded file bridge and cannot run
 			// commands or write files. A failed or timed-out read drops the evidence.
 			readCtx, stopReading := context.WithTimeout(ctx, 15*time.Second)
+			if q.Tool == "run_shell" {
+				a.refreshTerminalBenchEditedEntry(readCtx, task, benchBridge, snapshot, q.Command)
+			}
 			reviewEvidence = terminalBenchReviewEvidence(snapshot, q.Command, func(use ToolUse) bool {
 				return a.revalidateTerminalBenchEvidence(readCtx, task, benchBridge, use)
 			})

@@ -1,0 +1,96 @@
+{
+  "id": "bench-bridge-envelope-20261231",
+  "request": "核对 Terminal-Bench 原生 AIDE 和 Codex Bridge 的模型与上下文协议并增加工具链回归",
+  "baseline": "64e1677b9d04005c4f6fca0cf974c7e799fa1c5e",
+  "initial_status": "原生评测主线基于 64e1677b。已暂停新增正式试次，独立工作树保留原工作区文档。",
+  "acceptance": [
+    "桥接检查已解析模型，转交有效的模型窗口。评测记录配置窗口、上报窗口和有明确计数的推理 Token。",
+    "合成任务复核并行读取、分块工具参数、审批写入、失败回执、修订和复测。小窗口下覆盖压缩恢复。",
+    "已核验局部编辑后的 Python 入口在审批中能按整文件摘要回读；文件已变更时丢弃。",
+    "文件审核收到同一试次中失败的检查与其后匹配当前快照的完整读取证据，不把历史输出当作授权。"
+  ],
+  "scope": [
+    "docker/codex-host-source.json",
+    "internal/server/provider.go",
+    "internal/server/terminal_bench_metrics.go",
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/terminal_bench_bridge_usage_test.go",
+    "internal/server/terminal_bench_chain_test.go",
+    "docs/architecture/codex-plugin-host.md",
+    "scripts/benchmarks/harbor/README.md",
+    "docs/tasks/bench-bridge-envelope-20261231.json",
+    "internal/server/assisted_approval.go",
+    "internal/server/assisted_approval_files.go",
+    "internal/server/terminal_bench_files.go",
+    "internal/server/terminal_bench_edit.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "internal/server/terminal_bench_file_proof_test.go"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "核对 Codex Bridge 模型与窗口回传以及端到端工具证据。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1464",
+        "https://github.com/skyelan1999/aide/issues/1465",
+        "https://github.com/skyelan1999/aide/issues/1466"
+      ]
+    },
+    "design": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "固定已合并的宿主源码，读取可选窗口字段并在试次中保留原始配置与实际观察。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide-pkg-CodexBridge/pull/25",
+        "internal/server/terminal_bench_metrics.go",
+        "internal/server/terminal_bench_edit.go",
+        "internal/server/assisted_approval_files.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "原生 Go 工具链和协议回归通过。",
+      "evidence": [
+        "双文件并行读取、两次写入审批和失败后修订、压缩恢复、路由超时、取消、部分流、图像和重复读取检查通过。",
+        "定向 Go race、vet、构建和文档检查通过。Harbor 离线测试通过 50 项，跳过 1 项。",
+        "合成回归复现局部编辑后审批正文为空和失败检查回执缺失。修复后核对旧版本、拒绝写入、状态不明命令与子任务边界。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "说明窗口、推理计数、预检探针及上游输出预算语义。",
+      "evidence": [
+        "docs/architecture/codex-plugin-host.md",
+        "scripts/benchmarks/harbor/README.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "独立工作树限定于执行链修复。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权评测执行链相关修复直接推送和合并，沿用 CI 验证。",
+  "rollback": "回退宿主源码锁和试次统计改动，保留原生评测记录。",
+  "handoff": "在已验证的主线提交上用独立合成任务复核，再按历史通过项逐题恢复正式评测。"
+}

@@ -23,18 +23,30 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"compiler", "coqc -q -vok -noglob -native-compiler no -Q . Top Main.v", true, false},
 		{"diagnostic-prefix", "pwd; stat /app/fixture/data.txt; sha256sum /app/fixture/data.txt; if [ -e /app/fixture/optional.txt ]; then true; fi", true, false},
 		{"execute-only", executable + " --help", false, true},
+		{"edited-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
+		{"stale-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t)
 			task := &Task{ID: "review-run", Prompt: "Inspect the fixture in the isolated trial.", Status: "running", AutoReview: true, TerminalBenchBridgeRequired: true, WorkspaceID: a.wsID(), WorkspaceRev: a.wsRevision, AgentRoot: a.snapshotAgentRootLocked(), Model: "test"}
 			session := &Session{ID: "review-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
 			a.sessions[session.ID] = session
+			const entry = "/app/fixture.py"
+			const source = "label = 'fixture'\nprint(label, 42)\n"
+			edited := tc.name == "edited-entry" || tc.name == "stale-entry"
+			if edited {
+				task.ToolUses = []ToolUse{
+					{Tool: "read_file", Args: `{"path":"/app/fixture.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint("old") + "\nold"},
+					{Tool: "write_file", Args: mustJSON(map[string]any{"path": entry, "snapshotID": approvalFingerprint("range:v1"), "oldText": "41", "content": "42"}), Result: "Harbor file verified " + entry + " SHA256 " + approvalFingerprint(source)},
+				}
+			}
 			a.benchBridges = make(map[string]terminalBenchBridge)
 			var shells, pathReads, reviews atomic.Int32
 			trial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
 					Op, SessionID, RunID string
 					Names, Paths         []string
+					Path                 string
 				}
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.SessionID != session.ID || req.RunID != task.ID || r.Header.Get("Authorization") != "Bearer fixture" {
 					t.Error("invalid trial binding")
@@ -42,6 +54,17 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					return
 				}
 				switch req.Op {
+				case "read":
+					if !edited || req.Path != entry {
+						t.Error("unexpected read path")
+					}
+					content := source
+					if tc.name == "stale-entry" {
+						content += "changed\n"
+					}
+					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
+				case "python_runtime_metadata":
+					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
 				case "executable_metadata":
 					if tc.name == "diagnostic-prefix" && strings.Join(req.Names, ",") != "stat,sha256sum" {
 						t.Errorf("unexpected executable candidates: %q", req.Names)
@@ -81,6 +104,12 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				} else {
 					if fields["tool"] != "run_shell" {
 						t.Errorf("tool = %v, want run_shell", fields["tool"])
+					}
+					if edited {
+						evidence, _ := fields["terminalBenchReadOnlyEvidence"].(string)
+						if strings.Contains(evidence, source) != (tc.name == "edited-entry") || strings.Contains(evidence, "changed") {
+							t.Errorf("edited entry evidence does not match the verified final file (bytes=%d)", len(evidence))
+						}
 					}
 					if tc.pathMetadata && fields["terminalBenchPathMetadata"] == nil {
 						t.Error("missing path metadata in reviewer payload")
