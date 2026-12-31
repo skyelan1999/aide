@@ -30,7 +30,9 @@ func coqReviewSource(words []string) string {
 				return ""
 			}
 			dir, logical := words[i+1], words[i+2]
-			if dir != "." {
+			// The literal /app root is the same working directory as ".".
+			// Its role here is a directory argument, never a file target.
+			if dir != "." && dir != "/app" {
 				if _, err := benchPath(dir); err != nil {
 					return ""
 				}

@@ -44,7 +44,11 @@ func TestTerminalBenchReviewCoqOutputs(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+	if got := terminalBenchReviewPaths("coqc -Q /app Top /app/Main.v"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("explicit workspace root: got %q, want %q", got, want)
+	}
 	for _, command := range []string{
+		"coqc -Q /app/.. Top Main.v", "coqc -Q /etc Top Main.v", "coqc -Q /app/.private Top Main.v",
 		"coqc -o elsewhere.vo Main.v", "coqc -unknown Main.v",
 		"coqc ../Main.v", "coqc Main.v && echo done", "coqc \"$FILE\"",
 		"coqc -native-compiler yes Main.v",

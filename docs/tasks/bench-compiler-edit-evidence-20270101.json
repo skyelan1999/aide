@@ -1,12 +1,13 @@
 {
   "id": "bench-compiler-edit-evidence-20270101",
-  "request": "核对原生 Harbor 局部编辑后的编译审核证据。为明确的 Coq 入口读取本次编辑的最新完整内容。 记录检查命令引用的文件版本，识别重复验证。",
+  "request": "核对原生 Harbor 局部编辑后的编译审核证据。为明确的 Coq 入口读取本次编辑的最新完整内容。 记录检查命令引用的文件版本，识别重复验证。 核对显式工作目录下的编译产物元数据。",
   "baseline": "cbed33c3c5461cda88e2572c6f809ddfe0a33cc8",
   "initial_status": "主线 cbed33c3，在独立工作树验证合成用例，保留正在进行的原生试次。",
   "acceptance": [
     "只有可识别的单条编译命令及本试次成功的局部编辑回执可提供完整入口证据。",
     "独立审批仍须判断执行风险。来源不符、过期或语法不明确时不追加证据。",
-    "同一命令检查已核验的新版本时作为新工作。复用相同内容或修改无关路径时继续计数。"
+    "同一命令检查已核验的新版本时作为新工作。复用相同内容或修改无关路径时继续计数。",
+    "编译器的显式 /app 工作目录与相对工作目录产生相同的候选产物路径。"
   ],
   "scope": [
     "internal/server/terminal_bench_coq_metadata.go",
@@ -14,7 +15,8 @@
     "internal/server/terminal_bench_shell_review_test.go",
     "docs/tasks/bench-compiler-edit-evidence-20270101.json",
     "internal/server/workflow_tool_loop.go",
-    "internal/server/terminal_bench_shell_repeat_purpose_test.go"
+    "internal/server/terminal_bench_shell_repeat_purpose_test.go",
+    "internal/server/terminal_bench_path_metadata_test.go"
   ],
   "native_aide_validation": {
     "status": "pending",
@@ -31,7 +33,8 @@
       "summary": "核对完整源码与局部写入回执",
       "evidence": [
         "https://github.com/skyelan1999/aide/issues/1478",
-        "https://github.com/skyelan1999/aide/issues/1479"
+        "https://github.com/skyelan1999/aide/issues/1479",
+        "https://github.com/skyelan1999/aide/issues/1480"
       ]
     },
     "design": {
@@ -43,15 +46,16 @@
     },
     "implementation": {
       "status": "pass",
-      "summary": "已核验的完整源码仅加入审批副本，要求回执摘要匹配。 成功的命令纳入相关输入版本。",
+      "summary": "已核验的完整源码仅加入审批副本，要求回执摘要匹配。 成功的命令纳入相关输入版本。 仅对明确的工作目录参数补齐编译产物元数据候选。",
       "evidence": [
         "internal/server/terminal_bench_edit.go",
-        "internal/server/workflow_tool_loop.go"
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/terminal_bench_coq_metadata.go"
       ]
     },
     "verification": {
       "status": "pass",
-      "summary": "回归完整、过期、未知选项和复合命令的独立审批。 检查不同输入、相同重写、版本回退和无关写入。",
+      "summary": "回归完整、过期、未知选项和复合命令的独立审批。 检查不同输入、相同重写、版本回退和无关写入。 核对工作目录参数和越界路径。",
       "evidence": [
         "TestBenchShellReviewCarriesToolIdentity",
         "TestTerminalBenchReviewCoqOutputs",
