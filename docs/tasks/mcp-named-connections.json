@@ -22,15 +22,23 @@
     "docs/tasks/mcp-named-connections.json"
   ],
   "native_aide_validation": {
-    "status": "not_run",
+    "status": "pass",
     "evidence": [
-      "未更新或重启日用 Aide；原生交互未验收。"
+      "在原生设置中查看两条永久连接，修改其中一条的名称和标签，在访问审计中核对新旧名称、工具结果与拒绝事件。",
+      "同一日用服务同时签发 30 分钟临时连接和两条独立永久连接，读合成项目及文本，另一条仅能调用时间工具。跨连接会话和未授权工具调用被拒绝。",
+      "重启日用服务后名称与标签保留，旧会话失效。通过本机 Docker 适配器重新初始化，读取的合成项目 SHA-256 与原文件一致，断开已记录。",
+      "从原生界面单独吊销一条永久连接，已吊销令牌返回 401，另一条继续调用。最终吊销全部测试授权。导出核对 45 条测试事件，无令牌、存储散列或合成正文。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": ""
+    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，构建 86c5319c，镜像 95ae8875b247。2026-12-31 18:35:10 UTC 重启复验。",
+    "native_health": {
+      "fingerprint": "1364b3cc5813855cab494323be3c968e3284d469fcb238532f34e0b6a408b5f2",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2026-12-31T18:35:10.118679714Z"
+    }
   },
   "stages": {
     "requirements": {
@@ -58,13 +66,16 @@
       ]
     },
     "verification": {
-      "status": "in_progress",
-      "summary": "已通过本机编译、定向并发和设置组件测试，待完成日用原生验收。",
+      "status": "pass",
+      "summary": "定向并发、设置组件、仓库快速检查及日用原生 MCP 联调通过。",
       "evidence": [
         "go build ./internal/...",
         "go vet ./internal/server",
         "go test -race ./internal/server -run Test(LocalMCP|MCPPP) -count=1",
-        "npm run build:web，npm run typecheck，npm run check:ts-sources 和 scripts/browser-local-mcp.cjs"
+        "npm run build:web，npm run typecheck，npm run check:ts-sources 和 scripts/browser-local-mcp.cjs",
+        "python3 scripts/agent-route.py verify quick --task mcp-named-connections 通过",
+        "python3 scripts/check_docs.py 通过",
+        "日用原生联调详见 native_aide_validation。"
       ]
     },
     "documentation": {
@@ -76,17 +87,19 @@
       ]
     },
     "cleanup": {
-      "status": "not_run",
-      "summary": "原生验收后清理临时测试文件并吊销测试授权。",
-      "evidence": []
+      "status": "pass",
+      "summary": "已收回测试范围，保留原有审批和项目。",
+      "evidence": [
+        "确认测试授权已全部吊销，合成文件已移出工作区，未处理既有审批。"
+      ]
     },
     "release": {
       "status": "not_run",
-      "summary": "用户要求日用原生验收后合并推送，不发布 Aide Release。",
+      "summary": "本次只合并推送 Aide，不发布 Aide Release。",
       "evidence": []
     }
   },
   "release_authorization": "",
-  "rollback": "回退本次源码及生成文件后重新构建；永久连接配置和审计文件保存在本机数据区。",
-  "handoff": "交互验收需在日用原生 Aide 更新后，用合成范围创建、重连、改名和吊销连接；PP 图形整理需在插件工作台核对。"
+  "rollback": "回退本次提交并从原版本重新构建日用安装。回退前先吊销新签发的连接，保留审计。",
+  "handoff": "设置 → 通用 → 无障碍设置 → 本机 MCP。临时连接默认 30 分钟，永久连接按客户端单独签发并标记，可查审计或独立吊销。"
 }
