@@ -22,6 +22,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		pathMetadata, executeOnly bool
 	}{
 		{"local-script", "./check", true, false},
+		{"inline-output", "/usr/local/bin/python3.11 -I -S -B -c 'label = \"fixture\"\n# " + strings.Repeat("a", 9000) + "\nprint(\"/app/out/summary.txt\")'", true, false},
 		{"script-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
 		{"stale-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
 		{"edited-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
@@ -52,9 +53,11 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler || inline
 			outputs := tc.name == "script-output" || tc.name == "stale-output" || tc.name == "edited-output"
 			const outputScript = "folder = '/app/out/'\nname = 'summary.txt'\nother = '/app/out/unlisted.txt'\n"
-			if outputs {
+			if outputs || tc.name == "inline-output" {
 				task.Prompt = "Write /app/out/summary.txt. Read /app/input.txt. Also see /app/out/unrelated.txt."
 				session.Messages[0].Content = task.Prompt
+			}
+			if outputs {
 				task.ToolUses = []ToolUse{{Tool: "read_file", Args: `{"path":"/app/fixture.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint(outputScript) + "\n" + outputScript}}
 			}
 			if tc.name == "edited-output" {
@@ -133,6 +136,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 				case "path_metadata":
 					pathReads.Add(1)
+					if tc.name == "inline-output" && !slices.Equal(req.Paths, []string{"/app/out", "/app/out/summary.txt"}) {
+						t.Errorf("inline output paths = %q", req.Paths)
+					}
 					if outputs {
 						want := []string{entry}
 						if tc.name != "stale-output" {
@@ -179,6 +185,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 					if local && (fields["terminalBenchExecutableMetadata"] != nil) != (tc.name == "local-script") {
 						t.Error("local script interpreter and command metadata do not match the verified source")
+					}
+					if tc.name == "inline-output" && fields["terminalBenchPythonRuntimeMetadata"] != nil {
+						t.Error("multiline command enabled runtime inspection")
 					}
 					if tc.pathMetadata && fields["terminalBenchPathMetadata"] == nil {
 						t.Error("missing path metadata in reviewer payload")

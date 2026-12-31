@@ -29,13 +29,21 @@ func terminalBenchPythonExecutable(executable string) bool {
 // Only the exact isolated literal form is eligible for static evidence. The
 // source remains untrusted and the command still requires independent review.
 func terminalBenchPythonInlineReviewTarget(command string) (string, string, bool) {
+	executable, source, ok := terminalBenchPythonInlineArgument(command)
+	if !ok || len(source) > 8<<10 {
+		return "", "", false
+	}
+	return executable, source, true
+}
+
+func terminalBenchPythonInlineArgument(command string) (string, string, bool) {
 	commands, joins, ok := shellcmd.LiteralCommands(command)
 	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) != 6 {
 		return "", "", false
 	}
 	w := commands[0]
 	if !terminalBenchPythonExecutable(w[0]) || w[1] != "-I" || w[2] != "-S" || w[3] != "-B" || w[4] != "-c" ||
-		len(w[5]) == 0 || len(w[5]) > 8<<10 || !utf8.ValidString(w[5]) || strings.ContainsAny(w[5], "\x00\r\n") {
+		len(w[5]) == 0 || !utf8.ValidString(w[5]) || strings.ContainsAny(w[5], "\x00\r\n") {
 		return "", "", false
 	}
 	return w[0], w[5], true
@@ -44,8 +52,15 @@ func terminalBenchPythonInlineReviewTarget(command string) (string, string, bool
 // Multiline literals may select previously read sources for review. Keep
 // the runtime metadata request and shell approval grammar separate and strict.
 func terminalBenchPythonInlineEvidenceSource(command string) (string, bool) {
+	source, ok := terminalBenchPythonInlineSource(command)
+	return source, ok && len(source) <= 8<<10
+}
+
+// Path candidates can use the full shell review limit. This does not extend
+// the smaller source budget for runtime inspection or imported file evidence.
+func terminalBenchPythonInlineSource(command string) (string, bool) {
 	if !strings.Contains(command, "\n") {
-		_, source, ok := terminalBenchPythonInlineReviewTarget(command)
+		_, source, ok := terminalBenchPythonInlineArgument(command)
 		return source, ok
 	}
 	if len(command) > 16000 || strings.ContainsAny(command, "\x00\r") || !utf8.ValidString(command) {
@@ -70,7 +85,7 @@ func terminalBenchPythonInlineEvidenceSource(command string) (string, bool) {
 		return "", false
 	}
 	source := strings.ReplaceAll(body, escapedQuote, "'")
-	return source, len(source) > 0 && len(source) <= 8<<10
+	return source, len(source) > 0
 }
 
 func terminalBenchPythonMetadataRequest(command string) map[string]any {

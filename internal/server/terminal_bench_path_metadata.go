@@ -287,7 +287,11 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 	}
 	_, entry, ok := terminalBenchPythonReviewTarget(command)
 	if !ok {
-		return paths
+		source, inline := terminalBenchPythonInlineSource(command)
+		if !inline {
+			return paths
+		}
+		return terminalBenchAppendOutputPaths(paths, terminalBenchOutputCandidates(task.Prompt, source, ""))
 	}
 	use, source := terminalBenchScriptReceipt(entry, task.ToolUses)
 	var rangesVerified bool
@@ -303,11 +307,19 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 	if source == "" {
 		return paths
 	}
+	candidates := terminalBenchOutputCandidates(task.Prompt, source, entry)
+	if len(candidates) == 0 || (!rangesVerified && !verify(use)) {
+		return paths
+	}
+	return terminalBenchAppendOutputPaths(paths, candidates)
+}
+
+func terminalBenchOutputCandidates(prompt, source, entry string) []string {
 	literal := func(value string) bool {
 		return strings.Contains(source, "'"+value+"'") || strings.Contains(source, `"`+value+`"`)
 	}
 	var candidates []string
-	for p := range terminalBenchPromptFiles(task.Prompt) {
+	for p := range terminalBenchPromptFiles(prompt) {
 		if p == entry || terminalBenchReadOnlyPath(p) || path.Dir(p) == benchPathRoot(p) {
 			continue
 		}
@@ -316,10 +328,11 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 			candidates = append(candidates, p)
 		}
 	}
-	if len(candidates) == 0 || (!rangesVerified && !verify(use)) {
-		return paths
-	}
 	sort.Strings(candidates)
+	return candidates
+}
+
+func terminalBenchAppendOutputPaths(paths, candidates []string) []string {
 	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		seen[p] = true

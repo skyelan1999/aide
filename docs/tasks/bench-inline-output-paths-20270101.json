@@ -1,0 +1,82 @@
+{
+  "id": "bench-inline-output-paths-20270101",
+  "request": "隔离的 Python 内联命令在独立审核中应能核验任务明确要求的目标文件与父目录。",
+  "baseline": "e81849db32ffd5cb570df4b80a989bf401b5dd4e",
+  "initial_status": "主线 e81849db 的合成回归中，长多行命令的 path_metadata 调用为零。",
+  "acceptance": [
+    "对隔离字面命令，提取与任务路径匹配的候选，发送只读文件桥核验。",
+    "只收集合规的父目录和文件，最多 16 项。拒绝越界、隐式展开、额外命令及超出审核限制的请求。",
+    "保留源文件回执复核、运行时探测的独立限制和辅助审批。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_python_runtime.go",
+    "internal/server/terminal_bench_output_metadata_test.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "docs/tasks/bench-inline-output-paths-20270101.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现内联命令缺少目标路径核验。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1485"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用脚本路径匹配规则。内联命令的字面源码取自本次请求。",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "按命令审核长度提取候选路径。运行时和导入证据仍使用各自原有的上限。",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go",
+        "internal/server/terminal_bench_python_runtime.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核对长多行命令、字面转义、路径限制和审批请求。定向测试及竞态检测通过。",
+      "evidence": [
+        "TestTerminalBenchScriptOutputMetadataInline",
+        "TestBenchShellReviewCarriesToolIdentity/inline-output",
+        "go test -race ./internal/server"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录路径证据适用范围与复核方式。",
+      "evidence": [
+        "docs/tasks/bench-inline-output-paths-20270101.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退内联路径候选提取，保留脚本回执复核。",
+  "handoff": "保留原试次记录，正常退出后复用原生合成会话，核对受限文件桥和独立审核。"
+}
