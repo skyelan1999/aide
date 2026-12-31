@@ -15,18 +15,28 @@
     "docs/tasks/bench-codex-routing-timeout-20261231.json"
   ],
   "native_aide_validation": {
-    "status": "pending",
-    "evidence": [],
-    "isolated_used": false,
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 的合成提供方连续返回三次 Codex 路由发现超时，第四次请求完成，精确响应匹配，零工具调用。"
+    ],
+    "isolated_used": true,
     "isolated_authorization": "用户授权原生 AIDE 测试、修复和复测，当前同时只运行一个测试实例。",
     "isolated_authorized_actions": [
       "isolated-aide-build",
       "isolated-aide-validation"
     ],
-    "isolated_actions_used": [],
-    "runtime_identity": "",
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 f1066419a4cb683b1235484476e93ee1b2bba17629bf10ec15f58015d7ec1fe0",
     "confirmed_native_url": "https://127.0.0.1:18979",
-    "native_endpoint_confirmation": "用户授权本机测试用原生实例，遵守单实例约束。"
+    "native_endpoint_confirmation": "用户授权本机测试用原生实例，遵守单实例约束。",
+    "native_health": {
+      "fingerprint": "aaec21c9f6b0d8a84e24fd01c079b253420539a1ad1a54aa8ba691081b5ea55f",
+      "url": "https://127.0.0.1:18979",
+      "instanceId": "2026-12-31T10:54:20.561419Z"
+    }
   },
   "stages": {
     "requirements": {
