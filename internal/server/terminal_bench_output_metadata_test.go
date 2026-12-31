@@ -162,6 +162,8 @@ print("/app/results/another.txt", "/app/out/unknown.txt", "/app/out/auth.json", 
 	for _, cmd := range []string{
 		prefix + literal,
 		prefix + `'print("/app/out/report.txt", "/app/results/another.txt")'`,
+		prefix + `'print('"'"'/app/out/report.txt'"'"')
+print("/app/results/another.txt")'`,
 		prefix + `'print('\''/app/out/report.txt'\'')
 print("/app/results/another.txt")'`,
 	} {
@@ -173,12 +175,21 @@ print("/app/results/another.txt")'`,
 		"python3 -c " + literal,
 		prefix + literal + " && other",
 		prefix + literal + " extra",
+		prefix + `'print("/app/out/report.txt")
+print('"$VALUE"')'`,
+		prefix + `'print("/app/out/report.txt")
+print('"'"'x'"'"')' && other`,
 		prefix + literal + "\nother",
 		prefix + "'print(\"/app/out/report.txt\")\n#" + strings.Repeat("x", 16000) + "'",
 	} {
 		if got := terminalBenchScriptOutputPaths(task, cmd, nil, verify); len(got) != 0 {
 			t.Errorf("unsafe or oversized invocation gained paths: %v", got)
 		}
+	}
+	const quoted = `'print('"'"'/app/out/report.txt'"'"')
+print("/app/results/another.txt")'`
+	if _, ok := terminalBenchPythonInlineEvidenceSource(prefix + quoted); ok {
+		t.Fatal("path-only quoting must not extend imported source evidence")
 	}
 	many := make([]string, 15)
 	for i := range many {

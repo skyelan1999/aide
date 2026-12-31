@@ -52,13 +52,13 @@ func terminalBenchPythonInlineArgument(command string) (string, string, bool) {
 // Multiline literals may select previously read sources for review. Keep
 // the runtime metadata request and shell approval grammar separate and strict.
 func terminalBenchPythonInlineEvidenceSource(command string) (string, bool) {
-	source, ok := terminalBenchPythonInlineSource(command)
+	source, ok := terminalBenchPythonInlineSource(command, false)
 	return source, ok && len(source) <= 8<<10
 }
 
 // Path candidates can use the full shell review limit. This does not extend
 // the smaller source budget for runtime inspection or imported file evidence.
-func terminalBenchPythonInlineSource(command string) (string, bool) {
+func terminalBenchPythonInlineSource(command string, pathMetadataOnly bool) (string, bool) {
 	if !strings.Contains(command, "\n") {
 		_, source, ok := terminalBenchPythonInlineArgument(command)
 		return source, ok
@@ -78,9 +78,14 @@ func terminalBenchPythonInlineSource(command string) (string, bool) {
 	if !terminalBenchPythonExecutable(words[0]) || words[1] != "-I" || words[2] != "-S" || words[3] != "-B" || words[4] != "-c" {
 		return "", false
 	}
-	// A shell-escaped single quote is the only allowed interruption.
+	// Only literal apostrophes can interrupt the quoted argument.
 	body := strings.TrimSuffix(quoted, "'")
 	const escapedQuote = "'\\''"
+	if pathMetadataOnly {
+		// Some serializers close the single-quoted word, quote one apostrophe
+		// with double quotes, then reopen the single-quoted word.
+		body = strings.ReplaceAll(body, `'"'"'`, escapedQuote)
+	}
 	if strings.Contains(strings.ReplaceAll(body, escapedQuote, ""), "'") {
 		return "", false
 	}

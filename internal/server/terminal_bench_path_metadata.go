@@ -287,7 +287,7 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 	}
 	_, entry, ok := terminalBenchPythonReviewTarget(command)
 	if !ok {
-		source, inline := terminalBenchPythonInlineSource(command)
+		source, inline := terminalBenchPythonInlineSource(command, true)
 		if !inline {
 			return paths
 		}
