@@ -1600,7 +1600,16 @@ func (a *App) reviewPendingCommand(task *Task) {
 		reviewEvidence, historicalDiagnostics := "", ""
 		var executableMetadata, pathMetadata, pythonRuntimeMetadata map[string]any
 		if terminalBench {
-			if names := terminalBenchExecutableNames(q.Command); len(names) > 0 {
+			a.mu.Lock()
+			snapshot := &Task{TerminalBenchBridgeRequired: true, Prompt: task.Prompt, ToolUses: append([]ToolUse(nil), task.ToolUses...)}
+			a.mu.Unlock()
+			names := terminalBenchExecutableNames(q.Command)
+			if q.Tool == "run_shell" && len(names) == 0 {
+				names = terminalBenchScriptReviewNames(q.Command, snapshot.ToolUses, func(use ToolUse) bool {
+					return a.revalidateTerminalBenchEvidence(ctx, task, benchBridge, use)
+				})
+			}
+			if len(names) > 0 {
 				// The bridge performs bounded read-only metadata inspection. It
 				// cannot execute targets and is bound to this pending review.
 				metaCtx, stopMetadata := context.WithTimeout(ctx, 55*time.Second)
@@ -1625,9 +1634,6 @@ func (a *App) reviewPendingCommand(task *Task) {
 				}
 				stopMetadata()
 			}
-			a.mu.Lock()
-			snapshot := &Task{TerminalBenchBridgeRequired: true, Prompt: task.Prompt, ToolUses: append([]ToolUse(nil), task.ToolUses...)}
-			a.mu.Unlock()
 			if paths := terminalBenchReviewPathsWithDiagnostics(snapshot, q.Command); q.Tool == "run_shell" && !shellIsProvenReadOnly(q.Command) && len(paths) > 0 {
 				metaCtx, stopMetadata := context.WithTimeout(ctx, 12*time.Second)
 				var result map[string]any
