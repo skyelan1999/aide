@@ -172,7 +172,7 @@ func agentReviewNeeded(task *Task) bool {
 	unfinishedPlan := false
 	// An unchanged starter checklist cannot add evidence on repeat reviews.
 	// Keep the first review, real pending plans and any subsequent new work.
-	if task.AgentPlan != nil && (!task.AgentPlan.Seeded || reviews == 0 || task.TerminalBenchBridgeRequired) {
+	if task.AgentPlan != nil && (!task.AgentPlan.Seeded || reviews == 0) {
 		for _, item := range task.AgentPlan.Items {
 			if item.Status == "pending" || item.Status == "in_progress" {
 				unfinishedPlan = true

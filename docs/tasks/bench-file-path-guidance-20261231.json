@@ -1,12 +1,13 @@
 {
   "id": "bench-file-path-guidance-20261231",
-  "request": "核对原生 Harbor 文件工具声明和路径隔离规则。预先标明隐藏路径、链接和访问限制，保留现有检查。 核验完整分段读取的 Python 入口与任务中共同声明的路径。",
+  "request": "核对原生 Harbor 文件工具声明和路径隔离规则。预先标明隐藏路径、链接和访问限制，保留现有检查。 核验完整分段读取的 Python 入口与任务中共同声明的路径。 避免自动初始清单导致无新增证据的重复收尾自检。",
   "baseline": "b954ac9b718942749aacb0a4132c4ee094e97df3",
   "initial_status": "主线 b954ac9b，继续已有原生试次，在独立工作树回归。",
   "acceptance": [
     "Harbor 文件工具声明包括隐藏路径和链接限制，read_file 与 view_image 明确只读输入目录。",
     "保留图像裁剪、校验字段和非 Harbor 工具声明。",
-    "仅完整同版本且逐段复核的源码可提供路径候选，保留独立审批和路径数量上限。"
+    "仅完整同版本且逐段复核的源码可提供路径候选，保留独立审批和路径数量上限。",
+    "首次收尾自检、新工具证据和明确的未完成计划仍触发复核。"
   ],
   "scope": [
     "internal/server/harness_runtime.go",
@@ -16,7 +17,9 @@
     "internal/server/assisted_approval.go",
     "internal/server/terminal_bench_executable_review.go",
     "internal/server/terminal_bench_path_metadata.go",
-    "internal/server/terminal_bench_output_metadata_test.go"
+    "internal/server/terminal_bench_output_metadata_test.go",
+    "internal/server/model_led_agent.go",
+    "internal/server/terminal_bench_completion_ledger_test.go"
   ],
   "native_aide_validation": {
     "status": "pending",
@@ -33,33 +36,36 @@
       "summary": "核对文件工具声明和现存路径限制。",
       "evidence": [
         "https://github.com/skyelan1999/aide/issues/1474",
-        "https://github.com/skyelan1999/aide/issues/1475"
+        "https://github.com/skyelan1999/aide/issues/1475",
+        "https://github.com/skyelan1999/aide/issues/1476"
       ]
     },
     "design": {
       "status": "pass",
-      "summary": "使用现有字节区间恢复和实时核验逻辑，禁止跨快照和跨来源拼接。",
+      "summary": "使用现有字节区间恢复和实时核验逻辑，禁止跨快照和跨来源拼接。 根据首次自检记录和新增工具证据判断是否复核。",
       "evidence": [
         "internal/server/terminal_bench_related_ranges.go"
       ]
     },
     "implementation": {
       "status": "pass",
-      "summary": "统一文件路径提示，隔离图像工具的试次参数。 分段入口的路径核验使用同一试次的完整回执。",
+      "summary": "统一文件路径提示，隔离图像工具的试次参数。 分段入口的路径核验使用同一试次的完整回执。 让 Harbor 自动计划沿用现有的收尾自检条件。",
       "evidence": [
         "internal/server/harness_runtime.go",
         "internal/server/terminal_bench_search.go",
-        "internal/server/terminal_bench_path_metadata.go"
+        "internal/server/terminal_bench_path_metadata.go",
+        "internal/server/model_led_agent.go"
       ]
     },
     "verification": {
       "status": "pass",
-      "summary": "保留路径限制及图像读取的回归覆盖。 核对完整、缺段、过期、跨版本和外部来源的分段回执。",
+      "summary": "保留路径限制及图像读取的回归覆盖。 核对完整、缺段、过期、跨版本和外部来源的分段回执。 验证初始清单、真实计划和新增证据三种情况。",
       "evidence": [
         "TestBenchFileToolsAdvertisePathBoundaries",
         "TestBenchToolScope",
         "TestTerminalBenchImageReadRequiresViewImage",
-        "TestTerminalBenchScriptOutputMetadataFromByteRanges"
+        "TestTerminalBenchScriptOutputMetadataFromByteRanges",
+        "TestBenchCompletionReviewDoesNotRepeatUnchangedSeed"
       ]
     },
     "documentation": {
@@ -83,6 +89,6 @@
     }
   },
   "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
-  "rollback": "回退文件工具说明和分段入口元数据变更。",
+  "rollback": "回退文件工具说明、分段入口元数据和初始清单自检条件。",
   "handoff": "通过原生试次和路径回归后核对实际请求。"
 }

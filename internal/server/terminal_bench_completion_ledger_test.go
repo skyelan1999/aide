@@ -183,3 +183,28 @@ func TestBenchCompletionHistorySkipsSubtasksAndPreservesStaleness(t *testing.T) 
 		t.Fatal("missing file was not reported")
 	}
 }
+
+func TestBenchCompletionReviewDoesNotRepeatUnchangedSeed(t *testing.T) {
+	task := &Task{
+		TerminalBenchBridgeRequired: true,
+		Prompt:                      "Check the output file.",
+		ToolUses:                    []ToolUse{{Tool: "run_shell", Result: "exit code: 0"}},
+	}
+	task.seedInitialPlan(&ContextPreview{})
+	if task.AgentPlan == nil || !task.AgentPlan.Seeded || !agentReviewNeeded(task) {
+		t.Fatal("missing first review of the generated checklist")
+	}
+	task.AgentReviewDone, task.AgentReviewCount, task.AgentReviewToolCount = true, 1, 1
+	if agentReviewNeededForOutput(task, "The check returned exit code 0.") {
+		t.Fatal("unchanged generated checklist requested the same review again")
+	}
+	task.ToolUses = append(task.ToolUses, ToolUse{Tool: "read_file", Result: "verified"})
+	if !agentReviewNeeded(task) {
+		t.Fatal("new evidence must trigger a review")
+	}
+	task.AgentReviewToolCount = 2
+	task.AgentPlan.Seeded = false
+	if !agentReviewNeeded(task) {
+		t.Fatal("an explicit unfinished plan must still be reviewed")
+	}
+}
