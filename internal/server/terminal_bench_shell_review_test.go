@@ -33,6 +33,8 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"edited-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 		{"stale-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 		{"edited-runpath", `/opt/demo/bin/python3 -I -S -B -c 'import sys,runpy; sys.path.append("/opt/demo/lib/python3.12/site-packages"); sys.argv[0]="/app/fixture.py"; runpy.run_path(sys.argv[0], run_name="__main__")' --check`, false, false},
+		{"edited-runpath-inline", "python3 -I -S -B -c 'import runpy\nmodule = runpy.run_path(\"/app/fixture.py\")\nprint(module[\"label\"])'", false, false},
+		{"stale-runpath-inline", "python3 -I -S -B -c 'import runpy\nmodule = runpy.run_path(\"/app/fixture.py\")\nprint(module[\"label\"])'", false, false},
 		{"edited-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"stale-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"edited-compiler", "coqc -Q . Top Fixture.v", true, false},
@@ -117,7 +119,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					if outputs {
 						content = outputScript
 					}
-					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" {
+					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" || tc.name == "stale-runpath-inline" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
