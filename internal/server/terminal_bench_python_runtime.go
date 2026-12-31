@@ -41,6 +41,38 @@ func terminalBenchPythonInlineReviewTarget(command string) (string, string, bool
 	return w[0], w[5], true
 }
 
+// Multiline literals may select previously read sources for review. Keep
+// the runtime metadata request and shell approval grammar separate and strict.
+func terminalBenchPythonInlineEvidenceSource(command string) (string, bool) {
+	if !strings.Contains(command, "\n") {
+		_, source, ok := terminalBenchPythonInlineReviewTarget(command)
+		return source, ok
+	}
+	if len(command) > 16000 || strings.ContainsAny(command, "\x00\r") || !utf8.ValidString(command) {
+		return "", false
+	}
+	prefix, quoted, found := strings.Cut(strings.Trim(command, " \t"), "'")
+	if !found || !strings.HasSuffix(quoted, "'") || !strings.HasSuffix(prefix, " ") {
+		return "", false
+	}
+	commands, joins, ok := shellcmd.LiteralCommands(prefix)
+	if !ok || len(commands) != 1 || len(joins) != 0 || len(commands[0]) != 5 {
+		return "", false
+	}
+	words := commands[0]
+	if !terminalBenchPythonExecutable(words[0]) || words[1] != "-I" || words[2] != "-S" || words[3] != "-B" || words[4] != "-c" {
+		return "", false
+	}
+	// A shell-escaped single quote is the only allowed interruption.
+	body := strings.TrimSuffix(quoted, "'")
+	const escapedQuote = "'\\''"
+	if strings.Contains(strings.ReplaceAll(body, escapedQuote, ""), "'") {
+		return "", false
+	}
+	source := strings.ReplaceAll(body, escapedQuote, "'")
+	return source, len(source) > 0 && len(source) <= 8<<10
+}
+
 func terminalBenchPythonMetadataRequest(command string) map[string]any {
 	if executable, entry, ok := terminalBenchPythonReviewTarget(command); ok {
 		return map[string]any{"op": "python_runtime_metadata", "executable": executable, "path": entry}

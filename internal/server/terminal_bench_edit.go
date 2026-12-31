@@ -104,6 +104,37 @@ func (a *App) applyBenchEdit(ctx context.Context, t *Task, b terminalBenchBridge
 	return after, nil
 }
 
+// Inline source can refer to an earlier edit by module name. Restrict
+// revalidation to a single direct import with an existing edit receipt.
+func terminalBenchEditedInlineModule(uses []ToolUse, source string) string {
+	edited := map[string]string{}
+	for i, n := len(uses)-1, 0; i >= 0 && n < terminalBenchReviewEvidenceMaxCandidates; i, n = i-1, n+1 {
+		use := uses[i]
+		if use.Tool != "write_file" || use.Who == "sub" {
+			continue
+		}
+		var args struct{ Path, OldText, SnapshotID string }
+		if json.Unmarshal([]byte(use.Args), &args) != nil || args.OldText == "" || args.SnapshotID == "" {
+			continue
+		}
+		p, err := benchPath(args.Path)
+		if err == nil && benchPathRoot(p) == "/app" && strings.HasSuffix(p, ".py") {
+			edited[p] = ""
+		}
+	}
+	if len(edited) == 0 {
+		return ""
+	}
+	var entry string
+	for p, depth := range terminalBenchPythonInlineEvidenceDepths(source, edited, nil) {
+		if depth != 1 || entry != "" {
+			return ""
+		}
+		entry = p
+	}
+	return entry
+}
+
 // An exact edit records only its replacement, but the verified receipt hashes
 // the whole file. Read the explicit entry through the pending review's existing
 // bridge. Enrich only the review copy, and only if the complete file still
@@ -114,13 +145,20 @@ func (a *App) refreshTerminalBenchEditedEntry(ctx context.Context, task *Task, b
 	}
 	entry, ok := terminalBenchPythonSourceEntry(command)
 	if !ok {
-		commands, joins, literal := shellcmd.LiteralCommands(command)
-		if !literal || len(commands) != 1 || len(joins) != 0 {
-			return
-		}
-		entry = coqReviewSource(commands[0])
-		if entry == "" {
-			return
+		if source, inline := terminalBenchPythonInlineEvidenceSource(command); inline {
+			entry = terminalBenchEditedInlineModule(snapshot.ToolUses, source)
+			if entry == "" {
+				return
+			}
+		} else {
+			commands, joins, literal := shellcmd.LiteralCommands(command)
+			if !literal || len(commands) != 1 || len(joins) != 0 {
+				return
+			}
+			entry = coqReviewSource(commands[0])
+			if entry == "" {
+				return
+			}
 		}
 	}
 	for i := len(snapshot.ToolUses) - 1; i >= 0; i-- {
