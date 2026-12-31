@@ -65,22 +65,53 @@ func terminalBenchRepeatedImageReceipt(task *Task, args map[string]any, sourceHa
 	return receipt, false
 }
 
-func terminalBenchShouldRecoverImage(task *Task, call ToolCall, result string, repeats int, textOnly bool) bool {
+func terminalBenchImageForRecovery(task *Task, call ToolCall, result string, repeats int, textOnly bool) (terminalBenchImageReceipt, bool) {
 	if task == nil || !task.TerminalBenchBridgeRequired || !textOnly || call.Function.Name != "view_image" {
-		return false
+		return terminalBenchImageReceipt{}, false
 	}
-	// Suppressed views contain a verified prior receipt rather than a fresh
-	// raster. Give the model a tool-free recovery turn even when other crops
-	// interrupted the exact-repeat count.
-	if receipt, suppressed := strings.CutPrefix(result, terminalBenchImageSuppressedPrefix); suppressed {
-		_, valid := terminalBenchParseImageReceipt(ToolUse{Tool: "view_image", Args: call.Function.Arguments, Result: receipt})
-		return valid
+	// A suppressed view carries a previously verified receipt even when
+	// other crops interrupted the exact-repeat count.
+	raw, suppressed := strings.CutPrefix(result, terminalBenchImageSuppressedPrefix)
+	if !suppressed && repeats != 3 {
+		return terminalBenchImageReceipt{}, false
 	}
-	if repeats != 3 {
-		return false
+	return terminalBenchParseImageReceipt(ToolUse{Tool: "view_image", Args: call.Function.Arguments, Result: raw})
+}
+
+// The marker is a model proposal. Only carry a bounded, different crop of
+// the verified source into the reminder. Execution still requires a tool call.
+func terminalBenchImageRestoration(out string, previous terminalBenchImageReceipt) string {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(out), terminalBenchImageNeededPrefix)
+	if !ok || len(raw) > 4096 {
+		return terminalBenchImageRestoredInstruction
 	}
-	_, valid := terminalBenchParseImageReceipt(ToolUse{Tool: "view_image", Args: call.Function.Arguments, Result: result})
-	return valid
+	var target struct {
+		Path string         `json:"path"`
+		Crop map[string]int `json:"crop"`
+	}
+	if json.Unmarshal([]byte(raw), &target) != nil || target.Path != previous.Path || len(target.Crop) != 4 {
+		return terminalBenchImageRestoredInstruction
+	}
+	x, hasX := target.Crop["x"]
+	y, hasY := target.Crop["y"]
+	w, h := target.Crop["width"], target.Crop["height"]
+	if !hasX || !hasY || x < 0 || y < 0 || w <= 0 || h <= 0 ||
+		x > previous.SourceWidth-w || y > previous.SourceHeight-h {
+		return terminalBenchImageRestoredInstruction
+	}
+	c := previous.Crop
+	if x == c.X && y == c.Y && w == c.Width && h == c.Height {
+		return terminalBenchImageRestoredInstruction
+	}
+	c.X, c.Y, c.Width, c.Height = x, y, w, h
+	data, err := json.Marshal(struct {
+		Path string `json:"path"`
+		Crop any    `json:"crop"`
+	}{Path: previous.Path, Crop: c})
+	if err != nil {
+		return terminalBenchImageRestoredInstruction
+	}
+	return terminalBenchImageRestoredInstruction + " 如仍需刚才提出的新区域，请显式调用 view_image 并使用以下参数，避免重复查看整图。 " + string(data)
 }
 
 // Only the next model request omits the image tool. The original tool list and

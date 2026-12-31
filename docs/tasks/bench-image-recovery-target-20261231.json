@@ -1,0 +1,94 @@
+{
+  "id": "bench-image-recovery-target-20261231",
+  "request": "调查 Harbor 图像恢复后回到已查看整图的问题，保留审批、证据核验和单实例要求。",
+  "baseline": "061f73fc87af3d89d53bca28d6666022c3dc64a8",
+  "initial_status": "独立工作树，原有用户文档未纳入。",
+  "acceptance": [
+    "恢复提示保留同一已核验图像上的新裁剪坐标，模型必须显式调用工具。",
+    "非法或重复区域不生成新提示，既有重复保护继续生效。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_image_loop.go",
+    "internal/server/terminal_bench_image_loop_test.go",
+    "internal/server/workflow_tool_loop.go",
+    "docs/architecture/harness-integration.md",
+    "docs/tasks/bench-image-recovery-target-20261231.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 通过合成流式提供方和隔离 Harbor 文件桥执行三次整图查看。恢复轮暂时隐藏工具，下一轮提示包含指定的新裁剪。第四次显式调用返回匹配的像素区域。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求使用原生 AIDE 验证及复测，单实例运行。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 native candidate SHA-256 1d85f45d0915d6577b74516929b313fa91ff7723641ed6d94d62f9735a161180",
+    "confirmed_native_url": "https://127.0.0.1:19079",
+    "native_endpoint_confirmation": "本轮原生测试专用实例。",
+    "native_health": {
+      "fingerprint": "42770bfa73a9b59ea3e05e1e828ab8192fb2a0be10c6be1dbbf2e894a74c181e",
+      "url": "https://127.0.0.1:19079",
+      "instanceId": "2026-12-31T11:06:25.389898Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现图像恢复提示遗漏已提出的裁剪参数。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1462"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "只在已核验图像的有效新区域生成具体提示。",
+      "evidence": [
+        "internal/server/terminal_bench_image_loop.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "复用图像回执并检查新裁剪范围。",
+      "evidence": [
+        "internal/server/terminal_bench_image_loop_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核对新裁剪、非法输入、原生恢复和图像读取边界。",
+      "evidence": [
+        "图像相关回归、定向 race、go build、go vet 和文档检查通过。",
+        "原生 AIDE 合成流式模型在恢复提示后明确提交新裁剪，文件桥共 4 次读取。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充恢复轮的模型操作说明。",
+      "evidence": [
+        "docs/architecture/harness-integration.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "限于当前任务的改动，独立工作树。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权自行修复、推送并跟踪 CI，使用 skyelan1999。",
+  "rollback": "回退本次提交即可，历史证据保留。",
+  "handoff": "在最新 main 上复测图像恢复。"
+}
