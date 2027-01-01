@@ -125,9 +125,7 @@ func sessionCatalogueMetadata(s *Session) *Session {
 				view.Status = "cancelled"
 			}
 		}
-		if task.Status != "failed" || task.ApprovalState != "declined" {
-			view.ApprovalState = "manual"
-		}
+		view.ApprovalState = restoredApprovalState(task)
 		m.Runs = append(m.Runs, view)
 	}
 	return m
@@ -160,19 +158,30 @@ func (l *lazySessionStore) record(path string, data []byte, s *Session) {
 	}
 }
 
+// Pending operations always require fresh review after restart. Only a bound
+// terminal receipt can restore a historical verdict, including earlier runs
+// that were saved as manual by the old recovery code.
+func restoredApprovalState(task *Task) string {
+	switch {
+	case declinedFileReview(task) != nil:
+		return "declined"
+	case approvedFileReview(task) != nil:
+		return "approved"
+	case task.ApprovalState == "":
+		return ""
+	default:
+		return "manual"
+	}
+}
+
 func recoverSessionAtStartup(s *Session) bool {
 	changed := false
 	for _, task := range s.Runs {
 		if task == nil {
 			continue
 		}
-		if declinedFileReview(task) != nil {
-			if task.ApprovalState != "declined" {
-				task.ApprovalState = "declined"
-				changed = true
-			}
-		} else if task.ApprovalState != "" && task.ApprovalState != "manual" {
-			task.ApprovalState = "manual"
+		if state := restoredApprovalState(task); state != task.ApprovalState {
+			task.ApprovalState = state
 			changed = true
 		}
 		if task.Status != "running" && task.Status != "awaiting_clarification" {

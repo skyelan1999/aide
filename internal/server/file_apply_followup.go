@@ -29,7 +29,7 @@ func (w *fileApplyFollowupResponse) recordFailure(status int, err error) string 
 
 func fileApplyFollowupTools(parent *Task) []string {
 	var tools []string
-	names := []string{"list_files", "read_file", "read_proposal", "semantic_search", "document_search", "write_file", "run_shell", "install_python_dependencies"}
+	names := []string{"list_files", "read_file", "read_proposal", "semantic_search", "document_search", "write_file", "submit_file_proposals", "run_shell", "install_python_dependencies"}
 	if fileApplyNeedsPPReader(parent) {
 		names = append(names, "route_plugins", "pp_open")
 	}

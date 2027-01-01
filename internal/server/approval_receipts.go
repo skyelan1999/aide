@@ -133,19 +133,26 @@ func withBenchApprovalBudget(ctx context.Context, t *Task) context.Context {
 	return context.WithValue(ctx, benchApprovalBudgetKey{}, t.TokenBudget-t.Usage.Total)
 }
 
+// Thinking tokens share the completion limit with the verdict. A large review
+// at high effort can otherwise consume the entire allowance before the JSON.
+func approvalOutputBudgets(cfg Settings, messages []Message) [2]int {
+	if deepSeekThinking(cfg) || (tokenPlanDeepSeekFlash(cfg) && cfg.ReasoningEffort != "off" && modelCapabilityStatus(cfg, "reasoning") != "unsupported") {
+		return [2]int{4096, 8192}
+	}
+	for _, message := range messages {
+		if len(message.Images) > 0 {
+			return [2]int{1024, 2048}
+		}
+	}
+	return [2]int{512, 2048}
+}
+
 func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Message) (approvalVerdict, TokenUsage) {
 	available, limited := ctx.Value(benchApprovalBudgetKey{}).(int)
 	var usage TokenUsage
 	reason := "审核响应无效，请手动确认"
 	transientRetried := false
-	initialBudget := 512
-	for _, message := range messages {
-		if len(message.Images) > 0 {
-			initialBudget = 1024
-			break
-		}
-	}
-	for attempt, budget := range []int{initialBudget, 2048} {
+	for attempt, budget := range approvalOutputBudgets(cfg, messages) {
 		if ctx.Err() != nil {
 			return approvalVerdict{Reason: "审核已取消或超时，请手动确认"}, usage
 		}
@@ -191,8 +198,15 @@ func requestApprovalVerdict(ctx context.Context, cfg Settings, messages []Messag
 		}
 		if err != nil {
 			reason = "审核模型请求失败，请检查模型连接后重试或手动确认"
-			if isEmptyCompletionErr(err) {
-				reason = "审核模型未返回决定，可能耗尽输出预算，请手动确认"
+			var empty *emptyCompletionError
+			if errors.As(err, &empty) {
+				if empty.finish == "content_filter" {
+					return approvalVerdict{Reason: "审核响应被内容过滤，未放行"}, usage
+				}
+				reason = "审核模型未返回决定，未放行"
+				if empty.finish == "length" {
+					reason = "审核模型达到输出上限，未返回决定，未放行"
+				}
 			} else {
 				return approvalVerdict{Reason: reason}, usage
 			}

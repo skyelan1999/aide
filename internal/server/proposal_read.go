@@ -37,18 +37,31 @@ func sameProposalWorkspace(current, origin *Task, source string) bool {
 		root == origin.AgentRoot && current.WorktreeID == origin.WorktreeID
 }
 
-// Only a terminal rejection for the same proposed bytes remains meaningful
-// after restart. This is historical evidence, never an approval grant.
-func declinedFileReview(r *Task) *ApprovalReview {
-	if (r.Status != "failed" && r.Status != "cancelled") || r.Applied || len(r.ApprovalReviews) == 0 {
+// Terminal file reviews are historical evidence, never an approval grant.
+func terminalFileReview(r *Task, status string) *ApprovalReview {
+	if len(r.ApprovalReviews) == 0 || len(r.Files) == 0 {
 		return nil
 	}
 	review := &r.ApprovalReviews[len(r.ApprovalReviews)-1]
-	if review.Kind != "files" || review.Status != "declined" || review.Workspace != r.WorkspaceID ||
+	if review.Kind != "files" || review.Status != status || review.Workspace != r.WorkspaceID ||
 		approvalFingerprint(approvalFilesFingerprint(r.Files)) != review.Fingerprint {
 		return nil
 	}
 	return review
+}
+
+func declinedFileReview(r *Task) *ApprovalReview {
+	if (r.Status != "failed" && r.Status != "cancelled") || r.Applied {
+		return nil
+	}
+	return terminalFileReview(r, "declined")
+}
+
+func approvedFileReview(r *Task) *ApprovalReview {
+	if r.Status != "completed" || !r.Applied || r.WorkspaceID == "" {
+		return nil
+	}
+	return terminalFileReview(r, "approved")
 }
 
 // A batch verdict can mention any proposal in the batch.

@@ -2007,6 +2007,8 @@ window.aideEnglish = {
   "当前会话暂无内容": "This conversation is empty",
   " · 4 字符/词估算 · tokens 已用/窗口": " · Estimated at 4 characters/word · tokens used/window",
   "没有匹配的插件": "No matching plugins",
+  "定位插件「{0}」": "Show “{0}” in Installed",
+  "已安装列表中未找到「{0}」": "“{0}” was not found in Installed",
   "还没有插件。点击「＋ 上传」添加（协议 v1，DSH 形态）。": "No plugins yet. Use “＋ Upload” to add one (protocol v1, DSH-shaped).",
   "删除插件": "Delete plugin",
   "插件设置": "Plugin settings",

@@ -658,7 +658,15 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		a.mu.Lock()
 		tools = a.routedPluginSchemasLocked(task, tools, task.Prompt)
 		requestTools, _ := a.focusFileToolsLocked(task, tools, task.Prompt)
+		requestTools, locating := focusPluginLocation(task, requestTools, task.Prompt, task.Mode)
+		reviewLocation := stepName == "chat" && locating && len(requestTools) == 0 && pluginLocationReviewReady(task)
+		if reviewLocation {
+			task.beginAgentReview()
+		}
 		a.mu.Unlock()
+		if reviewLocation {
+			input = append(input, Message{Role: "user", Content: a.agentCompletionReview(task)})
+		}
 		// Omit read_file for one request after bounded read recovery. The
 		// ordinary tool set is restored on the following round.
 		readRecoveryThisRound := benchReadRecoveryPending && task.TerminalBenchBridgeRequired
@@ -1428,14 +1436,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			a.mu.Lock()
 			needsReview := (stepName == "chat" || stepName == "agent") && agentReviewNeededForOutput(task, out) && round+1 < maxRounds
 			if needsReview {
-				// Persist the reviewed progress with the checkpoint. A review that
-				// discovers more work is not the final review of that later work.
-				if task.AgentReviewDone && task.AgentReviewCount == 0 {
-					task.AgentReviewCount = 1 // Legacy checkpoint compatibility.
-				}
-				task.AgentReviewDone = true
-				task.AgentReviewCount++
-				task.AgentReviewToolCount = agentExecutionCount(task)
+				task.beginAgentReview()
 			}
 			a.mu.Unlock()
 			if needsReview {
@@ -1444,7 +1445,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				saveCheckpoint()
 				continue
 			}
-			if clarificationCorrections == 0 && round+1 < maxRounds && needsClarificationCard(out, tools) {
+			if clarificationCorrections == 0 && round+1 < maxRounds && needsClarificationCard(out, requestTools) {
 				clarificationCorrections++
 				input = append(input, Message{Role: "assistant", Content: out, DeepSeekReasoning: usage.deepSeekReasoning}, Message{Role: "user", Content: clarificationCardCorrection})
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "正在将必要问题转为询问卡片…", Round: round})

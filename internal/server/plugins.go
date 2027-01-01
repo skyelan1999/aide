@@ -246,12 +246,17 @@ func (a *App) validatePluginFile(file string) (string, error) {
 	return result.Name, nil
 }
 
+// The installed tab, management list and chat locator share registry order.
+func inInstalledPluginPanel(id string) bool {
+	return id != "computer-control" && id != retiredOfficePluginID && !retiredNativeCapabilityPlugin(id)
+}
+
 func (a *App) listPlugins(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	items := make([]map[string]any, 0, len(a.pluginRegistry.Plugins))
 	for _, p := range a.pluginRegistry.Plugins {
-		if p.ID == "computer-control" || p.ID == retiredOfficePluginID || retiredNativeCapabilityPlugin(p.ID) {
+		if !inInstalledPluginPanel(p.ID) {
 			continue
 		}
 		items = append(items, map[string]any{

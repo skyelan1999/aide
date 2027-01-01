@@ -77,6 +77,41 @@ func TestRememberedApprovalReceiptAndOutcome(t *testing.T) {
 }
 
 // ── approval_reviewer_test.go ──
+func TestApprovalReviewerThinkingBudget(t *testing.T) {
+	cfg := Settings{BaseURL: "https://ark.cn-beijing.volces.com/api/v3", Model: "deepseek-v4-1-flash-261214", ReasoningEffort: "max"}
+	messages := []Message{{Role: "user", Content: "Review the proposed file changes."}}
+	for _, tc := range []struct {
+		name   string
+		config Settings
+		want   [2]int
+	}{
+		{"ark thinking", cfg, [2]int{4096, 8192}},
+		{"ark off", Settings{BaseURL: cfg.BaseURL, Model: cfg.Model, ReasoningEffort: "off"}, [2]int{512, 2048}},
+		{"unrelated provider", Settings{BaseURL: "https://example.invalid/v1", Model: cfg.Model, ReasoningEffort: "max"}, [2]int{512, 2048}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := approvalOutputBudgets(tc.config, messages); got != tc.want {
+				t.Fatalf("budgets %v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestApprovalReviewerFilteredResponseStops(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		jsonOut(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{
+			"finish_reason": "content_filter", "message": Message{Role: "assistant"},
+		}}})
+	}))
+	defer server.Close()
+	ok, reason, _ := reviewApproval(t.Context(), Settings{BaseURL: server.URL, Model: "test"}, []Message{{Role: "user", Content: "Review the proposed file changes."}})
+	if ok || requests.Load() != 1 || !strings.Contains(reason, "内容过滤") {
+		t.Fatalf("filtered response: approved=%v requests=%d reason=%q", ok, requests.Load(), reason)
+	}
+}
+
 func TestApprovalReviewerBoundedRecovery(t *testing.T) {
 	approve := `{"decision":"approve","risk":"low","withinWorkspace":true,"authorized":true,"reason":"任务内常规操作"}`
 	for _, tc := range []struct {

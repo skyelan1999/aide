@@ -36,8 +36,8 @@ func TestFileApplyFollowupToolsIncludeScopedDependencyRecovery(t *testing.T) {
 		}
 		return false
 	}
-	if tools := fileApplyFollowupTools(&Task{}); !contains(tools, "install_python_dependencies") {
-		t.Fatal("unrestricted follow-up lost Python dependency recovery")
+	if tools := fileApplyFollowupTools(&Task{}); !contains(tools, "install_python_dependencies") || !contains(tools, "submit_file_proposals") {
+		t.Fatal("unrestricted follow-up lost dependency recovery or file handoff")
 	}
 	parent := &Task{AgentToolsSet: true, AgentTools: []string{"read_file", "install_python_dependencies"}}
 	tools := fileApplyFollowupTools(parent)
@@ -549,6 +549,80 @@ func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
 		if e, c := a.followupScriptLocked(child, raw); e != nil || c != raw {
 			t.Errorf("unexpected evidence for %s", raw)
 		}
+	}
+}
+
+func TestFollowupNodeExecutesOnlyReviewedBytes(t *testing.T) {
+	a := testApp(t)
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	const script = "const path = require('path'); const page = path.join(__dirname, '..', 'page.html'); console.log(require('./helper.cjs'), require.main === module, process.argv[2])"
+	parent.Applied, parent.FileApplyFollowupID = true, "child"
+	parent.Files = []Change{{Path: "tests/check.js", Content: script, Applied: true}}
+	child := &Task{ID: "child", FileAppliedFrom: parent.ID, AutoReview: true, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev}
+	s.Runs = append(s.Runs, child)
+	dir := filepath.Join(a.workPath, "tests")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	filename := filepath.Join(dir, "check.js")
+	if err := os.WriteFile(filename, []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "helper.cjs"), []byte("module.exports = 'local'"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const page = "<script>document.title = 'test'</script>"
+	pageFile := filepath.Join(a.workPath, "page.html")
+	if err := os.WriteFile(pageFile, []byte(page), 0644); err != nil {
+		t.Fatal(err)
+	}
+	a.rememberWorkspaceRead(child, "page.html", []byte(page))
+	a.rememberWorkspaceRead(child, "unrelated.html", []byte("unrelated"))
+	const raw = "cd tests && node check.js ok"
+	evidence, checked := a.followupScriptLocked(child, raw)
+	if evidence == nil || evidence.Path != "tests/check.js" || evidence.Source != script || evidence.SHA256 != hash([]byte(script)) {
+		t.Fatal("missing Node approval evidence")
+	}
+	if len(evidence.Related) != 1 || evidence.Related[0].Path != "page.html" || evidence.Related[0].Source != page {
+		t.Fatal("expected only the previously read page")
+	}
+	for _, unsupported := range []string{"node --require x tests/check.js", "node tests/check.js && pwd", "node ../tests/check.js", "node /tests/check.js"} {
+		if e, cmd := a.followupScriptLocked(child, unsupported); e != nil || cmd != unsupported {
+			t.Errorf("unexpected evidence for %s", unsupported)
+		}
+	}
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("requires Node")
+	}
+	run := func() (string, error) {
+		c := exec.Command("sh", "-c", checked)
+		c.Dir = a.workPath
+		b, err := c.CombinedOutput()
+		return string(b), err
+	}
+	if out, err := run(); err != nil || strings.TrimSpace(out) != "local true ok" {
+		t.Fatalf("approved: %s %v", out, err)
+	}
+	if err := os.WriteFile(pageFile, []byte("changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err == nil || !strings.Contains(out, "reviewed script changed") {
+		t.Fatalf("changed dependency: %s %v", out, err)
+	}
+	if e, _ := a.followupScriptLocked(child, raw); e == nil || len(e.Related) != 0 {
+		t.Fatal("stale related source received evidence")
+	}
+	if err := os.WriteFile(pageFile, []byte(page), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filename, []byte("console.log('replacement')"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err == nil || !strings.Contains(out, "reviewed script changed") || strings.Contains(out, "replacement") {
+		t.Fatalf("changed: %s %v", out, err)
+	}
+	if e, cmd := a.followupScriptLocked(child, raw); e != nil || cmd != raw {
+		t.Fatal("stale script received evidence")
 	}
 }
 

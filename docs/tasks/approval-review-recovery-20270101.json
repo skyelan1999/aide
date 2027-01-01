@@ -1,0 +1,92 @@
+{
+  "id": "approval-review-recovery-20270101",
+  "request": "修复辅助审批空响应和续接失败，恢复原会话并验证本地插件。",
+  "baseline": "464caf00b17f3fbf2007b35e971d409ec44a9f3a",
+  "initial_status": "",
+  "acceptance": [
+    "推理模型的审批输出预算覆盖推理与判定，明确拒绝、权限校验与任务限额保持有效。",
+    "在原会话复用候选，核对落盘及两套测试。"
+  ],
+  "scope": [
+    "Aide 独立审批请求、文件续接、脚本核验、历史审批恢复及相关测试。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原会话沿用 assisted_auto，三批审核通过，补充注册和测试通过。六个最终文件与最新应用提案逐字节一致。",
+      "文件落盘后的自动续接提供 Node 入口正文。经独立审批在日用 Aide 上分别执行工作台和引擎回归测试，7 项与 16 项通过。",
+      "直接执行两套 Node 测试及宿主 validate、run、call 验证通过，浏览器确认工作台可渲染并交互。",
+      "重启后原会话两次成功的文件审核恢复为 approved，原失败批次保留 declined，工作区与提案指纹匹配。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "0.1.19.0 RC6 464caf00b17f3fbf2007b35e971d409ec44a9f3a-dirty.5985e9b389b08215d554908f59b2eb214c45e05fdd66a6e6fa7550a643075ac3 2027-01-01T07:24:03.115440302Z",
+    "native_health": {
+      "fingerprint": "12c8a1929a3818d09e385e22577d9f1becb7d387ad5e4780a9c919c062603dce",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T07:24:03.115440302Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "检查会话自动拒绝，修复后继续原任务。",
+      "evidence": [
+        "两批文件审核中第二批无结论，五份候选均未落盘。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按模型能力调整审核输出上限，保留原请求和审计关联。",
+      "evidence": [
+        "internal/server/approval_receipts.go、provider_deepseek.go、assisted_approval_files.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "补足推理型审核预算、续接文件提交、Node 入口及相关源码核验，修复重启后已完成批次的审批状态恢复。",
+      "evidence": [
+        "internal/server/approval_receipts.go",
+        "internal/server/file_apply_script.go",
+        "internal/server/file_apply_followup.go",
+        "internal/server/lazy_sessions.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "复测独立审核、文件续接和脚本版本核验。",
+      "evidence": [
+        "go test -mod=vendor -count=1 -run \"Test(ApprovalReviewer|AssistedApproval|AssistedFile|SessionApproval|TerminalBenchApprovalBudget|ApprovalIntent|FileApplyFollowup|ProposalStage|ReadProposal|LazySession|ApprovalFlow|FollowupNode|FollowupPython|PinnedPython|ProposalPatch|.*DeepSeek.*)\" ./internal/server",
+        "对照日用原生验收记录检查审核、脚本执行和重启后的持久化结果。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新会话审批规则。",
+      "evidence": [
+        "docs/architecture/session-approval.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查差异，核对临时副本和真实文件。",
+      "evidence": [
+        "git diff --check",
+        "临时目录已随测试结束清理。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次交付范围为源码合并与推送，不发布安装包或版本标签。",
+      "evidence": [
+        "保持现有版本 0.1.19.0 RC6。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "根据基线 464caf00 对照撤回本任务的审批与续接差异，重新构建日用实例。",
+  "handoff": "本机审批与续接修复已完成原生验证。保留工作区和原有审批回执，未将插件文件加入仓库。"
+}

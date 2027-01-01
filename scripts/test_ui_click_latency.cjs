@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const {readAppSource,sourceIndex}=require('./fixtures/app-source.cjs');
+const {readAppSource,sourceFunction,sourceIndex}=require('./fixtures/app-source.cjs');
 const source=readAppSource();
 function excerpt(start, end) {
   const a=sourceIndex(source,start);
@@ -229,12 +229,14 @@ async function testSendSubmission() {
   const send = node(), hint = node(), prompt = node(); prompt.value = 'test request';
   const conversation = node(); conversation.scrollHeight = 100; conversation.scrollTo = () => {};
   const nodes = {send, 'composer-hint':hint, prompt, conversation, 'task-form':node()};
+  const body = node();
   const state = {session:{id:'s1',kind:'normal'}, config:{configured:true}, previewOverLimit:false, submitting:false, attachments:[], profiles:{strategy:'auto'}, mode:'chat', workflowPhase:''};
   let posts = 0, refreshes = 0, cancels = 0, compactionWatches = 0, compactionStops = 0;
   let run = deferred();
   const context = {
     recoveryScope:()=> 'workspace', chatDraftKey:id=>id, sessionDrafts:new Map(), chatContent:d=>JSON.stringify([d?.text||'',d?.attachments||[]]), recoveryFailure(){},
     state, $: id => nodes[id], window: {addEventListener() {}}, composerAutoReview: () => false, reconcileAvatarRun() {}, t: key => key, xiaomiDictation:{active:false,starting:false},
+    document: {body},
     PROMPT_MAX_BYTES:20000, composerByteLength:text=>Buffer.byteLength(text),
     voice:{queuedOverride:null}, action: fn => fn, toast() {}, openSettings() {}, renderAttachments() {},
     cancelContextPreview() { cancels++; }, setSendMode() {},
@@ -244,7 +246,13 @@ async function testSendSubmission() {
       return async () => { compactionStops++; };
     },
     updateSendEnabled() { refreshes++; send.disabled = state.submitting || state.previewOverLimit; send.classList.toggle('submitting',state.submitting); },
-    api(url, options) { assert.equal(url,'/sessions/s1/runs'); assert.equal(options.method,'POST'); posts++; return run.promise; },
+    api(url, options) {
+      assert.equal(url,'/sessions/s1/runs');
+      assert.equal(options.method,'POST');
+      assert.deepEqual(JSON.parse(options.body).pluginPanel, {view:'closed'});
+      posts++;
+      return run.promise;
+    },
     selectSession() { return Promise.resolve(); },
   };
   vm.createContext(context);
@@ -253,6 +261,7 @@ async function testSendSubmission() {
     vm.runInContext(excerpt('function composerPromptValue(', 'function sessionQuoteSource('),context);
   }
   vm.runInContext(excerpt('function sessionModelPreferences(', 'function activeModel('), context);
+  vm.runInContext(sourceFunction(source, 'pluginPanelSnapshot'), context);
   vm.runInContext(excerpt("$('task-form').onsubmit =", "$('queue-toggle')?.addEventListener"), context);
   const event = {preventDefault() {}};
   const first = nodes['task-form'].onsubmit;
