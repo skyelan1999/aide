@@ -3498,6 +3498,7 @@ function renderSession() {
       run.commands.forEach((command?: any) => { const row = el('div', 'suggested-command'); const button = el('button', 'quiet', t("填入命令面板")); button.onclick = () => { $('terminal-body').classList.remove('hidden'); $('terminal-state').textContent = t("收起 −"); $('command').value = command; $('command').focus(); }; row.append(el('code', '', command), button); box.append(row); });
     }
     if (run.toolUses?.length) {
+      if (run.status === 'completed') appendPluginLocations(box, run.toolUses);
       box.append(buildToolUses(run));
     }
     if (!ignoredFiles && !outputLimitPaused && ['cancelled','paused','interrupted'].includes(run.status)) {
@@ -5127,7 +5128,7 @@ $('task-form').onsubmit = action(async (event?: any) => {
     let queued = state.queueMode;
     if (voice.queuedOverride != null) { queued = voice.queuedOverride; voice.queuedOverride = null; }
     stopContextCompactionWatch = ensureContextCompactionWatch(target.id);
-    const submitted = await api(`/sessions/${target.id}/runs`, { method: 'POST', body: JSON.stringify({ prompt, ...(mcpDraftReviewed ? {mcpDraftReviewed:true} : {}), autoReview, modelSelection: submittedSelection, parallelism: window.AideParallelChat?.value(state.mode, target.kind === 'assistant') || 1, mode: state.mode, attachments: submittedDraft.attachments, strategy, profile: strategy === 'auto' ? '' : submittedSelection.profile, queued, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
+    const submitted = await api(`/sessions/${target.id}/runs`, { method: 'POST', body: JSON.stringify({ prompt, pluginPanel: pluginPanelSnapshot(), ...(mcpDraftReviewed ? {mcpDraftReviewed:true} : {}), autoReview, modelSelection: submittedSelection, parallelism: window.AideParallelChat?.value(state.mode, target.kind === 'assistant') || 1, mode: state.mode, attachments: submittedDraft.attachments, strategy, profile: strategy === 'auto' ? '' : submittedSelection.profile, queued, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
     accepted = true;
     await stopContextCompactionWatch();
     stopContextCompactionWatch = null;
@@ -9361,8 +9362,95 @@ async function openRoutedPluginWorkbench(){
   if(opened){pluginPageKey=key;document.title=(plugin.workbench.title||plugin.name)+' · aide';}
  }catch(error: any){toast(error.message);}finally{pluginPageOpening=false;}
 }
+// No search text, plugin settings or screen contents go into the request.
+function pluginPanelSnapshot() {
+  if (!document.body.classList.contains('plugins-mode')) return {view:'closed'};
+  const panel = $('plugin-panel');
+  if (panel.dataset.libraryMode === 'skill') return {view:'skill'};
+  if (panel.dataset.marketView === 'market') return {view:'market'};
+  const list = $('plugin-list'), bounds = list.getBoundingClientRect();
+  if (!bounds.height || !bounds.width || state.plugins.length > 256) return undefined;
+  const items: StringMap = Object.create(null);
+  if ($('plugin-search').value.trim()) {
+    for (const p of state.plugins) items[p.id] = 'filtered';
+  }
+  for (const card of list.querySelectorAll('[data-installed-plugin]')) {
+    const rect = card.getBoundingClientRect();
+    items[card.dataset.installedPlugin] = rect.bottom <= bounds.top ? 'above' : rect.top >= bounds.bottom ? 'below' : 'in_view';
+  }
+  return {view:'installed', items};
+}
+
+// Only host tool receipts can suggest a shortcut. A pending proposal alone
+// is never evidence that its package was installed.
+function pluginLocationTargets(uses: any[]) {
+  const targets = new Map<string,string>(), proposed = new Set<string>();
+  let checkedList = false;
+  for (const use of uses) {
+    if (use.who === 'sub' || !['route_plugins','manage_plugins'].includes(use.tool)) continue;
+    try {
+      const result = JSON.parse(use.result);
+      if (use.tool === 'manage_plugins') {
+        if (result.kind === 'plugins' && result.action === 'prepare') proposed.add(result.target);
+        if (Array.isArray(result.plugins)) checkedList = true;
+        continue;
+      }
+      const args = JSON.parse(use.args || '{}');
+      for (const match of result.matches || []) {
+        const id = match.id;
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) continue;
+        // Also support existing conversations which verified a proposal or
+        // did an exact-ID lookup after checking the local management list.
+        if (result.view === 'installed' || (match.installed && (proposed.has(id) ||
+            (result.status === 'installed' && args.installId === id) || (checkedList && args.query === id)))) {
+          targets.set(id, String(match.name || id));
+        }
+      }
+    } catch { /* Old, truncated or failed calls have no actionable receipt. */ }
+  }
+  return targets;
+}
+
+function appendPluginLocations(box: HTMLElement, uses: any[]) {
+  const matches = pluginLocationTargets(uses);
+  if (!matches.size) return;
+  const row = el('div','msg-actions plugin-locations');
+  for (const [id, name] of matches) {
+    const label = matches.size > 1 ? name + ' · ' + id : name;
+    const button = el('button','quiet',t('定位插件「{0}」',label));
+    button.type = 'button';
+    button.title = id;
+    button.onclick = action(() => locateInstalledPlugin(id));
+    row.append(button);
+  }
+  box.append(row);
+}
+
+async function locateInstalledPlugin(id: string) {
+  if (lockScreen.locked || !state.token) return;
+  const sessionId = state.session?.id, scope = recoveryScope(), epoch = chatRecoveryEpoch;
+  showPluginsPanel();
+  window.AidePluginMarket!.showInstalled();
+  const search = $('plugin-search');
+  search.value = id;
+  renderPluginList();
+  await loadPluginsPanel();
+  if (lockScreen.locked || !state.token || epoch !== chatRecoveryEpoch || scope !== recoveryScope() ||
+      sessionId !== state.session?.id || state.pendingSessionId || search.value !== id ||
+      !document.body.classList.contains('plugins-mode') || $('plugin-installed-view').hidden) return;
+  const list = $('plugin-list');
+  const card = Array.from<HTMLElement>(list.querySelectorAll('[data-installed-plugin]')).find(node => node.dataset.installedPlugin === id);
+  if (!card) { toast(t('已安装列表中未找到「{0}」',id)); search.focus(); return; }
+  list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
+  card.focus({preventScroll:true});
+}
+
+let pluginPanelLoad = 0;
 async function loadPluginsPanel() {
+  const seq = ++pluginPanelLoad, scope = recoveryScope(), epoch = chatRecoveryEpoch;
+  const current = () => seq === pluginPanelLoad && scope === recoveryScope() && epoch === chatRecoveryEpoch && !!state.token && !lockScreen.locked;
   const data = await api('/plugins');
+  if (!current()) return;
   state.plugins = data.plugins || [];
 
   if (state.config) state.config.modelRouter = data.modelRouter || {available:false};
@@ -9373,6 +9461,7 @@ async function loadPluginsPanel() {
   renderPluginList();
   window.AidePluginWorkbenchLauncher?.refresh();
   const surface = await api('/plugin-surface');
+  if (!current()) return;
   renderPluginSurface(surface.plugins || []);
   window.AidePluginMarket?.syncInstalled?.(state.plugins);
 }
@@ -9546,6 +9635,10 @@ function renderPluginList() {
   if (!matched.length) { host.append(el('p', 'muted', query ? t("没有匹配的插件") : t("还没有插件。点击「＋ 上传」添加（协议 v1，DSH 形态）。"))); return; }
   for (const p of matched) {
     const card = el('div', 'plugin-card' + (p.enabled ? '' : ' disabled'));
+    card.dataset.installedPlugin = p.id;
+    card.tabIndex = -1;
+    card.setAttribute('role','group');
+    card.setAttribute('aria-label',trPlugin(p.name) + ' · ' + p.id);
     const head = el('div', 'plugin-card-head');
     head.append(el('span', 'plugin-name', trPlugin(p.name)), el('span', 'plugin-badge', p.id));
     const settings = el('button', 'plugin-settings-button', '⚙ ' + t("设置"));
@@ -9598,15 +9691,18 @@ function renderPluginSurface(entries?: any) {
   }
   void active;
 }
+function showPluginsPanel() {
+  changeSidePanelState(() => {
+    document.body.classList.remove('files-hidden', 'reminders-mode');
+    document.body.classList.add('plugins-mode');
+    state.panel = 'plugins';
+    $('file-panel').classList.remove('mobile-open');
+    syncPanelButtons();
+  });
+}
 $('plugins-toggle').onclick = action(async () => {
   if (document.body.classList.contains('plugins-mode')) { closeSidePanels(); return; }
-  changeSidePanelState(() => {
-  document.body.classList.remove('files-hidden');
-  document.body.classList.remove('reminders-mode'); document.body.classList.add('plugins-mode');
-  state.panel = 'plugins';
-  $('file-panel').classList.remove('mobile-open');
-  syncPanelButtons();
-  });
+  showPluginsPanel();
   await window.AidePluginMarket!.open();
 });
 window.AidePluginMarket!.mount({api,raw:(path?: any,options: any={})=>fetch('/api'+path,{...options,headers:{Authorization:'Bearer '+state.token,...options.headers}}),t,el,refreshInstalled:loadPluginsPanel,refreshSkillSource:async(id?: string)=>{await loadSourcesList();if(state.source===id){state.source=defaultContextSourceID();state.dir='.';await loadFiles();}},paintInstalled:renderPluginList,blocked:()=>lockScreen.locked||!state.token});

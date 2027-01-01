@@ -32,7 +32,7 @@ var updatePlanTool = map[string]any{"type": "function", "function": map[string]a
 	}, "required": []string{"plan"}},
 }}
 
-// A focused file request without update_plan cannot advance the synthetic
+// A focused request without update_plan cannot advance the synthetic
 // checklist. Seeding it repeatedly requests the very same completion review.
 // Carry the choice across checkpoints, leaving real plans and the evidence
 // review after each new operation intact.
@@ -40,7 +40,7 @@ func (task *Task) seedInitialPlan(preview *ContextPreview) {
 	if task.AgentPlan != nil {
 		return
 	}
-	task.OmitDefaultPlan = preview.fileFocused && !requestToolNames(preview.Tools)["update_plan"]
+	task.OmitDefaultPlan = (preview.fileFocused || preview.pluginLocating) && !requestToolNames(preview.Tools)["update_plan"]
 	if task.OmitDefaultPlan {
 		return
 	}
@@ -211,6 +211,17 @@ func agentReviewNeededForOutput(task *Task, out string) bool {
 		reviews = 1
 	}
 	return reviews < taskExecutionPolicy(task).CompletionReviews && deliveryPromisedOnly(task.Prompt, out)
+}
+
+// Persist the reviewed progress with the checkpoint. Work discovered during
+// a review still needs a fresh review once it has been performed. Caller holds a.mu.
+func (task *Task) beginAgentReview() {
+	if task.AgentReviewDone && task.AgentReviewCount == 0 {
+		task.AgentReviewCount = 1 // Legacy checkpoint compatibility.
+	}
+	task.AgentReviewDone = true
+	task.AgentReviewCount++
+	task.AgentReviewToolCount = agentExecutionCount(task)
 }
 
 // Compact factual ledger for a bounded model-owned completion decision. It does

@@ -319,6 +319,9 @@ func (a *App) executeManagementTool(ctx context.Context, call ToolCall, task *Ta
 		if kind == "plugins" {
 			items := []map[string]any{}
 			for _, p := range a.pluginRegistry.Plugins {
+				if !inInstalledPluginPanel(p.ID) {
+					continue
+				}
 				items = append(items, map[string]any{"id": p.ID, "name": p.Name, "version": p.Version, "enabled": p.Enabled})
 			}
 			out["plugins"] = items

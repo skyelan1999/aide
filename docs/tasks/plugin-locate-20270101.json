@@ -1,0 +1,96 @@
+{
+  "id": "plugin-locate-20270101",
+  "request": "补足在会话中查找已安装插件和定位工作台入口的能力。",
+  "baseline": "464caf00b17f3fbf2007b35e971d409ec44a9f3a",
+  "initial_status": "M docs/architecture/session-approval.md\n M internal/server/approval_receipts.go\n M internal/server/approval_receipts_test.go\n M internal/server/assisted_approval.go\n M internal/server/file_apply_followup.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/harness_runtime.go\n M internal/server/lazy_sessions.go\n M internal/server/lazy_sessions_test.go\n M internal/server/pinned_python_runtime_test.go\n M internal/server/proposal_read.go\n?? docs/tasks/approval-review-recovery-20270101.json",
+  "acceptance": [
+    "在插件列表找不到已安装插件的追问中可从当前插件清单直接定位并给出工作台入口，不反复检索项目或猜测屏幕。",
+    "安装顺序、禁用、打开限制、无匹配及歧义按实际状态处理，定位不安装、启用或自动运行插件。",
+    "在日用 Aide 上核实模型回复和实际插件面板交互。"
+  ],
+  "scope": [
+    "Aide 插件定位及会话工具、面板交互",
+    "相应测试、文档与日用验收，不修改用户插件和其他会话"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用原生客户端，原问题在 10 倍并发下调用工具 105 次，经插话结束。目标插件 v1.0.0 已启用，未筛选时排第 37/37。",
+      "首轮复测只调用一次 route_plugins。模型将卡片滚动出可视区误读为面板未显示，已改为返回卡片相对于列表的位置和滚动方向。",
+      "第二轮回执正确说明位置，定位与工作台打开验证通过。发现收尾检查引发重复答复，已将纯定位默认自检移到答复前。",
+      "最终复测沿用相同追问、方舟模型、10 倍并发和 assisted_auto。只读查询命中第 37/37 项，准确说明卡片在下方。无文件读写或命令执行。两次模型请求、一次 route_plugins、一次收尾自检、一段可见答复，提交至末次响应约 15.7 秒。",
+      "点击定位插件，右侧已安装列表显示 1/37，搜索框为目标 ID，焦点在目标卡片。点击打开工作台后确认新标签标题和工作台内容。测试前后插件清单、入口和工作台文件的校验值一致。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用原生 Aide 0.1.19.0 RC6 464caf00b17f3fbf2007b35e971d409ec44a9f3a-dirty.31c88dbc350b80eec33b4f853a98896e333f960659857fc83b18f4f9b6086fe5 2027-01-01T08:51:04.970162219Z",
+    "native_health": {
+      "fingerprint": "580a8d7b2076345a39e984e9942a9ba770fc8848dc215c5d66adae1a44677b24",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T08:51:04.970162219Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "根据用户所示的插件列表查找场景补足定位能力，保留审批模式和原有工作。",
+      "evidence": [
+        "日用 0.1.19.0 RC6，已安装 37 项，目标在末位。原轮次执行 105 个工具调用后经插话结束。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "定位操作仅读取已安装清单，面板在发送时的可见状态由当前客户端提供。由用户点击后刷新列表、聚焦卡片和选择是否打开工作台。纯定位时让收尾自检与答复共享一次模型调用。",
+      "evidence": [
+        "截图中面板能看到前几项，目标已启用但在第 37 项。原管理清单额外包含退役的 Office 插件。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "让面板、管理清单和定位共用显示条件。为单独询问位置的对话缩小工具范围，处理多匹配、未匹配和不同入口，并在插件管理提案生效后刷新列表。",
+      "evidence": [
+        "internal/server/plugin_locator.go",
+        "internal/server/web/app.ts",
+        "internal/server/web/management.ts",
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/plugin_locator_test.go",
+        "scripts/plugin-locator.test.cjs"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "验证只读定位、入口匹配、工具范围、管理审批后刷新和前端聚焦。原生复测记录见 native_aide_validation。",
+      "evidence": [
+        "go build -mod=vendor ./internal/... 和 go vet -mod=vendor ./internal/server 通过。Go 插件定位与路由等测试 27 项通过，追加阶段输出、文件交接、收尾自检和断点恢复等测试 23 项通过。可选 TestPluginRoutingBrowser 未启用，界面在日用客户端验证。",
+        "npm run build:web 和 npm run typecheck 通过，134 个运行时 JS 文件均有 TS 源码。插件、管理、会话回顾和阶段输出等 Node 测试共 91 项通过。",
+        "python3 scripts/check_docs.py 检查 618 份文档、3404 条本地链接通过。git diff --check 通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录用户操作、只读定位参数、信息边界和不同入口。",
+      "evidence": [
+        "docs/architecture/plugin-market.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留原有审批修改及用户插件，编译和检查日志位于工作区忽略的 .agent-state 目录。",
+      "evidence": [
+        "agent-route.py audit 已分类未跟踪文件，未清除其他改动。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次交付范围为源码合并与推送，不发布安装包或版本标签。",
+      "evidence": [
+        "保持现有版本 0.1.19.0 RC6。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "只撤回本任务的定位和界面改动，保留初始工作区中的审批修复及用户插件，重新生成前端并在日用环境空闲时重建。",
+  "handoff": "修复已在本机日用 macOS Aide 验收，Windows 和 Linux 未实机验证。"
+}

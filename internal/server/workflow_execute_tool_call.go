@@ -283,6 +283,16 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 	case "browse_plugin_market":
 		return a.browsePluginMarket(ctx, call.Function.Arguments)
 	case "route_plugins":
+		installedOnly, ok := args["installedOnly"].(bool)
+		if !ok && args["installedOnly"] != nil {
+			return failure("installedOnly 必须为布尔值")
+		}
+		a.mu.Lock()
+		if installedOnly || pluginLocationQuestion(task, task.Prompt, task.Mode) {
+			defer a.mu.Unlock()
+			return a.locateInstalledPluginLocked(task, str("query"), str("installId"))
+		}
+		a.mu.Unlock()
 		return a.executePluginRouting(ctx, task, str("query"), str("installId"))
 	case "run_plugin_plan":
 		return a.executePluginPlan(ctx, call, task, versions)

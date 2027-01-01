@@ -17,7 +17,15 @@ declare var state: any, lockScreen: any, api: any, t: any, action: any, refreshC
   async function decide(p: any,action: string,button: any): Promise<void>{
     if(!available())return;button.disabled=true;
     const scope=state.config.workspaceId;
-    try{await api('/management-proposals/'+encodeURIComponent(p.id)+'/'+action,{method:'POST'});if(scope!==state.config?.workspaceId)return;last='';await refreshConfig();await refresh();}
+    try{
+      const result=await api('/management-proposals/'+encodeURIComponent(p.id)+'/'+action,{method:'POST'});
+      if(scope!==state.config?.workspaceId||!available())return;
+      last='';
+      if(p.kind==='plugins'&&action==='apply'&&result?.status==='applied'){
+        void window.AidePluginMarket?.refreshInstalled?.().catch((e: Error)=>{if(scope===state.config?.workspaceId&&available())toast(e.message);});
+      }
+      await refreshConfig();await refresh();
+    }
     catch(e: any){if(scope===state.config?.workspaceId)toast(e.message);}
     finally{button.disabled=false;}
   }
