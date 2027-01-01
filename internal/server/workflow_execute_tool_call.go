@@ -306,7 +306,11 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		}
 		return a.researchStatus(task)
 	case "record_research_finding":
-		return a.recordResearchFinding(task, call.Function.Arguments)
+		result, ok := a.recordResearchFinding(task, call.Function.Arguments)
+		if !ok {
+			return failure(result)
+		}
+		return result
 	case "update_plan":
 		result := a.updateAgentPlan(task, call.Function.Arguments)
 		if task.TerminalBenchBridgeRequired && strings.HasPrefix(result, "计划已更新") {
@@ -1030,7 +1034,14 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		raw, err := a.callPluginToolContext(pluginCtx, pluginID, call.Function.Name, args)
 		if err != nil {
 			message := projectDesignErrorHint(pluginID, call.Function.Name, args, "错误：插件工具失败: "+err.Error())
-			recordToolResultFailure(ctx, call, message)
+			switch {
+			case errors.Is(err, errPluginSourceOutcomeUnknown):
+				recordToolResultFailureCode(ctx, call, message, pluginOutcomeUnknownCode, "unknown")
+			case pluginLockInterrupted(err):
+				recordToolResultFailureCode(ctx, call, message, pluginLockSkippedCode, toolResultSideEffect(call.Function.Name))
+			default:
+				recordToolResultFailure(ctx, call, message)
+			}
 			return recordToolDispatchFailure(ctx, message)
 		}
 		if err := capturePluginImages(ctx, raw); err != nil {

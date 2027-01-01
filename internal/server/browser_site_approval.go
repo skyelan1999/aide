@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // browserReadApprovalKey is set only after the user answers Aide's bound
@@ -80,6 +81,61 @@ func browserHostsWith(settings map[string]any, host string) map[string]any {
 	return copySettings
 }
 
+// Only suppress a repeated request for the same URL in this run. The most
+// recent matching receipt wins. An approval is never a reusable grant.
+// Caller holds a.mu.
+func (a *App) browserReadDeclinedLocked(task *Task, urlText string) bool {
+	if task == nil {
+		return false
+	}
+	for i := len(task.ApprovalReviews) - 1; i >= 0; i-- {
+		r := task.ApprovalReviews[i]
+		if r.Kind != "browser-site" || r.Workspace != task.WorkspaceID || r.Root != task.AgentRoot {
+			continue
+		}
+		var action struct {
+			Kind string `json:"approvalKind"`
+			URL  string `json:"url"`
+		}
+		if json.Unmarshal([]byte(r.Command), &action) != nil || action.Kind != r.Kind || action.URL != urlText {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, r.At)
+		if r.Status != "declined" || err != nil || time.Until(at) > 0 {
+			return false
+		}
+		// Resumes copy receipts, but start a new run. User amendments also
+		// require a fresh decision, never automatic approval.
+		newer := func(stamp string) bool {
+			t, err := time.Parse(time.RFC3339Nano, stamp)
+			return err != nil || t.After(at)
+		}
+		if task.Created != "" && newer(task.Created) {
+			return false
+		}
+		for _, steer := range task.Steers {
+			if !steer.Queued && !steer.AssistantManaged && newer(steer.At) {
+				return false
+			}
+		}
+		if n := len(task.ApprovalClarificationTimes); n > 0 && newer(task.ApprovalClarificationTimes[n-1]) {
+			return false
+		}
+		mode := a.taskSessionApprovalModeLocked(task)
+		switch r.Source {
+		case "human":
+			return mode == ""
+		case "model":
+			// Assisted-auto also records unavailable/timeout as declined.
+			// Bound the cooldown rather than treating this as a user veto.
+			return mode == sessionApprovalAssistedAuto && time.Since(at) < 2*time.Minute
+		default:
+			return sessionApprovalDenies(mode) && r.Source == "session_"+mode
+		}
+	}
+	return false
+}
+
 func (a *App) browserReadApproval(ctx context.Context, task *Task, args map[string]any) (context.Context, string) {
 	raw, _ := args["url"].(string)
 	urlText, host, err := browserReadTarget(raw)
@@ -94,12 +150,16 @@ func (a *App) browserReadApproval(ctx context.Context, task *Task, args map[stri
 			break
 		}
 	}
+	declined := !allowed && a.browserReadDeclinedLocked(task, urlText)
 	a.mu.Unlock()
 	if allowed {
 		return ctx, ""
 	}
 	if !browserHostMayBeApproved(host) {
 		return ctx, "错误：不能为本机或私有地址申请浏览器读取授权"
+	}
+	if declined {
+		return ctx, "本轮该网址的读取申请已被拒绝，未再次申请，网页未读取。请勿重复请求该网址，请报告缺失的证据。"
 	}
 	question, _ := json.Marshal(map[string]any{
 		"type": "confirm", "approvalKind": "browser-site", "url": urlText, "host": host,
@@ -108,8 +168,10 @@ func (a *App) browserReadApproval(ctx context.Context, task *Task, args map[stri
 	switch a.awaitUserAnswer(ctx, task, question) {
 	case "确认", "记住并允许":
 		return context.WithValue(ctx, browserReadApprovalKey{}, urlText), ""
+	case "拒绝":
+		return ctx, "未授权访问网站「" + host + "」，本次申请已被拒绝，网页未读取。请勿重复请求该网址，请报告缺失的证据。"
 	default:
-		return ctx, "用户未授权访问网站「" + host + "」；网页未读取。"
+		return ctx, "未获得访问网站「" + host + "」的明确授权，网页未读取。"
 	}
 }
 

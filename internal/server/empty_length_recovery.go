@@ -27,6 +27,12 @@ type outputLimitReadEvidence struct {
 	Hash string `json:"sha256"`
 }
 
+// The provider and effect receipts remain pinned across workflow phases.
+// Only OutputLimitRecovery indicates an outstanding request to recover.
+func (task *Task) outputLimitBound() bool {
+	return task.OutputLimitProvider != "" || task.OutputLimitRecovery != ""
+}
+
 func isEmptyOutputLimit(out string, calls []ToolCall, finish string, err error) bool {
 	if strings.TrimSpace(out) != "" || len(calls) != 0 {
 		return false
@@ -79,6 +85,8 @@ func recoveryMaxTokens(cfg Settings, profile string, budget, window int, message
 	if !supportsExpandedOutputRecovery(cfg) || profile != "default" || budget != maxTokensDefault {
 		return budget
 	}
+	// Eligibility follows the original profile, but estimate the actual retry.
+	cfg, _ = outputLimitRecoveryRequest(cfg, 1)
 	return expandedOutputBudget(cfg, budget, window, messages, tools)
 }
 
@@ -110,6 +118,20 @@ func qwenOutputLimitRequest(cfg Settings, attempt int) Settings {
 		cfg.ReasoningEffort = "low"
 	}
 	return cfg
+}
+
+// Select a request-local fallback before fitting the context. Ark Flash bills
+// thinking against the output cap and replays prior reasoning with tools.
+// Keeping the checkpoint intact lets ordinary rounds resume the original mode.
+func outputLimitRecoveryRequest(cfg Settings, attempt int) (Settings, bool) {
+	if qwenOutputLimitRecoveryNeedsNonThinking(cfg) {
+		return qwenOutputLimitRequest(cfg, attempt), true
+	}
+	if arkDeepSeekFlash(cfg) && deepSeekThinking(cfg) {
+		cfg.ReasoningEffort = "off"
+		return cfg, true
+	}
+	return cfg, false
 }
 
 func outputLimitInstruction(input []Message) []Message {
@@ -249,7 +271,7 @@ func outputLimitAlwaysFreshRead(name, args string) bool {
 func completedOutputLimitEffects(uses []ToolUse) map[string]ToolUse {
 	receipts := map[string]ToolUse{}
 	for _, u := range uses {
-		if u.CompletedAt != "" && u.CallID != "" && !outputLimitAlwaysFreshRead(u.Tool, u.Args) {
+		if !u.NotDispatched && u.CompletedAt != "" && u.CallID != "" && !outputLimitAlwaysFreshRead(u.Tool, u.Args) {
 			receipts[outputLimitCallKey(u.Tool, u.Args)] = u
 		}
 	}

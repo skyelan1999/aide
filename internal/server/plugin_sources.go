@@ -150,7 +150,37 @@ func pluginSourceLabel(ar knowledgeArea) map[string]any {
 	return label
 }
 
-func (a *App) startPluginSources(ctx context.Context, caller ...string) (string, func(), func() bool, error) {
+var (
+	errPluginSourceLocked         = errors.New("Aide 已锁屏")
+	errPluginSourceLockChanged    = errors.New("插件调用期间锁屏状态已变化")
+	errPluginSourceChanged        = errors.New("文件来源已变化，旧调用结果不再接受")
+	errPluginSourceOutcomeUnknown = errors.New("插件执行结果不确定，请先核验实际状态再继续")
+)
+
+func pluginLockInterrupted(err error) bool {
+	return errors.Is(err, errPluginSourceLocked) || errors.Is(err, errPluginSourceLockChanged)
+}
+
+func pluginSourceLockError(lock LockStateFile, gen int64) error {
+	if lock.Locked {
+		return errPluginSourceLocked
+	}
+	if lock.Gen != gen {
+		return errPluginSourceLockChanged
+	}
+	return nil
+}
+
+func (a *App) startPluginSources(ctx context.Context, caller ...string) (string, func(), func() error, error) {
+	a.mu.Lock()
+	sourceLock := a.loadLockStateLocked()
+	if sourceLock.Locked {
+		a.mu.Unlock()
+		return "", nil, nil, fmt.Errorf("%w，插件未执行，请解锁后继续", errPluginSourceLocked)
+	}
+	areas := a.pluginSourceAreasLocked()
+	a.mu.Unlock()
+
 	ctx, cancelSources := context.WithCancel(ctx)
 	dir, err := os.MkdirTemp("", "aide-plugin-sources-*")
 	if err != nil {
@@ -163,10 +193,6 @@ func (a *App) startPluginSources(ctx context.Context, caller ...string) (string,
 		cleanup()
 		return "", nil, nil, err
 	}
-	a.mu.Lock()
-	areas := a.pluginSourceAreasLocked()
-	sourceLock := a.loadLockStateLocked()
-	a.mu.Unlock()
 	var mu sync.Mutex
 	var portfolioDir string
 	var total int64
@@ -180,8 +206,8 @@ func (a *App) startPluginSources(ctx context.Context, caller ...string) (string,
 			fail(w, 400, errors.New("invalid source request"))
 			return
 		}
-		if lock := a.readLockState(); lock.Locked || lock.Gen != sourceLock.Gen {
-			fail(w, 409, errors.New("来源调用的锁屏状态已变化"))
+		if err := pluginSourceLockError(a.readLockState(), sourceLock.Gen); err != nil {
+			fail(w, 409, err)
 			return
 		}
 		var in pluginSourceRequest
@@ -285,23 +311,22 @@ func (a *App) startPluginSources(ctx context.Context, caller ...string) (string,
 		jsonOut(w, 200, result)
 	})
 	go func() { _ = server.Serve(listener) }()
-	validate := func() bool {
+	validate := func() error {
 		a.mu.Lock()
-		lock := a.loadLockStateLocked()
-		now := a.pluginSourceAreasLocked()
-		a.mu.Unlock()
-		if lock.Locked || lock.Gen != sourceLock.Gen {
-			return false
+		defer a.mu.Unlock()
+		if err := pluginSourceLockError(a.loadLockStateLocked(), sourceLock.Gen); err != nil {
+			return err
 		}
+		now := a.pluginSourceAreasLocked()
 		if len(now) != len(areas) {
-			return false
+			return errPluginSourceChanged
 		}
 		for i, ar := range areas {
 			if ar.origin != now[i].origin {
-				return false
+				return errPluginSourceChanged
 			}
 		}
-		return true
+		return nil
 	}
 	return filepath.Join(dir, "source.sock"), func() { cancelSources(); _ = server.Close(); mu.Lock(); defer mu.Unlock(); cleanup() }, validate, nil
 }

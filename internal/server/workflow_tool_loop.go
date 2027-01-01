@@ -545,14 +545,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 	emptyFallback := 0 // d 类空响应自动续接计数（成功一轮即重置）
 	a.mu.Lock()
 	progressReviewBaseline := len(task.ToolUses)
-	lengthRetryUsed := task.OutputLimitRecovery != ""
+	lengthRetryUsed := task.outputLimitBound()
+	recoveryPending := task.OutputLimitRecovery != ""
 	lengthRecoveryAttempts := 0
-	qwenRecoveryAttemptPending := 0
-	if lengthRetryUsed {
+	if recoveryPending {
 		lengthRecoveryAttempts = 1
-		if qwenOutputLimitRecoveryNeedsNonThinking(cfg) {
-			qwenRecoveryAttemptPending = 1
-		}
 	}
 	var checkpointEffects map[string]ToolUse
 	if lengthRetryUsed {
@@ -585,7 +582,6 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		return out, chain, err
 	}
-	expandRecoveryOutput := lengthRetryUsed
 	stopHookContinues := 0
 	if !task.HarnessSessionStarted {
 		directives, err := a.runHarnessHooksWithInput(ctx, task, stepName, input, HookSessionStart, HarnessHookInput{})
@@ -688,8 +684,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				return a.toolLoop(ctx, native, input, params, nil, task, versions, stepIndex, checkpoints...)
 			}
 		}
+		requestCfg := cfg
+		fallbackRequest := false
+		if recoveryPending {
+			requestCfg, fallbackRequest = outputLimitRecoveryRequest(cfg, lengthRecoveryAttempts)
+		}
 		var contextErr error
-		input, contextErr = a.fitActiveContext(fitCtx, cfg, input, params, requestTools, task)
+		input, contextErr = a.fitActiveContext(fitCtx, requestCfg, input, params, requestTools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
 		}
@@ -722,8 +723,9 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		if !lengthRetryUsed {
 			cfg = a.routedModel(task, cfg, input, params, requestTools, stepName)
+			requestCfg = cfg
 		}
-		input, contextErr = a.fitActiveContext(fitCtx, cfg, input, params, requestTools, task)
+		input, contextErr = a.fitActiveContext(fitCtx, requestCfg, input, params, requestTools, task)
 		if contextErr != nil {
 			return partialResult(round, lastOut, input, activeContextFitError(ctx, contextErr))
 		}
@@ -747,13 +749,13 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if qwenExpandedOutputModel(cfg) && task.Profile == "default" && requestParams.MaxTokens == maxTokensDefault {
 			requestParams.MaxTokens = expandedOutputBudget(cfg, requestParams.MaxTokens, requestWindow, input, requestTools)
 		}
-		if expandRecoveryOutput {
+		if recoveryPending {
 			requestParams.MaxTokens = recoveryMaxTokens(cfg, task.Profile, requestParams.MaxTokens, requestWindow, input, requestTools)
-			expandRecoveryOutput = false
+			recoveryPending = false
 		}
-		requestParams = a.toolLoopBudget(cfg, input, requestParams, requestTools, task)
+		requestParams = a.toolLoopBudget(requestCfg, input, requestParams, requestTools, task)
 		checkRequestBudget := func() error {
-			reserve := task.benchPromptReserve(cfg, input, requestTools)
+			reserve := task.benchPromptReserve(requestCfg, input, requestTools)
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			var err error
@@ -766,7 +768,6 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		snapshotIndex := -1
 		activeRequestTools := requestTools
-		requestRecoveryAttempt := 0
 		rec := func(body []byte) {
 			sum := sha256.Sum256(body)
 			a.mu.Lock()
@@ -872,13 +873,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			return prose, unissuedTools
 		}
 		requestModel := func(requestCtx context.Context) (string, []ToolCall, TokenUsage, string, error) {
-			requestCfg := cfg
 			activeRequestTools = requestTools
-			requestRecoveryAttempt = qwenRecoveryAttemptPending
-			qwenRecoveryAttemptPending = 0
-			if requestRecoveryAttempt > 0 {
-				requestCfg = qwenOutputLimitRequest(requestCfg, requestRecoveryAttempt)
-			}
 			out, calls, usage, finish, err := completeStream(requestCtx, requestCfg, input, requestParams, activeRequestTools, rec, onDelta, onReasoning)
 			// SSE reports an entirely empty declared call as an empty completion.
 			// Treat it like the equivalent JSON reply at the tool protocol boundary.
@@ -920,15 +915,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		recoverLength := func() (bool, error) {
 			emptyLength := isEmptyOutputLimit(out, calls, finish, err)
 			emptyWhileRecovering := lengthRecoveryAttempts > 0 && isEmptyCompletionErr(err) && len(calls) == 0 && strings.TrimSpace(out) == ""
-			invalidRecoveryCall := requestRecoveryAttempt > 0 && (unnamedToolCallIndex(calls) >= 0 || len(calls) == 0 && strings.TrimSpace(out) == "" && toolCallFinish(finish))
+			invalidRecoveryCall := fallbackRequest && (unnamedToolCallIndex(calls) >= 0 || len(calls) == 0 && strings.TrimSpace(out) == "" && toolCallFinish(finish))
 			if ctx.Err() != nil || roundCtx.Err() != nil || (!emptyLength && !emptyWhileRecovering && !invalidRecoveryCall) {
 				return false, nil
 			}
 			a.endSteerRound(task)
 			input = outputLimitInstruction(input)
 			limit := 1
-			qwenRecovery := qwenOutputLimitRecoveryNeedsNonThinking(cfg)
-			if qwenRecovery {
+			if qwenOutputLimitRecoveryNeedsNonThinking(cfg) {
 				limit = 2
 			}
 			var empty *emptyCompletionError
@@ -955,10 +949,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			lengthRetryUsed = true
 			lengthRecoveryAttempts++
-			if qwenRecovery {
-				qwenRecoveryAttemptPending = lengthRecoveryAttempts
-			}
-			expandRecoveryOutput = true
+			recoveryPending = true
 			a.publishStream(task.ID, streamEvent{Event: "note", Text: outputLimitRetryNote, Round: round})
 			return true, nil
 		}
@@ -1162,7 +1153,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		}
 		a.endSteerRound(task)
 		emptyFallback = 0 // 成功拿到正文或工具调用，重置空响应计数
-		promptEstimate := estimateProviderRequestPromptTokens(cfg, input, requestTools)
+		promptEstimate := estimateProviderRequestPromptTokens(requestCfg, input, requestTools)
 		prefixCount, prefixHash := 0, ""
 		if len(requestTools) > 0 && !task.TerminalBenchBridgeRequired && !usage.Estimated && usage.Prompt > promptEstimate {
 			stable := withoutToolRoundBudgetNotices(input)
@@ -1196,7 +1187,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			Usage:         usage, PromptEstimate: promptEstimate,
 			ToolPrefixCount: prefixCount, ToolPrefixHash: prefixHash,
 			CompletionEstimate: contextMessageTokens(Message{Role: "assistant", Content: out, ToolCalls: calls}) + deepSeekReasoningTokens(usage.deepSeekReasoning),
-			HeaderFingerprint:  contextHeaderFingerprint(cfg, system, requestTools),
+			HeaderFingerprint:  contextHeaderFingerprint(requestCfg, system, requestTools),
 			CompactedAt:        compactedAt,
 			SummaryFingerprint: contextSummaryFingerprint(input),
 		}
@@ -1228,7 +1219,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 		if finish == "length" {
 			if idx := incompleteToolCallIndex(calls); idx >= 0 {
 				a.publishStream(task.ID, streamEvent{Event: "note", Text: "工具调用参数被输出上限截断，正在自动续写补全…", Round: round})
-				patched, perr := a.patchTruncatedCall(ctx, cfg, input, out, calls, idx, params, rec, onReasoning, task, round)
+				patched, perr := a.patchTruncatedCall(ctx, requestCfg, input, out, calls, idx, requestParams, rec, onReasoning, task, round)
 				if perr != nil {
 					a.mu.Lock()
 					nTools := len(task.ToolUses)
@@ -1273,7 +1264,15 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				continue
 			}
 		}
-		if requestRecoveryAttempt > 0 && len(requestTools) > 0 && len(calls) == 0 && finish != "length" {
+		recheckFallback := fallbackRequest && len(requestTools) > 0 && len(calls) == 0 && finish != "length"
+		if recheckFallback && arkDeepSeekFlash(cfg) && stepName == "chat" && !task.TerminalBenchBridgeRequired && !projectDelivery {
+			// Chat advertises tools even for plain questions. With no interrupted
+			// work, let a complete answer pass through the normal delivery checks.
+			a.mu.Lock()
+			recheckFallback = len(task.ToolUses) > 0 || len(task.Files) > 0 || requiredDeliveryKind(task.Prompt) != ""
+			a.mu.Unlock()
+		}
+		if recheckFallback {
 			// A short fallback response is not delivery for an interrupted
 			// tool task. Return to the ordinary model/tool round without
 			// resetting the consecutive no-progress allowance.
@@ -1812,6 +1811,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				recordedResult = execution.Content
 			}
 			tu := ToolUse{Tool: call.Function.Name, Args: call.Function.Arguments, Result: recordedResult, Preview: display, CallID: call.ID, CompletedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+			tu.NotDispatched = execution.ErrorCode == pluginLockSkippedCode
 			if task.ParentSessionID != "" {
 				tu.Who = "sub"
 				tu.ChildSessionID = task.ChildSessionID
@@ -1825,7 +1825,7 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			planStreak := terminalBenchPlanUpdateStreak(task)
 			readFileStreak := terminalBenchReadFileStreak(task)
 			a.mu.Unlock()
-			if checkpointEffects != nil && !outputLimitAlwaysFreshRead(tu.Tool, tu.Args) {
+			if checkpointEffects != nil && !tu.NotDispatched && !outputLimitAlwaysFreshRead(tu.Tool, tu.Args) {
 				checkpointEffects[outputLimitCallKey(tu.Tool, tu.Args)] = tu
 			}
 			recoverRead := callIndex == len(calls)-1 && terminalBenchShouldRecoverRead(task, call, execution.Content, pauseRepeats)
@@ -1842,6 +1842,10 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			toolMessageIndex := len(input)
 			input = append(input, Message{Role: "tool", ToolCallID: call.ID, Content: fmt.Sprintf("[工具记录%d]\n%s", recordID, toolResultForModel(call.Function.Name, result))})
+			if execution.ErrorCode == pluginOutcomeUnknownCode {
+				// Bind the unresolved operation to the original arguments for recovery review.
+				input[toolMessageIndex].Content = "TOOL_OUTCOME_UNKNOWN\n" + input[toolMessageIndex].Content
+			}
 			input = append(input, execution.ContextMessages...)
 			if callIndex == len(calls)-1 && execution.OK && call.Function.Name == "view_image" {
 				receipt, recoverImage := terminalBenchImageForRecovery(task, call, execution.Content, pauseRepeats, modelExplicitlyTextOnly(cfg))
@@ -1871,6 +1875,20 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			}
 			saveCheckpoint()
 			a.publishStream(task.ID, streamEvent{Event: "tool", Tool: call.Function.Name, Preview: display, CallID: call.ID, OK: !isErr})
+			// Plugin calls and plans are serial here. Stop only on a host
+			// signal, never on arbitrary text returned by a plugin.
+			if (execution.ErrorCode == pluginLockedCode || tu.NotDispatched || execution.ErrorCode == pluginOutcomeUnknownCode) && !parallelReadBatch {
+				msg := "Aide 锁屏状态发生变化，插件任务已暂停。解锁后请从检查点继续，先核对已发出的操作，勿重复写入。"
+				if execution.ErrorCode == pluginOutcomeUnknownCode {
+					msg = "插件调用期间锁屏状态或文件来源发生变化，执行结果不确定。请先核验实际状态并查看恢复预览，勿重复写入。"
+				}
+				for _, skipped := range calls[callIndex+1:] {
+					input = append(input, Message{Role: "tool", ToolCallID: skipped.ID, Content: "未执行：" + msg})
+				}
+				saveCheckpoint()
+				a.publishStream(task.ID, streamEvent{Event: "note", Text: msg, Round: round})
+				return "", input, fmt.Errorf("%w：%s", errDeliveryIncomplete, msg)
+			}
 			if projectDelivery && pid != "" {
 				if !isErr && !strings.HasPrefix(strings.TrimSpace(execution.Content), "错误：") &&
 					(strings.HasSuffix(call.Function.Name, "_update") || strings.HasSuffix(call.Function.Name, "_save")) {
@@ -1957,12 +1975,14 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 				readFileStagnationNudged = false
 			}
 			freshToolProgress := !isErr && !(task.TerminalBenchBridgeRequired && suppressedBenchRead(call, execution.Content))
-			if lengthRetryUsed && freshToolProgress && repeats == 1 && repeatCounts.emptyCollections == 0 {
-				// Allow a new recovery after fresh tool progress. Reused
-				// receipts and identical or failed calls cannot re-arm it.
-				lengthRecoveryAttempts = 0
-			}
 			if freshToolProgress && repeats == 1 && repeatCounts.emptyCollections == 0 && call.Function.Name != "update_plan" {
+				// Planning alone cannot re-arm a stalled request.
+				if lengthRecoveryAttempts > 0 {
+					lengthRecoveryAttempts = 0
+					a.mu.Lock()
+					task.OutputLimitRecovery = ""
+					a.mu.Unlock()
+				}
 				// Partial-stream retries are bounded until a new tool result
 				// is recorded. Later interruptions are independent of that
 				// recovered request chain.

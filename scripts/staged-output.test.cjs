@@ -21,3 +21,14 @@ old.emit('delta',{round:1,text:'second'});assert.equal(state.live.live,'second')
 streamCtx.openStream(run);old.emit('segment',{step:'chat',round:1,segment:part('stale','wrong')});assert.equal(api.segments(liveStep).length,1,'closed stream cannot mutate a reopened conversation');
 state.stream.emit('segment',{step:'chat',round:1,segment:part('final','second')});assert.equal(api.text(liveStep,'second'),'first\n\nsecond');assert.equal(state.live.live,undefined);
 console.log('staged SSE PASS: real listeners preserve completed rounds, clear only matching live tail and reject stale streams');
+
+// A resumable checkpoint must not hide the latest concrete provider error.
+const pauseStart=app.indexOf('const lengthPause ='),pauseEnd=app.indexOf('const activePanel =',pauseStart);
+assert.ok(pauseStart>0&&pauseEnd>pauseStart);
+const renderPause=error=>{
+ const messages=[];
+ vm.runInNewContext(app.slice(pauseStart,pauseEnd),{outputLimitPaused:true,run:{status:'paused',error},t:x=>x,el,box:{append:p=>messages.push(p.textContent)}});
+ assert.equal(messages.length,1);return messages[0];
+};
+assert.match(renderPause('交付未完成\n模型达到输出上限但未返回正文或可执行的工具调用。任务尚未完成，已保存进度，可从检查点继续。'),/不会重放/);
+for(const reason of ['模型拒绝继续生成（content_filter）','连接超时'])assert.equal(renderPause(reason),reason);

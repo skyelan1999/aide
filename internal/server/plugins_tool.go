@@ -201,9 +201,9 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 		}
 	}
 	a.mu.Unlock()
-	sourceSocket, closeSources, sourcesCurrent, sourceErr := a.startPluginSources(parent, pluginID, toolName)
+	sourceSocket, closeSources, validateSources, sourceErr := a.startPluginSources(parent, pluginID, toolName)
 	if sourceErr != nil {
-		return nil, sourceErr
+		return nil, pluginPlanRejected(parent, sourceErr)
 	}
 	defer closeSources()
 	req, err := json.Marshal(map[string]any{"plugin": pluginID, "tool": toolName, "args": args, "settings": settings, "enabledPlugins": enabledPlugins, "reservedTools": builtinToolNames(), "workspace": workspace, "sourceSocket": sourceSocket})
@@ -243,10 +243,15 @@ func (a *App) callPluginToolContext(parent context.Context, pluginID, toolName s
 	pluginStderr := &limitedBytesWriter{limit: 64 << 10}
 	cmd.Stdout = pluginStdout
 	cmd.Stderr = pluginStderr
+	if err := validateSources(); err != nil {
+		return nil, pluginPlanRejected(parent, fmt.Errorf("%w，插件未执行", err))
+	}
 	runErr := cmd.Run()
 	_ = killPluginProcess(cmd)
-	if !sourcesCurrent() {
-		return nil, pluginPlanRejected(parent, errors.New("文件来源已变化，旧调用结果不再接受"))
+	if err := validateSources(); err != nil {
+		// The handler may already have had side effects. Never classify a
+		// discarded result as a skipped call or automatically replay it.
+		return nil, fmt.Errorf("%w，%w", err, errPluginSourceOutcomeUnknown)
 	}
 	if ctx.Err() != nil && runErr != nil {
 		if parent.Err() != nil {

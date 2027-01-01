@@ -40,9 +40,12 @@ type ToolResult struct {
 }
 
 const (
-	ToolResultSuccess = "success"
-	ToolResultError   = "error"
-	ToolResultUnknown = "unknown"
+	ToolResultSuccess        = "success"
+	ToolResultError          = "error"
+	ToolResultUnknown        = "unknown"
+	pluginLockedCode         = "PLUGIN_SOURCE_LOCKED"
+	pluginLockSkippedCode    = "PLUGIN_LOCK_NOT_DISPATCHED"
+	pluginOutcomeUnknownCode = "PLUGIN_SOURCE_OUTCOME_UNKNOWN"
 )
 
 type toolResultStateKey struct{}
