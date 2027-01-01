@@ -124,3 +124,43 @@ func TestBenchInlinePythonEvidenceOnlyAcceptsLiteralSource(t *testing.T) {
 		}
 	}
 }
+
+func TestBenchInlinePythonInsertedProjectPath(t *testing.T) {
+	const entry = "/app/lib/worker.py"
+	const source = "def greet(): return 42\n"
+	const command = `/opt/demo/bin/python3 -I -S -B -c 'import sys; sys.path.insert(0,"/opt/demo/lib/python3.12/site-packages"); sys.path.insert(0, "/app/lib"); from worker import greet; print(greet())'`
+	inline, ok := terminalBenchPythonInlineEvidenceSource(command)
+	if !ok {
+		t.Fatal("literal inline source unavailable")
+	}
+	observed := map[string]string{entry: source, "/output/worker.py": source}
+	if got := terminalBenchPythonInlineEvidenceDepths(inline, observed, nil); len(got) != 1 || got[entry] != 1 {
+		t.Errorf("missing observed module on inserted project path: %v", got)
+	}
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{benchDependencyRead(entry, source)}}
+	for i := 0; i < 20; i++ {
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(fmt.Sprintf("/app/a%02d.py", i), "# unrelated\n"))
+	}
+	if evidence := terminalBenchReviewEvidence(task, command, func(ToolUse) bool { return true }); !strings.Contains(evidence, source) {
+		t.Error("missing verified module in the reviewer payload")
+	}
+	if evidence := terminalBenchReviewEvidence(task, command, func(use ToolUse) bool {
+		return !strings.Contains(use.Args, entry)
+	}); strings.Contains(evidence, source) {
+		t.Error("unverified inserted module in the reviewer payload")
+	}
+	for _, code := range []string{
+		`sys.path.insert(1, "/app/lib")`,
+		`sys.path.insert(0, "/app/lib" + part)`,
+		`sys.path.insert(0, "/app/../lib")`,
+		`sys.path.insert(0, "/app/.hidden")`,
+		`sys.path.insert(0, "/output")`,
+		`sys.path.insert(0, "/app/lib/")`,
+		`# sys.path.insert(0, "/app/lib")`,
+		`text = "sys.path.insert(0, '/app/lib')"`,
+	} {
+		if got := terminalBenchPythonInlineEvidenceDepths(code+"\nfrom worker import greet", observed, nil); len(got) != 0 {
+			t.Errorf("ambiguous or out-of-scope root selected a module: %v", got)
+		}
+	}
+}

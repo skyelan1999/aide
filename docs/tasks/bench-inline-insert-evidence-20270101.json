@@ -1,0 +1,80 @@
+{
+  "id": "bench-inline-insert-evidence-20270101",
+  "request": "隔离的 Python 内联命令以字面 sys.path.insert 插入工作区目录时，复核已读取的项目模块证据。",
+  "baseline": "45767a760036c22b96a393132fc5acc21a74f167",
+  "initial_status": "基线 45767a76 的合成回归缺少同一试次已读的导入模块。",
+  "acceptance": [
+    "识别绝对字面项目根目录上的已观察模块，沿用原有源码复核与优先级。",
+    "越界、隐藏路径、动态路径和非首位插入不新增候选，过期回执不进入审核。",
+    "保留原有工具权限、运行时静态检查和独立审批。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_python_dependencies.go",
+    "internal/server/terminal_bench_python_inline_evidence_test.go",
+    "internal/server/terminal_bench_shell_review_test.go",
+    "docs/tasks/bench-inline-insert-evidence-20270101.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现字面项目目录插入后缺少已读模块的审核证据。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1491"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已有内联项目目录候选和源码验证流程。",
+      "evidence": [
+        "internal/server/terminal_bench_python_dependencies.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "仅匹配可核验的项目内字面路径，使用原有模块和回执规则。",
+      "evidence": [
+        "internal/server/terminal_bench_python_dependencies.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核对已读、修改、过期、越界及动态路径，审核未通过时无命令执行。",
+      "evidence": [
+        "TestBenchInlinePythonInsertedProjectPath",
+        "TestBenchShellReviewCarriesToolIdentity/edited-inserted-inline",
+        "TestBenchShellReviewCarriesToolIdentity/stale-inserted-inline"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录路径候选规则与复核方式。",
+      "evidence": [
+        "docs/tasks/bench-inline-insert-evidence-20270101.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退内联项目目录插入的候选识别。",
+  "handoff": "保留正式评分和原始会话，单实例复核已观察的内联模块。"
+}

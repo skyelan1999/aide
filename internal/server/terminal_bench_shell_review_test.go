@@ -35,6 +35,8 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"edited-runpath", `/opt/demo/bin/python3 -I -S -B -c 'import sys,runpy; sys.path.append("/opt/demo/lib/python3.12/site-packages"); sys.argv[0]="/app/fixture.py"; runpy.run_path(sys.argv[0], run_name="__main__")' --check`, false, false},
 		{"edited-runpath-inline", "python3 -I -S -B -c 'import runpy\nmodule = runpy.run_path(\"/app/fixture.py\")\nprint(module[\"label\"])'", false, false},
 		{"stale-runpath-inline", "python3 -I -S -B -c 'import runpy\nmodule = runpy.run_path(\"/app/fixture.py\")\nprint(module[\"label\"])'", false, false},
+		{"edited-inserted-inline", `python3 -I -S -B -c 'import sys; sys.path.insert(0, "/app/pkg"); from fixture import label; print(label)'`, false, false},
+		{"stale-inserted-inline", `python3 -I -S -B -c 'import sys; sys.path.insert(0, "/app/pkg"); from fixture import label; print(label)'`, false, false},
 		{"edited-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"stale-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"edited-compiler", "coqc -Q . Top Fixture.v", true, false},
@@ -48,6 +50,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			session := &Session{ID: "review-session", ApprovalMode: sessionApprovalAssistedAuto, TerminalBenchBridgeRequired: true, Runs: []*Task{task}, Messages: []Message{{Role: "user", Content: task.Prompt}}}
 			a.sessions[session.ID] = session
 			entry, source := "/app/fixture.py", "label = 'fixture'\nprint(label, 42)\n"
+			if strings.HasSuffix(tc.name, "-inserted-inline") {
+				entry = "/app/pkg/fixture.py"
+			}
 			compiler := strings.HasSuffix(tc.name, "-compiler")
 			if compiler {
 				entry, source = "/app/Fixture.v", "Definition answer := 42.\n"
@@ -93,6 +98,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					Op, SessionID, RunID string
 					Names, Paths         []string
 					Path, Executable     string
+					Source               string
 				}
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.SessionID != session.ID || req.RunID != task.ID || r.Header.Get("Authorization") != "Bearer fixture" {
 					t.Error("invalid trial binding")
@@ -119,10 +125,15 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					if outputs {
 						content = outputScript
 					}
-					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" || tc.name == "stale-runpath-inline" {
+					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" || tc.name == "stale-runpath-inline" || tc.name == "stale-inserted-inline" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
+				case "python_inline_runtime_metadata":
+					if !strings.HasSuffix(tc.name, "-inserted-inline") || req.Executable != "python3" || !strings.Contains(req.Source, "from fixture import label") || req.Path != "" {
+						t.Error("unexpected inline runtime request")
+					}
+					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
 				case "python_runtime_metadata":
 					if tc.name == "edited-runpath" {
 						if req.Executable != "/opt/demo/bin/python3" || req.Path != entry {
