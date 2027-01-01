@@ -22,6 +22,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		pathMetadata, executeOnly bool
 	}{
 		{"local-script", "./check", true, false},
+		{"inline-output", "/usr/local/bin/python3.11 -I -S -B -c 'label = \"fixture\"\n# " + strings.Repeat("a", 9000) + "\nprint(\"/app/out/summary.txt\")'", true, false},
 		{"script-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
 		{"stale-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
 		{"edited-output", "/usr/bin/python3.12 -I -S -B /app/fixture.py", true, false},
@@ -31,6 +32,8 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"execute-only", executable + " --help", false, true},
 		{"edited-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 		{"stale-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
+		{"edited-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
+		{"stale-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"edited-compiler", "coqc -Q . Top Fixture.v", true, false},
 		{"stale-compiler", "coqc -Q . Top Fixture.v", true, false},
 		{"ambiguous-compiler", "coqc -unknown Fixture.v", true, false},
@@ -46,12 +49,15 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 			if compiler {
 				entry, source = "/app/Fixture.v", "Definition answer := 42.\n"
 			}
-			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler
+			inline := strings.HasSuffix(tc.name, "-inline")
+			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler || inline
 			outputs := tc.name == "script-output" || tc.name == "stale-output" || tc.name == "edited-output"
 			const outputScript = "folder = '/app/out/'\nname = 'summary.txt'\nother = '/app/out/unlisted.txt'\n"
-			if outputs {
+			if outputs || tc.name == "inline-output" {
 				task.Prompt = "Write /app/out/summary.txt. Read /app/input.txt. Also see /app/out/unrelated.txt."
 				session.Messages[0].Content = task.Prompt
+			}
+			if outputs {
 				task.ToolUses = []ToolUse{{Tool: "read_file", Args: `{"path":"/app/fixture.py"}`, Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint(outputScript) + "\n" + outputScript}}
 			}
 			if tc.name == "edited-output" {
@@ -61,6 +67,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				task.ToolUses = []ToolUse{
 					{Tool: "read_file", Args: mustJSON(map[string]any{"path": entry}), Result: "Harbor file " + entry + " SHA256 " + approvalFingerprint("old") + "\nold"},
 					{Tool: "write_file", Args: mustJSON(map[string]any{"path": entry, "snapshotID": approvalFingerprint("range:v1"), "oldText": "41", "content": "42"}), Result: "Harbor file verified " + entry + " SHA256 " + approvalFingerprint(source)},
+				}
+				if inline {
+					task.ToolUses = append(task.ToolUses, benchRelatedByteRange(entry, source[:12], approvalFingerprint("range:v2"), 0, len(source)))
 				}
 				if tc.name == "ambiguous-compiler" || tc.name == "compound-compiler" {
 					// Only the local edit receipt is available. An older read
@@ -107,7 +116,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					if outputs {
 						content = outputScript
 					}
-					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" {
+					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
@@ -127,6 +136,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 				case "path_metadata":
 					pathReads.Add(1)
+					if tc.name == "inline-output" && !slices.Equal(req.Paths, []string{"/app/out", "/app/out/summary.txt"}) {
+						t.Errorf("inline output paths = %q", req.Paths)
+					}
 					if outputs {
 						want := []string{entry}
 						if tc.name != "stale-output" {
@@ -173,6 +185,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 					if local && (fields["terminalBenchExecutableMetadata"] != nil) != (tc.name == "local-script") {
 						t.Error("local script interpreter and command metadata do not match the verified source")
+					}
+					if tc.name == "inline-output" && fields["terminalBenchPythonRuntimeMetadata"] != nil {
+						t.Error("multiline command enabled runtime inspection")
 					}
 					if tc.pathMetadata && fields["terminalBenchPathMetadata"] == nil {
 						t.Error("missing path metadata in reviewer payload")

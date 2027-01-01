@@ -144,3 +144,62 @@ func TestTerminalBenchScriptOutputMetadataFromByteRanges(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalBenchScriptOutputMetadataInline(t *testing.T) {
+	const prefix = "python3 -I -S -B -c "
+	const literal = `'folder = "/app/out/"
+name = "report.txt"
+print("/app/results/another.txt", "/app/out/unknown.txt", "/app/out/auth.json", "/app/.secret/data.txt", "/shared/out/input.txt")'`
+	task := &Task{
+		TerminalBenchBridgeRequired: true,
+		Prompt:                      "Write /app/out/report.txt and /app/results/another.txt. See /app/out/auth.json, /app/.secret/data.txt, /shared/out/input.txt and /app/output/unrelated.txt.",
+	}
+	verify := func(ToolUse) bool {
+		t.Fatal("an inline command has no script receipt")
+		return false
+	}
+	want := []string{"/app/out", "/app/out/report.txt", "/app/results", "/app/results/another.txt"}
+	for _, cmd := range []string{
+		prefix + literal,
+		prefix + `'print("/app/out/report.txt", "/app/results/another.txt")'`,
+		prefix + `'print('"'"'/app/out/report.txt'"'"')
+print("/app/results/another.txt")'`,
+		prefix + `'print('\''/app/out/report.txt'\'')
+print("/app/results/another.txt")'`,
+	} {
+		if got := terminalBenchScriptOutputPaths(task, cmd, nil, verify); !reflect.DeepEqual(got, want) {
+			t.Errorf("inline metadata paths = %v, want %v", got, want)
+		}
+	}
+	for _, cmd := range []string{
+		"python3 -c " + literal,
+		prefix + literal + " && other",
+		prefix + literal + " extra",
+		prefix + `'print("/app/out/report.txt")
+print('"$VALUE"')'`,
+		prefix + `'print("/app/out/report.txt")
+print('"'"'x'"'"')' && other`,
+		prefix + literal + "\nother",
+		prefix + "'print(\"/app/out/report.txt\")\n#" + strings.Repeat("x", 16000) + "'",
+	} {
+		if got := terminalBenchScriptOutputPaths(task, cmd, nil, verify); len(got) != 0 {
+			t.Errorf("unsafe or oversized invocation gained paths: %v", got)
+		}
+	}
+	const quoted = `'print('"'"'/app/out/report.txt'"'"')
+print("/app/results/another.txt")'`
+	if _, ok := terminalBenchPythonInlineEvidenceSource(prefix + quoted); ok {
+		t.Fatal("path-only quoting must not extend imported source evidence")
+	}
+	many := make([]string, 15)
+	for i := range many {
+		many[i] = fmt.Sprintf("/app/path%02d", i)
+	}
+	if got := terminalBenchScriptOutputPaths(task, prefix+literal, many, verify); len(got) != 15 {
+		t.Errorf("unexpected partial pair: %v", got)
+	}
+	task.TerminalBenchBridgeRequired = false
+	if got := terminalBenchScriptOutputPaths(task, prefix+literal, nil, verify); len(got) != 0 {
+		t.Errorf("non-benchmark paths: %v", got)
+	}
+}

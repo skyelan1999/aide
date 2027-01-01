@@ -316,6 +316,11 @@ func terminalBenchPythonInlineStatements(source string) (string, bool) {
 	return out.String(), true
 }
 
+// Consider a small, literal list of project import roots as evidence
+// candidates. Only paths with observed receipts can survive the caller's
+// live verification. Never interpret an expression or consult the host.
+var terminalBenchInlineSearchPath = regexp.MustCompile(`(?m)^sys\.path\.extend\(\[([A-Za-z0-9_./'", \t-]+)\]\)[ \t]*$`)
+
 // Inline commands have no entry file. Traverse only previously observed
 // sources and, when supplied, require a fresh receipt at each import. The
 // synthetic parent supplies the trial root for absolute imports only.
@@ -349,7 +354,23 @@ func terminalBenchPythonInlineEvidenceDepths(source string, sources map[string]s
 				}
 				absolute = append(absolute, statement)
 			}
-			refs = terminalBenchPythonImportPathsMatching(current.path, strings.Join(absolute, "\n"), sources)
+			imports := strings.Join(absolute, "\n")
+			refs = terminalBenchPythonImportPathsMatching(current.path, imports, sources)
+			for _, match := range terminalBenchInlineSearchPath.FindAllStringSubmatch(current.content, 2) {
+				for _, value := range strings.SplitN(match[1], ",", 9) {
+					value = strings.TrimSpace(value)
+					if len(value) < 3 || (value[0] != '"' && value[0] != '\'') || value[len(value)-1] != value[0] {
+						continue
+					}
+					dir := value[1 : len(value)-1]
+					if p, err := benchPath(dir); err != nil || p != dir || benchPathRoot(p) != "/app" {
+						continue
+					}
+					for p := range terminalBenchPythonImportPathsMatching(path.Join(dir, "__aide_inline__.py"), imports, sources) {
+						refs[p] = true
+					}
+				}
+			}
 		} else {
 			refs = terminalBenchPythonReferencePathsMatching(current.path, current.content, sources)
 		}
