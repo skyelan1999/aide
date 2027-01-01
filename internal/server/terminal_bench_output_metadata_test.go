@@ -203,3 +203,81 @@ print("/app/results/another.txt")'`
 		t.Errorf("non-benchmark paths: %v", got)
 	}
 }
+
+func TestTerminalBenchScriptOutputMetadataFromRootedPath(t *testing.T) {
+	const entry = "/app/job.py"
+	const command = "python3 -I -S -B /app/job.py"
+	const source = `from pathlib import Path
+ROOT = Path("/app")
+output = ROOT / "out/result.txt"
+`
+	task := &Task{
+		TerminalBenchBridgeRequired: true,
+		Prompt:                      "Write /app/out/result.txt and /app/out/other.txt.",
+		ToolUses:                    []ToolUse{benchDependencyRead(entry, source)},
+	}
+	want := []string{entry, "/app/out", "/app/out/result.txt"}
+	if got := terminalBenchScriptOutputPaths(task, command, []string{entry}, func(ToolUse) bool { return true }); !reflect.DeepEqual(got, want) {
+		t.Errorf("missing metadata for the named output: got %v, want %v", got, want)
+	}
+	if got := terminalBenchScriptOutputPaths(task, command, nil, func(ToolUse) bool { return false }); len(got) != 0 {
+		t.Errorf("stale evidence selected output metadata: %v", got)
+	}
+}
+
+func TestTerminalBenchScriptOutputMetadataRootedBoundaries(t *testing.T) {
+	const target = "/app/out/result.txt"
+	const root = "ROOT = Path(\"/app\")\n"
+	const join = "output = ROOT / \"out/result.txt\""
+	for _, tc := range []struct{ name, source string }{
+		{"unbound", join},
+		{"input_read", root + `data = read_json(ROOT / "out/result.txt")`},
+		{"input_argument", root + `parser.add_argument("--input", default=ROOT / "out/result.txt")`},
+		{"different_root", "ROOT = Path('/workspace')\n" + join},
+		{"reassigned", root + "ROOT = other\n" + join},
+		{"conditional", "if flag:\n    " + root + join},
+		{"commented", root + "# " + join},
+		{"dynamic", root + join + " + suffix"},
+		{"absolute", root + "output = ROOT / '/out/result.txt'"},
+		{"traversal", root + "output = ROOT / 'dir/../out/result.txt'"},
+		{"hidden", root + "output = ROOT / '.cache/result.txt'"},
+		{"unlisted", root + "output = ROOT / 'out/other.txt'"},
+		{"quoted", root + `text = 'example ROOT / "out/result.txt"'`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := terminalBenchOutputCandidates("Write "+target, tc.source, ""); len(got) != 0 {
+				t.Errorf("unexpected candidate: %v", got)
+			}
+		})
+	}
+	const source = "base = pathlib.Path('/app')\nparser.add_argument('--output', default=base / 'out/result.txt')"
+	if got := terminalBenchOutputCandidates("Write "+target, source, ""); !reflect.DeepEqual(got, []string{target}) {
+		t.Errorf("missing literal argument candidate: %v", got)
+	}
+}
+
+func TestTerminalBenchPromptOutputMetadataFileParents(t *testing.T) {
+	const command = "python3 -I -S -B /app/job.py --input /app/data --output /app/out/result.txt"
+	task := &Task{TerminalBenchBridgeRequired: true, Prompt: "Read /app/data and write /app/out/result.txt."}
+	want := []string{"/app/job.py", "/app/data", "/app/out/result.txt", "/app/out", "/app"}
+	if got := terminalBenchReviewPathsWithDiagnostics(task, command); !reflect.DeepEqual(got, want) {
+		t.Errorf("missing metadata for output ancestors: got %v, want %v", got, want)
+	}
+	for _, arg := range []string{"--output /app/out/result.txt", "-o /app/out/result.txt"} {
+		if got := terminalBenchPromptOutputPaths(task.Prompt, "python3 /app/job.py "+arg, want[:3]); !reflect.DeepEqual(got, want) {
+			t.Errorf("file target %s: got %v, want %v", arg, got, want)
+		}
+	}
+	many := make([]string, 15)
+	for i := range many {
+		many[i] = fmt.Sprintf("/app/input-%d", i)
+	}
+	many[len(many)-1] = "/app/out/result.txt"
+	if got := terminalBenchPromptOutputPaths(task.Prompt, command, many); len(got) != len(many) {
+		t.Errorf("partial ancestor chain crossed metadata cap: %v", got)
+	}
+	task.Prompt = "Read /app/data."
+	if got := terminalBenchReviewPathsWithDiagnostics(task, command); !reflect.DeepEqual(got, want[:3]) {
+		t.Errorf("unlisted argument added metadata: %v", got)
+	}
+}

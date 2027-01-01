@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -202,6 +203,12 @@ func terminalBenchLocalExecutablePaths(command string) []string {
 	if err != nil {
 		return nil
 	}
+	return terminalBenchMetadataChain(p)
+}
+
+// Return the verified path syntax and its ancestors up to the trial root.
+// The file bridge checks types and links without reading file content.
+func terminalBenchMetadataChain(p string) []string {
 	root := benchPathRoot(p)
 	var paths []string
 	for len(paths) < 16 && p != "/" {
@@ -231,7 +238,8 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 		return paths
 	}
 	words := commands[0]
-	var dirs []string
+	named := terminalBenchPromptFiles(prompt)
+	var dirs, files []string
 	for i := 1; i < len(words); i++ {
 		if words[i] == "--" {
 			break
@@ -241,6 +249,7 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 			if i+1 >= len(words) {
 				continue
 			}
+			flag := words[i]
 			i++
 			raw := words[i]
 			if raw == "" || strings.HasPrefix(raw, "-") || strings.ContainsAny(raw, "\\\x00\r\n") {
@@ -248,13 +257,15 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 			}
 			if dir, err := benchPath(raw); err == nil && !terminalBenchReadOnlyPath(dir) {
 				dirs = append(dirs, dir)
+				if (flag == "--output" || flag == "-o") && named[dir] {
+					files = append(files, dir)
+				}
 			}
 		}
 	}
 	if len(dirs) == 0 {
 		return paths
 	}
-	named := terminalBenchPromptFiles(prompt)
 	candidates := make([]string, 0, len(named))
 	for p := range named {
 		for _, dir := range dirs {
@@ -268,6 +279,23 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		seen[p] = true
+	}
+	// A literal output file can already be present in the argument list.
+	// Include its containing directories as one bounded metadata request.
+	for _, file := range files {
+		var missing []string
+		for _, p := range terminalBenchMetadataChain(file) {
+			if !seen[p] {
+				missing = append(missing, p)
+			}
+		}
+		if len(paths)+len(missing) > 16 {
+			continue
+		}
+		for _, p := range missing {
+			seen[p] = true
+			paths = append(paths, p)
+		}
 	}
 	for _, p := range candidates {
 		if !seen[p] && len(paths) < 16 {
@@ -314,17 +342,83 @@ func terminalBenchScriptOutputPaths(task *Task, command string, paths []string, 
 	return terminalBenchAppendOutputPaths(paths, candidates)
 }
 
+// A pathlib root can be assigned once and reused in a literal expression
+// such as root / "out/file". Only an output assignment or named output flag
+// is considered. Input paths do not consume the limited metadata budget.
+var terminalBenchOutputRoot = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)[ 	]*=[ 	]*(?:pathlib\.)?Path\([ 	]*(['"])(/app|/output|/workspace|/results)(['"])[ 	]*\)[ 	]*$`)
+var terminalBenchOutputAssignment = regexp.MustCompile(`^[ 	]*([A-Za-z_][A-Za-z0-9_]*)[ 	]*=`)
+var terminalBenchOutputJoin = regexp.MustCompile(`^[ \t]*(?:out|output|out_path|output_path|output_file|destination|dest)[ \t]*=[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*/[ \t]*(['"])([A-Za-z0-9_][A-Za-z0-9_./-]*)(['"])[ \t]*$`)
+var terminalBenchOutputArgument = regexp.MustCompile(`\.add_argument\([ \t]*(['"])(?:--output|--out|--output-file|--output-dir|--output-directory|--outdir|-o)(['"])[ \t]*,`)
+var terminalBenchOutputDefault = regexp.MustCompile(`[, \t]default[ \t]*=[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*/[ \t]*(['"])([A-Za-z0-9_][A-Za-z0-9_./-]*)(['"])[ \t]*[,)]`)
+
+func terminalBenchRootedOutputPaths(source string) map[string]bool {
+	roots := map[string]string{}
+	assigned := map[string]bool{}
+	var lines []string
+	for _, raw := range strings.Split(source, "\n") {
+		// Ignore comments and unsupported quoting. Scope is restricted to
+		// literal top-level assignments and the original, unexpanded text.
+		line, ok := terminalBenchPythonInlineStatements(raw)
+		if !ok || strings.Contains(line, "\n") {
+			continue
+		}
+		line = strings.TrimRight(line, " \t\r")
+		lines = append(lines, line)
+		match := terminalBenchOutputAssignment.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		name := match[1]
+		if assigned[name] {
+			delete(roots, name)
+			continue
+		}
+		assigned[name] = true
+		root := terminalBenchOutputRoot.FindStringSubmatch(line)
+		if root != nil && root[2] == root[4] {
+			roots[name] = root[3]
+		}
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	paths := map[string]bool{}
+	for _, line := range lines {
+		match := terminalBenchOutputJoin.FindStringSubmatch(line)
+		if match == nil {
+			arg := terminalBenchOutputArgument.FindStringSubmatch(line)
+			if arg == nil || arg[1] != arg[2] {
+				continue
+			}
+			match = terminalBenchOutputDefault.FindStringSubmatch(line)
+		}
+		if match == nil || match[2] != match[4] {
+			continue
+		}
+		root := roots[match[1]]
+		if root == "" {
+			continue
+		}
+		candidate := root + "/" + match[3]
+		if p, err := benchPath(candidate); err == nil && p == candidate && benchPathRoot(p) == root {
+			paths[p] = true
+		}
+	}
+	return paths
+}
+
 func terminalBenchOutputCandidates(prompt, source, entry string) []string {
 	literal := func(value string) bool {
 		return strings.Contains(source, "'"+value+"'") || strings.Contains(source, `"`+value+`"`)
 	}
 	var candidates []string
+	rooted := terminalBenchRootedOutputPaths(source)
 	for p := range terminalBenchPromptFiles(prompt) {
 		if p == entry || terminalBenchReadOnlyPath(p) || path.Dir(p) == benchPathRoot(p) {
 			continue
 		}
 		dir := path.Dir(p)
-		if literal(p) || (literal(dir) || literal(dir+"/")) && literal(path.Base(p)) {
+		if rooted[p] || literal(p) || (literal(dir) || literal(dir+"/")) && literal(path.Base(p)) {
 			candidates = append(candidates, p)
 		}
 	}
