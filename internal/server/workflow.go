@@ -231,6 +231,7 @@ type Task struct {
 	restoredOutputLimitReads map[string]bool
 
 	pluginRouteToolNames      map[string]bool
+	pluginPanel               *pluginPanelSnapshot // Transient client hint, never part of persisted history.
 	pluginRouteFocus          string
 	pluginRouteSkipped        []string
 	PluginRoutes              []string                  `json:"pluginRoutes,omitempty"`
@@ -440,6 +441,7 @@ var builtinTools = append(append(append([]any{
 
 func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		PluginPanel          *pluginPanelSnapshot   `json:"pluginPanel,omitempty"`
 		ModelSelection       *SessionModelSelection `json:"modelSelection,omitempty"`
 		Prompt               string                 `json:"prompt"`
 		MCPDraftReviewed     bool                   `json:"mcpDraftReviewed,omitempty"`
@@ -850,6 +852,9 @@ func (a *App) startTask(w http.ResponseWriter, r *http.Request) {
 	task.Spec = freezeTaskSpec(task)
 	a.initializeTaskEvidenceLocked(task, s, versions)
 	// R08-04：与 /api/context-preview 共用同一构建器；超限在此可解释拦截（Provider 不会收到该调用）
+	if in.PluginPanel != nil && len(in.PluginPanel.Items) <= maxPluginPanelItems {
+		task.pluginPanel = in.PluginPanel
+	}
 	preview := a.buildContextPreviewWithTask(s, in.Prompt, in.Mode, contextText, images, cfg, params, true, policy, harness, task, in.AvatarFeedback)
 	// 阶段/自动编排提示会追加到同一首条 system 消息，必须先计入再检查窗口。
 	a.applyWorkflowContextWithPolicy(preview, in.Mode, in.WorkflowPhase, policy)

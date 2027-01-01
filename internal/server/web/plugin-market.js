@@ -903,6 +903,15 @@
             void run(() => read());
         });
         window.AidePluginMarket.close = () => dialog?.close();
+        window.AidePluginMarket.showInstalled = () => {
+            if (blocked())
+                return;
+            mode = 'plugin';
+            panel.dataset.libraryMode = mode;
+            panel.dataset.marketView = 'installed';
+            visibleView();
+        };
+        window.AidePluginMarket.refreshInstalled = refreshInstalled;
         window.AidePluginMarket.open = async () => { if (blocked()) {
             if (mode === 'skill' && panel.dataset.marketView === 'installed') {
                 void loadSystemSkills();

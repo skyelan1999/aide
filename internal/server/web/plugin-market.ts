@@ -329,6 +329,11 @@ interface Window {
    modal.showModal();void run(()=>read());
   });
   window.AidePluginMarket.close=()=>dialog?.close();
+  window.AidePluginMarket.showInstalled=()=>{
+   if(blocked())return;
+   mode='plugin';panel.dataset.libraryMode=mode;panel.dataset.marketView='installed';visibleView();
+  };
+  window.AidePluginMarket.refreshInstalled=refreshInstalled;
   window.AidePluginMarket.open=async()=>{if(blocked()){if(mode==='skill'&&panel!.dataset.marketView==='installed'){void loadSystemSkills();renderSkillReferences();}return;}await refreshInstalled();if(mode==='skill'){if(panel!.dataset.marketView==='market')await searchSkills(false);else{await loadSystemSkills(true);await loadSkillReferences(true);}}else await load(false,true);};
   window.AidePluginMarket.refresh=()=>{if(mode==='skill')return panel!.dataset.marketView==='market'?searchSkills(true):Promise.all([loadSystemSkills(true),loadSkillReferences(true)]).then(()=>undefined);return panel!.dataset.marketView==='market'?load(true):refreshInstalled();};
   window.AidePluginMarket.syncInstalled=(items: any)=>{if(!snapshot)return;const byID=new Map<any, any>(items.map((p: any)=>[p.id,p]));for(const p of snapshot.plugins){const local=byID.get(p.id);p.installedVersion=local?.version||'';p.enabled=local?.enabled;p.updateAvailable=!!local&&versionOlder(local.version,p.version);p.newerInstalled=!!local&&versionOlder(p.version,local.version);}paint();};

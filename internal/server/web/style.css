@@ -321,6 +321,9 @@ button.workspace-label{padding:11px 10px;text-align:left;width:100%}.ws-label-te
 
 /* 消息操作按钮 */
 .msg-actions { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.plugin-locations { gap: 6px; margin: 10px 0; }
+.plugin-locations button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.plugin-card[data-installed-plugin]:focus { outline: 2px solid var(--brand-text); outline-offset: 2px; }
 .msg-btn {
   padding: 3px 10px; border: 1px solid var(--border); border-radius: 4px;
   background: transparent; color: var(--muted); font-size: 11px; cursor: pointer;

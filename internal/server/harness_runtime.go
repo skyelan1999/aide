@@ -291,7 +291,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		}
 	}
 	if pinned || !provenReadOnly && !remembered {
-		var script *reviewedPythonScript
+		var script *reviewedEntryScript
 		checkedCommand := command
 		if !terminalBench {
 			a.mu.Lock()
@@ -311,7 +311,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 		}
 		reviewCtx := ctx
 		if script != nil {
-			reviewCtx = context.WithValue(ctx, reviewedPythonContextKey{}, script)
+			reviewCtx = context.WithValue(ctx, reviewedScriptContextKey{}, script)
 		}
 		intent := shellApprovalExecutionIntentForCommand(command, cwd, sandboxMode(mode), workspaceMode)
 		if terminalBench {
@@ -361,7 +361,7 @@ func (a *App) approvedShell(ctx context.Context, task *Task, command string, tim
 				originalCommand := command
 				command = checkedCommand
 				// The approved user command remains the security boundary. The
-				// internal digest-checked Python loader is not a new shell command
+				// internal digest-checked script loader is not a new shell command
 				// and must not trip the shell's own exec-keyword guard.
 				ctx = withShellPolicyTranslation(ctx, originalCommand, checkedCommand)
 			}

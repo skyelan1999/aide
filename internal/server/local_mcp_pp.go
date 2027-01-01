@@ -586,7 +586,7 @@ func (a *App) mcpPPProposal(ctx context.Context, g *localMCPGrant, gen int64, pr
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	lock := a.loadLockStateLocked()
-	if ctx.Err() != nil || a.localMCP.grant != g || lock.Locked || lock.Gen != gen || !a.mcpPPCurrentLocked(g, mcpPPDefinition("pp_save")) || g.ppProposals >= 3 {
+	if ctx.Err() != nil || !a.localMCPActiveLocked(g) || lock.Locked || lock.Gen != gen || !a.mcpPPCurrentLocked(g, mcpPPDefinition("pp_save")) || g.ppProposals >= 3 {
 		return nil, nil, localMCPProjectDenied
 	}
 	task.AgentRoot = a.snapshotAgentRootLocked()

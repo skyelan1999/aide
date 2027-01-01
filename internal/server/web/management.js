@@ -21,10 +21,14 @@
         button.disabled = true;
         const scope = state.config.workspaceId;
         try {
-            await api('/management-proposals/' + encodeURIComponent(p.id) + '/' + action, { method: 'POST' });
-            if (scope !== state.config?.workspaceId)
+            const result = await api('/management-proposals/' + encodeURIComponent(p.id) + '/' + action, { method: 'POST' });
+            if (scope !== state.config?.workspaceId || !available())
                 return;
             last = '';
+            if (p.kind === 'plugins' && action === 'apply' && result?.status === 'applied') {
+                void window.AidePluginMarket?.refreshInstalled?.().catch((e) => { if (scope === state.config?.workspaceId && available())
+                    toast(e.message); });
+            }
             await refreshConfig();
             await refresh();
         }

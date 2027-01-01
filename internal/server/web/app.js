@@ -4654,6 +4654,8 @@ function renderSession() {
             run.commands.forEach((command) => { const row = el('div', 'suggested-command'); const button = el('button', 'quiet', t("填入命令面板")); button.onclick = () => { $('terminal-body').classList.remove('hidden'); $('terminal-state').textContent = t("收起 −"); $('command').value = command; $('command').focus(); }; row.append(el('code', '', command), button); box.append(row); });
         }
         if (run.toolUses?.length) {
+            if (run.status === 'completed')
+                appendPluginLocations(box, run.toolUses);
             box.append(buildToolUses(run));
         }
         if (!ignoredFiles && !outputLimitPaused && ['cancelled', 'paused', 'interrupted'].includes(run.status)) {
@@ -6721,7 +6723,7 @@ $('task-form').onsubmit = action(async (event) => {
             voice.queuedOverride = null;
         }
         stopContextCompactionWatch = ensureContextCompactionWatch(target.id);
-        const submitted = await api(`/sessions/${target.id}/runs`, { method: 'POST', body: JSON.stringify({ prompt, ...(mcpDraftReviewed ? { mcpDraftReviewed: true } : {}), autoReview, modelSelection: submittedSelection, parallelism: window.AideParallelChat?.value(state.mode, target.kind === 'assistant') || 1, mode: state.mode, attachments: submittedDraft.attachments, strategy, profile: strategy === 'auto' ? '' : submittedSelection.profile, queued, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
+        const submitted = await api(`/sessions/${target.id}/runs`, { method: 'POST', body: JSON.stringify({ prompt, pluginPanel: pluginPanelSnapshot(), ...(mcpDraftReviewed ? { mcpDraftReviewed: true } : {}), autoReview, modelSelection: submittedSelection, parallelism: window.AideParallelChat?.value(state.mode, target.kind === 'assistant') || 1, mode: state.mode, attachments: submittedDraft.attachments, strategy, profile: strategy === 'auto' ? '' : submittedSelection.profile, queued, workflowPhase: state.workflowPhase || '', avatarFeedback: !!window.aideAvatarEnabled?.() }) });
         accepted = true;
         await stopContextCompactionWatch();
         stopContextCompactionWatch = null;
@@ -12669,8 +12671,109 @@ async function openRoutedPluginWorkbench() {
         pluginPageOpening = false;
     }
 }
+// No search text, plugin settings or screen contents go into the request.
+function pluginPanelSnapshot() {
+    if (!document.body.classList.contains('plugins-mode'))
+        return { view: 'closed' };
+    const panel = $('plugin-panel');
+    if (panel.dataset.libraryMode === 'skill')
+        return { view: 'skill' };
+    if (panel.dataset.marketView === 'market')
+        return { view: 'market' };
+    const list = $('plugin-list'), bounds = list.getBoundingClientRect();
+    if (!bounds.height || !bounds.width || state.plugins.length > 256)
+        return undefined;
+    const items = Object.create(null);
+    if ($('plugin-search').value.trim()) {
+        for (const p of state.plugins)
+            items[p.id] = 'filtered';
+    }
+    for (const card of list.querySelectorAll('[data-installed-plugin]')) {
+        const rect = card.getBoundingClientRect();
+        items[card.dataset.installedPlugin] = rect.bottom <= bounds.top ? 'above' : rect.top >= bounds.bottom ? 'below' : 'in_view';
+    }
+    return { view: 'installed', items };
+}
+// Only host tool receipts can suggest a shortcut. A pending proposal alone
+// is never evidence that its package was installed.
+function pluginLocationTargets(uses) {
+    const targets = new Map(), proposed = new Set();
+    let checkedList = false;
+    for (const use of uses) {
+        if (use.who === 'sub' || !['route_plugins', 'manage_plugins'].includes(use.tool))
+            continue;
+        try {
+            const result = JSON.parse(use.result);
+            if (use.tool === 'manage_plugins') {
+                if (result.kind === 'plugins' && result.action === 'prepare')
+                    proposed.add(result.target);
+                if (Array.isArray(result.plugins))
+                    checkedList = true;
+                continue;
+            }
+            const args = JSON.parse(use.args || '{}');
+            for (const match of result.matches || []) {
+                const id = match.id;
+                if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id))
+                    continue;
+                // Also support existing conversations which verified a proposal or
+                // did an exact-ID lookup after checking the local management list.
+                if (result.view === 'installed' || (match.installed && (proposed.has(id) ||
+                    (result.status === 'installed' && args.installId === id) || (checkedList && args.query === id)))) {
+                    targets.set(id, String(match.name || id));
+                }
+            }
+        }
+        catch { /* Old, truncated or failed calls have no actionable receipt. */ }
+    }
+    return targets;
+}
+function appendPluginLocations(box, uses) {
+    const matches = pluginLocationTargets(uses);
+    if (!matches.size)
+        return;
+    const row = el('div', 'msg-actions plugin-locations');
+    for (const [id, name] of matches) {
+        const label = matches.size > 1 ? name + ' · ' + id : name;
+        const button = el('button', 'quiet', t('定位插件「{0}」', label));
+        button.type = 'button';
+        button.title = id;
+        button.onclick = action(() => locateInstalledPlugin(id));
+        row.append(button);
+    }
+    box.append(row);
+}
+async function locateInstalledPlugin(id) {
+    if (lockScreen.locked || !state.token)
+        return;
+    const sessionId = state.session?.id, scope = recoveryScope(), epoch = chatRecoveryEpoch;
+    showPluginsPanel();
+    window.AidePluginMarket.showInstalled();
+    const search = $('plugin-search');
+    search.value = id;
+    renderPluginList();
+    await loadPluginsPanel();
+    if (lockScreen.locked || !state.token || epoch !== chatRecoveryEpoch || scope !== recoveryScope() ||
+        sessionId !== state.session?.id || state.pendingSessionId || search.value !== id ||
+        !document.body.classList.contains('plugins-mode') || $('plugin-installed-view').hidden)
+        return;
+    const list = $('plugin-list');
+    const card = Array.from(list.querySelectorAll('[data-installed-plugin]')).find(node => node.dataset.installedPlugin === id);
+    if (!card) {
+        toast(t('已安装列表中未找到「{0}」', id));
+        search.focus();
+        return;
+    }
+    list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
+    card.focus({ preventScroll: true });
+}
+let pluginPanelLoad = 0;
 async function loadPluginsPanel() {
+    const seq = ++pluginPanelLoad, scope = recoveryScope(), epoch = chatRecoveryEpoch;
+    const current = () => seq === pluginPanelLoad && scope === recoveryScope() && epoch === chatRecoveryEpoch && !!state.token && !lockScreen.locked;
     const data = await api('/plugins');
+    if (!current())
+        return;
     state.plugins = data.plugins || [];
     if (state.config)
         state.config.modelRouter = data.modelRouter || { available: false };
@@ -12684,6 +12787,8 @@ async function loadPluginsPanel() {
     renderPluginList();
     window.AidePluginWorkbenchLauncher?.refresh();
     const surface = await api('/plugin-surface');
+    if (!current())
+        return;
     renderPluginSurface(surface.plugins || []);
     window.AidePluginMarket?.syncInstalled?.(state.plugins);
 }
@@ -12963,6 +13068,10 @@ function renderPluginList() {
     }
     for (const p of matched) {
         const card = el('div', 'plugin-card' + (p.enabled ? '' : ' disabled'));
+        card.dataset.installedPlugin = p.id;
+        card.tabIndex = -1;
+        card.setAttribute('role', 'group');
+        card.setAttribute('aria-label', trPlugin(p.name) + ' · ' + p.id);
         const head = el('div', 'plugin-card-head');
         head.append(el('span', 'plugin-name', trPlugin(p.name)), el('span', 'plugin-badge', p.id));
         const settings = el('button', 'plugin-settings-button', '⚙ ' + t("设置"));
@@ -13039,19 +13148,21 @@ function renderPluginSurface(entries) {
     }
     void active;
 }
-$('plugins-toggle').onclick = action(async () => {
-    if (document.body.classList.contains('plugins-mode')) {
-        closeSidePanels();
-        return;
-    }
+function showPluginsPanel() {
     changeSidePanelState(() => {
-        document.body.classList.remove('files-hidden');
-        document.body.classList.remove('reminders-mode');
+        document.body.classList.remove('files-hidden', 'reminders-mode');
         document.body.classList.add('plugins-mode');
         state.panel = 'plugins';
         $('file-panel').classList.remove('mobile-open');
         syncPanelButtons();
     });
+}
+$('plugins-toggle').onclick = action(async () => {
+    if (document.body.classList.contains('plugins-mode')) {
+        closeSidePanels();
+        return;
+    }
+    showPluginsPanel();
     await window.AidePluginMarket.open();
 });
 window.AidePluginMarket.mount({ api, raw: (path, options = {}) => fetch('/api' + path, { ...options, headers: { Authorization: 'Bearer ' + state.token, ...options.headers } }), t, el, refreshInstalled: loadPluginsPanel, refreshSkillSource: async (id) => { await loadSourcesList(); if (state.source === id) {
@@ -21104,7 +21215,7 @@ controlRenderers['debug-access'] = renderDebugAccessControl;
 function renderLocalMCPControl() {
     const wrap = el('div', 'settings-control dbg-wrap');
     const name = t('允许本机 AI 客户端通过 MCP 调用插件');
-    const warning = t('警告：持有短期令牌的受信本机客户端可以调用你选定的工具，并接收结果。不要共享令牌或公开端口；关闭后立即撤销。默认只读，不开放终端或远程访问。');
+    const warning = t('持有令牌的本机客户端可以调用选定工具并接收结果。关闭开关会暂停所有连接；永久连接可单独吊销。默认只读，不开放终端或远程访问。');
     const head = el('div', 'control-label');
     head.append(el('span', '', name));
     const label = el('label', 'dbg-row');
@@ -21122,8 +21233,8 @@ function renderLocalMCPControl() {
     tokenField.type = 'password';
     tokenField.readOnly = true;
     tokenField.autocomplete = 'off';
-    tokenField.setAttribute('aria-label', t('本机 MCP 临时令牌'));
-    const copyToken = el('button', 'quiet', t('复制临时令牌'));
+    tokenField.setAttribute('aria-label', t('本机 MCP 令牌'));
+    const copyToken = el('button', 'quiet', t('复制令牌'));
     copyToken.type = 'button';
     const tokenExpiry = el('small', '');
     tokenBox.append(tokenField, copyToken, tokenExpiry);
@@ -21137,7 +21248,7 @@ function renderLocalMCPControl() {
     }
     const modeLabel = el('label', 'dbg-row');
     modeLabel.append(el('span', '', t('MCP 访问权限')), permissions);
-    const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记、任务草稿和所选 PP 引用的变更提案，仍需在 Aide 中人工处理。切换权限会立即吊销旧令牌。');
+    const writeWarning = t('开启读写后，选定的工具可以提交本地工作区笔记、任务草稿和所选 PP 引用的变更提案，仍需在 Aide 中人工处理。切换权限会吊销临时令牌。重新开启读写会恢复原有永久读写连接。');
     const options = el('fieldset', 'dbg-card');
     options.append(el('legend', '', t('为新令牌选择工具')));
     const workspaceScope = el('p', 'section-desc', t('文件读取范围：当前工作区内允许访问的文件，无需填写路径。'));
@@ -21166,10 +21277,30 @@ function renderLocalMCPControl() {
         }
         catch { /* Optional local UI convenience only. */ }
     };
-    const generate = el('button', 'quiet', t('生成临时令牌'));
+    const lifetime = document.createElement('select');
+    lifetime.setAttribute('aria-label', t('连接有效期'));
+    for (const [v, text] of [['temporary', t('临时连接 · 30 分钟')], ['permanent', t('永久连接 · 手动吊销')]]) {
+        const option = document.createElement('option');
+        option.value = v;
+        option.textContent = text;
+        lifetime.append(option);
+    }
+    const connectionName = document.createElement('input');
+    connectionName.placeholder = t('例如：日常开发');
+    connectionName.maxLength = 80;
+    const softwareName = document.createElement('input');
+    softwareName.placeholder = t('例如：Codex、豆包工作');
+    softwareName.maxLength = 80;
+    const tagInput = document.createElement('input');
+    tagInput.placeholder = t('多个标签用逗号分隔，最多 8 个');
+    const connectionFields = el('div', 'dbg-card');
+    const fieldRow = (title, input) => { const label = el('label', 'dbg-row'); label.append(el('span', '', title), input); return label; };
+    connectionFields.append(fieldRow(t('连接有效期'), lifetime), fieldRow(t('连接名称'), connectionName), fieldRow(t('客户端软件'), softwareName), fieldRow(t('标签'), tagInput));
+    const generate = el('button', 'quiet', t('生成令牌'));
     generate.type = 'button';
-    const revoke = el('button', 'quiet', t('立即吊销'));
+    const revoke = el('button', 'quiet', t('吊销临时令牌'));
     revoke.type = 'button';
+    const connectionList = el('div', 'dbg-card');
     const buttonRow = el('div', 'dbg-row');
     buttonRow.append(generate, revoke);
     const config = el('pre', 'dbg-token');
@@ -21193,7 +21324,7 @@ function renderLocalMCPControl() {
         mode.value = draft.connection;
     syncConfig();
     mode.onchange = () => { syncConfig(); saveDraft(); };
-    body.append(modeLabel, options, workspaceScope, ppScope, buttonRow, tokenBox, mode, config, copyConfig, el('small', '', t('令牌只显示一次，有效期为 30 分钟。请仅通过客户端本地进程的 AIDE_MCP_TOKEN 环境变量提供。连接必须验证本机 TLS 证书；Docker 桥需要本机 Docker 执行权限和明确选定的容器。')));
+    body.append(modeLabel, connectionFields, options, workspaceScope, ppScope, buttonRow, tokenBox, connectionList, mode, config, copyConfig, el('small', '', t('令牌只显示一次。永久连接会保存授权范围，工作区或 PP 凭据变化后需重新授权。请通过客户端本地进程的 AIDE_MCP_TOKEN 环境变量提供令牌。连接必须验证本机 TLS 证书。')));
     body.hidden = true;
     let current = null, busy = false, generation = 0;
     let selected = new Set(Array.isArray(draft?.tools) ? draft.tools.filter((x) => typeof x === 'string') : []);
@@ -21201,9 +21332,22 @@ function renderLocalMCPControl() {
     const audit = document.createElement('details');
     audit.className = 'dbg-card';
     const auditLabel = el('summary', '', t('MCP 访问审计'));
-    const auditDescription = el('p', 'section-desc', t('仅保留最近 200 条授权操作及已验证令牌的工具调用。不记录令牌、任务正文或文件内容。'));
+    const auditDescription = el('p', 'section-desc', t('显示最近 2000 条连接和调用记录。日志轮转保存，可下载完整记录；不记录令牌、任务正文或文件内容。'));
     const auditRefresh = el('button', 'quiet', t('刷新 MCP 审计'));
     auditRefresh.type = 'button';
+    const auditDownload = el('button', 'quiet', t('下载 MCP 审计'));
+    auditDownload.type = 'button';
+    auditDownload.onclick = action(async () => {
+        const res = await fetch('/api/local-mcp/audit/export', { headers: { Authorization: 'Bearer ' + state.token } });
+        if (!res.ok)
+            throw new Error(t('下载失败'));
+        const url = URL.createObjectURL(await res.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'aide-mcp-audit.jsonl';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+    });
     const auditStatus = el('p', 'section-desc');
     auditStatus.setAttribute('role', 'status');
     const auditEvents = el('ol', 'mcp-audit-events');
@@ -21216,9 +21360,19 @@ function renderLocalMCPControl() {
             for (const row of [...result.events].reverse()) {
                 const item = el('li', '');
                 const outcome = row.outcome === 'ok' ? t('成功') : row.outcome === 'not_saved' ? t('未保存') : row.outcome === 'error' ? t('执行失败') : t('已拒绝');
-                item.append(el('time', '', new Date(row.at).toLocaleString()), el('span', '', [row.tool || row.action, row.operation, outcome].filter(Boolean).join(' · ')));
-                if (row.path)
-                    item.append(el('code', '', row.path));
+                const detail = document.createElement('details');
+                const summary = el('summary', '', [row.name || t('未标记连接'), row.software, row.tool || row.action, outcome].filter(Boolean).join(' · '));
+                const metadata = [row.lifetime === 'permanent' ? t('永久连接 · 手动吊销') : row.lifetime === 'temporary' && t('临时连接 · 30 分钟'),
+                    row.grantedTools?.join(', '), row.connectionId && t('连接 ID') + ': ' + row.connectionId,
+                    row.sessionId && t('会话 ID') + ': ' + row.sessionId, row.requestId && t('请求 ID') + ': ' + row.requestId,
+                    row.clientName && t('客户端报告') + ': ' + [row.clientName, row.clientVersion].filter(Boolean).join(' '),
+                    row.peer && t('对端') + ': ' + row.peer, row.mode, row.operation, row.tags?.join(', '),
+                    row.referenceId && t('引用 ID') + ': ' + row.referenceId, row.version && t('版本') + ': ' + row.version,
+                    row.requestBytes && t('请求字节') + ': ' + row.requestBytes, row.resultBytes && t('结果字节') + ': ' + row.resultBytes,
+                    row.previousName && t('原连接标记') + ': ' + [row.previousName, row.previousSoftware, ...(row.previousTags || [])].filter(Boolean).join(' · '),
+                    row.durationMs != null && row.durationMs + ' ms', row.path].filter(Boolean);
+                detail.append(summary, el('pre', 'dbg-token', metadata.join('\n')));
+                item.append(el('time', '', new Date(row.at).toLocaleString()), detail);
                 rows.push(item);
             }
             auditEvents.replaceChildren(...rows);
@@ -21234,7 +21388,7 @@ function renderLocalMCPControl() {
     audit.addEventListener('toggle', () => { if (audit.open)
         void loadAudit(); });
     auditRefresh.onclick = () => { void loadAudit(); };
-    audit.append(auditLabel, auditDescription, auditRefresh, auditStatus, auditEvents);
+    audit.append(auditLabel, auditDescription, auditRefresh, auditDownload, auditStatus, auditEvents);
     let tokenTimer = 0;
     function forgetToken() {
         clearTimeout(tokenTimer);
@@ -21251,12 +21405,47 @@ function renderLocalMCPControl() {
         ppScope.disabled = busy;
         const ppMissing = !ppScope.hidden && (!ppSelected.size || ppSelected.size > 8 ||
             (selected.has('pp_save') && !current?.ppReferences?.some(ref => ppSelected.has(ref.referenceId) && ref.writable)));
-        generate.disabled = busy || selected.size === 0 || ppMissing;
+        const permanent = lifetime.value === 'permanent';
+        generate.disabled = busy || selected.size === 0 || ppMissing || (permanent &&
+            (!connectionName.value.trim() || !softwareName.value.trim() || !!current?.connectionsLoadFailed));
         revoke.disabled = busy || !current?.expiresAt;
         options.disabled = busy;
         permissions.disabled = busy || !current?.enabled;
         permissions.value = current?.mode ?? 'read-only';
-        status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启，当前没有有效令牌')) : t('本机 MCP 当前已关闭');
+        status.textContent = current?.enabled ? (current.expiresAt ? t('本机 MCP 已开启 · 临时令牌有效期至 {0}', new Date(current.expiresAt).toLocaleString()) : t('本机 MCP 已开启')) : t('本机 MCP 当前已关闭');
+    }
+    const tags = () => [...new Set(tagInput.value.split(/[,，]/).map(s => s.trim()).filter(Boolean))];
+    function renderConnections() {
+        connectionList.replaceChildren(el('strong', '', t('永久连接')));
+        if (current?.connectionsLoadFailed)
+            connectionList.append(el('p', 'dbg-warn', t('永久连接配置读取失败，请检查本地配置文件。')));
+        if (!current?.connections?.length)
+            connectionList.append(el('small', '', t('暂无永久连接')));
+        for (const item of current?.connections || []) {
+            const card = document.createElement('details');
+            card.append(el('summary', '', [item.name, item.software, ...(item.tags || [])].join(' · ')));
+            card.append(el('p', 'section-desc', new Date(item.created).toLocaleString() + ' · ' + item.mode + ' · ' + item.workspace), el('p', 'section-desc', item.tools.join(', ')));
+            const nm = document.createElement('input');
+            nm.value = item.name;
+            nm.maxLength = 80;
+            const sw = document.createElement('input');
+            sw.value = item.software;
+            sw.maxLength = 80;
+            const tg = document.createElement('input');
+            tg.value = (item.tags || []).join(', ');
+            const save = el('button', 'quiet', t('保存标记'));
+            save.type = 'button';
+            const remove = el('button', 'quiet', t('吊销连接'));
+            remove.type = 'button';
+            save.onclick = () => {
+                void mutate({ action: 'update_connection', connectionId: item.id, name: nm.value, software: sw.value,
+                    tags: [...new Set(tg.value.split(/[,，]/).map(s => s.trim()).filter(Boolean))] });
+            };
+            remove.onclick = () => { if (window.confirm(t('确定永久吊销此连接？')))
+                void mutate({ action: 'revoke_connection', connectionId: item.id }); };
+            card.append(fieldRow(t('连接名称'), nm), fieldRow(t('客户端软件'), sw), fieldRow(t('标签'), tg), save, remove);
+            connectionList.append(card);
+        }
     }
     async function load() {
         const attempt = ++generation;
@@ -21264,6 +21453,7 @@ function renderLocalMCPControl() {
         if (attempt !== generation)
             return;
         current = result;
+        renderConnections();
         const allowed = new Set(result.availableTools);
         selected = new Set((hasDraft ? [...selected] : [...selected, ...result.authorizedTools]).filter(x => allowed.has(x)));
         options.replaceChildren(el('legend', '', t('为新令牌选择工具')));
@@ -21358,7 +21548,8 @@ function renderLocalMCPControl() {
                 void loadAudit();
             if (req.action === 'token' && current?.enabled && result.token && wrap.isConnected) {
                 tokenField.value = result.token;
-                tokenExpiry.textContent = t('有效期至 {0}', new Date(result.expiresAt).toLocaleString());
+                tokenExpiry.textContent = result.expiresAt ?
+                    t('有效期至 {0}', new Date(result.expiresAt).toLocaleString()) : t('永久连接，直到吊销');
                 tokenBox.hidden = false;
                 tokenTimer = window.setTimeout(forgetToken, 120000);
             }
@@ -21389,6 +21580,8 @@ function renderLocalMCPControl() {
             return;
         void mutate({ action: 'set_mode', mode: next, consent: next === 'read-write' });
     };
+    lifetime.onchange = () => { forgetToken(); show(); };
+    connectionName.oninput = softwareName.oninput = () => show();
     generate.onclick = () => {
         if (draftWorkspace !== draftKey()) {
             toast(t('工作区已切换，请重新打开设置'));
@@ -21408,7 +21601,16 @@ function renderLocalMCPControl() {
             if (!files.length || !window.confirm((selected.has('pp_save') ? t('允许读取并为下列引用提交变更提案。审批前不会写入。') : t('允许读取下列引用中的方案、风险和关键记录。')) + '\n' + files.join('\n')))
                 return;
         }
-        void mutate({ action: 'token', tools: [...selected], ...(pp ? { ppReferences: [...ppSelected], consent: true, workspaceId } : {}), ...(read ? { readDirs: ['.'], consent: true, workspaceId } : {}) });
+        const permanent = lifetime.value === 'permanent';
+        if (tags().length > 8 || tags().some(x => [...x].length > 32)) {
+            toast(t('最多 8 个标签，每个不超过 32 字'));
+            return;
+        }
+        if (permanent && !window.confirm(t('永久连接重启后仍有效，直到手动吊销。确认授予所选权限？')))
+            return;
+        void mutate({ action: 'token', tools: [...selected], permanent, name: connectionName.value, software: softwareName.value,
+            tags: tags(), consent: permanent || pp || read, ...(pp ? { ppReferences: [...ppSelected], workspaceId } : {}),
+            ...(read ? { readDirs: ['.'], workspaceId } : {}) });
     };
     revoke.onclick = () => { void mutate({ action: 'revoke' }); };
     copyToken.onclick = action(async () => {
@@ -21419,7 +21621,7 @@ function renderLocalMCPControl() {
         }
     });
     copyConfig.onclick = action(async () => { await navigator.clipboard.writeText(formatConfig()); toast(t('已复制')); });
-    wrap.append(head, label, warn, status, body, el('small', 'section-desc', t('开关和权限模式会保存；重启后旧令牌失效，需重新生成。')), audit);
+    wrap.append(head, label, warn, status, body, el('small', 'section-desc', t('临时令牌重启后失效；永久连接保留授权范围，可单独吊销。')), audit);
     void load().catch(() => { status.textContent = t('无法读取本机 MCP 设置'); });
     return wrap;
 }

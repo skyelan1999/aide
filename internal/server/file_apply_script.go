@@ -1,20 +1,31 @@
 package server
 
 import (
+	"encoding/json"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-// Restrict source evidence to a single ordinary Python invocation. Shell
+// Restrict source evidence to a single ordinary script invocation. Shell
 // expansions, pipelines, other interpreter flags and arbitrary env assignments use
 // the existing review path with no source attestation.
 var followupPython = regexp.MustCompile(`^(?:cd ([A-Za-z0-9_./-]+) && )?((?:PYTHONPATH=[A-Za-z0-9_./-]+ )?python3?(?: -I)?(?: -B)?) ([A-Za-z0-9_./-]+\.py)((?: [A-Za-z0-9_./=-]+)*)$`)
 
-type reviewedPythonContextKey struct{}
+var followupNode = regexp.MustCompile(`^(?:cd ([A-Za-z0-9_./-]+) && )?(node) ([A-Za-z0-9_./-]+\.c?js)((?: [A-Za-z0-9_./=-]+)*)$`)
 
-type reviewedPythonScript struct {
+type reviewedScriptContextKey struct{}
+
+type reviewedSource struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+	Source string `json:"source"`
+}
+
+type reviewedEntryScript struct {
+	Related         []reviewedSource     `json:"relatedSources,omitempty"`
 	Path            string               `json:"path"`
 	SHA256          string               `json:"sha256"`
 	Source          string               `json:"source"`
@@ -68,11 +79,14 @@ func fileApplyParent(s *Session, child *Task) *Task {
 	return nil
 }
 
-func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonScript, string) {
+func (a *App) followupScriptLocked(task *Task, command string) (*reviewedEntryScript, string) {
 	if !task.AutoReview || a.workspaceMode() == "ssh" {
 		return nil, command
 	}
 	m := followupPython.FindStringSubmatch(command)
+	if m == nil {
+		m = followupNode.FindStringSubmatch(command)
+	}
 	if m == nil || strings.HasPrefix(m[1], "/") || strings.HasPrefix(m[3], "/") || strings.HasPrefix(m[3], "-") || strings.Contains("/"+m[1]+"/"+m[3]+"/", "/../") {
 		return nil, command
 	}
@@ -81,18 +95,20 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 		return nil, command
 	}
 	target := path.Join(m[1], m[3])
-	withEvidence := func(evidence *reviewedPythonScript) (*reviewedPythonScript, string) {
+	withEvidence := func(evidence *reviewedEntryScript) (*reviewedEntryScript, string) {
 		if evidence == nil {
 			return nil, command
 		}
-		isolated := strings.Contains(m[2], " -I")
-		evidence.IsolatedImports = isolated
-		interpreter, importMode := m[2], "isolated"
-		if !isolated {
-			interpreter += " -I"
-			importMode = "script"
+		var cmd string
+		if m[2] == "node" {
+			evidence.Related = a.relatedNodeSourcesLocked(task, evidence)
+			cmd = reviewedNodeCommand(m, evidence)
+			if cmd == "" {
+				return nil, command
+			}
+		} else {
+			cmd = reviewedPythonCommand(m, evidence)
 		}
-		cmd := interpreter + " -c " + shellQuote(reviewedPythonLoader) + " " + evidence.SHA256 + " " + importMode + " " + m[3] + m[4]
 		if m[1] != "" {
 			cmd = "cd " + m[1] + " && " + cmd
 		}
@@ -149,8 +165,7 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 		if err != nil || string(b) != f.Content {
 			return nil, command
 		}
-		isolated := strings.Contains(m[2], " -I")
-		evidence := &reviewedPythonScript{Path: target, SHA256: hash(b), Source: f.Content, IsolatedImports: isolated}
+		evidence := &reviewedEntryScript{Path: target, SHA256: hash(b), Source: f.Content}
 		// The child interpreter reads once and compiles those very bytes after
 		// checking the digest. Editing the file after review cannot replace
 		// the approved program. Other imports are explicitly outside this proof.
@@ -162,7 +177,7 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedPythonS
 // followupReadScriptLocked reuses a server-recorded complete read, never source
 // text supplied by the model. Current bytes must still match that read and the
 // digest-pinned loader verifies them again at execution. Drift fails closed.
-func (a *App) followupReadScriptLocked(task *Task, target string) *reviewedPythonScript {
+func (a *App) followupReadScriptLocked(task *Task, target string) *reviewedEntryScript {
 	if task == nil || task.WorkspaceID == "" || task.WorkspaceID != a.wsID() || task.WorkspaceRev != a.wsRevision ||
 		task.WorkspaceMode == "ssh" || a.workspaceMode() == "ssh" ||
 		(task.AgentRoot.ID != "" && task.AgentRoot.ID != task.WorkspaceID) ||
@@ -179,8 +194,102 @@ func (a *App) followupReadScriptLocked(task *Task, target string) *reviewedPytho
 	if err != nil || len(b) > 32000 || !utf8.Valid(b) || hash(b) != snapshot.BaseHash {
 		return nil
 	}
-	return &reviewedPythonScript{Path: target, Source: string(b), SHA256: hash(b)}
+	return &reviewedEntryScript{Path: target, Source: string(b), SHA256: hash(b)}
 }
+
+// Only attach literal local references that were fully read in this run.
+// The reviewer still has to assess dynamic imports and the actual side effects.
+var nodeSourceReference = regexp.MustCompile(`(?:require\(\s*["'](\.{1,2}/[a-zA-Z0-9_./-]+)["']|path\.join\(\s*__dirname\s*,\s*(?:["']\.\.["']\s*,\s*)?["']([a-zA-Z0-9_-]+\.(?:html|c?js))["']\s*\))`)
+
+func (a *App) relatedNodeSourcesLocked(task *Task, entry *reviewedEntryScript) []reviewedSource {
+	var sources []reviewedSource
+	seen := map[string]bool{entry.Path: true}
+	remaining := 48000
+	for _, match := range nodeSourceReference.FindAllStringSubmatch(entry.Source, 16) {
+		name := match[1]
+		if name == "" {
+			name = match[2]
+			if strings.Contains(match[0], "..") {
+				name = "../" + name
+			}
+		}
+		target := path.Join(path.Dir(entry.Path), name)
+		if seen[target] || safePath(target) != nil || path.Ext(target) == "" {
+			continue
+		}
+		seen[target] = true
+		source := a.followupReadScriptLocked(task, target)
+		if source == nil || len(source.Source) > remaining {
+			continue
+		}
+		sources = append(sources, reviewedSource{Path: target, SHA256: source.SHA256, Source: source.Source})
+		remaining -= len(source.Source)
+	}
+	return sources
+}
+
+func reviewedNodeCommand(m []string, evidence *reviewedEntryScript) string {
+	// Only hashes and paths, never user-provided source, enter the command line.
+	checks := make(map[string]string, len(evidence.Related))
+	for _, source := range evidence.Related {
+		rel, err := filepath.Rel(path.Clean(m[1]), source.Path)
+		if err != nil {
+			return ""
+		}
+		checks[filepath.ToSlash(rel)] = source.SHA256
+	}
+	data, _ := json.Marshal(checks)
+	return "node -e " + shellQuote(reviewedNodeLoader) + " " + evidence.SHA256 + " " + shellQuote(string(data)) + " " + m[3] + m[4]
+}
+
+func reviewedPythonCommand(m []string, evidence *reviewedEntryScript) string {
+	evidence.IsolatedImports = strings.Contains(m[2], " -I")
+	interpreter, importMode := m[2], "isolated"
+	if !evidence.IsolatedImports {
+		interpreter += " -I"
+		importMode = "script"
+	}
+	return interpreter + " -c " + shellQuote(reviewedPythonLoader) + " " + evidence.SHA256 + " " + importMode + " " + m[3] + m[4]
+}
+
+// Compile the verified buffer as the CommonJS entry. Reopening the path via
+// require(filename) would allow a different program to run after the check.
+const reviewedNodeLoader = `const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+const [digest, checks] = process.argv.splice(1, 2);
+const filename = process.argv[1] = path.resolve(process.argv[1]);
+function readChecked(file, expected) {
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const buf = Buffer.alloc(32001);
+    let length = 0;
+    try {
+        while (length < buf.length) {
+            const n = fs.readSync(fd, buf, length, buf.length - length, null);
+            if (!n) break;
+            length += n;
+        }
+    } finally {
+        fs.closeSync(fd);
+    }
+    const source = buf.subarray(0, length);
+    if (require("node:crypto").createHash("sha256").update(source).digest("hex") !== expected) {
+        throw new Error("reviewed script changed");
+    }
+    return source;
+}
+const source = readChecked(filename, digest);
+for (const [name, expected] of Object.entries(JSON.parse(checks))) {
+    readChecked(name, expected);
+}
+const main = new Module(filename, null);
+main.id = ".";
+main.filename = filename;
+main.paths = Module._nodeModulePaths(path.dirname(filename));
+process.mainModule = main;
+Module._cache[filename] = main;
+main._compile(source.toString("utf8"), filename);
+main.loaded = true;`
 
 // Isolated startup prevents workspace modules from shadowing the digest
 // checker. Restore the requested import paths only after verifying the entry.
@@ -201,7 +310,7 @@ module.__cached__ = None
 sys.modules['__main__'] = module
 exec(compile(source, location, 'exec'), vars(module))`
 
-func pinnedPythonCommand(command string, script *reviewedPythonScript, dir string) string {
+func pinnedPythonCommand(command string, script *reviewedEntryScript, dir string) string {
 	m := followupPython.FindStringSubmatch(command)
 	archive := path.Join(dir, script.Runtime.SHA256+".zip")
 	return "/usr/local/bin/python3 -I -S -B -c " + shellQuote(pinnedPythonLoader+"\n"+reviewedPythonLoader) + " " + shellQuote(archive) + " " + script.Runtime.SHA256 + " " + script.SHA256 + " isolated " + m[3] + m[4]

@@ -49,8 +49,11 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 	avatarEnabled := len(avatarFeedback) > 0 && avatarFeedback[0] && avatarCueFormatAllowed(params)
 	tools := a.routedPluginSchemasLocked(task, filterTaskTools(task, withAvatarCueTool(a.executionToolsLocked(task, a.contextToolsFor(s)), avatarEnabled)), prompt)
 	tools, focused := a.focusFileToolsLocked(task, tools, prompt)
+	tools, locatingPlugin := focusPluginLocation(task, tools, prompt, mode)
 	cwdPrompt, toolHint := a.cwdPromptLineLocked(), ""
-	if focused {
+	if locatingPlugin {
+		toolHint = "route_plugins（只读定位已安装插件）"
+	} else if focused {
 		toolHint = "以本轮工具定义为准，已按文件类型精简。仅在需要操作附件时使用文件工具。不要调用未声明的文件或命令工具。除非用户要求，无需额外记录操作计划或重复查提案。需要其他能力时用 route_plugins 查询，下一轮恢复可用工具。文件提案获批并验证后才算保存。"
 	} else if !terminalBench {
 		toolHint = a.toolListHint()
@@ -201,6 +204,9 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		instruction += "\n部分插件工具组超出共享上限，未加载：" + strings.Join(task.pluginRouteSkipped, ",") + "。可用 route_plugins 聚焦单个工具，仍不可用时报告限制，勿重复调用。"
 	}
 	instruction += "\n" + runtimeCapabilityInstruction(tools, prompt, mode, policy)
+	if locatingPlugin {
+		instruction += "\n" + pluginLocationHint
+	}
 	var first []Message
 	if mode == "chat" {
 		// Keep the user's current request as the final message. A second, consecutive
@@ -331,6 +337,7 @@ func (a *App) buildContextPreviewWithTask(s *Session, prompt, mode, contextText 
 		EstimationNote: "组成来自即将发送的首轮消息与工具定义，估算口径对齐 DeepSeek Harness：按 UTF-16 字符数每 4 个约 1 token，并按消息/内容块计结构开销；图片按每张 384 token 的本地保守上界估算。若最近一次模型调用有真实 usage 且模型/系统提示/工具定义相同，会用其校准当前估算；其余情况仍是估算，不是 tokenizer 实测。最近任务累计 usage 另行显示。",
 		Instruction:    instruction,
 		fileFocused:    focused,
+		pluginLocating: locatingPlugin,
 		Breakdown:      bd,
 		Fingerprint:    hex.EncodeToString(fp.Sum(nil)),
 		WorkspaceID:    a.wsID(),
