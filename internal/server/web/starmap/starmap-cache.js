@@ -39,7 +39,7 @@
         let timer;
         const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(null), 250); });
         const pending = (async () => { const db = await database(); if (!db)
-            return null; const value = await transaction(db, 'readonly', (store) => store.get(mode)); return value?.schema === 1 && value.mode === mode && value.workspace === identity.workspace && value.epoch === identity.epoch && value.policy === identity.policy ? value : null; })();
+            return null; const value = await transaction(db, 'readonly', (store) => store.get(mode)); return value?.schema === 1 && value.mode === mode && value.workspace === identity.workspace && value.epoch === identity.epoch && value.policy === identity.policy && value.cacheScope === identity.cacheScope ? value : null; })();
         try {
             return await Promise.race([pending, deadline]);
         }
@@ -68,7 +68,7 @@
         const db = await database();
         if (!db)
             return false;
-        const value = { schema: 1, mode, workspace: identity.workspace, epoch: identity.epoch, policy: identity.policy, revision, savedAt: Date.now(), chars, graph: snapshot };
+        const value = { schema: 1, mode, workspace: identity.workspace, epoch: identity.epoch, policy: identity.policy, cacheScope: identity.cacheScope, revision, savedAt: Date.now(), chars, graph: snapshot };
         return (await transaction(db, 'readwrite', (store) => store.put(value, mode))) !== null;
     }
     window.AideStarmapCache = { read, write };

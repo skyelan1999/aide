@@ -5,7 +5,7 @@ const {sourceIndex,sourceIncludes,sourceMatch}=require('./fixtures/starmap-sourc
 const source=fs.readFileSync('internal/server/web/starmap/starmap.js','utf8');
 const timers=[],handlers={},calls=[];
 const c=createUiContext(vm, {document:{hidden:true},backdropMode:false,locked:false,pageLeaving:false,loading:false,drag:null,cosmicFlight:null,
- liveTimer:0,liveEpoch:1,liveAbort:null,liveCursor:'old',liveFailures:0,codeView:false,recoveryScopeLoaded:'w',
+ cacheIdentity:null,cacheWriteTimer:0,liveTimer:0,liveEpoch:1,liveAbort:null,liveCursor:'old',liveFailures:0,codeView:false,recoveryScopeLoaded:'w',
  graph:{workspace:'w',nodes:[{bornAt:100}],sources:[]},performance:{now:()=>10000},
  setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},clearTimeout:()=>{},
  AbortController,api:async url=>{calls.push(url);return {workspace:'w',revision:'new'};},
@@ -17,6 +17,7 @@ const c=createUiContext(vm, {document:{hidden:true},backdropMode:false,locked:fa
  addEventListener:(name,fn)=>{handlers[name]=fn;}});
 function evaluate(start,end){vm.runInContext(source.slice(sourceIndex(source,start),sourceIndex(source,end,sourceIndex(source,start))),c);}
 evaluate('function liveReady()','// Continue unfinished catalogues');
+evaluate('function keepPublishedSky(','function progressiveDelay(');
 evaluate('function scheduleLive(','function scheduleGraphCache(');
 evaluate('async function pollLive()','const retrievalMode=');
 evaluate("addEventListener('visibilitychange'","$('search-form').onsubmit");
@@ -37,6 +38,21 @@ evaluate("addEventListener('visibilitychange'","$('search-form').onsubmit");
  assert.equal(calls.filter(x=>x==='cache').length,1,'a provisional poll must not persist a partial graph');
  assert.equal(c.graph.nodes[0].bornAt,100,'do not move births into the future after background progress');
  assert.equal(c.liveGhosts[0].start,100);assert.equal(c.liveAnimationUntil,780);
+ c.cacheIdentity={workspace:'w',mode:false,cacheScope:'scope',published:'published'};c.liveCursor='published';
+ let cursorURL, timeline=0; c.knowledgeTimeline.sync=()=>timeline++;
+ const preview={workspace:'w',cacheScope:'scope',revision:'preview',provisional:true,reset:true,nodes:[{id:'S1'}],edges:[]};
+ c.api=async url=>{cursorURL=url;return preview;};
+ const applied=calls.filter(x=>x==='apply').length;
+ await c.pollLive();await c.pollLive();
+ assert.equal(c.liveCursor,'published');assert.match(cursorURL,/cursor=published/);
+ assert.equal(calls.filter(x=>x==='apply').length,applied);assert.equal(timeline,0);
+ assert.equal(calls.filter(x=>x==='cache').length,1);
+ c.api=async()=>({...preview,revision:'empty',nodes:[],provisional:false});
+ await c.pollLive();assert.equal(c.liveCursor,'empty','even a smaller real publication must replace the snapshot');assert.equal(timeline,1);
+ assert.equal(calls.filter(x=>x==='cache').length,2);
+ c.api=async()=>({...preview,cacheScope:'changed-access'});c.applyLiveUpdate=update=>{c.graph=update;};
+ await c.pollLive();assert.equal(c.liveCursor,'');assert.equal(c.cacheIdentity,null);assert.equal(c.graph.nodes.length,0);assert.equal(calls.at(-1),'load');
+ c.graph={workspace:'w',nodes:[{bornAt:100}]};
  c.locked=true;c.scheduleLive(0);assert.equal(c.liveTimer,0);assert.equal(c.liveReady(),false);
  c.locked=false;c.pageLeaving=true;assert.equal(c.liveReady(),false);
  sourceMatch(source,/const update=await api\('\/updates\?background=1&code='/,'initial load opts into server continuation too');

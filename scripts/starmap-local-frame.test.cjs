@@ -37,3 +37,25 @@ vm.runInContext(candidate.slice(candidate.indexOf('function ensureCosmicView('),
 vm.runInContext('ensureCosmicView()',recon.c);
 assert.ok(recon.c.lastData,'a source filter change must enter a fresh local scene');assert.equal(visible(recon.c.lastData),nodes.length);
 console.log('PASS reference viewport frame, empty/one/many batches, retained positions and source filter reconciliation');
+
+// The startup preview can be the only visible region for several batches.
+// It must neither inherit a full map's origin nor anchor the next full map.
+{
+ const sky=harness(candidate),c=sky.c;
+ const sessions=Array.from({length:200},(_,i)=>({id:'S'+(500+i),kind:'session',region:'sessions',name:'Session '+i,x:-.9+(i%10)*.01,y:.15}));
+ const files=Array.from({length:1200},(_,i)=>({...nodes[i%nodes.length],id:'F'+i,x:.65+(i%10)*.01}));
+ const preview=sky.update(sessions);
+ assert.equal(visible(preview),sessions.length);
+ const full=sky.update([...sessions,...files],true);
+ assert.notStrictEqual(full.frame,preview.frame);
+ assert.equal(visible({...full,stars:full.stars.filter(s=>s.n.kind==='file')}),files.length);
+ const star=full.starByID.get('S500');
+ Object.assign(c,{cosmicKey:c.cosmos.root.key,cosmicEnabled:true,yaw:2,pitch:-.9,zoom:1.3,cosmicFlight:{},interruptCamera(){c.stopped=true},redraw(){},moveCamera(to){Object.assign(c,to)},enterCosmic(){assert.fail('same scene should aim at the star directly')}});
+ vm.runInContext(candidate.slice(sourceIndex(candidate,'function cosmicLocate('),sourceIndex(candidate,'function cosmicPick(')),c);
+ c.cosmicLocate(star.n);
+ assert.ok(c.stopped);assert.equal(c.cosmicFlight,null);
+ assert.equal(c.cosmicAimX+star.x+c.yaw*.22,0);assert.equal(c.cosmicAimY+star.y+(c.pitch-.1)*.18,0);assert.equal(c.zoom,1.3);
+ c.returnToSkyOverview();
+ assert.equal(c.cosmicFocusID,'');assert.equal(c.cosmicAimX,0);assert.equal(c.cosmicAimY,0);assert.equal(c.zoom,1);
+ assert.equal(visible(sky.update(sessions,true)),sessions.length);
+}

@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// A host batch can restore several persisted source catalogues and save a
+// timeline. Its deadline is independent of a foreground HTTP request.
+const knowledgeHostBatchTimeout = 45 * time.Second
+
 type knowledgeContinuation struct {
 	workspace string
 	epoch     uint64
@@ -39,6 +43,9 @@ func (a *App) knowledgeQueueContinuation(code bool, workspace string, epoch uint
 		mode = 1
 	}
 	job := &knowledgeContinuation{workspace, epoch, policy}
+	if active := state.active[mode].Load(); active != nil && *active == *job {
+		return
+	}
 	for {
 		old := state.starting[mode].Load()
 		if old != nil && (*old == *job || old.epoch > epoch) {
@@ -50,7 +57,7 @@ func (a *App) knowledgeQueueContinuation(code bool, workspace string, epoch uint
 	}
 	a.background(func() {
 		defer state.starting[mode].CompareAndSwap(job, nil)
-		ctx, cancel := context.WithTimeout(a.bgCtx, 30*time.Second)
+		ctx, cancel := context.WithTimeout(a.bgCtx, 30*time.Second+knowledgeHostBatchTimeout)
 		defer cancel()
 		select {
 		case <-ctx.Done():
@@ -64,7 +71,7 @@ func (a *App) knowledgeQueueContinuation(code bool, workspace string, epoch uint
 		}
 		// A first code/knowledge request can arrive while the other mode
 		// owns the gate, before this mode has any saved view at all.
-		batch, stop := context.WithTimeout(ctx, 10*time.Second)
+		batch, stop := context.WithTimeout(ctx, knowledgeHostBatchTimeout)
 		view, err := a.knowledgeAcquireViewLocked(batch, code, false)
 		stop()
 		if err != nil {
@@ -124,7 +131,7 @@ func (a *App) knowledgeContinueLocked(code bool) {
 				<-state.gate
 				return
 			}
-			batch, stop := context.WithTimeout(ctx, 10*time.Second)
+			batch, stop := context.WithTimeout(ctx, knowledgeHostBatchTimeout)
 			// The job already paces batches. A failed first view has no
 			// published coverage yet, so the ordinary 2s refresh throttle
 			// must not turn three 350ms retries into three cached failures.

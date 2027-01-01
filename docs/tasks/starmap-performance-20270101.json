@@ -1,0 +1,112 @@
+{
+  "id": "starmap-performance-20270101",
+  "request": "另外你看下星图有没有针对性能和显示更好的优化，使其视觉效果和速度得到更进一步的提升",
+  "baseline": "b496b94cc5ec3f923f0419ecae2b9f1f614e8a33",
+  "initial_status": "M internal/server/empty_length_recovery.go\n M internal/server/workflow_tool_loop.go\n?? docs/tasks/output-limit-resume-20270101.json\n?? internal/server/ark_output_limit_test.go",
+  "acceptance": [
+    "在固定数据及镜头下比较优化前后星图渲染和交互时延，检查视觉质量与标签可读性",
+    "保留节点选择、搜索、缩放、主题与减弱动态效果设置，不增加后台空转，验证日用客户端"
+  ],
+  "scope": [
+    "项目星图前端、手动实时更新、宿主续扫、索引游标与时间线读写、相关测试与说明",
+    "与会话恢复任务共存，不改用户文件或图谱数据"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "首次原生重建后核对服务返回的 starmap.js 内容与当时本地编译产物一致。原生星图显示 12741 颗星、15040 条关联，搜索 README 返回 719 个节点。复核搜索标签和动效开关，操作后恢复。",
+      "首次重建遇到冷启动问题，同一工作区由完整图回退为临时 200 会话，搜索 目标会话 可显示详情但选中星在可视区之外。追加冷启动和重新定位修复。",
+      "第二次运行 AIDE_OPEN_BROWSER=1 ./build.command 返回 0，日用原生服务重新启动。实取 app.js、starmap-cache.js、starmap.js 三份内容与本地编译产物相同。",
+      "原生冷启动显示 200 个会话节点，检索 目标会话 后可见选中光圈、标签和会话详情。随后自动扩展为 76,116 个节点、79,908 条关系，检索和选中节点保留。关闭详情后归位，可见大规模星团。动效切换正常并已恢复初值，测试后已清空搜索。",
+      "验收范围是冷启动过渡、定位、归位和动效。后台仍在分批扫描，不将数量当成最终索引规模。密集星团较亮，可能降低文字对比度，长标签尾部可能与侧栏重叠。未测原生帧率。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，改动前服务 2027-01-01T08:51:04.970162219Z。 首次重建为 b496b94c-dirty.de39749ddeb8，服务 2027-01-01T10:09:39.053175428Z。 第二次重建为 b496b94c-dirty.871cf14dcfe2，服务 2027-01-01T11:30:10.544986553Z，镜像 6067167c7496。",
+    "native_health": {
+      "fingerprint": "5d37e2d9c17f278c76949efcd86eff02ccd8a288a997c2c5268114311b2f5cc8",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T11:30:10.544986553Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "按日用星图规模检查首次加载、交互开销、密集星点对比度和搜索标签可读性。",
+      "evidence": [
+        "日用客户端基线 12,741 个节点、15,040 条关联。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "星图仅按可见范围构建一次。对稳定视角缓存星核和光晕，继续实时投影并绘制选中效果，视角变化时重算星尘。",
+      "evidence": [
+        "docs/architecture/knowledge-map.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "按场景缓存视觉参数和选中边。使用独立的星尘采样槽。标签为选中项留位，避让其他标签并限制在画布内。 冷启动先返回会话预览，保护同一来源的正式图，分离前后台超时预算并缩短游标和历史写入锁占用。",
+      "evidence": [
+        "internal/server/web/starmap/starmap.ts",
+        "internal/server/web/starmap/starmap.js",
+        "scripts/starmap-frame-work.test.cjs",
+        "scripts/starmap-live-metadata.test.cjs",
+        "internal/server/knowledge_updates.go",
+        "internal/server/knowledge_background.go",
+        "internal/server/knowledge_timeline.go",
+        "internal/server/knowledge_local_store.go",
+        "internal/server/knowledge_cache_scope_test.go",
+        "internal/server/knowledge_local_lock_test.go",
+        "internal/server/knowledge_timeline_commit_test.go",
+        "internal/server/web/starmap/starmap-cache.ts",
+        "scripts/starmap-local-frame.test.cjs",
+        "scripts/starmap-background.test.cjs",
+        "scripts/starmap-workspace-scene.test.cjs",
+        "scripts/starmap-cache.test.cjs"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "编译、类型检查、25 组 Node 测试和定向 Go 回归通过。第二次原生重建已验证会话预览、同层定位和七万节点以上的图谱切换。",
+      "evidence": [
+        "npm run build:web, npm run typecheck, node --test scripts/starmap-*.test.cjs scripts/staged-output.test.cjs scripts/test_starmap_identity_race.cjs",
+        "Node v24 生产 draw 和 drawCosmos 的合成测试，Canvas 使用计数替身。固定 1325×940，DPR 1.5，12,000 节点、15,000 边。按旧新新旧顺序两轮，每组预热 10 帧再采样 24 帧。各版本 4 组中位数的中位数，单位毫秒。静态强制重绘 14.634 → 9.216，漂移 15.960 → 4.543，移动缩放 29.470 → 21.253，选中 15.559 → 4.099，全匹配搜索 14.444 → 10.482。只计脚本开销，不含真实图形合成、光栅化或屏幕帧率。",
+        "新增 1,200 颗星画布重用、相机变化与显存退化、主题重建、过渡期间不缓存、连续更新淡入期限、选中标签优先和避让测试均通过。",
+        "首次重建前 python3 scripts/agent-route.py verify quick 通过 372 项，源码指纹 99ad15512037cb87b05869537a7429f624eb99d6d25fb1da57c78bd9f51c6b33。",
+        "新增同一场景搜索和归位、会话预览与 1200 个文件双向过渡、旧缓存与权限变化、后台预览、游标和时间线过期提交等回归测试。重新编译、类型检查、25 组 Node 定向测试均通过。",
+        "合并验证 go build ./internal/... 及 go vet ./internal/server 均通过，使用 vendored 依赖。Go 定向测试 116.060 秒，79 项通过。另以普通用户执行 4 项文件权限测试均通过，覆盖 root 模式跳过的 3 项。子进程入口由父用例触发，专用独立模型接口测试未配置，日用手动恢复另有真实模型回执。",
+        "Go 1.26 arm64，构建时临时 overlay，固定 12000 节点、15000 条关系。与 b496b94c 的 knowledgeGraphRevision 对比图内容、去重顺序和版本相同。每组 3 次，4 组均值取中位数，397.4 → 80.4 毫秒，分配量 163.18 → 32.20 MB。含测试数据克隆，不含磁盘遍历、网络或页面渲染。",
+        "冷启动和定位修复后 python3 scripts/agent-route.py verify quick 全部 372 项通过，源码指纹 8a44f415e86d323506e270e108aec9cf06525c7745398c1bdf49e3d4af17ef4e。",
+        "包含 Node 依赖送审修复的 python3 scripts/agent-route.py verify quick 通过 372 项，源码指纹 5d37e2d9c17f278c76949efcd86eff02ccd8a288a997c2c5268114311b2f5cc8。",
+        "原生重建后复跑 25 组前端定向测试全部通过，耗时 9.496 秒。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充缓存范围、上限、失效和标注策略。",
+      "evidence": [
+        "docs/architecture/knowledge-map.md",
+        "python3 scripts/check_docs.py 通过，618 个 Markdown 文件和 3405 个本地链接。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留日用会话和原有工作文件，临时测量脚本与日志仅存于已忽略的 .agent-state。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅撤回此次改动并重新编译原有日用版本，不改动会话、文件或插件数据。",
+  "handoff": "日用原生 Aide 已加载本地改动，本轮未发版。"
+}

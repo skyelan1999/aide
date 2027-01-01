@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -62,6 +64,7 @@ type knowledgeUpdateView struct {
 	failed      bool
 	graph       knowledgeGraph
 	cache       *knowledgeScanCache
+	cacheScope  string
 	revision    string
 	history     []knowledgeRevision
 	provisional bool
@@ -76,6 +79,7 @@ type knowledgeRevision struct {
 
 type knowledgeUpdateResponse struct {
 	Scope        string                `json:"scope,omitempty"`
+	CacheScope   string                `json:"cacheScope,omitempty"`
 	Workspace    string                `json:"workspace"`
 	Revision     string                `json:"revision"`
 	Reset        bool                  `json:"reset"`
@@ -361,18 +365,28 @@ func knowledgeEdgeKey(edge knowledgeEdge) string {
 	return string(raw)
 }
 
-func knowledgeGraphRevision(g *knowledgeGraph) knowledgeRevision {
-	sort.Slice(g.Nodes, func(i, j int) bool { return g.Nodes[i].ID < g.Nodes[j].ID })
-	sort.Slice(g.Edges, func(i, j int) bool { return knowledgeEdgeKey(g.Edges[i]) < knowledgeEdgeKey(g.Edges[j]) })
-	unique := g.Edges[:0]
-	edges := make(map[string]knowledgeEdge, len(g.Edges))
-	for _, edge := range g.Edges {
+// Encode each edge once. Marshaling both sides of every sort comparison
+// otherwise dominates publishing a dense map and recording its history.
+func sortKnowledgeEdges(input []knowledgeEdge) ([]knowledgeEdge, map[string]knowledgeEdge) {
+	keys := make([]string, 0, len(input))
+	edges := make(map[string]knowledgeEdge, len(input))
+	for _, edge := range input {
 		key := knowledgeEdgeKey(edge)
 		if _, ok := edges[key]; !ok {
 			edges[key] = edge
-			unique = append(unique, edge)
+			keys = append(keys, key)
 		}
 	}
+	sort.Strings(keys)
+	for i, key := range keys {
+		input[i] = edges[key]
+	}
+	return input[:len(keys)], edges
+}
+
+func knowledgeGraphRevision(g *knowledgeGraph) knowledgeRevision {
+	sort.Slice(g.Nodes, func(i, j int) bool { return g.Nodes[i].ID < g.Nodes[j].ID })
+	unique, edges := sortKnowledgeEdges(g.Edges)
 	g.Edges = unique
 	rev := knowledgeRevision{nodes: make(map[string]string, len(g.Nodes)), edges: edges}
 	for _, node := range g.Nodes {
@@ -442,7 +456,7 @@ func prepareKnowledgeProvisional(view *knowledgeUpdateView, graph knowledgeGraph
 	}
 	graph.Truncated = true
 	revision := knowledgeGraphRevision(&graph)
-	revision.id = "K" + hash([]byte(fmt.Sprintf("%d:%s", epoch, revision.id)))[:24]
+	revision.id = "K" + hash([]byte(fmt.Sprintf("%d:%s:%s", epoch, view.cacheScope, revision.id)))[:24]
 	if view.revision != revision.id {
 		view.history = append(view.history, revision)
 		if len(view.history) > knowledgeRevisionLimit {
@@ -465,29 +479,74 @@ func (a *App) knowledgeUpdatesWorkspace() (string, uint64) {
 func (a *App) knowledgeUpdatesIdentity() (string, uint64, string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	workspace, epoch, _, binding := a.knowledgeUpdatesIdentityLocked()
+	return workspace, epoch, binding
+}
+
+// The in-process epoch can repeat after restart. Bind both publications and
+// client snapshots to the mounted roots and source grants as well. Use only
+// in-memory configuration and sealed vault entries, without opening sources.
+// The AI visibility policy remains separate from the manual catalogue.
+func (a *App) knowledgeUpdatesIdentityLocked() (workspace string, epoch uint64, policy, binding string) {
 	p, err := a.loadKnowledgeIndexPolicy()
-	policy := knowledgeIndexRevision(p)
+	policy = knowledgeIndexRevision(p)
 	if err != nil {
 		policy += ":unreadable"
 	}
-	return knowledgeID(a.wsID(), "scope", "", "."), a.wsRevision, policy
+	workspace, epoch = knowledgeID(a.wsID(), "scope", "", "."), a.wsRevision
+	var work, ref string
+	if a.workspace != nil {
+		work = a.workspace.Name()
+	}
+	if a.reference != nil {
+		ref = a.reference.Name()
+	}
+	mac := hmac.New(sha256.New, knowledgeTimeKey("starmap-cache-v1\x00"+a.token))
+	write := func(fields ...any) {
+		raw, _ := json.Marshal(fields)
+		mac.Write(raw)
+		zeroBytes(raw)
+	}
+	write(workspace, epoch, policy, work, ref, a.hostLocal, a.localMountConfig, a.wsConfig.Workspace, a.wsStartupUnavailableRoot.Load(), a.vault != nil && a.vault.Unlocked())
+	sealed := func(id string) VaultEntry {
+		if a.vault != nil {
+			return a.vault.entries[id]
+		}
+		return VaultEntry{}
+	}
+	if a.wsConfig.Workspace.Mode == "ssh" {
+		write(a.wsSecrets, sealed(VaultIDWSPassword), sealed(VaultIDWSKey), sealed(VaultIDWSPassphrase))
+	}
+	for _, source := range a.sourceRegistry.Sources {
+		source.AIHiddenWorkspaces = nil
+		write(source)
+		if source.Enabled {
+			write(a.sourceSecrets.Secrets[source.ID], sealed(sourceVaultID(source.ID)))
+		}
+	}
+	return workspace, epoch, policy, fmt.Sprintf("%x", mac.Sum(nil))
+}
+
+func knowledgeManualCacheScope(binding string, code bool) string {
+	return hash([]byte(fmt.Sprintf("manual:%t:%s", code, binding)))
 }
 
 // knowledgeBootstrapView builds a cheap session-only graph without walking
 // workspace files or hydrating conversation histories. It gives the live map
 // something useful to render while the first full catalogue scan is running.
-func (a *App) knowledgeBootstrapView() *knowledgePublishedView {
+func (a *App) knowledgeBootstrapView(code bool) *knowledgePublishedView {
 	a.mu.Lock()
 	scope := a.wsID()
-	epoch := a.wsRevision
-	policyConfig, policyErr := a.loadKnowledgeIndexPolicy()
-	policy := knowledgeIndexRevision(policyConfig)
-	if policyErr != nil {
-		policy += ":unreadable"
-	}
+	_, epoch, _, policy := a.knowledgeUpdatesIdentityLocked()
 	nodes := make([]knowledgeNode, 0, min(len(a.sessions), 200))
 	truncated := false
-	for id, s := range a.sessions {
+	keys := make([]string, 0, len(a.sessions))
+	for id := range a.sessions {
+		keys = append(keys, id)
+	}
+	sort.Strings(keys)
+	for _, id := range keys {
+		s := a.sessions[id]
 		if s == nil || s.Deleted || s.Kind == "assistant" {
 			continue
 		}
@@ -531,7 +590,7 @@ func (a *App) knowledgeBootstrapView() *knowledgePublishedView {
 	if currentWorkspace != graph.Workspace || currentEpoch != epoch || currentPolicy != policy {
 		return nil
 	}
-	view := &knowledgeUpdateView{}
+	view := &knowledgeUpdateView{cacheScope: knowledgeManualCacheScope(policy, code)}
 	prepareKnowledgeProvisional(view, graph, epoch)
 	return &knowledgePublishedView{workspace: graph.Workspace, epoch: epoch, policy: policy, view: *view}
 }
@@ -542,7 +601,7 @@ func (a *App) knowledgeEnsureBootstrapView(mode int) {
 	if validKnowledgeView(state.published[mode].Load(), workspace, epoch, policy) || validKnowledgeView(state.provisional[mode].Load(), workspace, epoch, policy) {
 		return
 	}
-	candidate := a.knowledgeBootstrapView()
+	candidate := a.knowledgeBootstrapView(mode == 1)
 	if candidate == nil || !validKnowledgeView(candidate, workspace, epoch, policy) {
 		return
 	}
@@ -628,7 +687,7 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 	}
 	view := state.views[mode]
 	if view == nil {
-		view = &knowledgeUpdateView{}
+		view = &knowledgeUpdateView{cacheScope: knowledgeManualCacheScope(policy, includeCode)}
 		state.views[mode] = view
 	}
 	interval := knowledgeUpdateInterval
@@ -675,7 +734,7 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 			g.Warnings = append(g.Warnings, "知识历史未保存："+err.Error())
 		}
 		revision := knowledgeGraphRevision(&g)
-		revision.id = "K" + hash([]byte(fmt.Sprintf("%d:%s", epoch, revision.id)))[:24]
+		revision.id = "K" + hash([]byte(fmt.Sprintf("%d:%s:%s", epoch, view.cacheScope, revision.id)))[:24]
 		if view.revision != revision.id {
 			view.history = append(view.history, revision)
 			if len(view.history) > knowledgeRevisionLimit {
@@ -703,6 +762,10 @@ func (a *App) knowledgeAcquireViewLocked(ctx context.Context, includeCode, force
 // knowledgeAcquireUpdatesView avoids making the UI wait behind a potentially
 // expensive scan. Only this delta endpoint may use the last complete graph.
 func (a *App) knowledgeAcquireUpdatesView(ctx context.Context, includeCode bool) (*knowledgeUpdateView, func(), bool, error) {
+	return a.knowledgeAcquireLiveView(ctx, includeCode, false)
+}
+
+func (a *App) knowledgeAcquireLiveView(ctx context.Context, includeCode, preview bool) (*knowledgeUpdateView, func(), bool, error) {
 	if a.bgCtx != nil && a.bgCtx.Err() != nil {
 		return nil, nil, false, knowledgeSyncFailure{503, "工作台正在关闭，请稍后重新打开星图"}
 	}
@@ -713,23 +776,37 @@ func (a *App) knowledgeAcquireUpdatesView(ctx context.Context, includeCode bool)
 		mode = 1
 	}
 	a.knowledgeEnsureBootstrapView(mode)
+	// An interactive map opts in to a fast first paint. Returning stale here
+	// queues the same finite background worker as an occupied scan gate.
+	if preview && a.bgCtx != nil {
+		workspace, epoch, policy := a.knowledgeUpdatesIdentity()
+		if !validKnowledgeView(state.published[mode].Load(), workspace, epoch, policy) {
+			if p := state.provisional[mode].Load(); validKnowledgeView(p, workspace, epoch, policy) {
+				view := p.view
+				return &view, func() {}, true, nil
+			}
+		}
+	}
 	select {
 	case state.gate <- struct{}{}:
 		view, err := a.knowledgeAcquireViewLocked(ctx, includeCode, false)
 		if err != nil {
 			workspace, epoch, policy := a.knowledgeUpdatesIdentity()
 			published := state.published[mode].Load()
-			refresh := state.views[mode]
+			var refresh *knowledgeScanCache
+			if candidate := state.views[mode]; candidate != nil && state.workspace == workspace && state.epoch == epoch && state.policy == policy {
+				refresh = candidate.cache
+			}
 			if validKnowledgeView(published, workspace, epoch, policy) {
 				fallback := published.view
-				overlayKnowledgeRefreshProgress(&fallback, refresh.cache)
+				overlayKnowledgeRefreshProgress(&fallback, refresh)
 				<-state.gate
 				return &fallback, func() {}, true, nil
 			}
 			provisional := state.provisional[mode].Load()
 			if validKnowledgeView(provisional, workspace, epoch, policy) {
 				fallback := provisional.view
-				overlayKnowledgeRefreshProgress(&fallback, refresh.cache)
+				overlayKnowledgeRefreshProgress(&fallback, refresh)
 				<-state.gate
 				return &fallback, func() {}, true, nil
 			}
@@ -791,7 +868,8 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var release func()
 		var err error
-		view, release, stale, err = a.knowledgeAcquireUpdatesView(ctx, code)
+		preview := !aiScope && q.Get("background") == "1" && q.Get("preview") == "1"
+		view, release, stale, err = a.knowledgeAcquireLiveView(ctx, code, preview)
 		if err != nil {
 			if q.Get("background") == "1" {
 				a.knowledgeContinueFailed(code)
@@ -840,6 +918,8 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 	response.Provisional = view.provisional
 	if aiScope {
 		response.Scope = "ai"
+	} else {
+		response.CacheScope = view.cacheScope
 	}
 	// Published graph data is immutable. A slow/frozen client must not hold
 	// the scan gate while JSON encoding or socket writes wait for its reader.
@@ -860,15 +940,21 @@ func (a *App) knowledgeMapUpdates(w http.ResponseWriter, r *http.Request) {
 // It intentionally does not acquire a view or start a scan.
 func (a *App) knowledgeMapIdentity(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	workspace, epoch, policy := a.knowledgeUpdatesIdentity()
-	if r.URL.Query().Get("scope") == "ai" {
-		policy += ":" + a.knowledgeAIVisibilityRevision()
-	}
-	jsonOut(w, http.StatusOK, map[string]any{
+	a.mu.Lock()
+	workspace, epoch, policy, binding := a.knowledgeUpdatesIdentityLocked()
+	a.mu.Unlock()
+	code, aiScope := r.URL.Query().Get("code") == "1", r.URL.Query().Get("scope") == "ai"
+	response := map[string]any{
 		"workspace": workspace,
 		"epoch":     fmt.Sprint(epoch),
 		"policy":    policy,
-		"code":      r.URL.Query().Get("code") == "1",
-		"scope":     map[bool]string{true: "ai", false: "manual"}[r.URL.Query().Get("scope") == "ai"],
-	})
+		"code":      code,
+		"scope":     map[bool]string{true: "ai", false: "manual"}[aiScope],
+	}
+	if aiScope {
+		response["policy"] = policy + ":" + a.knowledgeAIVisibilityRevision()
+	} else {
+		response["cacheScope"] = knowledgeManualCacheScope(binding, code)
+	}
+	jsonOut(w, http.StatusOK, response)
 }

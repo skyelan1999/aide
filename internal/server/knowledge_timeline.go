@@ -33,6 +33,7 @@ type knowledgeTimeStore struct {
 	Dropped          int                     `json:"dropped"`
 	Snapshots        []knowledgeTimeSnapshot `json:"snapshots"`
 	originalEnvelope string
+	originalFile     os.FileInfo
 	upgradeTo        int
 	compressed       bool
 }
@@ -116,6 +117,7 @@ func loadKnowledgeTime(file, workspace string, code bool, key []byte) (knowledge
 		}
 	}
 	out.originalEnvelope = hash(b)
+	out.originalFile = info
 	return out, nil
 }
 
@@ -128,26 +130,24 @@ func knowledgeTimeGraph(g knowledgeGraph) knowledgeGraph {
 		g.Nodes[i].Origin = ""
 	}
 	sort.Slice(g.Nodes, func(i, j int) bool { return g.Nodes[i].ID < g.Nodes[j].ID })
-	sort.Slice(g.Edges, func(i, j int) bool { return knowledgeEdgeKey(g.Edges[i]) < knowledgeEdgeKey(g.Edges[j]) })
-	unique := g.Edges[:0]
-	last := ""
-	for _, edge := range g.Edges {
-		key := knowledgeEdgeKey(edge)
-		if len(unique) == 0 || key != last {
-			unique = append(unique, edge)
-			last = key
-		}
-	}
-	g.Edges = unique
+	g.Edges, _ = sortKnowledgeEdges(g.Edges)
 	return g
 }
 func appendKnowledgeTime(store knowledgeTimeStore, g knowledgeGraph, now time.Time) (knowledgeTimeStore, bool, error) {
 	return appendKnowledgeTimeAI(store, g, nil, now)
 }
 func appendKnowledgeTimeAI(store knowledgeTimeStore, g knowledgeGraph, ai *knowledgeAIConclusionSnapshot, now time.Time) (knowledgeTimeStore, bool, error) {
+	next, compressed, err := prepareKnowledgeTime(store, g, ai, now)
+	zeroBytes(compressed)
+	return next, compressed != nil, err
+}
+
+// Reuse the exact compressed candidate that passed both retention budgets.
+// A nil payload means this observation does not need a write.
+func prepareKnowledgeTime(store knowledgeTimeStore, g knowledgeGraph, ai *knowledgeAIConclusionSnapshot, now time.Time) (knowledgeTimeStore, []byte, error) {
 	g = knowledgeTimeGraph(g)
 	if err := validateKnowledgeAIHistory(ai, g); err != nil {
-		return store, false, err
+		return store, nil, err
 	}
 	version := store.Version
 	if ai != nil {
@@ -167,8 +167,9 @@ func appendKnowledgeTimeAI(store knowledgeTimeStore, g knowledgeGraph, ai *knowl
 		AI    *knowledgeAIConclusionSnapshot `json:"AI,omitempty"`
 	}{g.Nodes, g.Edges, g.Code, ai})
 	digest := hash(semantic)
+	zeroBytes(semantic)
 	if len(store.Snapshots) > 0 && store.Snapshots[len(store.Snapshots)-1].Digest == digest {
-		return store, false, nil
+		return store, nil, nil
 	}
 	observed := now.UTC().Format(time.RFC3339Nano)
 	snapshot := knowledgeTimeSnapshot{ID: "H" + hash([]byte(digest + observed))[:24], Observed: observed, Digest: digest, Graph: g, AI: ai}
@@ -177,23 +178,23 @@ func appendKnowledgeTimeAI(store knowledgeTimeStore, g knowledgeGraph, ai *knowl
 	for {
 		raw, err := json.Marshal(store)
 		if err != nil {
-			return store, false, err
+			return store, nil, err
 		}
 		if len(store.Snapshots) <= knowledgeTimelineEntries && len(raw) <= knowledgeTimelinePlainBytes {
 			compressed, err := compressKnowledgeTime(raw)
 			zeroBytes(raw)
 			if err != nil {
-				return store, false, err
+				return store, nil, err
 			}
-			fits := knowledgeTimeEnvelopeSize(len(compressed)) <= knowledgeTimelineBytes
+			if knowledgeTimeEnvelopeSize(len(compressed)) <= knowledgeTimelineBytes {
+				return store, compressed, nil
+			}
 			zeroBytes(compressed)
-			if fits {
-				return store, true, nil
-			}
+		} else {
+			zeroBytes(raw)
 		}
-		zeroBytes(raw)
 		if len(store.Snapshots) == 1 {
-			return store, false, fmt.Errorf("单次索引快照超过知识历史容量；现有历史保留")
+			return store, nil, fmt.Errorf("单次索引快照超过知识历史容量；现有历史保留")
 		}
 		store.Snapshots = store.Snapshots[1:]
 		store.Dropped++
@@ -213,15 +214,27 @@ func saveKnowledgeTime(file string, store knowledgeTimeStore, key []byte) error 
 		return err
 	}
 	defer zeroBytes(compressed)
-	if knowledgeTimeEnvelopeSize(len(compressed)) > knowledgeTimelineBytes {
-		return fmt.Errorf("知识历史压缩文件超出容量")
-	}
-	ct, nonce, err := sealWithKey(key, compressed)
+	raw, err := encodeKnowledgeTime(compressed, key)
 	if err != nil {
 		return err
 	}
+	return writeKnowledgeTime(file, store, raw)
+}
+
+func encodeKnowledgeTime(compressed, key []byte) ([]byte, error) {
+	if knowledgeTimeEnvelopeSize(len(compressed)) > knowledgeTimelineBytes {
+		return nil, fmt.Errorf("知识历史压缩文件超出容量")
+	}
+	ct, nonce, err := sealWithKey(key, compressed)
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(knowledgeVectorEnvelope{2, ct, nonce}, "", "  ")
+}
+
+func writeKnowledgeTime(file string, store knowledgeTimeStore, raw []byte) error {
 	dir := filepath.Dir(file)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 	if info, e := os.Lstat(dir); e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -240,31 +253,65 @@ func saveKnowledgeTime(file string, store knowledgeTimeStore, key []byte) error 
 			return err
 		}
 	}
-	return atomicJSON(file, knowledgeVectorEnvelope{2, ct, nonce})
+	return atomicJSONBytes(file, raw)
 }
+
+// The catalogue scan gate serializes recorders. Capture the bounded session
+// evidence under a.mu, then release it for the history codec and graph work.
 func (a *App) recordKnowledgeTime(g knowledgeGraph, code bool, epoch uint64) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if epoch != a.wsRevision || g.Workspace != knowledgeID(a.wsID(), "scope", "", ".") {
+	workspace, revision, _, binding := a.knowledgeUpdatesIdentityLocked()
+	if epoch != revision || g.Workspace != workspace {
+		a.mu.Unlock()
 		return fmt.Errorf("工作区已变化，未保存知识历史")
 	}
-	if a.settings.UserPasswordHash != "" && a.loadLockStateLocked().Locked {
+	lock := a.loadLockStateLocked()
+	if a.settings.UserPasswordHash != "" && lock.Locked {
+		a.mu.Unlock()
 		return nil
 	}
 	file := knowledgeTimeFile(a.dataPath, g.Workspace, code)
 	key := knowledgeTimeKey(a.token)
+	ai := captureKnowledgeAIConclusions(g, a.sessions, a.wsID())
+	a.mu.Unlock()
+	defer zeroBytes(key)
+
 	store, err := loadKnowledgeTime(file, g.Workspace, code, key)
 	if err != nil {
 		return err
 	}
-	// Like the map itself, background snapshots must not hydrate every history
-	// while holding a.mu. Deferred conversations are marked partial below.
-	ai := captureKnowledgeAIConclusions(g, a.sessions, a.wsID())
-	store, changed, err := appendKnowledgeTimeAI(store, g, ai, time.Now())
-	if err != nil || !changed {
+	store, compressed, err := prepareKnowledgeTime(store, g, ai, time.Now())
+	if err != nil || compressed == nil {
 		return err
 	}
-	return saveKnowledgeTime(file, store, key)
+	defer zeroBytes(compressed)
+	raw, err := encodeKnowledgeTime(compressed, key)
+	if err != nil {
+		return err
+	}
+	return a.commitKnowledgeTime(file, store, raw, binding, lock.Gen)
+}
+
+func (a *App) commitKnowledgeTime(file string, store knowledgeTimeStore, raw []byte, binding string, lockGen int64) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if lock := a.loadLockStateLocked(); lock.Gen != lockGen || a.settings.UserPasswordHash != "" && lock.Locked {
+		return nil
+	}
+	_, _, _, current := a.knowledgeUpdatesIdentityLocked()
+	if current != binding || file != knowledgeTimeFile(a.dataPath, store.Workspace, store.Code) {
+		return fmt.Errorf("工作区已变化，未保存知识历史")
+	}
+	// Never overwrite a replaced history or resurrect one cleared during encoding.
+	info, err := os.Lstat(file)
+	if store.originalFile == nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("知识历史已变化，未保存本轮快照")
+		}
+	} else if err != nil || !os.SameFile(store.originalFile, info) || store.originalFile.Size() != info.Size() || !store.originalFile.ModTime().Equal(info.ModTime()) {
+		return fmt.Errorf("知识历史已变化，未保存本轮快照")
+	}
+	return writeKnowledgeTime(file, store, raw)
 }
 func compareKnowledgeTime(before, after knowledgeTimeSnapshot) knowledgeTimeComparison {
 	out := knowledgeTimeComparison{Before: before, After: after, Added: []knowledgeNode{}, Changed: []knowledgeTimeChange{}, Removed: []knowledgeNode{}, AddedEdges: []knowledgeEdge{}, RemovedEdges: []knowledgeEdge{}}
