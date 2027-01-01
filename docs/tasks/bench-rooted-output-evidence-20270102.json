@@ -1,0 +1,79 @@
+{
+  "id": "bench-rooted-output-evidence-20270102",
+  "request": "为已核验 Python 入口中以字面项目根拼接的输出路径补充只读元数据。",
+  "baseline": "dc6482638603c6449f23964ff0bb2708282d735d",
+  "initial_status": "基线 dc648263 的合成回归仅收集了入口路径，缺少文件及父目录证据。",
+  "acceptance": [
+    "只对任务明确列出的目标、已核验的入口和支持的字面路径组合补充证据。",
+    "排除未声明、动态、越界、过期回执和输入路径。",
+    "保留原有元数据上限及审批。"
+  ],
+  "scope": [
+    "internal/server/terminal_bench_path_metadata.go",
+    "internal/server/terminal_bench_output_metadata_test.go",
+    "docs/tasks/bench-rooted-output-evidence-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现入口脚本输出路径元数据缺失。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1496"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "限定已知根目录及字面输出声明。",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在原有任务路径和摘要复核规则下识别根目录与相对目标。",
+      "evidence": [
+        "internal/server/terminal_bench_path_metadata.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验已读文件、分段回执及输入、未声明或不安全路径边界。",
+      "evidence": [
+        "TestTerminalBenchScriptOutputMetadataFromRootedPath",
+        "TestTerminalBenchScriptOutputMetadataRootedBoundaries",
+        "TestTerminalBenchScriptOutputMetadataFromByteRanges"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录路径证据规则与验证方法。",
+      "evidence": [
+        "docs/tasks/bench-rooted-output-evidence-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退项目根和相对输出路径的静态候选识别。",
+  "handoff": "保留原始试次和独立评分，在安全检查点正常切换实例，验收受限文件桥。"
+}
