@@ -18,7 +18,7 @@ async function start(){
  const input=lines[Symbol.asyncIterator]();
  const head=await input.next(), token=head.value;
  if(head.done || !/^[0-9a-f]{64}$/.test(token))process.exit(2);
- let version='2025-11-25';
+ let version='2025-11-25', session='';
  for await(const line of input){
   if(Buffer.byteLength(line)>262144)process.exit(2);
   let rpc; try{rpc=JSON.parse(line);}catch{process.exit(2);}
@@ -27,12 +27,15 @@ async function start(){
    process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:rpc.id,error:{code:-32601,message:'Use MCP initialize'}})+'\n');continue;
   }
   try{
+   if(rpc.method==='initialize')session='';
    const body=await new Promise((resolve,reject)=>{
     const req=https.request({hostname:'127.0.0.1',servername:'localhost',port:8080,path:'/mcp',
      method:'POST',ca,allowPartialTrustChain:true,timeout:rpc.method==='tools/call' && rpc.params?.name?.startsWith('pp_') ? 1800000 : 10000,
      headers:{Authorization:'Bearer '+token, 'Content-Type':'application/json',
      'Content-Length':Buffer.byteLength(line),Accept:'application/json, text/event-stream',
-     'MCP-Protocol-Version':version}},res=>{
+      'MCP-Protocol-Version':version,...(session?{'Mcp-Session-Id':session}:{})}},res=>{
+      if(rpc.method==='initialize' && typeof res.headers['mcp-session-id']==='string')
+       session=res.headers['mcp-session-id'];
       if(res.statusCode===202){res.resume();resolve('');return;}
       if(res.statusCode!==200){res.resume();reject(Error('Aide MCP request rejected'));return;}
       let bytes=0; const parts=[];res.on('data',chunk=>{
@@ -56,6 +59,12 @@ async function start(){
     error:{code:-32000,message:'Local Aide MCP unavailable, expired or rejected; check the selected container and grant.'}})+'\n');
   }
  }
+ if(session)await new Promise(resolve=>{
+  const req=https.request({hostname:'127.0.0.1',servername:'localhost',port:8080,path:'/mcp',
+   method:'DELETE',ca,allowPartialTrustChain:true,timeout:2000,
+   headers:{Authorization:'Bearer '+token,'Mcp-Session-Id':session}},res=>{res.resume();res.on('end',resolve);});
+  req.on('timeout',()=>req.destroy());req.on('error',resolve);req.end();
+ });
 }
 start().catch(()=>process.exit(2));
 """

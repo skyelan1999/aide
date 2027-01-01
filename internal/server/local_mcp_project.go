@@ -194,7 +194,7 @@ func (a *App) localMCPReadFile(ctx context.Context, g *localMCPGrant, args map[s
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		ls := a.loadLockStateLocked()
-		if g != a.localMCP.grant || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen || !g.tools[localMCPReadTool] || !g.allowsReadPath(args["path"], mode == "list") || g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision || !a.localMCPProjectAvailableLocked(localMCPReadTool, g.mode) || g.reads >= 64 {
+		if !a.localMCPActiveLocked(g) || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen || !g.tools[localMCPReadTool] || !g.allowsReadPath(args["path"], mode == "list") || g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision || !a.localMCPProjectAvailableLocked(localMCPReadTool, g.mode) || g.reads >= 64 {
 			return nil, localMCPProjectDenied
 		}
 		g.reads++
@@ -228,7 +228,7 @@ func (a *App) localMCPReadFile(ctx context.Context, g *localMCPGrant, args map[s
 		cost = min(before.Size()-offset, int64(localMCPPreviewMax))
 	}
 	a.localMCP.mu.Lock()
-	room := g.readBytes <= localMCPReadBudget && cost <= localMCPReadBudget-g.readBytes && g == a.localMCP.grant && g.ctx.Err() == nil
+	room := g.readBytes <= localMCPReadBudget && cost <= localMCPReadBudget-g.readBytes && a.localMCPActiveLocked(g) && g.ctx.Err() == nil
 	if room {
 		g.readBytes += cost
 	}
@@ -322,7 +322,7 @@ func (a *App) localMCPProposeTask(g *localMCPGrant, args map[string]string, lock
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ls := a.loadLockStateLocked()
-	if g != a.localMCP.grant || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen || !g.tools[localMCPDraftTool] ||
+	if !a.localMCPActiveLocked(g) || g.ctx.Err() != nil || ls.Locked || ls.Gen != lockGen || !g.tools[localMCPDraftTool] ||
 		g.workspaceID != a.wsID() || g.workspaceRev != a.wsRevision || !a.localMCPProjectAvailableLocked(localMCPDraftTool, g.mode) || g.drafts >= 3 || !localMCPDraftArguments(args) {
 		return nil, localMCPProjectDenied
 	}

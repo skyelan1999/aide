@@ -110,6 +110,29 @@ func TestMCPPPExplicitScope(t *testing.T) {
 	rpc("pp_list_references", map[string]any{}, 401)
 	admin(map[string]any{"action": "revoke"}, 200)
 	rpc("pp_list_references", map[string]any{}, 401)
+	// Rebuild a permanent grant after clearing all in-memory state, then
+	// make sure even a same-name replacement with new credentials is rejected.
+	issue["permanent"], issue["software"], issue["name"] = true, "QA", "PP scope"
+	token = admin(issue, 200)["token"].(string)
+	clearRuntime := func() {
+		a.localMCP.mu.Lock()
+		a.cancelLocalMCPConnectionsLocked()
+		a.localMCP.mu.Unlock()
+	}
+	clearRuntime()
+	result = rpc("pp_list_references", map[string]any{}, 200)
+	if !strings.Contains(result, "one.pp") || strings.Contains(result, "two.pp") {
+		t.Fatal("scope changed on restore")
+	}
+	clearRuntime()
+	a.mu.Lock()
+	err := a.storePP365Locked("one", &pp365Registration{grant: pp365Grant{URL: src.Config.URL, Token: "replacement-test-only", CanWrite: true}})
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc("pp_list_references", map[string]any{}, 401)
+
 }
 func TestMCPPPArgsAndProposalBinding(t *testing.T) {
 	tool := mcpPPDefinition("pp_update_scheme")

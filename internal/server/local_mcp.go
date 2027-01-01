@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -24,6 +25,7 @@ import (
 const localMCPPath = "/mcp"
 const localMCPAdminPath = "/api/local-mcp"
 const localMCPAuditPath = "/api/local-mcp/audit"
+const localMCPAuditExportPath = "/api/local-mcp/audit/export"
 const localMCPVersion = "2025-11-25"
 const localMCPTTL = 30 * time.Minute
 const localMCPReadOnly = "read-only"
@@ -35,31 +37,39 @@ const localMCPNoteTool = "aide_propose_workspace_note"
 const localMCPClockDigest = "b3db579744968c0544841803f7c3b3cdf3e6430371f8485428f14012658908b6"
 
 type localMCPSetting struct {
-	mu              sync.Mutex
-	enabled         bool
-	mode            string
-	grant           *localMCPGrant
-	audit           []localMCPAuditEvent
-	auditSaveFailed bool
+	mu                    sync.Mutex
+	enabled               bool
+	mode                  string
+	grant                 *localMCPGrant
+	permanent             map[string]localMCPPersistent
+	connections           map[string]*localMCPGrant
+	connectionsLoadFailed bool
+	audit                 []localMCPAuditEvent
+	auditSaveFailed       bool
 }
 type localMCPGrant struct {
-	hash         [32]byte
-	expiry       time.Time
-	tools        map[string]bool
-	ctx          context.Context
-	cancel       context.CancelFunc
-	active       chan struct{}
-	mode         string
-	workspaceID  string
-	workspaceRev uint64
-	pp           *mcpPPBound
-	ppProposals  int
-	notes        int
-	drafts       int
-	reads        int
-	readBytes    int64
-	readFiles    map[string]bool
-	readDirs     map[string]bool
+	id, name, software string
+	tags               []string
+	permanent          bool
+	sessions           map[string]localMCPClientSession
+	budgetAt           time.Time
+	hash               [32]byte
+	expiry             time.Time
+	tools              map[string]bool
+	ctx                context.Context
+	cancel             context.CancelFunc
+	active             chan struct{}
+	mode               string
+	workspaceID        string
+	workspaceRev       uint64
+	pp                 *mcpPPBound
+	ppProposals        int
+	notes              int
+	drafts             int
+	reads              int
+	readBytes          int64
+	readFiles          map[string]bool
+	readDirs           map[string]bool
 }
 type localMCPTool struct {
 	Name        string          `json:"name"`
@@ -234,13 +244,30 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusLocked, errors.New("Unlock Aide before managing MCP"))
 		return
 	}
-	if r.URL.Path == localMCPAuditPath {
+	if r.URL.Path == localMCPAuditPath || r.URL.Path == localMCPAuditExportPath {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
 		a.localMCP.mu.Lock()
+		if r.URL.Path == localMCPAuditExportPath {
+			defer a.localMCP.mu.Unlock()
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.Header().Set("Content-Disposition", `attachment; filename="aide-mcp-audit.jsonl"`)
+			for i := localMCPAuditArchives; i >= 0; i-- {
+				path := a.localMCPAuditPath()
+				if i > 0 {
+					path = fmt.Sprintf("%s.%d", path, i)
+				}
+				if f, err := os.Open(path); err == nil {
+					_, _ = io.Copy(w, f)
+					f.Close()
+				}
+			}
+			return
+		}
 		rows := append([]localMCPAuditEvent{}, a.localMCP.audit...)
 		failed := a.localMCP.auditSaveFailed
 		a.localMCP.mu.Unlock()
@@ -255,7 +282,7 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 		mode := a.localMCP.accessMode()
 		var expiresAt *time.Time
 		authorized := []string{}
-		if g := a.localMCP.grant; g != nil && time.Now().Before(g.expiry) {
+		if g := a.localMCP.grant; g != nil && g.ctx.Err() == nil && time.Now().Before(g.expiry) {
 			expiresAt = &g.expiry
 			for _, tool := range localMCPTools() {
 				if g.tools[tool.Name] {
@@ -263,6 +290,12 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		connections := []map[string]any{}
+		for _, p := range a.localMCP.permanent {
+			connections = append(connections, map[string]any{"id": p.ID, "name": p.Name, "software": p.Software,
+				"tags": p.Tags, "created": p.Created, "mode": p.Mode, "tools": p.Tools, "workspace": p.Workspace})
+		}
+		loadFailed := a.localMCP.connectionsLoadFailed
 		a.localMCP.mu.Unlock()
 		available := []string{}
 		for _, tool := range localMCPTools() {
@@ -276,7 +309,7 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			refs = a.mcpPPReferencesLocked()
 		}
 		a.mu.Unlock()
-		jsonOut(w, http.StatusOK, map[string]any{"ppReferences": refs, "enabled": enabled, "mode": mode, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath})
+		jsonOut(w, http.StatusOK, map[string]any{"ppReferences": refs, "enabled": enabled, "mode": mode, "expiresAt": expiresAt, "availableTools": available, "authorizedTools": authorized, "path": localMCPPath, "connections": connections, "connectionsLoadFailed": loadFailed})
 	case http.MethodPost:
 		var in struct {
 			Action       string   `json:"action"`
@@ -287,6 +320,11 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			ReadFiles    []string `json:"readFiles"`
 			ReadDirs     []string `json:"readDirs"`
 			WorkspaceID  string   `json:"workspaceId"`
+			ConnectionID string   `json:"connectionId"`
+			Name         string   `json:"name"`
+			Software     string   `json:"software"`
+			Tags         []string `json:"tags"`
+			Permanent    bool     `json:"permanent"`
 		}
 		if localMCPDecode(w, r, &in) != nil {
 			fail(w, http.StatusBadRequest, errors.New("Invalid MCP settings request"))
@@ -294,12 +332,7 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		a.localMCP.mu.Lock()
 		defer a.localMCP.mu.Unlock()
-		revoke := func() {
-			if g := a.localMCP.grant; g != nil {
-				g.cancel()
-				a.localMCP.grant = nil
-			}
-		}
+		revoke := a.cancelLocalMCPConnectionsLocked
 		save := func(enabled bool, mode string) bool {
 			if err := a.saveLocalMCPSettings(enabled, mode); err != nil {
 				fail(w, http.StatusInternalServerError, errors.New("Could not save local MCP settings to disk"))
@@ -339,13 +372,64 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case "revoke":
-			revoke()
+			if g := a.localMCP.grant; g != nil {
+				event := g.auditEvent(r, "revoke", "")
+				event.Outcome = "ok"
+				a.addLocalMCPAudit(event)
+				g.cancel()
+				a.localMCP.grant = nil
+			}
+			jsonOut(w, http.StatusOK, map[string]any{"enabled": a.localMCP.enabled})
+			return
+		case "revoke_connection", "update_connection":
+			p, ok := a.localMCP.permanent[in.ConnectionID]
+			if !ok || a.localMCP.connectionsLoadFailed {
+				fail(w, http.StatusBadRequest, errLocalMCPConnection)
+				return
+			}
+			old := p
+			if in.Action == "update_connection" {
+				var valid bool
+				p.Name, p.Software, p.Tags, valid = localMCPLabels(in.Name, in.Software, in.Tags, true)
+				if !valid {
+					fail(w, http.StatusBadRequest, errors.New("请输入有效的连接名称、软件名称和标签"))
+					return
+				}
+				a.localMCP.permanent[p.ID] = p
+			} else {
+				delete(a.localMCP.permanent, p.ID)
+			}
+			if err := a.saveLocalMCPConnections(); err != nil {
+				a.localMCP.permanent[old.ID] = old
+				fail(w, http.StatusInternalServerError, errors.New("无法保存连接配置"))
+				return
+			}
+			if g := a.localMCP.connections[p.ID]; g != nil {
+				if in.Action == "revoke_connection" {
+					g.cancel()
+					delete(a.localMCP.connections, p.ID)
+				} else {
+					g.name, g.software, g.tags = p.Name, p.Software, p.Tags
+				}
+			}
+			event := localMCPAuditEvent{Action: in.Action, Lifetime: "permanent", ConnectionID: p.ID, Name: p.Name, Software: p.Software, Tags: p.Tags, Mode: p.Mode, Outcome: "ok"}
+			if in.Action == "update_connection" {
+				event.PreviousName, event.PreviousSoftware, event.PreviousTags = old.Name, old.Software, old.Tags
+			}
+			a.addLocalMCPAudit(event)
+			jsonOut(w, http.StatusOK, map[string]any{"enabled": true})
+			return
 		case "token":
 			if !a.localMCP.enabled || len(in.Tools) < 1 || len(in.Tools) > len(localMCPTools()) {
 				fail(w, http.StatusBadRequest, errors.New("Enable MCP and select at least one available tool"))
 				return
 			}
 			mode := a.localMCP.accessMode()
+			name, software, tags, valid := localMCPLabels(in.Name, in.Software, in.Tags, in.Permanent)
+			if !valid || in.Permanent && (!in.Consent || a.localMCP.connectionsLoadFailed || len(a.localMCP.permanent) >= 64) {
+				fail(w, http.StatusBadRequest, errors.New("永久连接需要名称、软件、明确确认，且最多 64 个"))
+				return
+			}
 			selected := map[string]bool{}
 			for _, name := range in.Tools {
 				if !a.localMCPToolAvailable(name, mode) || selected[name] {
@@ -361,7 +445,13 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 			}
 			bearer := hex.EncodeToString(key[:])
 			expires := time.Now().Add(localMCPTTL)
-			ctx, cancel := context.WithDeadline(a.bgCtx, expires)
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if in.Permanent {
+				ctx, cancel = context.WithCancel(a.bgCtx)
+			} else {
+				ctx, cancel = context.WithDeadline(a.bgCtx, expires)
+			}
 			a.mu.Lock()
 			workspaceID, workspaceRev := a.wsID(), a.wsRevision
 			var files, dirs map[string]bool
@@ -378,6 +468,11 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				scopeErr = localMCPProjectDenied
 			}
 			pp, ppErr := a.bindMCPPPGrantLocked(selected, in.PPReferences, in.Consent, in.WorkspaceID, mode)
+			var ppDigest string
+			var storedRefs []localMCPStoredReference
+			if in.Permanent && ppErr == nil {
+				ppDigest, storedRefs = a.localMCPStoredPP(pp)
+			}
 			a.mu.Unlock()
 			if ppErr != nil {
 				cancel()
@@ -389,10 +484,36 @@ func (a *App) localMCPAdmin(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusBadRequest, errors.New("Select 1–8 ordinary local workspace files or directories for MCP reads"))
 				return
 			}
-			revoke()
-			a.localMCP.grant = &localMCPGrant{hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel, active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev, readFiles: files, readDirs: dirs, pp: pp}
-			a.addLocalMCPAudit(localMCPAuditEvent{Action: "token", Operation: mode, Outcome: "ok"})
-			jsonOut(w, http.StatusOK, map[string]any{"token": bearer, "expiresAt": expires})
+			g := &localMCPGrant{id: newID(), name: name, software: software, tags: tags, permanent: in.Permanent,
+				hash: sha256.Sum256([]byte(bearer)), expiry: expires, tools: selected, ctx: ctx, cancel: cancel,
+				active: make(chan struct{}, 4), mode: mode, workspaceID: workspaceID, workspaceRev: workspaceRev,
+				readFiles: files, readDirs: dirs, pp: pp, sessions: map[string]localMCPClientSession{}, budgetAt: time.Now()}
+			var expiry any = expires
+			if in.Permanent {
+				p := localMCPPersistent{ID: g.id, Name: name, Software: software, Tags: tags, Created: time.Now().UTC(),
+					TokenHash: hex.EncodeToString(g.hash[:]), Mode: mode, Tools: in.Tools, Workspace: workspaceID,
+					ReadFiles: in.ReadFiles, ReadDirs: in.ReadDirs, PPDigest: ppDigest, PPReferences: storedRefs}
+				a.localMCP.permanent[g.id] = p
+				if err := a.saveLocalMCPConnections(); err != nil {
+					delete(a.localMCP.permanent, g.id)
+					cancel()
+					fail(w, http.StatusInternalServerError, errors.New("无法保存永久连接"))
+					return
+				}
+				a.localMCP.connections[g.id] = g
+				expiry = nil
+			} else {
+				if old := a.localMCP.grant; old != nil {
+					event := old.auditEvent(r, "replace", "")
+					event.Outcome = "ok"
+					a.addLocalMCPAudit(event)
+					old.cancel()
+				}
+				a.localMCP.grant = g
+			}
+			a.addLocalMCPAudit(localMCPAuditEvent{Action: "token", Lifetime: g.lifetime(), GrantedTools: in.Tools, Operation: mode, Outcome: "ok", ConnectionID: g.id, Name: name, Software: software, Tags: tags, Mode: mode})
+			w.Header().Set("Cache-Control", "no-store")
+			jsonOut(w, http.StatusOK, map[string]any{"token": bearer, "expiresAt": expiry, "connectionId": g.id})
 			return
 		default:
 			fail(w, http.StatusBadRequest, errors.New("Unsupported MCP settings action"))
@@ -426,8 +547,17 @@ func localMCPResponse(w http.ResponseWriter, id json.RawMessage, result any, cod
 	jsonOut(w, http.StatusOK, response)
 }
 func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
 	a.localMCP.mu.Lock()
-	enabled, g := a.localMCP.enabled, a.localMCP.grant
+	enabled := a.localMCP.enabled
+	var g *localMCPGrant
+	if enabled && localMCPPeer(r) {
+		g = a.localMCPAuthenticateLocked(localMCPBearer(r))
+		if g != nil && g.permanent && time.Since(g.budgetAt) >= localMCPTTL {
+			g.budgetAt = time.Now()
+			g.ppProposals, g.notes, g.drafts, g.reads, g.readBytes = 0, 0, 0, 0, 0
+		}
+	}
 	a.localMCP.mu.Unlock()
 	if !enabled {
 		http.NotFound(w, r)
@@ -437,38 +567,88 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	bearer := localMCPBearer(r)
-	digest := sha256.Sum256([]byte(bearer))
-	if len(bearer) != 64 || g == nil || g.ctx.Err() != nil || subtle.ConstantTimeCompare(digest[:], g.hash[:]) != 1 {
+	if g == nil {
+		a.localMCP.mu.Lock()
+		a.addLocalMCPAudit(a.localMCPRejectedScopeLocked(localMCPBearer(r), r))
+		a.localMCP.mu.Unlock()
 		w.Header().Set("WWW-Authenticate", `Bearer realm="Aide Local MCP"`)
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	sessionID := r.Header.Get("Mcp-Session-Id")
+	a.localMCP.mu.Lock()
+	audit := g.auditEvent(r, "request", "")
+	if sessionID != "" {
+		s, ok := g.sessions[sessionID]
+		if !ok || time.Since(s.LastSeen) > 24*time.Hour {
+			delete(g.sessions, sessionID)
+			audit.Action, audit.Outcome = "session", "rejected"
+			a.addLocalMCPAudit(audit)
+			a.localMCP.mu.Unlock()
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		s.LastSeen = time.Now()
+		g.sessions[sessionID] = s
+		audit = g.auditEvent(r, "request", sessionID)
+	}
+	a.localMCP.mu.Unlock()
+	rejectRequest := func(reason string) {
+		a.localMCP.mu.Lock()
+		audit.Action, audit.Operation, audit.Outcome = "request", reason, "rejected"
+		audit.DurationMS = time.Since(started).Milliseconds()
+		a.addLocalMCPAudit(audit)
+		a.localMCP.mu.Unlock()
+	}
 	lock := a.readLockState()
 	if lock.Locked {
+		a.localMCP.mu.Lock()
+		audit.Action, audit.Outcome = "request", "locked"
+		a.addLocalMCPAudit(audit)
+		a.localMCP.mu.Unlock()
 		w.WriteHeader(http.StatusLocked)
 		return
 	}
 	if r.URL.RawQuery != "" {
+		rejectRequest("query_not_allowed")
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if r.Method == http.MethodDelete && sessionID != "" {
+		a.localMCP.mu.Lock()
+		delete(g.sessions, sessionID)
+		audit.Action, audit.Outcome = "disconnect", "ok"
+		a.addLocalMCPAudit(audit)
+		a.localMCP.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
+		rejectRequest("method_not_allowed")
+		w.Header().Set("Allow", "POST, DELETE")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 	header := r.Header.Get("MCP-Protocol-Version")
 	if header != "" && !localMCPVersionOK(header) {
+		rejectRequest("protocol_version")
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	var req localMCPRequest
 	if localMCPDecode(w, r, &req) != nil || req.JSONRPC != "2.0" || req.Method == "" || (len(req.ID) > 0 && req.ID[0] != '"' && (req.ID[0] < '0' || req.ID[0] > '9') && req.ID[0] != '-') {
+		a.localMCP.mu.Lock()
+		audit.Action, audit.Outcome = "request", "rejected"
+		a.addLocalMCPAudit(audit)
+		a.localMCP.mu.Unlock()
 		localMCPResponse(w, nil, nil, -32600, "Invalid Request")
 		return
 	}
 	if len(req.ID) == 0 {
+		a.localMCP.mu.Lock()
+		audit.Action, audit.Outcome = localMCPAuditMethod(req.Method), "ok"
+		a.addLocalMCPAudit(audit)
+		a.localMCP.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -476,20 +656,25 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 	case g.active <- struct{}{}:
 		defer func() { <-g.active }()
 	default:
+		rejectRequest("concurrency_limit")
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}
 	projectReply := ""
-	var audit *localMCPAuditEvent
+	audit.Action = localMCPAuditMethod(req.Method)
 	reply := func(result any, code int, message string) {
+		audit.RequestBytes = len(req.Params)
+		if result != nil {
+			if body, err := json.Marshal(result); err == nil {
+				audit.ResultBytes = len(body)
+			}
+		}
 		a.localMCP.mu.Lock()
 		defer a.localMCP.mu.Unlock()
-		if audit != nil {
-			audit.Outcome = "rejected"
-			defer func() { a.addLocalMCPAudit(*audit) }()
-		}
+		audit.Outcome = "rejected"
+		defer func() { audit.DurationMS = time.Since(started).Milliseconds(); a.addLocalMCPAudit(audit) }()
 		latest := a.readLockState()
-		if a.localMCP.grant != g || g.ctx.Err() != nil || latest.Locked || latest.Gen != lock.Gen {
+		if !a.localMCPActiveLocked(g) || latest.Locked || latest.Gen != lock.Gen {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -503,12 +688,10 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if audit != nil {
-			if code == 0 {
-				audit.Outcome = "ok"
-				if fields, ok := result.(map[string]any); ok && fields["isError"] == true {
-					audit.Outcome = "error"
-				}
+		if code == 0 {
+			audit.Outcome = "ok"
+			if fields, ok := result.(map[string]any); ok && fields["isError"] == true {
+				audit.Outcome = "error"
 			}
 		}
 		localMCPResponse(w, req.ID, result, code, message)
@@ -524,6 +707,26 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 			reply(nil, -32602, "Invalid initialize parameters")
 			return
 		}
+		if sessionID != "" {
+			reply(nil, -32602, "Initialize without a session ID")
+			return
+		}
+		clientName, _ := p.ClientInfo["name"].(string)
+		clientVersion, _ := p.ClientInfo["version"].(string)
+		a.localMCP.mu.Lock()
+		if !a.localMCPActiveLocked(g) {
+			a.localMCP.mu.Unlock()
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		sessionID = g.startSession(clientName, clientVersion)
+		audit = g.auditEvent(r, "connect", sessionID)
+		a.localMCP.mu.Unlock()
+		if sessionID == "" {
+			reply(nil, -32603, "Too many active sessions")
+			return
+		}
+		w.Header().Set("Mcp-Session-Id", sessionID)
 		chosen := p.ProtocolVersion
 		if !localMCPVersionOK(chosen) {
 			chosen = localMCPVersion
@@ -547,13 +750,26 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		params := json.NewDecoder(bytes.NewReader(req.Params))
 		params.DisallowUnknownFields()
-		audit = &localMCPAuditEvent{Action: "tools/call"}
+		audit.Action = "tools/call"
 		parseErr := params.Decode(&request)
+
 		if t := mcpPPDefinition(request.Name); parseErr == nil && t != nil {
 			audit.Tool = t.name
 			if !g.tools[t.name] {
 				reply(nil, -32602, "Unapproved tool")
 				return
+			}
+			var meta struct {
+				ReferenceID string `json:"referenceId"`
+				Operation   string `json:"operation"`
+				Query       string `json:"query"`
+			}
+			if json.Unmarshal(request.Arguments, &meta) == nil && g.pp != nil {
+				if ref := g.pp.refs[meta.ReferenceID]; ref != nil {
+					audit.ReferenceID, audit.Path = meta.ReferenceID, ref.ref.Path
+					audit.Operation = localMCPAuditOperation(meta.Operation, meta.Query)
+
+				}
 			}
 			projectReply = t.name
 			data, err := a.callMCPPP(r.Context(), g, t, request.Arguments, lock.Gen)
@@ -566,6 +782,9 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 				reply(nil, -32602, "结果较大，请调小 limit 后分页读取")
 				return
 			}
+			// Only a version produced by the server is safe to audit. An
+			// arbitrary client-supplied expectedVersion can contain secrets.
+			audit.Version, _ = data["version"].(string)
 			reply(map[string]any{"content": []any{map[string]string{"type": "text", "text": string(payload)}}, "structuredContent": data}, 0, "")
 			return
 		}
@@ -590,7 +809,7 @@ func (a *App) serveLocalMCP(w http.ResponseWriter, r *http.Request) {
 			if p.Name == localMCPReadTool {
 				if mode, _, err := localMCPReadArguments(p.Arguments); err == nil {
 					audit.Operation = mode
-					if g.allowsReadPath(p.Arguments["path"], mode == "list") {
+					if g.allowsReadPath(p.Arguments["path"], mode == "list") && !localMCPSecretLabel.MatchString(p.Arguments["path"]) {
 						audit.Path = p.Arguments["path"]
 					}
 				}

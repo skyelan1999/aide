@@ -1,0 +1,107 @@
+{
+  "id": "mcp-named-connections",
+  "request": "Aide 对外 MCP 保留临时连接并支持永久连接、软件命名标签、详细连接审计",
+  "baseline": "061f73fc87af3d89d53bca28d6666022c3dc64a8",
+  "initial_status": "起始时工作树干净，已在原生验收前快进同步至 e9091042。",
+  "acceptance": [
+    "临时连接继续在 30 分钟后失效，永久连接保存散列并支持重启恢复、独立吊销和标签编辑。",
+    "恢复时核对工作区、插件与 PP 来源凭据；权限变化时拒绝不再适用的授权。",
+    "连接、请求、工具结果及标签修改可按连接和会话追溯，审计不保存令牌或正文。"
+  ],
+  "scope": [
+    "internal/server/local_mcp*.go",
+    "internal/server/routes_misc.go",
+    "internal/server/web/app.ts",
+    "internal/server/web/app.js",
+    "internal/server/web/locales/en.ts",
+    "internal/server/web/locales/en.js",
+    "scripts/aide-mcp-docker.py",
+    "scripts/browser-local-mcp.cjs",
+    "docs/architecture/local-plugin-mcp.md",
+    "docs/user-guide.md",
+    "docs/tasks/mcp-named-connections.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "在原生设置中查看两条永久连接，修改其中一条的名称和标签，在访问审计中核对新旧名称、工具结果与拒绝事件。",
+      "同一日用服务同时签发 30 分钟临时连接和两条独立永久连接，读合成项目及文本，另一条仅能调用时间工具。跨连接会话和未授权工具调用被拒绝。",
+      "重启日用服务后名称与标签保留，旧会话失效。通过本机 Docker 适配器重新初始化，读取的合成项目 SHA-256 与原文件一致，断开已记录。",
+      "从原生界面单独吊销一条永久连接，已吊销令牌返回 401，另一条继续调用。最终吊销全部测试授权。导出核对 45 条测试事件，无令牌、存储散列或合成正文。",
+      "同步主分支 b16e0282 后用日用 Aide 和 ProfessionalProject 0.5.29 重做以上验证。合成项目重开后校验值一致，界面改名与标签在重启后保留。单独吊销后另一条仍可用。本轮导出的 45 条测试事件通过核对，测试连接和合成文件均已清理。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，构建 09fe846f，镜像 365358f030cb。2027-01-01 03:06:11 UTC 重启复验。",
+    "native_health": {
+      "fingerprint": "3b58f6690075b8061e0009f2b4382a4a05d44a07b75a057a10c6cbcf7e3bbeee",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T03:06:11.289194294Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "保留临时连接，增加永久连接、软件标记和详细审计。",
+      "evidence": [
+        "用户当前需求"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "永久令牌仅持久化散列和绑定范围，恢复时核对来源身份；权限和锁状态继续限制调用。",
+      "evidence": [
+        "internal/server/local_mcp_connections.go",
+        "docs/architecture/local-plugin-mcp.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "实现连接管理、会话审计、日志轮转及设置页，并更新本机适配器。",
+      "evidence": [
+        "internal/server/local_mcp.go",
+        "internal/server/local_mcp_state.go",
+        "internal/server/web/app.ts"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "定向并发、设置组件、仓库快速检查及日用原生 MCP 联调通过。",
+      "evidence": [
+        "go build ./internal/...",
+        "go vet ./internal/server",
+        "go test -race ./internal/server -run Test(LocalMCP|MCPPP) -count=1",
+        "npm run build:web，npm run typecheck，npm run check:ts-sources 和 scripts/browser-local-mcp.cjs",
+        "python3 scripts/agent-route.py verify quick --task mcp-named-connections 通过",
+        "python3 scripts/check_docs.py 通过",
+        "日用原生联调详见 native_aide_validation。",
+        "同步主分支后，Go 构建、静态检查、MCP 竞态测试、TypeScript 检查及 372 项快速检查均通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充有效期、范围绑定、审计与恢复说明。",
+      "evidence": [
+        "docs/architecture/local-plugin-mcp.md",
+        "docs/user-guide.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已收回测试范围，保留原有审批和项目。",
+      "evidence": [
+        "确认测试授权已全部吊销，合成文件已移出工作区，未处理既有审批。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次只合并推送 Aide，不发布 Aide Release。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "回退本次提交并从原版本重新构建日用安装。回退前先吊销新签发的连接，保留审计。",
+  "handoff": "设置 → 通用 → 无障碍设置 → 本机 MCP。临时连接默认 30 分钟，永久连接按客户端单独签发并标记，可查审计或独立吊销。"
+}
