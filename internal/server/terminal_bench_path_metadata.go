@@ -203,6 +203,12 @@ func terminalBenchLocalExecutablePaths(command string) []string {
 	if err != nil {
 		return nil
 	}
+	return terminalBenchMetadataChain(p)
+}
+
+// Return the verified path syntax and its ancestors up to the trial root.
+// The file bridge checks types and links without reading file content.
+func terminalBenchMetadataChain(p string) []string {
 	root := benchPathRoot(p)
 	var paths []string
 	for len(paths) < 16 && p != "/" {
@@ -232,7 +238,8 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 		return paths
 	}
 	words := commands[0]
-	var dirs []string
+	named := terminalBenchPromptFiles(prompt)
+	var dirs, files []string
 	for i := 1; i < len(words); i++ {
 		if words[i] == "--" {
 			break
@@ -242,6 +249,7 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 			if i+1 >= len(words) {
 				continue
 			}
+			flag := words[i]
 			i++
 			raw := words[i]
 			if raw == "" || strings.HasPrefix(raw, "-") || strings.ContainsAny(raw, "\\\x00\r\n") {
@@ -249,13 +257,15 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 			}
 			if dir, err := benchPath(raw); err == nil && !terminalBenchReadOnlyPath(dir) {
 				dirs = append(dirs, dir)
+				if (flag == "--output" || flag == "-o") && named[dir] {
+					files = append(files, dir)
+				}
 			}
 		}
 	}
 	if len(dirs) == 0 {
 		return paths
 	}
-	named := terminalBenchPromptFiles(prompt)
 	candidates := make([]string, 0, len(named))
 	for p := range named {
 		for _, dir := range dirs {
@@ -269,6 +279,23 @@ func terminalBenchPromptOutputPaths(prompt, command string, paths []string) []st
 	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		seen[p] = true
+	}
+	// A literal output file can already be present in the argument list.
+	// Include its containing directories as one bounded metadata request.
+	for _, file := range files {
+		var missing []string
+		for _, p := range terminalBenchMetadataChain(file) {
+			if !seen[p] {
+				missing = append(missing, p)
+			}
+		}
+		if len(paths)+len(missing) > 16 {
+			continue
+		}
+		for _, p := range missing {
+			seen[p] = true
+			paths = append(paths, p)
+		}
 	}
 	for _, p := range candidates {
 		if !seen[p] && len(paths) < 16 {
