@@ -323,6 +323,7 @@ func terminalBenchPythonInlineStatements(source string) (string, bool) {
 // candidates. Only paths with observed receipts can survive the caller's
 // live verification. Never interpret an expression or consult the host.
 var terminalBenchInlineSearchPath = regexp.MustCompile(`(?m)^sys\.path\.extend\(\[([A-Za-z0-9_./'", \t-]+)\]\)[ \t]*$`)
+var terminalBenchInlineInsertedPath = regexp.MustCompile(`(?m)^[ \t]*sys\.path\.insert\([ \t]*0[ \t]*,[ \t]*(["']/app/[A-Za-z0-9_./-]+["'])[ \t]*\)[ \t]*$`)
 
 // Inline commands have no entry file. Traverse only previously observed
 // sources and, when supplied, require a fresh receipt at each import. The
@@ -360,7 +361,11 @@ func terminalBenchPythonInlineEvidenceDepths(source string, sources map[string]s
 			imports := strings.Join(absolute, "\n")
 			refs = terminalBenchPythonImportPathsMatching(current.path, imports, sources)
 			terminalBenchAddRunPathReferences(refs, "/app", imports, sources)
-			for _, match := range terminalBenchInlineSearchPath.FindAllStringSubmatch(current.content, 2) {
+			// An inserted literal root is another candidate, never proof of
+			// Python import order or a reason to read an unobserved module.
+			roots := terminalBenchInlineSearchPath.FindAllStringSubmatch(current.content, 2)
+			roots = append(roots, terminalBenchInlineInsertedPath.FindAllStringSubmatch(current.content, 2)...)
+			for _, match := range roots {
 				for _, value := range strings.SplitN(match[1], ",", 9) {
 					value = strings.TrimSpace(value)
 					if len(value) < 3 || (value[0] != '"' && value[0] != '\'') || value[len(value)-1] != value[0] {
