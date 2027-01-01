@@ -27,7 +27,7 @@
     "isolated_actions_used": [],
     "runtime_identity": "日用原生 Aide 0.1.19.0 RC6 464caf00b17f3fbf2007b35e971d409ec44a9f3a-dirty.31c88dbc350b80eec33b4f853a98896e333f960659857fc83b18f4f9b6086fe5 2027-01-01T08:51:04.970162219Z",
     "native_health": {
-      "fingerprint": "580a8d7b2076345a39e984e9942a9ba770fc8848dc215c5d66adae1a44677b24",
+      "fingerprint": "6b694aa2081ac0fad9e48ced9af050cfaacc21c37ec3d23ef6a700fa5214a632",
       "url": "https://127.0.0.1:9999",
       "instanceId": "2027-01-01T08:51:04.970162219Z"
     }
@@ -65,7 +65,8 @@
       "evidence": [
         "go build -mod=vendor ./internal/... 和 go vet -mod=vendor ./internal/server 通过。Go 插件定位与路由等测试 27 项通过，追加阶段输出、文件交接、收尾自检和断点恢复等测试 23 项通过。可选 TestPluginRoutingBrowser 未启用，界面在日用客户端验证。",
         "npm run build:web 和 npm run typecheck 通过，134 个运行时 JS 文件均有 TS 源码。插件、管理、会话回顾和阶段输出等 Node 测试共 91 项通过。",
-        "python3 scripts/check_docs.py 检查 618 份文档、3404 条本地链接通过。git diff --check 通过。"
+        "python3 scripts/check_docs.py 检查 618 份文档、3404 条本地链接通过。git diff --check 通过。",
+        "首次快速检查中发送按钮测试未加载 pluginPanelSnapshot。仅更新测试环境以执行实际函数，并断言面板关闭时的请求内容。node scripts/test_ui_click_latency.cjs 和 4 项插件定位测试复测通过。日用服务实例及运行时代码未变，已重新核对健康状态和源码指纹。"
       ]
     },
     "documentation": {
