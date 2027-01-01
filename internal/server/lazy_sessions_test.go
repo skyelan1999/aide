@@ -46,6 +46,37 @@ func lazyHistoryFixture(t *testing.T) (*App, string, string, []byte) {
 	return restarted, s.ID, path, raw
 }
 
+func TestLazySessionRestoresOnlyBoundTerminalApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, initial, want string
+		applied, changed            bool
+	}{
+		{"completed", "completed", "approved", "approved", true, false},
+		{"recover old state", "completed", "manual", "approved", true, false},
+		{"changed bytes", "completed", "approved", "manual", true, true},
+		{"pending", "awaiting_approval", "approved", "manual", false, false},
+		{"not applied", "completed", "approved", "manual", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := &Task{Status: tc.status, ApprovalState: tc.initial, Applied: tc.applied, WorkspaceID: "workspace",
+				Files: []Change{{Path: "test.js", Content: "source", Applied: tc.applied}}}
+			task.ApprovalReviews = []ApprovalReview{{Kind: "files", Status: "approved", Workspace: task.WorkspaceID,
+				Fingerprint: approvalFingerprint(approvalFilesFingerprint(task.Files))}}
+			if tc.changed {
+				task.Files[0].Content = "changed"
+			}
+			s := &Session{Runs: []*Task{task}}
+			if view := sessionCatalogueMetadata(s).Runs[0]; view.ApprovalState != tc.want {
+				t.Fatalf("catalogue state: %q", view.ApprovalState)
+			}
+			recoverSessionAtStartup(s)
+			if task.ApprovalState != tc.want || recoverSessionAtStartup(s) {
+				t.Fatalf("recovered state: %q", task.ApprovalState)
+			}
+		})
+	}
+}
+
 func TestLazySessionListDoesNotHydrateAndSaveRefusesPartialHistory(t *testing.T) {
 	a, id, path, before := lazyHistoryFixture(t)
 	w := request(a, "GET", "/api/sessions", nil)

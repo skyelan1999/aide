@@ -40,7 +40,7 @@ func TestPinnedPythonRuntimeIdentity(t *testing.T) {
 		t.Fatalf("manifest: %v %v", got, err)
 	}
 	script := []byte("import sys, demo_dependency\nassert sys.flags.isolated and sys.flags.no_site\nprint(demo_dependency.VALUE)\n")
-	job := &reviewedPythonScript{Path: "job.py", Source: string(script), SHA256: hash(script), IsolatedImports: true, Runtime: got}
+	job := &reviewedEntryScript{Path: "job.py", Source: string(script), SHA256: hash(script), IsolatedImports: true, Runtime: got}
 	if err := os.WriteFile(filepath.Join(dir, "job.py"), script, 0644); err != nil {
 		t.Fatal(err)
 	}
