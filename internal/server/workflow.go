@@ -3919,31 +3919,45 @@ func analyzeTerminalBenchShellFailure(command, output string, code int, err erro
 	return feedback
 }
 
+var pythonTracebackFrame = regexp.MustCompile(`^  File ".*", line [0-9]+(, in .+)?$`)
+var pythonExceptionName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
+
 func pythonTracebackException(output string) (string, string) {
-	marker := "Traceback (most recent call last):"
+	const marker = "Traceback (most recent call last):"
 	start := strings.LastIndex(output, marker)
 	if start < 0 {
 		return "", ""
 	}
-	lines := strings.Split(output[start+len(marker):], "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if line == "" {
+	// A merged stream may flush buffered stdout after the traceback. Use the
+	// first unindented line after a frame, not a later log or summary line.
+	hasFrame := false
+	for _, raw := range strings.Split(output[start+len(marker):], "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if pythonTracebackFrame.MatchString(line) {
+			hasFrame = true
+			continue
+		}
+		if !hasFrame {
+			return "", ""
+		}
+		if line[0] == ' ' || line[0] == '\t' {
 			continue
 		}
 		name, message, ok := strings.Cut(line, ":")
-		if !ok || name == "" || strings.ContainsAny(name, " \t") {
+		if !ok || !pythonExceptionName.MatchString(name) {
 			return "", ""
 		}
-		isException := strings.HasSuffix(name, "Error") || strings.HasSuffix(name, "Exception") || strings.HasSuffix(name, "Warning")
 		switch name {
 		case "BaseException", "GeneratorExit", "KeyboardInterrupt", "StopAsyncIteration", "StopIteration", "SystemExit":
-			isException = true
+			return name, strings.TrimSpace(message)
 		}
-		if !isException {
-			return "", ""
+		if strings.HasSuffix(name, "Error") || strings.HasSuffix(name, "Exception") || strings.HasSuffix(name, "Warning") {
+			return name, strings.TrimSpace(message)
 		}
-		return name, strings.TrimSpace(message)
+		return "", ""
 	}
 	return "", ""
 }

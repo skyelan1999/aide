@@ -1,0 +1,79 @@
+{
+  "id": "bench-buffered-python-trace-20270102",
+  "request": "保留合并输出中 Python 异常的准确诊断，避免后续缓冲日志覆盖异常信息。",
+  "baseline": "ddf8d997fa8d92c538eb79155602897a3493999c",
+  "initial_status": "基线 ddf8d997 的合成测试在 traceback 后追加普通计数行时无法识别异常。",
+  "acceptance": [
+    "完整 Python traceback 后附普通日志时仍识别异常和摘要。",
+    "只使用最后一段完整调用栈，普通日志和不完整调用栈不触发异常提示。",
+    "保留原始输出、退出码、超时和桥接失败处理。"
+  ],
+  "scope": [
+    "internal/server/workflow.go",
+    "internal/server/shell_failure_diagnostics_test.go",
+    "docs/tasks/bench-buffered-python-trace-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现 Python 异常被尾部日志掩盖。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1494"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "以最后一次 traceback 的调用帧确定异常行边界。",
+      "evidence": [
+        "internal/server/workflow.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "保留真实异常名称及消息，排除不完整调用栈与后续普通输出。",
+      "evidence": [
+        "internal/server/workflow.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验缓冲日志、独立输出流、链式异常、截断输入和超时。",
+      "evidence": [
+        "TestShellFailureBufferedPythonOutput",
+        "TestShellFailurePythonTracebackBoundaries",
+        "TestShellFailureHarborBridgeErrorsDoNotInviteBlindReplay"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录诊断边界和本机测试。",
+      "evidence": [
+        "docs/tasks/bench-buffered-python-trace-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退 Python traceback 边界解析和配套回归。",
+  "handoff": "保留正式试次原始记录，按单实例流程核验合并输出。"
+}

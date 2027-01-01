@@ -102,3 +102,45 @@ func TestShellFailureDebianOwnershipQueryUsesActualError(t *testing.T) {
 		})
 	}
 }
+
+func TestShellFailureBufferedPythonOutput(t *testing.T) {
+	const traceback = "Traceback (most recent call last):\n  File \"<string>\", line 4, in <module>\n  File \"counter.py\", line 2, in update\n    counts += 1\nAttributeError: 'int' object has no attribute 'items'\n"
+	for _, tc := range []struct{ name, output string }{
+		{"buffered", traceback + "processed 3 rows\n"},
+		{"summary", traceback + "summary: 3 entries\n"},
+		{"separate_streams", "processed 3 rows\n[stderr]\n" + traceback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := analyzeTerminalBenchShellFailure("python3 -I -S -B -c 'import collections'", tc.output, 1, nil)
+			if !strings.Contains(got, "Python 运行时异常（AttributeError）") || !strings.Contains(got, "错误摘要: AttributeError: 'int' object has no attribute 'items'") {
+				t.Errorf("missing AttributeError after buffered stdout")
+			}
+		})
+	}
+}
+
+func TestShellFailurePythonTracebackBoundaries(t *testing.T) {
+	const start = "Traceback (most recent call last):\n"
+	const frame = "  File \"example.py\", line 4, in <module>\n"
+	const trace = start + frame + "    value = parse(data)\nValueError: invalid input\n"
+	for _, tc := range []struct{ name, output, want string }{
+		{"chained", trace + "\nDuring handling of the above exception, another exception occurred:\n\n" + start + frame + "TypeError: expected a mapping\nprocessed 4 rows\n", "TypeError"},
+		{"crlf", strings.ReplaceAll(trace+"batch: 5\n", "\n", "\r\n"), "ValueError"},
+		{"later_log", trace + "Warning: unrelated summary\n", "ValueError"},
+		{"no_marker", frame + "ValueError: unrelated\n", ""},
+		{"no_frame", start + "ValueError: unrelated\n", ""},
+		{"incomplete", start + frame + "    print(summary)\nrows: 5\nValueError: unrelated\n", ""},
+		{"indented", start + frame + "    print('example')\n    ValueError: source line\n", ""},
+		{"last_trace_incomplete", trace + start + frame, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, _ := pythonTracebackException(tc.output); got != tc.want {
+				t.Errorf("exception %q, want %q", got, tc.want)
+			}
+		})
+	}
+	got := analyzeTerminalBenchShellFailure("python3 example.py", trace+"processed 4 rows\n", 124, errors.New("command timed out"))
+	if !strings.Contains(got, "命令执行超时") || !strings.Contains(got, "不要提高时限或原样重跑") {
+		t.Errorf("timeout evidence lost: %s", got)
+	}
+}
