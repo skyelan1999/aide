@@ -63,3 +63,39 @@ func TestBenchPythonRunPathRejectsNonliteralAndEscapingPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestBenchPythonRunPathInlineEvidence(t *testing.T) {
+	const entry = "/app/lib/job.py"
+	const source = "import runpy\nmodule = runpy.run_path(\"/app/lib/job.py\")\nprint(module[\"value\"])"
+	const command = "python3 -I -S -B -c '" + source + "'"
+	body := "value = 42\n#" + strings.Repeat("x", 28000) + "\n"
+	task := &Task{TerminalBenchBridgeRequired: true, ToolUses: []ToolUse{benchDependencyRead(entry, body)}}
+	for i := 0; i < 20; i++ {
+		task.ToolUses = append(task.ToolUses, benchDependencyRead(fmt.Sprintf("/app/aaa%02d.py", i), strings.Repeat("x", 4096)))
+	}
+	verify := func(ToolUse) bool { return true }
+	if evidence := terminalBenchReviewEvidence(task, command, verify); !strings.Contains(evidence, body) {
+		t.Error("full verified run_path source missing from the bounded review")
+	}
+	if evidence := terminalBenchReviewEvidence(task, command, func(use ToolUse) bool {
+		return !strings.Contains(use.Args, entry)
+	}); strings.Contains(evidence, body) {
+		t.Error("stale entry included in review")
+	}
+	edit := ToolUse{Tool: "write_file", Args: mustJSON(map[string]any{"path": entry, "oldText": "41", "content": "42", "snapshotID": approvalFingerprint("range:v1")}), Result: "Harbor file verified " + entry + " SHA256 " + approvalFingerprint(body)}
+	if got := terminalBenchEditedInlineModule([]ToolUse{edit}, source); got != entry {
+		t.Error("edited run_path entry was not selected for receipt verification")
+	}
+	for _, code := range []string{
+		"runpy.run_path('/output/other.py')",
+		"runpy.run_path('/app/../other.py')",
+		"runpy.run_path('/app/.hidden/script.py')",
+		"runpy.run_path('/app/lib/job.py' + suffix)",
+		"# runpy.run_path('/app/lib/job.py')",
+		"message = '''\nrunpy.run_path('/app/lib/job.py')\n'''",
+	} {
+		if got := terminalBenchPythonInlineEvidenceDepths(code, map[string]string{entry: body, "/output/other.py": body}, nil); len(got) != 0 {
+			t.Errorf("unexpected inline reference %v", got)
+		}
+	}
+}

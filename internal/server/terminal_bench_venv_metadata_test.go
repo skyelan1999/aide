@@ -2,6 +2,7 @@ package server
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -34,6 +35,44 @@ func TestTerminalBenchPythonVenvExecutableEvidence(t *testing.T) {
 	} {
 		if got, want := terminalBenchExecutableNames(command), []string{"/opt/example-venv/bin/python3"}; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %v, want %v", command, got, want)
+		}
+	}
+}
+
+func TestTerminalBenchPythonVenvRunPathMetadata(t *testing.T) {
+	const exe = "/opt/demo/bin/python3"
+	const prefix = exe + " -I -S -B -c "
+	const source = `import sys,runpy; sys.path.append("/opt/demo/lib/python3.12/site-packages"); sys.argv[0]="/app/job.py"; runpy.run_path(sys.argv[0], run_name="__main__")`
+	const command = prefix + "'" + source + "' --input /app/data.txt"
+	want := map[string]any{"op": "python_runtime_metadata", "executable": exe, "path": "/app/job.py"}
+	if got := terminalBenchPythonMetadataRequest(command); !reflect.DeepEqual(got, want) {
+		t.Errorf("runtime metadata = %v, want an isolated script request", got)
+	}
+	if entry, ok := terminalBenchPythonSourceEntry(command); !ok || entry != "/app/job.py" {
+		t.Error("missing literal entry for source review")
+	}
+	for _, cmd := range []string{
+		"PATH=/tmp " + command,
+		command + " && other",
+		command + " | cat",
+		"python3 -I -S -B -c '" + source + "'",
+		exe + " -I -B -c '" + source + "'",
+		"/opt/other/bin/python3 -I -S -B -c '" + source + "'",
+		"/opt/demo/bin/python3.11 -I -S -B -c '" + source + "'",
+		prefix + "'" + strings.Replace(source, "/app/job.py", "/app/../job.py", 1) + "'",
+		prefix + "'" + strings.Replace(source, "/app/job.py", "/app/.private/job.py", 1) + "'",
+		prefix + "'" + strings.Replace(source, "/app/job.py", "/output/job.py", 1) + "'",
+		prefix + "'" + strings.Replace(source, "sys.argv[0],", "sys.argv[1],", 1) + "'",
+		prefix + "'" + strings.Replace(source, `"/app/job.py"`, `"/app/" + name`, 1) + "'",
+		prefix + "'" + strings.Replace(source, "__main__", "other", 1) + "'",
+		prefix + "'" + source + "; print(1)'",
+		prefix + "'" + source + "' " + strings.Repeat("a ", 32),
+	} {
+		if _, ok := terminalBenchPythonSourceEntry(cmd); ok {
+			t.Errorf("ambiguous command selected an entry: %q", cmd)
+		}
+		if got := terminalBenchPythonMetadataRequest(cmd); got != nil && got["op"] == "python_runtime_metadata" {
+			t.Errorf("unexpected script metadata for %q", cmd)
 		}
 	}
 }

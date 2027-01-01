@@ -32,6 +32,9 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 		{"execute-only", executable + " --help", false, true},
 		{"edited-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
 		{"stale-entry", "/usr/bin/python3.12 -I -S -B /app/fixture.py --check", false, false},
+		{"edited-runpath", `/opt/demo/bin/python3 -I -S -B -c 'import sys,runpy; sys.path.append("/opt/demo/lib/python3.12/site-packages"); sys.argv[0]="/app/fixture.py"; runpy.run_path(sys.argv[0], run_name="__main__")' --check`, false, false},
+		{"edited-runpath-inline", "python3 -I -S -B -c 'import runpy\nmodule = runpy.run_path(\"/app/fixture.py\")\nprint(module[\"label\"])'", false, false},
+		{"stale-runpath-inline", "python3 -I -S -B -c 'import runpy\nmodule = runpy.run_path(\"/app/fixture.py\")\nprint(module[\"label\"])'", false, false},
 		{"edited-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"stale-inline", "python3 -I -S -B -c 'import fixture\nprint(fixture.label)'", false, false},
 		{"edited-compiler", "coqc -Q . Top Fixture.v", true, false},
@@ -50,7 +53,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				entry, source = "/app/Fixture.v", "Definition answer := 42.\n"
 			}
 			inline := strings.HasSuffix(tc.name, "-inline")
-			edited := tc.name == "edited-entry" || tc.name == "stale-entry" || compiler || inline
+			edited := tc.name == "edited-runpath" || tc.name == "edited-entry" || tc.name == "stale-entry" || compiler || inline
 			outputs := tc.name == "script-output" || tc.name == "stale-output" || tc.name == "edited-output"
 			const outputScript = "folder = '/app/out/'\nname = 'summary.txt'\nother = '/app/out/unlisted.txt'\n"
 			if outputs || tc.name == "inline-output" {
@@ -89,7 +92,7 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 				var req struct {
 					Op, SessionID, RunID string
 					Names, Paths         []string
-					Path                 string
+					Path, Executable     string
 				}
 				if json.NewDecoder(r.Body).Decode(&req) != nil || req.SessionID != session.ID || req.RunID != task.ID || r.Header.Get("Authorization") != "Bearer fixture" {
 					t.Error("invalid trial binding")
@@ -116,11 +119,18 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					if outputs {
 						content = outputScript
 					}
-					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" {
+					if tc.name == "stale-entry" || tc.name == "stale-output" || tc.name == "stale-compiler" || tc.name == "stale-inline" || tc.name == "stale-runpath-inline" {
 						content += "changed\n"
 					}
 					jsonOut(w, 200, benchFileSnapshot{Exists: true, Regular: true, LinkCount: 1, Version: "v2", Content: content, Hash: approvalFingerprint(content)})
 				case "python_runtime_metadata":
+					if tc.name == "edited-runpath" {
+						if req.Executable != "/opt/demo/bin/python3" || req.Path != entry {
+							t.Error("unexpected runpy metadata target")
+						}
+						jsonOut(w, 200, map[string]any{"Error": "", "PythonRuntime": map[string]any{"Entry": entry, "SourceKind": "file"}})
+						return
+					}
 					jsonOut(w, 200, map[string]any{"Error": "fixture metadata unavailable"})
 				case "executable_metadata":
 					if local && (tc.name != "local-script" || strings.Join(req.Names, ",") != "/bin/sh,cat") {
@@ -185,6 +195,12 @@ func TestBenchShellReviewCarriesToolIdentity(t *testing.T) {
 					}
 					if local && (fields["terminalBenchExecutableMetadata"] != nil) != (tc.name == "local-script") {
 						t.Error("local script interpreter and command metadata do not match the verified source")
+					}
+					if tc.name == "edited-runpath" {
+						runtime, _ := fields["terminalBenchPythonRuntimeMetadata"].(map[string]any)
+						if runtime["Entry"] != entry || runtime["SourceKind"] != "file" {
+							t.Error("runpy entry metadata missing from independent review")
+						}
 					}
 					if tc.name == "inline-output" && fields["terminalBenchPythonRuntimeMetadata"] != nil {
 						t.Error("multiline command enabled runtime inspection")

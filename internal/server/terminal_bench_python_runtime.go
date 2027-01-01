@@ -106,6 +106,35 @@ func terminalBenchPythonMetadataRequest(command string) map[string]any {
 	return nil
 }
 
+// A literal runpy wrapper may identify a script for the existing static
+// review. Never evaluate Python, search for paths, or accept other statements.
+var terminalBenchPythonRunPath = regexp.MustCompile(
+	`^import[ \t]+sys,[ \t]*runpy;[ \t]*` +
+		`sys\.path\.append\((['"])(/opt/[A-Za-z0-9_-]+/lib/python(3\.[0-9]{1,2})/site-packages)(['"])\);[ \t]*` +
+		`sys\.argv\[0\][ \t]*=[ \t]*(['"])(/app/[A-Za-z0-9_./-]+\.py)(['"]);[ \t]*` +
+		`runpy\.run_path\(sys\.argv\[0\],[ \t]*run_name[ \t]*=[ \t]*(['"])__main__(['"])\)$`)
+
+func terminalBenchPythonRunPathEntry(words []string) (string, bool) {
+	if len(words) < 6 || len(words) > 32 || !terminalBenchPythonVenvExecutable(words[0]) ||
+		words[1] != "-I" || words[2] != "-S" || words[3] != "-B" || words[4] != "-c" || len(words[5]) > 8<<10 {
+		return "", false
+	}
+	m := terminalBenchPythonRunPath.FindStringSubmatch(words[5])
+	if m == nil || m[1] != m[4] || m[5] != m[7] || m[8] != m[9] {
+		return "", false
+	}
+	site, version, entry := m[2], m[3], m[6]
+	venv := path.Dir(path.Dir(words[0]))
+	if site != venv+"/lib/python"+version+"/site-packages" {
+		return "", false
+	}
+	if name := path.Base(words[0]); name != "python" && name != "python3" && name != "python"+version {
+		return "", false
+	}
+	p, err := benchPath(entry)
+	return p, err == nil && p == entry
+}
+
 // Only a single literal script invocation is eligible for additional static
 // evidence. This does not change the command or authorize its execution.
 func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
@@ -114,6 +143,9 @@ func terminalBenchPythonReviewTarget(command string) (string, string, bool) {
 		return "", "", false
 	}
 	words := commands[0]
+	if entry, ok := terminalBenchPythonRunPathEntry(words); ok {
+		return words[0], entry, true
+	}
 	// Literal assignments are evidence selectors only. The reviewer still
 	// checks every assignment and the complete command independently.
 	seen := make(map[string]bool)

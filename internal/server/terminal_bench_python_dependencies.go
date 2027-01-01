@@ -48,9 +48,13 @@ func terminalBenchPythonReferencePathsMatching(parent, content string, observed 
 			}
 		}
 	}
-	// An exact absolute run_path literal is a candidate for review only.
-	// The caller must still have observed and revalidated the file; this
-	// does not authorize a read or execution.
+	terminalBenchAddRunPathReferences(result, root, content, observed)
+	return result
+}
+
+// An exact absolute run_path literal is a candidate for review only.
+// The caller must still have observed and revalidated the file.
+func terminalBenchAddRunPathReferences(result map[string]bool, root, content string, observed map[string]string) {
 	for _, match := range terminalBenchPythonRunPathReference.FindAllStringSubmatch(content, 64) {
 		if len(result) >= 128 {
 			break
@@ -67,7 +71,6 @@ func terminalBenchPythonReferencePathsMatching(parent, content string, observed 
 			}
 		}
 	}
-	return result
 }
 
 // These are possible local source paths, not a claim about Python's import
@@ -356,6 +359,7 @@ func terminalBenchPythonInlineEvidenceDepths(source string, sources map[string]s
 			}
 			imports := strings.Join(absolute, "\n")
 			refs = terminalBenchPythonImportPathsMatching(current.path, imports, sources)
+			terminalBenchAddRunPathReferences(refs, "/app", imports, sources)
 			for _, match := range terminalBenchInlineSearchPath.FindAllStringSubmatch(current.content, 2) {
 				for _, value := range strings.SplitN(match[1], ",", 9) {
 					value = strings.TrimSpace(value)
