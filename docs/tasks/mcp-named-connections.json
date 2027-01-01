@@ -27,17 +27,18 @@
       "在原生设置中查看两条永久连接，修改其中一条的名称和标签，在访问审计中核对新旧名称、工具结果与拒绝事件。",
       "同一日用服务同时签发 30 分钟临时连接和两条独立永久连接，读合成项目及文本，另一条仅能调用时间工具。跨连接会话和未授权工具调用被拒绝。",
       "重启日用服务后名称与标签保留，旧会话失效。通过本机 Docker 适配器重新初始化，读取的合成项目 SHA-256 与原文件一致，断开已记录。",
-      "从原生界面单独吊销一条永久连接，已吊销令牌返回 401，另一条继续调用。最终吊销全部测试授权。导出核对 45 条测试事件，无令牌、存储散列或合成正文。"
+      "从原生界面单独吊销一条永久连接，已吊销令牌返回 401，另一条继续调用。最终吊销全部测试授权。导出核对 45 条测试事件，无令牌、存储散列或合成正文。",
+      "同步主分支 b16e0282 后用日用 Aide 和 ProfessionalProject 0.5.29 重做以上验证。合成项目重开后校验值一致，界面改名与标签在重启后保留。单独吊销后另一条仍可用。本轮导出的 45 条测试事件通过核对，测试连接和合成文件均已清理。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，构建 86c5319c，镜像 95ae8875b247。2026-12-31 18:35:10 UTC 重启复验。",
+    "runtime_identity": "日用 macOS Aide 0.1.19.0 RC6，构建 09fe846f，镜像 365358f030cb。2027-01-01 03:06:11 UTC 重启复验。",
     "native_health": {
-      "fingerprint": "1364b3cc5813855cab494323be3c968e3284d469fcb238532f34e0b6a408b5f2",
+      "fingerprint": "3b58f6690075b8061e0009f2b4382a4a05d44a07b75a057a10c6cbcf7e3bbeee",
       "url": "https://127.0.0.1:9999",
-      "instanceId": "2026-12-31T18:35:10.118679714Z"
+      "instanceId": "2027-01-01T03:06:11.289194294Z"
     }
   },
   "stages": {
@@ -75,7 +76,8 @@
         "npm run build:web，npm run typecheck，npm run check:ts-sources 和 scripts/browser-local-mcp.cjs",
         "python3 scripts/agent-route.py verify quick --task mcp-named-connections 通过",
         "python3 scripts/check_docs.py 通过",
-        "日用原生联调详见 native_aide_validation。"
+        "日用原生联调详见 native_aide_validation。",
+        "同步主分支后，Go 构建、静态检查、MCP 竞态测试、TypeScript 检查及 372 项快速检查均通过。"
       ]
     },
     "documentation": {
