@@ -1,0 +1,107 @@
+{
+  "id": "output-limit-resume-20270101",
+  "request": "修一下（截图中模型耗尽输出后会话暂停）",
+  "baseline": "b496b94cc5ec3f923f0419ecae2b9f1f614e8a33",
+  "initial_status": "",
+  "acceptance": [
+    "定位实际暂停请求及生效预算，推理耗尽时可在受限预算内继续有效工作",
+    "不改变用户模型、会话设置、审批约束或重放已完成副作用。重复无进展时仍保存检查点并暂停",
+    "覆盖自动恢复、人工续跑、截断及异步取消并在可用的日用客户端核验"
+  ],
+  "scope": [
+    "Aide 模型请求、工具循环及检查点续接、测试与说明",
+    "保留已有会话、草稿、插件和其他任务，不修改无关文件",
+    "续跑时发现的 Node 本地依赖送审缺失。仅附同轮已完整读取并核对的文件，保留审批与拒绝语义。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "原生日用窗口暂停 调研会话，核实两条可恢复检查点，构建脚本正常返回，工作台与星图脚本和首次构建的本地产物一致。",
+      "原生窗口 18:10:06 恢复 调研会话，18:10:21 恢复 插件会话。持久化记录的 resumedFrom 分别匹配原任务。调研会话 在 208 次工具调用后继续浏览。",
+      "方舟 deepseek-v4-1-flash-261214 的 插件会话 检查点保留 16 次工具调用。恢复首个请求 maxTokens 19426，thinking.type disabled，1861 毫秒后返回 tool_calls，恢复标记随后清除。",
+      "插件会话 续跑到 45 次工具调用，六项提案经原审批流程写入，核对六份磁盘内容与获批内容一致。随后自动进入落盘后核验。该记录验证恢复流程，插件功能不在验收范围内。",
+      "第二次运行 AIDE_OPEN_BROWSER=1 ./build.command 返回 0，日用原生服务重新启动。实取 app.js、starmap-cache.js、starmap.js 三份内容与本地编译产物相同。",
+      "第二次重建前 调研会话 已触发重复探测保护。原生暂停 插件会话 后核实两个任务均可恢复且无其他运行任务。保存两条检查点和三份未应用提案的本地副本。重启前后检查点消息、提案、来源关联及工具回执均逐项一致。",
+      "原生 19:30:51 续接 插件会话，19:31:13 续接 调研会话。两次 resumedFrom 匹配各自暂停任务，原任务状态变更为 resumed。新任务分别继承 140 和 409 条回执、29 和 18 条检查点消息、同一模型，原三份候选及基线一致。两条任务随后均产生新工具调用。",
+      "恢复后的日用 插件会话 未放行复合命令。单独申请 tree.test.js 后，辅助审批 19:38:38 开始核验，回执确认入口和本地依赖已核对并批准。实际 Node 命令运行返回 1，暴露磁盘旧测试中 1/9 与 1/16 的差异。证明审批与执行链路可达，不表示未落盘提案或插件测试通过。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，改动前服务 2027-01-01T08:51:04.970162219Z。 首次重建为 b496b94c-dirty.de39749ddeb8，服务 2027-01-01T10:09:39.053175428Z。 第二次重建为 b496b94c-dirty.871cf14dcfe2，服务 2027-01-01T11:30:10.544986553Z，镜像 6067167c7496。",
+    "native_health": {
+      "fingerprint": "5d37e2d9c17f278c76949efcd86eff02ccd8a288a997c2c5268114311b2f5cc8",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T11:30:10.544986553Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "定位方舟 Flash 耗尽单次输出预算、无正文和工具的暂停。",
+      "evidence": [
+        "日用 插件会话 后两次请求为 11,693 与 11,648 token 上限，最高推理档位。两次均空输出，已有检查点，无本轮文件提案。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "在上下文裁剪前选择单次恢复配置。保留原始检查点及工具回执，原模型和工作区继续绑定。",
+      "evidence": [
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "方舟 Flash 仅对恢复请求关闭思考，普通请求恢复原设置。单纯更新计划不重置次数，为纯问答和多阶段任务区分完成条件。显示实际后续错误。 续跑复核中发现 Node 测试已读的间接依赖缺失，补充一层显式本地依赖及执行前校验。",
+      "evidence": [
+        "internal/server/empty_length_recovery.go",
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/workflow.go",
+        "internal/server/web/app.ts",
+        "internal/server/ark_output_limit_test.go",
+        "scripts/staged-output.test.cjs",
+        "internal/server/file_apply_script.go",
+        "internal/server/file_apply_followup_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "原生方舟从空输出检查点恢复并落盘。再次重建后两个任务均从原检查点继续，提案与工具记录保留。间接依赖证据经真实辅助审批核验，保留独立审核与执行结果。",
+      "evidence": [
+        "TypeScript 编译、类型检查和阶段消息错误渲染测试通过。",
+        "离线 go build -mod=vendor ./internal/... 和 go vet -mod=vendor ./internal/server 通过。35 项 Go 测试通过，包含方舟自动/手动续接、跨阶段、纯问答、连续无进展、取消、流式截断和防重放，耗时 60.152 秒。单独使用专用 API key 的真实模型测试未配置，已跳过。",
+        "首次重建前 python3 scripts/agent-route.py verify quick 通过 372 项，源码指纹 99ad15512037cb87b05869537a7429f624eb99d6d25fb1da57c78bd9f51c6b33。",
+        "合并验证 go build ./internal/... 及 go vet ./internal/server 均通过，使用 vendored 依赖。Go 定向测试 116.060 秒，79 项通过。另以普通用户执行 4 项文件权限测试均通过，覆盖 root 模式跳过的 3 项。子进程入口由父用例触发，专用独立模型接口测试未配置，日用手动恢复另有真实模型回执。",
+        "冷启动和定位修复后 python3 scripts/agent-route.py verify quick 全部 372 项通过，源码指纹 8a44f415e86d323506e270e108aec9cf06525c7745398c1bdf49e3d4af17ef4e。",
+        "续跑补充回归使用 Go 1.26 bookworm 编译及 vet，普通用户、无网络、Node v24.24.0 下通过 11 个定向用例。验证间接依赖去重、循环、容量、缺失和修改、工作区代际、Node 执行前校验、方舟恢复、星图缓存与冷启动。",
+        "包含 Node 依赖送审修复的 python3 scripts/agent-route.py verify quick 通过 372 项，源码指纹 5d37e2d9c17f278c76949efcd86eff02ccd8a288a997c2c5268114311b2f5cc8。",
+        "原生重建后复跑 25 组前端定向测试全部通过，耗时 9.496 秒。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录恢复边界、推理参数作用域和后续错误展示。",
+      "evidence": [
+        "docs/architecture/context-recovery.md",
+        "python3 scripts/check_docs.py 通过，618 个 Markdown 文件和 3405 个本地链接。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留日用会话和原有工作文件，临时测量脚本与日志仅存于已忽略的 .agent-state。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "仅撤回此次改动并重新编译原有日用版本，不改动会话、文件或插件数据。",
+  "handoff": "日用版已重建并恢复两个检查点，本轮未发版。插件自身测试与 Aide 审批链路验收分别记录。"
+}

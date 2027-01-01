@@ -1700,9 +1700,14 @@ func (a *App) reviewPendingCommand(task *Task) {
 			policy += terminalBenchExecuteOnlyReviewGuidance
 		}
 		payload, _ := json.Marshal(fields)
-		verdict, used := requestApprovalVerdict(ctx, cfg, []Message{{Role: "system", Content: policy}, {Role: "user", Content: string(payload)}})
-		approved, reason, usage = verdict.approves(true), verdict.Reason, used
-		exportHandoff = assistedExportScriptHandoffAllowed(task, verdict)
+		messages := []Message{{Role: "system", Content: policy}, {Role: "user", Content: string(payload)}}
+		if script != nil && len(script.Related) != 0 && !approvalReviewFits(cfg, messages) {
+			approved, reason = false, "完整脚本和依赖超出审核模型的上下文预算，未提交审核。请按独立测试入口拆分，或使用更大上下文的审核模型"
+		} else {
+			verdict, used := requestApprovalVerdict(ctx, cfg, messages)
+			approved, reason, usage = verdict.approves(true), verdict.Reason, used
+			exportHandoff = assistedExportScriptHandoffAllowed(task, verdict)
+		}
 	}
 
 	a.mu.Lock()

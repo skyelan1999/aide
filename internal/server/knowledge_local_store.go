@@ -320,36 +320,47 @@ func loadKnowledgeLocalCursor(file, identity string, key []byte) (*knowledgeLoca
 	}
 	return &d, nil
 }
-func saveKnowledgeLocalCursor(file string, d knowledgeLocalPayload, key []byte) error {
+func encodeKnowledgeLocalCursor(d knowledgeLocalPayload, key []byte) ([]byte, error) {
 	if err := validateKnowledgeLocalCursor(&d); err != nil {
-		return err
+		return nil, err
 	}
 	plain, err := json.Marshal(d)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer zeroBytes(plain)
 	if len(plain) > knowledgeLocalCursorMaxBytes {
-		return fmt.Errorf("local cursor exceeds capacity")
+		return nil, fmt.Errorf("local cursor exceeds capacity")
 	}
 	var packed bytes.Buffer
 	writer, err := gzip.NewWriterLevel(&packed, gzip.BestSpeed)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err = writer.Write(plain); err != nil {
 		writer.Close()
-		return err
+		return nil, err
 	}
 	if err = writer.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	compressed := packed.Bytes()
 	defer zeroBytes(compressed)
 	ct, nonce, err := sealWithKey(key, compressed)
 	if err != nil {
+		return nil, err
+	}
+	// Match atomicJSON's on-disk envelope without encoding it under a.mu.
+	return json.MarshalIndent(knowledgeVectorEnvelope{2, ct, nonce}, "", "  ")
+}
+func saveKnowledgeLocalCursor(file string, d knowledgeLocalPayload, key []byte) error {
+	encoded, err := encodeKnowledgeLocalCursor(d, key)
+	if err != nil {
 		return err
 	}
+	return writeKnowledgeLocalCursor(file, encoded)
+}
+func writeKnowledgeLocalCursor(file string, encoded []byte) error {
 	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -360,25 +371,51 @@ func saveKnowledgeLocalCursor(file string, d knowledgeLocalPayload, key []byte) 
 	if info, err := os.Lstat(file); err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("invalid local cursor destination")
 	}
-	return atomicJSON(file, knowledgeVectorEnvelope{2, ct, nonce})
+	return atomicJSONBytes(file, encoded)
+}
+
+// The scan gate owns the candidate maps. Only capture the current binding
+// under a.mu and revalidate it before publishing a restore or writing a file.
+type knowledgeLocalBinding struct {
+	file, identity string
+	key            []byte
+}
+
+func (a *App) knowledgeLocalBindingLocked(c knowledgeLocalCheckpoint) knowledgeLocalBinding {
+	return knowledgeLocalBinding{
+		file:     knowledgeLocalCursorFile(a.dataPath, c.Area, c.Code),
+		identity: a.knowledgeCursorIdentityLocked(c.Area, c.Policy, c.Code, c.Files, c.Dirs),
+		key:      knowledgeTimeKey("local-cursor-v1\x00" + a.token),
+	}
+}
+
+func (a *App) knowledgeLocalBindingCurrentLocked(c knowledgeLocalCheckpoint, prior knowledgeLocalBinding) bool {
+	if c.Area.epoch != a.wsRevision || a.settings.UserPasswordHash != "" && a.loadLockStateLocked().Locked || !a.knowledgeAreaCurrentLocked(c.Area) {
+		return false
+	}
+	current := a.knowledgeLocalBindingLocked(c)
+	defer zeroBytes(current.key)
+	return prior.file == current.file && prior.identity == current.identity && bytes.Equal(prior.key, current.key)
 }
 func (a *App) knowledgeLocalResume(cache *knowledgeScanCache, ar knowledgeArea, p knowledgeIndexPolicy, code bool, files, dirs int) error {
 	key := knowledgeDiscoveryKey(ar)
 	if cache.discovery[key] != nil {
 		return nil
 	}
+	c := knowledgeLocalCheckpoint{Area: ar, Policy: knowledgeLocalDiscoveryRevision(p), Code: code}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if ar.epoch != a.wsRevision || a.settings.UserPasswordHash != "" && a.loadLockStateLocked().Locked {
+		a.mu.Unlock()
 		return fmt.Errorf("local cursor workspace changed or locked")
 	}
-	identity := a.knowledgeCursorIdentityLocked(ar, knowledgeLocalDiscoveryRevision(p), code, 0, 0)
-	d, err := loadKnowledgeLocalCursor(knowledgeLocalCursorFile(a.dataPath, ar, code), identity, knowledgeTimeKey("local-cursor-v1\x00"+a.token))
+	binding := a.knowledgeLocalBindingLocked(c)
+	a.mu.Unlock()
+	defer zeroBytes(binding.key)
+	d, err := loadKnowledgeLocalCursor(binding.file, binding.identity, binding.key)
 	if err != nil || d == nil {
 		return err
 	}
 	v, materials := d.restore(ar.location)
-	cache.discovery[key] = v
 	// Never mutate a previous published cache while building a candidate.
 	previous := make(map[string]knowledgeFileMemo, len(cache.previous)+len(materials))
 	for k, v := range cache.previous {
@@ -387,7 +424,12 @@ func (a *App) knowledgeLocalResume(cache *knowledgeScanCache, ar knowledgeArea, 
 	for k, v := range materials {
 		previous[k] = v
 	}
-	cache.previous = previous
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.knowledgeLocalBindingCurrentLocked(c, binding) {
+		return fmt.Errorf("local cursor workspace changed or locked")
+	}
+	cache.discovery[key], cache.previous = v, previous
 	return nil
 }
 
@@ -402,9 +444,23 @@ func (a *App) knowledgeLocalCommit(ctx context.Context, cache *knowledgeScanCach
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		identity := a.knowledgeCursorIdentityLocked(c.Area, c.Policy, c.Code, c.Files, c.Dirs)
-		d := localPayload(identity, c.View, cache.files, c.Area.location)
-		if err := saveKnowledgeLocalCursor(knowledgeLocalCursorFile(a.dataPath, c.Area, c.Code), d, knowledgeTimeKey("local-cursor-v1\x00"+a.token)); err != nil {
+		binding := a.knowledgeLocalBindingLocked(c)
+		encoded, err := func() ([]byte, error) {
+			a.mu.Unlock()
+			defer a.mu.Lock()
+			d := localPayload(binding.identity, c.View, cache.files, c.Area.location)
+			return encodeKnowledgeLocalCursor(d, binding.key)
+		}()
+		if err != nil {
+			zeroBytes(binding.key)
+			return err
+		}
+		current := epoch == a.wsRevision && a.knowledgeLocalBindingCurrentLocked(c, binding)
+		zeroBytes(binding.key)
+		if !current || cache.err != nil || a.knowledgeContextErr(ctx) != nil {
+			return fmt.Errorf("local cursor candidate cancelled, changed or locked")
+		}
+		if err := writeKnowledgeLocalCursor(binding.file, encoded); err != nil {
 			return err
 		}
 	}

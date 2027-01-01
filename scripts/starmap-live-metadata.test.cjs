@@ -29,6 +29,15 @@ function harness(providedNodes){
  return {c,els,delta(changes={},extra={}){const raw={...wireNode(c.graph.nodes[0]),...changes};return {workspace:'W',revision:'R2',nodes:[JSON.parse(JSON.stringify(raw))],edges:[],removedNodes:[],removedEdges:[],sources:[],warnings:[],...extra};}};
 }
 const h=harness(),priorModel=h.c.cosmos,priorScene=h.c.cosmicScene,priorNode=h.c.graph.nodes[0];h.c.selected={...priorNode,documentCitation:{hash:'old-hash'}};h.c.pathResult={found:true,nodes:[priorNode],steps:[],revision:'R1'};h.c.query='new';h.c.documentAbort={abort(){h.c.documentAborted=true}};h.c.aiAbort={signal:{aborted:false},abort(){h.c.aiAborted=true}};h.els.set('ask',{disabled:true,textContent:''});
+{
+ const batch=harness();let now=1000;
+ Object.assign(batch.c,{motionEnabled:()=>true,performance:{now:()=>now}});
+ const nodes=Array.from({length:21},(_,i)=>({id:'A'+i,name:'new'+i,kind:'file',region:'workspace',path:'new'+i}));
+ batch.c.applyLiveUpdate(batch.delta({},{nodes}));
+ assert.equal(batch.c.liveAnimationUntil,2320);
+ now+=200;batch.c.applyLiveUpdate(batch.delta({text:'newer'}));
+ assert.equal(batch.c.liveAnimationUntil,2320,'metadata cannot cut short the previous birth animation');
+}
 h.c.applyLiveUpdate(h.delta({text:'new text',readState:undefined,size:10,modified:'new',contentHash:'new-hash'}));
 assert.equal(h.c.layoutCalls,0,'metadata-only live change must not rebuild full layout');assert.equal(h.c.modelBuilds,0,'metadata-only live change must not rebuild cosmic groups');assert.strictEqual(h.c.cosmos,priorModel);assert.strictEqual(h.c.cosmicScene,priorScene);assert.strictEqual(h.c.graph.nodes[0],priorNode);assert.equal(priorNode.text,'new text');assert.equal('readState'in priorNode,false);assert.equal(h.els.get('detail-text').textContent,'new text');assert.equal(h.c.selected.documentCitation,undefined);assert.equal(h.c.detailHash,'new-hash');assert.deepEqual([...h.c.searchIDs],['F1']);assert.equal(h.c.clearCalls,1);assert.ok(h.c.documentAborted&&h.c.aiUpdated);assert.ok(!h.c.aiAborted,'AI snapshot survives live metadata updates');assert.equal(h.c.documentGeneration,1);assert.deepEqual([h.c.yaw,h.c.pitch,h.c.zoom],[.4,.2,1.5]);
 for(const [field,value]of [['name','renamed.go'],['path','other/file.go'],['region','source:other'],['root','context'],['source','new-source'],['origin','new-origin'],['symbolKind','method'],['signature','function changed()']]){const x=harness();x.c.applyLiveUpdate(x.delta({[field]:value}));assert.equal(x.c.layoutCalls,1,field+' change must invalidate structural grouping');assert.equal(x.c.modelBuilds,1);}

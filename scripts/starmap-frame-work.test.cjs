@@ -25,14 +25,23 @@ extract('function refreshView(','function updateLayerLabels(');
 extract('function drawCosmos(','function relationshipOverview(');
 c.enterCosmic=key=>{const data=c.cosmicData(key);c.cosmicKey=key;c.cosmicScene=data.scene;c.cosmicRecords=data.records;c.cosmicStars=data.stars;c.cosmicStarEdges=data.edges;};
 let started=performance.now();c.layout(true);c.refreshView();c.ensureCosmicView();const setupMs=performance.now()-started;
-const original=c.cosmicDustTransmission;c.cosmicDustTransmission=(x,y,z,index)=>{metrics.dustCalls++;metrics.zonesExamined+=(index?.cells.get(Math.floor(x/index.cellSize)+':'+Math.floor(y/index.cellSize))||[]).length;return original(x,y,z,index);};
+const labels=[];let measured=0;
+ctx.measureText=text=>{measured++;return {width:text.length*7};};
+ctx.fillText=(text,x,y,max)=>labels.push({text,x,y,end:x+Math.min(max,text.length*7)});
+const original=c.cosmicDustTransmission;c.cosmicDustTransmission=(x,y,z,index)=>{metrics.dustCalls++;metrics.zonesExamined+=(index?.cells.get(Math.floor(y/index.cellSize))?.get(Math.floor(x/index.cellSize))||[]).length;return original(x,y,z,index);};
 
 const data=c.cosmicSceneCache.get(c.cosmicKey);assert.equal(c.cosmicStars.length,graph.nodes.length,'all nodes stay in scene');assert.ok(data.gas.length>0,'fixture exercises real gas');
 function frame(now=10000){c.drawCosmos(now,now);}
 frame();const firstDust=metrics.dustCalls;assert.ok(firstDust>0);
 frame(10034);assert.equal(metrics.dustCalls,firstDust,'stationary frame reuses actual dust samples');
-assert.ok(c.cosmicStars.some(star=>c.cosmicDustFrame(data).samples.get(star)<.999),'fixture has nontrivial absorption');
-const firstIndex=c.cosmicDustFrame(data).index;frame(10050);assert.strictEqual(c.cosmicDustFrame(data).index,firstIndex);assert.equal(metrics.infraredPoints,0,'disabled infrared allocates no points');
+assert.ok(c.cosmicStars.some(star=>c.cosmicDustFrame(data).samples[star.dustSlot]>=0&&c.cosmicDustFrame(data).samples[star.dustSlot]<.999),'fixture has nontrivial absorption');
+const firstIndex=c.cosmicDustFrame(data).index,firstPaint=c.cosmicStars[0].paint,firstBins=data.batches[0].bins;
+const saves=metrics.save;
+frame(10050);assert.strictEqual(c.cosmicDustFrame(data).index,firstIndex);assert.equal(metrics.infraredPoints,0,'disabled infrared allocates no points');
+assert.ok(firstPaint&&firstBins);
+assert.strictEqual(c.cosmicStars[0].paint,firstPaint);
+assert.strictEqual(data.batches[0].bins,firstBins);
+assert.ok(metrics.save-saves<graph.nodes.length/2,'bloom pass no longer saves canvas state per star');
 c.infrared.enabled=true;frame(10068);assert.equal(metrics.infraredPoints,c.cosmicStars.length,'enabled infrared sees every source');
 c.infrared.enabled=false;c.infrared.transitioning=true;frame(10102);assert.equal(metrics.infraredPoints,c.cosmicStars.length*2,'fade-out retains all inputs');c.infrared.transitioning=false;
 // Independent all-zone Gaussian integration, without the cell index or cache.
@@ -45,11 +54,65 @@ assert.notStrictEqual(c.cosmicDustFrame({...data}),prior,'new scene identity inv
 // in large scenes, so inactive edges must not populate the dust cache.
 data.batches=[];c.cosmicDustFrameCache=null;c.selected=null;frame(10380);
 const visibleStars=c.cosmicStars.filter(star=>star.p.onScreen).length;
-assert.equal(c.cosmicDustFrame(data).samples.has(c.cosmicStarEdges[0]),false,'inactive edge pass does not sample relations');
+assert.equal(c.cosmicDustFrame(data).samples[c.cosmicStarEdges[0].dustSlot],-1,'inactive edge pass does not sample relations');
 const relation=c.cosmicStarEdges.find(edge=>c.edgeInView(edge));assert.ok(relation);c.selected=c.nodeByID.get(relation.from);
 const beforeActive=metrics.dustCalls,beforeParticles=metrics.arc;frame(10400);
 assert.ok(metrics.dustCalls>beforeActive,'active incident relation gets its own transmission');assert.ok(metrics.arc-beforeParticles>visibleStars,'selected particles draw in addition to every visible star');
 const afterActive=metrics.dustCalls;frame(10434);assert.equal(metrics.dustCalls,afterActive,'selected edge samples reuse');
 assert.equal(c.cosmicStars.length,graph.nodes.length);assert.equal(c.cosmicStarEdges.length,graph.edges.length);
+assert.ok(data.starByID.get(c.selected.id).paint.chosen);
+assert.ok(data.style.incident.every(e=>e.from===c.selected.id||e.to===c.selected.id));
+// The last hit is outside the candidate budget. It must still be labelled first.
+const last=c.cosmicStars.at(-1);
+c.selected=last.n;c.searchQuery='file';for(const n of graph.nodes)n.match=true;
+labels.length=0;frame(10500);
+assert.ok(labels.length>1&&labels.length<=24);
+assert.equal(labels[0].text,last.n.drawLabel);
+for(const [i,b] of labels.entries()){
+ assert.ok(b.x>=8&&b.end<=c.width-8&&b.y>=12&&b.y<=c.height-12);
+ assert.ok(!labels.slice(0,i).some(a=>Math.abs(a.y-b.y)<19&&a.end+8>b.x&&b.end+8>a.x),'label boxes do not intersect');
+}
+const widths=measured;frame(10532);assert.equal(measured,widths,'reuse measured label widths');
+labels.length=0;c.backdropMode=true;frame(10564);assert.equal(labels.length,0,'no backdrop annotations');c.backdropMode=false;
+const previousPaint=last.paint;c.mapPalette={...c.mapPalette,light:true};frame(10600);assert.notStrictEqual(last.paint,previousPaint);
+c.mapPalette={...c.mapPalette,highContrast:true};for(const n of graph.nodes)c.applyStellarColor(n);frame(10634);assert.equal(last.paint.color,c.mapPalette.star);
+const realCosmos=c.AideStarCosmos;let builds=0;
+c.AideStarCosmos=c.window.AideStarCosmos={build(...args){builds++;return realCosmos.build(...args);}};
+graph.nodes.at(-1).region='elsewhere';c.layout();const firstScene=c.cosmicScene;
+assert.equal(c.cosmicStars.length,graph.nodes.length-1);assert.equal(c.cosmicStarEdges.length,graph.edges.length-1);
+c.refreshView();c.ensureCosmicView();assert.equal(builds,1);assert.strictEqual(c.cosmicScene,firstScene);
+// A large, stable scene is composited from distinct core and bloom surfaces.
+// Count real projected cores on the surface, not just main-canvas paint calls.
+let allocations=0,baked=0;
+c.document={createElement:()=>{allocations++;return {getContext:()=>({save(){},restore(){},setTransform(){},drawImage(){},beginPath(){},arc(){baked++;},fill(){}})};}};
+Object.assign(c,{pixelRatio:1.5,searchQuery:'',skyFloat:{x:0,y:0}});
+while(graph.nodes.length<=1200){
+ const id='star'+graph.nodes.length;
+ graph.nodes.push({id,name:id,path:'docs/'+id,kind:'file',region:'context',root:'context',source:'fixture'});
+}
+c.layout();frame();frame();assert.equal(allocations,0);
+frame();assert.equal(allocations,2);assert.equal(baked,1200);
+const point=c.cosmicStars[0].p,old=point.x,arcs=metrics.arc;
+c.skyFloat.x=.02;frame();assert.ok(Math.abs(point.x-old-.02*c.width)<1e-9);
+assert.equal(metrics.arc,arcs,'rigid drift composites cached pixels with live positions');
+assert.equal(baked,1200);
+c.selected=c.cosmicStars[0].n;frame();assert.ok(metrics.arc>=arcs+1200,'selection invalidates both layers');
+frame();frame();assert.equal(allocations,4);
+c.zoom=1.05;const priorZoom=metrics.arc;frame();assert.ok(metrics.arc>priorZoom,'zoom invalidates raster');
+c.liveAnimationUntil=13000;frame();frame();frame();assert.equal(allocations,4,'never bake during node birth');
+c.liveAnimationUntil=0;c.pixelRatio=4;frame();frame();frame();assert.equal(allocations,4,'bounded raster allocation');
+c.pixelRatio=1;c.document.createElement=()=>({getContext:()=>null});frame();frame();const beforeFallback=metrics.arc;frame();
+assert.ok(metrics.arc>beforeFallback,'missing backing store still draws the graph');
+const texture=vm.createContext({mapPalette:{light:true},document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),putImageData(){}})})}});
+vm.runInContext(source.slice(sourceIndex(source,'function skyHash('),sourceIndex(source,'const colors=')),texture);
+const light=texture.nebulaField();assert.strictEqual(texture.nebulaField(),light);
+texture.mapPalette.light=false;assert.notStrictEqual(texture.nebulaField(),light);
+extract('function syncMapPalette(','const easing=');
+const beforeTheme=c.cosmicScene;
+Object.assign(c,{readMapPalette:()=>({...c.mapPalette,highContrast:false,light:false}),glowCache:new Map(),cloudCache:new Map(),makeSky(){},redraw(){}});
+c.syncMapPalette();frame();
+assert.notStrictEqual(c.cosmicScene,beforeTheme,'theme changes must rebuild lens ownership');
+assert.strictEqual(c.cosmicScene,c.cosmicSceneCache.get(c.cosmicKey).scene);
+assert.strictEqual(c.cosmicLensAssignmentScene,c.cosmicScene);
 assert.ok((source.replace(/\s+/g,'').match(/cosmicSceneCache\.clear\(\);cosmicDustFrameCache=null;/g)||[]).length>=6,'scene clear paths, including lock, drop samples');
 console.log('starmap frame work PASS: actual draw; all sources/edges, idle reuse, camera/scene/gas invalidation, optical equivalence, drift, active particles and infrared fade');

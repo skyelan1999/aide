@@ -360,6 +360,31 @@ func fileReviewBatches(prompt, cwd, sandbox, workspaceMode string, specs map[str
 		return []string{prefix + strings.Join(entries, ",") + "]}"}, nil
 	}
 
+	// Small, related edits can exceed the group budget only because the
+	// unchanged lines occur twice. Keep the full group together if lossless
+	// encoding fits. Otherwise preserve the existing independent batch checks.
+	if len(files) > 1 && workspaceMode != "terminal-bench-container" {
+		group := append([]string(nil), entries...)
+		size := fullSize
+		for i, file := range files {
+			if file.BaseHash == "" || len(file.Before) > limit || len(file.Content) > limit {
+				continue
+			}
+			file.ApprovalPurpose = nil
+			compact, err := sharedLineReview(file)
+			if err != nil {
+				return nil, err
+			}
+			if len(compact) < len(group[i]) {
+				size -= len(group[i]) - len(compact)
+				group[i] = compact
+			}
+		}
+		if size <= limit {
+			return []string{prefix + strings.Join(group, ",") + "]}"}, nil
+		}
+	}
+
 	// If every individual review can carry the entire group's resulting
 	// contents, keep those contents visible in every batch. Otherwise retain
 	// the bounded complete-file review; a missing dependency still fails closed.
@@ -396,9 +421,9 @@ func fileReviewBatches(prompt, cwd, sandbox, workspaceMode string, specs map[str
 	return batches, nil
 }
 
-// A larger serialized trial proposal must still fit the review model. Reserve
+// A larger serialized proposal must still fit the review model. Reserve
 // room for both the verdict retry and estimation error before sending it.
-func terminalBenchReviewFits(cfg Settings, messages []Message) bool {
+func approvalReviewFits(cfg Settings, messages []Message) bool {
 	window := defaultContextWindow
 	for _, model := range cfg.Models {
 		if model.ID == cfg.Model && model.ContextWindow > 0 {
@@ -429,7 +454,7 @@ func reviewFileBatches(ctx context.Context, cfg Settings, prompt, cwd, sandbox, 
 			return false, "审批已取消或超时", risk, usage
 		}
 		messages := []Message{{Role: "system", Content: policy}, {Role: "user", Content: batch}}
-		if workspaceMode == "terminal-bench-container" && !terminalBenchReviewFits(cfg, messages) {
+		if workspaceMode == "terminal-bench-container" && !approvalReviewFits(cfg, messages) {
 			return false, "完整文件审核超出模型上下文预算，请手动确认", risk, usage
 		}
 		batchCtx := ctx

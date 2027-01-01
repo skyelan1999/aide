@@ -6,7 +6,34 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 async function listen(server) { await new Promise(r => server.listen(0, '127.0.0.1', r)); return server.address().port; }
 async function main() {
+  let active = 0, peak = 0;
   const fixture = http.createServer((req, res) => {
+    if (req.url.startsWith('/independent/')) {
+      active++;
+      peak = Math.max(peak, active);
+      setTimeout(() => {
+        active--;
+        res.setHeader('Content-Type','text/html; charset=utf-8');
+        res.end('<h1>' + req.url + '</h1>');
+      }, 350);
+      return;
+    }
+    if (req.url === '/dynamic') {
+      res.setHeader('Content-Type','text/html; charset=utf-8');
+      return res.end(`<main aria-busy="true">加载中</main><script>
+        setTimeout(() => {
+          const main = document.querySelector('main');
+          main.innerHTML = '<table><tr><td>额定负载</td><td>150kg (最大负载 200kg)</td></tr></table>' +
+            '<a href="/spec">Specification</a><a href="/spec"></a><a href="mailto:test@example.org">Mail</a>';
+          main.removeAttribute('aria-busy');
+        }, 600);
+      </script>`);
+    }
+    if (req.url === '/large') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.end('<nav>' + 'nav '.repeat(8200) + '</nav><main>DETAIL ' + 'spec '.repeat(6300) + ' FOOTNOTE</main>');
+    }
+    if (req.url === '/limited') { res.writeHead(429); return res.end('Not a valid source'); }
     if (req.url === '/manual.pdf') { res.setHeader('Content-Type', 'application/pdf'); return res.end('%PDF-1.4\nfixture'); }
     if (req.url === '/denied.pdf') { res.writeHead(302, { Location: 'https://example.com/secret.pdf' }); return res.end(); }
     if (req.url === '/oversized.pdf') { res.setHeader('Content-Length', 33 * 1024 * 1024); return res.end(); }
@@ -38,10 +65,28 @@ async function main() {
     assert(ready, 'Chromium must actually start');
     assert.equal((await fetch(base + '/healthz')).status, 401);
     const url = `http://127.0.0.1:${fixturePort}/`;
+    const health = async () => (await fetch(base+'/healthz', {headers})).json();
+    assert.match((await health()).sourceDigest, /^[a-f0-9]{64}$/);
     let result = await post('/v1/read', { url });
     assert.equal(result.status, 200); assert.match(result.value.text, /READY/); assert.equal(result.value.links[0].text, 'More');
     assert.equal((await post('/v1/snapshot', {})).status, 502, 'read must close its isolated page');
     assert.equal((await post('/v1/navigate', { url })).status, 200);
+    const requests = Array.from({length:5}, (_,i) => post('/v1/read',{url:url+'independent/'+i}));
+    const concurrent = await Promise.all(requests);
+    assert.ok(peak > 1 && peak <= 3, 'independent reads should overlap within the cap: ' + peak);
+    concurrent.forEach((item,i) => assert.equal(item.value.text, '/independent/'+i));
+    assert.equal((await health()).busy, false);
+    result = await post('/v1/read', {url:url+'dynamic'});
+    assert.match(result.value.text, /额定负载\t150kg \(最大负载 200kg\)/);
+    assert.deepEqual(result.value.links, [{text:'Specification',url:url+'spec'}]);
+    result = await post('/v1/read', {url:url+'large'});
+    assert.equal(result.value.truncated, true);
+    assert.ok(result.value.textChars > 60000 && result.value.text.length <= 30000);
+    assert.match(result.value.text,/^DETAIL .*中段已省略.*FOOTNOTE$/s);
+    result = await post('/v1/read', {url:url+'limited'});
+    assert.equal(result.status, 502);
+    assert.match(result.value.error,/HTTP 429/);
+    console.log('PASS REAL Chromium: hydration, table text, deduplicated links, long article, HTTP failure, parallel peak', peak);
     assert.equal((await post('/v1/fill', { selector: '#q', text: 'aide-real-test' })).status, 200);
     assert.equal((await post('/v1/click', { selector: '#go' })).status, 200);
     result = await post('/v1/snapshot', {}); assert.match(result.value.text, /RESULT:aide-real-test/);

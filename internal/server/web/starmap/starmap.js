@@ -387,6 +387,30 @@ function updateSummary(update) {
         return uiTextStarmap('首次索引尚未完成 · 当前显示已发现内容，将继续扫描');
     return progressiveSummary(graph) || (update?.stale ? uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图') : '');
 }
+// A cold host may initially return only the session catalogue. That reset is
+// not evidence that every indexed file was removed. Keep the original cursor
+// so the first publication can either send a real delta or reset the view.
+function keepPublishedSky(update) {
+    return !!(update.provisional && cacheIdentity?.cacheScope && cacheIdentity.cacheScope === update.cacheScope &&
+        cacheIdentity.workspace === graph.workspace && graph.workspace === update.workspace && cacheIdentity.mode === codeView &&
+        liveCursor && cacheIdentity.published === liveCursor && graph.nodes.length);
+}
+function dropSkyScope(nextWorkspace = '') {
+    clearTimeout(cacheWriteTimer);
+    cacheWriteTimer = 0;
+    cacheIdentity = null;
+    liveCursor = '';
+    applyLiveUpdate({ workspace: nextWorkspace, revision: 'pending', reset: true, nodes: [], edges: [], sources: [], warnings: [] }, true);
+}
+function acceptSkyRevision(update) {
+    liveCursor = update.revision;
+    liveFailures = 0;
+    if (cacheIdentity)
+        cacheIdentity.published = update.provisional ? '' : liveCursor;
+    knowledgeTimeline.sync({ workspace: graph.workspace, code: codeView, revision: liveCursor });
+    if (!update.provisional)
+        scheduleGraphCache();
+}
 function progressiveDelay(g, duration = 0) {
     const scanning = (g.sources || []).some((s) => s.state !== 'unavailable' && s.coverage?.progressive && (s.coverage.pending > 0 && !s.coverage.discoveryBlocked || s.coverage.materialPending > 0));
     return scanning ? Math.max(350, Math.min(1500, Math.round(duration * .5))) : 2000;
@@ -404,7 +428,7 @@ function scheduleGraphCache() {
             if (cacheWriteTimer !== timer)
                 return;
             cacheWriteTimer = 0;
-            if (locked || cacheIdentity !== identity || codeView !== mode || liveEpoch !== epoch || graph.workspace !== identity.workspace || !liveCursor)
+            if (locked || cacheIdentity !== identity || codeView !== mode || liveEpoch !== epoch || graph.workspace !== identity.workspace || !liveCursor || identity.published !== liveCursor)
                 return;
             window.AideStarmapCache.write(mode ? 'code' : 'knowledge', identity, graph, liveCursor).catch(() => { });
         };
@@ -433,7 +457,7 @@ async function pollLive() {
     liveAbort = controller;
     const timeout = setTimeout(() => controller.abort(), 14000);
     try {
-        const update = await api('/updates?background=1&code=' + (mode ? '1' : '0') + '&cursor=' + encodeURIComponent(cursor), { signal: controller.signal });
+        const update = await api('/updates?background=1&code=' + (mode ? '1' : '0') + '&preview=1&cursor=' + encodeURIComponent(cursor), { signal: controller.signal });
         if (epoch !== liveEpoch || mode !== codeView || !liveReady())
             return;
         // The server keeps scanning even if Safari freezes this page. Retain the
@@ -444,15 +468,22 @@ async function pollLive() {
         }
         if (graph.workspace && update.workspace !== graph.workspace) {
             persistSkyView();
+            dropSkyScope(update.workspace);
             load();
             return;
         }
+        if (cacheIdentity?.cacheScope !== update.cacheScope) {
+            dropSkyScope();
+            load();
+            return;
+        }
+        if (keepPublishedSky(update)) {
+            liveFailures = 0;
+            say(() => uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
+            return;
+        }
         applyLiveUpdate(update);
-        liveCursor = update.revision;
-        knowledgeTimeline.sync({ workspace: graph.workspace, code: codeView, revision: liveCursor });
-        liveFailures = 0;
-        if (!update.provisional)
-            scheduleGraphCache();
+        acceptSkyRevision(update);
     }
     catch (e) {
         if (epoch === liveEpoch && !locked && !pageLeaving) {
@@ -480,7 +511,7 @@ let structure = null, layerState = null, nodeByID = new Map(), edgeAdjacency = n
 let searchQuery = '', resultIDs = new Set(), callDepth = 'all', skyCache = null;
 const glowCache = new Map(), cloudCache = new Map(), tau = Math.PI * 2;
 let cosmos = null, cosmicEnabled = true, cosmicScene = null, cosmicKey = '', cosmicRecords = [], cosmicLinks = [], cosmicSelected = '', cosmicHover = '', cosmicFlight = null;
-let cosmicWheel = 0, cosmicWheelLast = 0, cosmicGate = 0, cosmicScopeKey = '', cosmicStars = [], cosmicStarEdges = [], cosmicCallState = null, cosmicGates = [], cosmicFocusID = '', cosmicAimX = 0, cosmicAimY = 0, cosmicLocalHits = [], cosmicLensHits = [], cosmicLensedStarIDs = new Set(), cosmicLensOwnerByStar = new Map(), cosmicLensAssignmentCamera = '', cosmicLensAssignmentScene = null;
+let cosmicWheel = 0, cosmicWheelLast = 0, cosmicGate = 0, cosmicScopeKey = '', cosmicStars = [], cosmicStarEdges = [], cosmicGates = [], cosmicFocusID = '', cosmicAimX = 0, cosmicAimY = 0, cosmicLocalHits = [], cosmicLensHits = [], cosmicLensedStarIDs = new Set(), cosmicLensOwnerByStar = new Map(), cosmicLensAssignmentCamera = '', cosmicLensAssignmentScene = null;
 const cosmicTextureCache = new Map(), cosmicSceneCache = new Map();
 let cosmicDustFrameCache = null;
 const panelAnimations = new Map();
@@ -560,12 +591,15 @@ function syncMapPalette() {
     for (const n of graph.nodes)
         applyStellarColor(n);
     invalidateView();
+    // Lens ownership uses scene and hole identity. Replace them together.
     if (cosmicScene) {
         const data = cosmicData(cosmicKey);
         if (data) {
+            cosmicScene = data.scene;
             cosmicRecords = data.records;
             cosmicStars = data.stars;
             cosmicStarEdges = data.edges;
+            projection = data.projection;
         }
     }
     graphFade = null;
@@ -674,7 +708,10 @@ function seeded(s) { let h = 2166136261; for (const c of s) {
 } h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
 function skyHash(x, y) { let h = Math.imul(x | 0, 0x45d9f3b) ^ Math.imul(y | 0, 0x119de1f3); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function skyNoise(x, y, columns, rows) { const px = x * columns, py = y * rows, x0 = Math.floor(px), y0 = Math.floor(py), fx = px - x0, fy = py - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), a = skyHash(x0, y0), b = skyHash(x0 + 1, y0), c = skyHash(x0, y0 + 1), d = skyHash(x0 + 1, y0 + 1); return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy; }
+let nebulaCache;
 function nebulaField() {
+    if (nebulaCache && nebulaCache.light === mapPalette.light)
+        return nebulaCache.field;
     // A deterministic, one-time fractal field adds survey-like dust structure;
     // it is deliberately a visual texture, never an astronomical observation.
     const c = document.createElement('canvas');
@@ -710,6 +747,7 @@ function nebulaField() {
             image.data[i + 3] = Math.round(Math.min(mapPalette.light ? 38 : 82, glow * (mapPalette.light ? 92 : 184)));
         }
     g.putImageData(image, 0, 0);
+    nebulaCache = { light: mapPalette.light, field: c };
     return c;
 }
 const colors = (n) => mapPalette.highContrast ? mapPalette.star : n.kind === 'symbol' || n.region === 'sessions' ? mapPalette.session : n.region === 'workspace' ? mapPalette.file : mapPalette.reference;
@@ -889,7 +927,11 @@ function cosmicData(key) {
     const scene = cosmos?.scene(key);
     if (!scene)
         return null;
-    const stable = liveStableScenes.get(key), stableRecords = new Map((stable?.records || []).map((r) => [r.group.key, r])), stableStars = new Map((stable?.stars || []).map((r) => [r.n.id, r]));
+    // Session previews occupy a different part of the sky from file catalogues.
+    // Reusing their origin on first publication can put every file offscreen.
+    const sessionsOnly = scene.members.length > 0 && scene.members.every((id) => nodeByID.get(id)?.kind === 'session');
+    const previousScene = liveStableScenes.get(key);
+    const stable = previousScene?.sessionsOnly === sessionsOnly ? previousScene : null, stableRecords = new Map((stable?.records || []).map((r) => [r.group.key, r])), stableStars = new Map((stable?.stars || []).map((r) => [r.n.id, r]));
     const children = scene.children.length ? scene.children : scene.group.nodeID ? [scene.group] : [], ordered = [...children].sort((a, b) => a.key.localeCompare(b.key)), records = [], owner = new Map();
     // Retain one local frame across live batches; an empty scene cannot anchor it.
     let frame = stable?.frame;
@@ -943,7 +985,7 @@ function cosmicData(key) {
             x = r.x + Math.cos(a) * rr;
             y = r.y + Math.sin(a) * rr * (disc ? .30 : .68) + (disc ? Math.sin(a * 2) * rr * .08 : 0);
         }
-        const star = { n, x, y, z: (r.z + (seeded(id + 'cosmic-z') - .5) * .07) * (1 + Math.min(n.globalVisualDepth ?? 5, 12) * .035), p: { n, x: 0, y: 0, depth: 0, onScreen: false }, owner: r };
+        const star = { n, dustSlot: stars.length, x, y, z: (r.z + (seeded(id + 'cosmic-z') - .5) * .07) * (1 + Math.min(n.globalVisualDepth ?? 5, 12) * .035), p: { n, x: 0, y: 0, depth: 0, onScreen: false }, owner: r };
         const previous = stableStars.get(id);
         if (previous) {
             star.x = previous.x;
@@ -957,7 +999,9 @@ function cosmicData(key) {
     }
     const starByID = new Map(stars.map((r) => [r.n.id, r]));
     const edges = renderEdges.map((e) => ({ ...e, a: starByID.get(e.from)?.p, b: starByID.get(e.to)?.p })).filter((e) => e.a && e.b), batches = new Map();
+    let dustSlot = stars.length;
     for (const e of edges) {
+        e.dustSlot = dustSlot++;
         const a = starByID.get(e.from)?.n, b = starByID.get(e.to)?.n, energy = Math.sqrt((a?.stellarStrength || 0) * (b?.stellarStrength || 0)), energyBand = Math.min(4, Math.floor(energy * 5)), key = e.kind + '|' + energyBand;
         if (!batches.has(key))
             batches.set(key, { kind: e.kind, dashed: e.dashed, hierarchy: e.hierarchy, energyBand, edges: [] });
@@ -1009,7 +1053,7 @@ function cosmicData(key) {
     const gravity = window.AideStarGravity?.analyze(graph.nodes, graph.edges, records.map((record) => record.group));
     const recordByGroup = new Map(records.map((record) => [record.group.key, record]));
     const blackHoles = (gravity?.blackHoles || []).map((hole) => ({ ...hole, record: recordByGroup.get(hole.groupKey), phase: seeded(hole.groupKey + 'black-hole-phase') })).filter((hole) => hole.record);
-    const data = { scene, frame, records, stars, edges, batches: [...batches.values()], gas: [...gas.values()], blackHoles, projection: stars.map((star) => star.p) };
+    const data = { scene, frame, sessionsOnly, records, stars, starByID, edges, batches: [...batches.values()], gas: [...gas.values()], blackHoles, projection: stars.map((star) => star.p) };
     cosmicSceneCache.set(key, data);
     while (cosmicSceneCache.size > 4)
         cosmicSceneCache.delete(cosmicSceneCache.keys().next().value);
@@ -1131,8 +1175,34 @@ function ensureCosmicView() {
         graphFade = transition;
     }
 }
-function cosmicLocate(n) { const path = cosmos?.pathFor(n.id); if (!path?.length)
-    return; const target = path.length > 2 ? path.at(-2) : path[0]; cosmicFocusID = n.id; enterCosmic(target.key, true, true); }
+function cosmicLocate(n) {
+    const path = cosmos?.pathFor(n.id);
+    if (!path?.length)
+        return;
+    const target = path.length > 2 ? path.at(-2) : path[0];
+    if (target.key === cosmicKey) {
+        const star = cosmicSceneCache.get(cosmicKey)?.starByID.get(n.id);
+        if (!star)
+            return;
+        interruptCamera();
+        cosmicFlight = null;
+        yaw = 0;
+        pitch = .1;
+        focusCosmicStar(star);
+        redraw();
+        return;
+    }
+    cosmicFocusID = n.id;
+    enterCosmic(target.key, true, true);
+}
+function returnToSkyOverview() {
+    cosmicFocusID = cosmicSelected = '';
+    cosmicAimX = cosmicAimY = 0;
+    if (cosmicEnabled && cosmos && cosmicKey !== cosmos.root.key)
+        enterCosmic(cosmos.root.key);
+    else
+        moveCamera({ yaw: 0, pitch: .1, zoom: 1 }, 850);
+}
 function focusCosmicStar(star) { if (!star)
     return; cosmicFocusID = star.n.id; cosmicSelected = star.owner.group.key; cosmicAimX = -star.x; cosmicAimY = -star.y; }
 function cosmicPick(x, y) { let nearest = null, score = Infinity; for (const r of cosmicRecords) {
@@ -1519,7 +1589,7 @@ function assignCosmicLensOwners(holes, stars) {
     cosmicLensAssignmentCamera = camera;
     cosmicLensOwnerByStar = new Map();
     const lensing = window.AideStarLensing, physics = window.AideCosmicPhysics;
-    if (!lensing || !physics)
+    if (!holes?.length || !lensing || !physics)
         return;
     for (const star of stars || []) {
         let owner = null, bestScore = 0;
@@ -1545,27 +1615,39 @@ function assignCosmicLensOwners(holes, stars) {
             cosmicLensOwnerByStar.set(star.n.id, owner);
     }
 }
-function cosmicLensAffectsEdge(edge, holes) { return holes.some((hole) => { if (!hole.record.p.onScreen || Math.min(edge.a?.depth || 0, edge.b?.depth || 0) <= hole.record.z)
+function cosmicLensAffectsEdge(edge, holes) { return holes.length > 0 && holes.some((hole) => { if (!hole.record.p.onScreen || Math.min(edge.a?.depth || 0, edge.b?.depth || 0) <= hole.record.z)
     return false; const depth = ((edge.a?.depth || 0) + (edge.b?.depth || 0)) * .5, einstein = cosmicEinsteinRadius(hole, depth); return einstein > 0 && cosmicLensDistance(hole.record.p, edge.a, edge.b) < einstein * 3.2; }); }
 // Dust is invariant under the common skyFloat translation. Keep one scene /
 // camera snapshot; camera movement or rebuilt gas invalidates every sample.
 function cosmicDustFrame(data) {
     const camera = [width, height, zoom, yaw, pitch, cosmicAimX, cosmicAimY].join(':');
     if (!cosmicDustFrameCache || cosmicDustFrameCache.data !== data || cosmicDustFrameCache.gas !== data?.gas || cosmicDustFrameCache.camera !== camera) {
-        cosmicDustFrameCache = { data, gas: data?.gas, camera, index: buildCosmicDustIndex(data?.gas, 0, 0), samples: new WeakMap() };
+        // Dense slots are local to this scene. Avoid rebuilding a WeakMap of
+        // thousands of objects on each zoom step. Transmission is always in [0, 1].
+        const samples = new Float64Array(data.stars.length + data.edges.length).fill(-1);
+        cosmicDustFrameCache = { data, gas: data.gas, camera, index: buildCosmicDustIndex(data.gas, 0, 0), samples };
     }
     return cosmicDustFrameCache;
 }
 function cosmicDustSample(frame, object, x, y, depth, cx, cy) {
-    if (frame.samples.has(object))
-        return frame.samples.get(object);
+    const cached = frame.samples[object.dustSlot];
+    if (cached >= 0)
+        return cached;
     const transmission = cosmicDustTransmission(x - cx, y - cy, depth, frame.index);
-    frame.samples.set(object, transmission);
+    frame.samples[object.dustSlot] = transmission;
     return transmission;
 }
 function buildCosmicDustIndex(zones, cx, cy) {
-    const cellSize = 128, cells = new Map(), add = (zone, x, y) => { const key = x + ':' + y; if (!cells.has(key))
-        cells.set(key, []); cells.get(key).push(zone); };
+    const cellSize = 128, cells = new Map();
+    const add = (zone, x, y) => {
+        let row = cells.get(y);
+        if (!row)
+            cells.set(y, row = new Map());
+        let cell = row.get(x);
+        if (!cell)
+            row.set(x, cell = []);
+        cell.push(zone);
+    };
     for (const zone of zones || []) {
         if (!Number.isFinite(zone.z) || zone.z <= 0)
             continue;
@@ -1581,7 +1663,9 @@ function cosmicDustTransmission(x, y, sourceDepth, index) {
     if (!physics || !index)
         return 1;
     let tau = 0;
-    const cell = index.cellSize, zones = index.cells.get(Math.floor(x / cell) + ':' + Math.floor(y / cell)) || [];
+    const cell = index.cellSize, zones = index.cells.get(Math.floor(y / cell))?.get(Math.floor(x / cell));
+    if (!zones)
+        return 1;
     for (const zone of zones) {
         if (sourceDepth <= zone.z + .008)
             continue;
@@ -1593,7 +1677,7 @@ function cosmicDustTransmission(x, y, sourceDepth, index) {
 }
 function drawCosmicLocalSystem(now, fade = 1) {
     cosmicLocalHits = [];
-    const focus = cosmicStars.find((star) => star.n.id === cosmicFocusID);
+    const focus = cosmicSceneCache.get(cosmicKey)?.starByID.get(cosmicFocusID);
     if (!focus?.p.onScreen)
         return;
     const center = focus.p, edges = (edgeAdjacency.get(focus.n.id) || []).filter((edge) => !['contains', 'defines'].includes(edge.kind)), byID = new Map();
@@ -1685,7 +1769,10 @@ function drawCosmicLocalSystem(now, fade = 1) {
 function drawCosmos(now, t) {
     if (!cosmicScene)
         return;
-    const data = cosmicSceneCache.get(cosmicKey), flight = cosmicFlight, u = flight ? clamp((now - flight.start) / flight.duration, 0, 1) : 1, k = easing(u), fade = flight ? k : 1, scale = flight ? (flight.direction > 0 ? .83 + .17 * k : 1.17 - .17 * k) : 1;
+    const data = cosmicSceneCache.get(cosmicKey);
+    if (!data)
+        return;
+    const flight = cosmicFlight, u = flight ? clamp((now - flight.start) / flight.duration, 0, 1) : 1, k = easing(u), fade = flight ? k : 1, scale = flight ? (flight.direction > 0 ? .83 + .17 * k : 1.17 - .17 * k) : 1;
     const cx = width * (.57 + skyFloat.x), cy = height * (.5 + skyFloat.y), drift = 0;
     ctx.save();
     ctx.globalAlpha = fade;
@@ -1702,7 +1789,7 @@ function drawCosmos(now, t) {
         const physics = window.AideCosmicPhysics, incident = zone.incidentRadiance || 0, transfer = physics?.dustTransfer(incident, zone.opticalDepth, .58, zone.scatteringCosine || 0, .68), scattered = transfer ? transfer.scatteredRadiance * transfer.phase * 4 * Math.PI : 0, intrinsicEmission = Math.max(0, zone.luminosity || 0) * .025 + Math.max(0, zone.illumination || 0) * .12, visible = physics?.displayRadiance(scattered + intrinsicEmission, 3.8) || 0;
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = fade * Math.min(.28, .025 + visible * .22);
+        ctx.globalAlpha = fade * Math.min(.20, .018 + visible * .16);
         ctx.translate(x, y);
         ctx.rotate(-.32);
         ctx.drawImage(zone.texture, -size / 2, -size * .36, size, size * .72);
@@ -1717,7 +1804,7 @@ function drawCosmos(now, t) {
         if (r.texture && p.onScreen) {
             const size = Math.max(110, r.spread * width * 3.6 * zoom / r.z);
             ctx.save();
-            ctx.globalAlpha = fade * .13;
+            ctx.globalAlpha = fade * .09;
             ctx.translate(p.x, p.y);
             ctx.rotate(-.32 + r.phase * .13);
             ctx.drawImage(r.texture, -size / 2, -size / 2, size, size);
@@ -1741,16 +1828,19 @@ function drawCosmos(now, t) {
     assignCosmicLensOwners(lensHoles, cosmicStars);
     if (infrared.enabled || infrared.transitioning)
         infrared.draw(ctx, cosmicStars.map((star) => ({ x: star.p.x, y: star.p.y, degree: star.n.connectionCount || 0, distance: star.z, scale: zoom / star.z, birth: birthAlpha(star.n, now) })), width, height, now);
-    const calls = structure?.entry('calls');
-    cosmicCallState = selected && calls?.levels.has(selected.id) ? structure.describe(selected.id, 'calls') : calls;
+    const style = cosmicStyle(data);
     for (const batch of data?.batches || []) {
         if (cosmicStars.length > 140 && batch.hierarchy)
             continue;
-        const band = batch.energyBand || 0, edgeBins = Array.from({ length: 5 }, () => ({ edges: [], transmission: 0 }));
+        const band = batch.energyBand || 0, edgeBins = batch.bins ??= Array.from({ length: 5 }, () => ({ edges: [], transmission: 0 }));
+        for (const bin of edgeBins) {
+            bin.edges.length = 0;
+            bin.transmission = 0;
+        }
         for (const e of batch.edges) {
             if (!edgeInView(e) || cosmicLensAffectsEdge(e, lensHoles) || selected && (e.from === selected.id || e.to === selected.id))
                 continue;
-            if (birthAlpha(nodeByID.get(e.from) || {}, now) < .97 || birthAlpha(nodeByID.get(e.to) || {}, now) < .97)
+            if (birthAlpha(e.a.n, now) < .97 || birthAlpha(e.b.n, now) < .97)
                 continue;
             const depth = ((e.a.depth || 0) + (e.b.depth || 0)) * .5, transmission = cosmicDustSample(dustFrame, e, (e.a.x + e.b.x) * .5, (e.a.y + e.b.y) * .5, depth, cx, cy), bin = Math.max(0, Math.min(4, Math.floor(transmission * 5))), bucket = edgeBins[bin];
             bucket.edges.push(e);
@@ -1787,36 +1877,27 @@ function drawCosmos(now, t) {
     }
     ctx.setLineDash([]);
     let particles = 0;
-    for (const e of cosmicStarEdges) {
-        if (!selected || (e.from !== selected.id && e.to !== selected.id))
+    for (const e of style.incident) {
+        if (!edgeInView(e) || cosmicLensAffectsEdge(e, lensHoles) || birthAlpha(e.a.n, now) < .97 || birthAlpha(e.b.n, now) < .97)
             continue;
-        if (!edgeInView(e) || cosmicLensAffectsEdge(e, lensHoles))
-            continue;
-        const birth = Math.min(birthAlpha(nodeByID.get(e.from) || {}, now), birthAlpha(nodeByID.get(e.to) || {}, now));
-        if (birth < .97)
-            continue;
-        const active = selected && (e.from === selected.id || e.to === selected.id), depth = ((e.a.depth || 0) + (e.b.depth || 0)) * .5, transmission = cosmicDustSample(dustFrame, e, (e.a.x + e.b.x) * .5, (e.a.y + e.b.y) * .5, depth, cx, cy);
-        if (active) {
-            ctx.globalAlpha = fade * transmission;
-            ctx.strokeStyle = mapPalette.star + '90';
-            ctx.lineWidth = 1;
-            ctx.setLineDash(e.dashed ? [3, 6] : []);
-            ctx.beginPath();
-            ctx.moveTo(e.a.x, e.a.y);
-            ctx.lineTo(e.b.x, e.b.y);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            ctx.globalAlpha = fade;
-        }
-        if (active && motionEnabled() && particles++ < 24) {
+        const depth = (e.a.depth + e.b.depth) * .5, transmission = cosmicDustSample(dustFrame, e, (e.a.x + e.b.x) * .5, (e.a.y + e.b.y) * .5, depth, cx, cy);
+        ctx.globalAlpha = fade * transmission;
+        ctx.strokeStyle = mapPalette.star + '90';
+        ctx.lineWidth = 1;
+        ctx.setLineDash(e.dashed ? [3, 6] : []);
+        ctx.beginPath();
+        ctx.moveTo(e.a.x, e.a.y);
+        ctx.lineTo(e.b.x, e.b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (motionEnabled() && particles++ < 24) {
             const q = (t / 6500 + e.phase) % 1;
-            ctx.globalAlpha = fade * transmission;
             ctx.fillStyle = mapPalette.star;
             ctx.beginPath();
             ctx.arc(e.a.x + (e.b.x - e.a.x) * q, e.a.y + (e.b.y - e.a.y) * q, 1, 0, tau);
             ctx.fill();
-            ctx.globalAlpha = fade;
         }
+        ctx.globalAlpha = fade;
     }
     // Gate icons use only indexed edges that cross established stellar systems.
     cosmicGates = cosmicScene.gates || [];
@@ -1825,52 +1906,37 @@ function drawCosmos(now, t) {
             gate.p.onScreen = false;
     if (cosmicScene.depth === 6 && zoom >= 1.28)
         for (const gate of cosmicGates) {
-            const anchor = cosmicStars.find((star) => star.n.id === gate.anchorNodeID);
+            const anchor = data.starByID.get(gate.anchorNodeID);
             if (!anchor?.p.onScreen)
                 continue;
             drawCosmicGate(gate, anchor.p.x, anchor.p.y, zoom, fade);
         }
-    for (const star of cosmicStars) {
-        const { n, p } = star;
-        if (!p.onScreen || cosmicLensAffectsStar(star))
-            continue;
-        const participating = !!calls?.levels.has(n.id), depth = participating ? cosmicCallState?.levels.get(n.id) : null, known = Number.isFinite(depth), incoming = !!cosmicCallState?.incoming.has(n.id), chosen = selected?.id === n.id, dustTransmission = cosmicDustSample(dustFrame, star, p.x, p.y, star.z, cx, cy), opticalIntensity = (window.AideStarOptics?.apparentIntensity(n.connectionCount, star.z) || 1) * dustTransmission;
-        const visual = stellarVisual(n, known ? depth : null, chosen, incoming), magnification = 1 + Math.max(0, zoom - 1) * .72, color = visual.highlight && !mapPalette.highContrast ? (mapPalette.light ? '#356f9e' : '#d8edff') : n.starColor, radius = visual.radius * magnification, halo = visual.halo * Math.sqrt(magnification), match = n.match, alpha = searchQuery && !match && !chosen ? .18 : visual.alpha;
-        const birth = birthAlpha(n, now), bloomStrength = Math.min(1, n.stellarStrength || 0), bloomAlpha = chosen ? .42 : visual.highlight ? .32 : .045 + bloomStrength * .22;
-        // Screen blending gives overlapping sources a bounded display response:
-        // physical flux still adds in the model, while the 8-bit canvas avoids
-        // clipping a dense cluster into one featureless white patch.
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = fade * alpha * birth * bloomAlpha * opticalIntensity;
-        ctx.drawImage(glowSprite(color), p.x - halo / 2, p.y - halo / 2, halo, halo);
-        if (bloomStrength > .55 || visual.highlight || chosen) {
-            const bloomSize = halo * (chosen ? 2.15 : visual.highlight ? 1.9 : 1.7), wideAlpha = chosen ? .2 : visual.highlight ? .16 : .075;
-            ctx.globalAlpha = fade * alpha * birth * wideAlpha * opticalIntensity;
-            ctx.drawImage(glowSprite(color), p.x - bloomSize / 2, p.y - bloomSize / 2, bloomSize, bloomSize);
-        }
-        ctx.restore();
-        ctx.globalAlpha = fade * alpha * birth * (.72 + .28 * opticalIntensity);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, radius * (.4 + .6 * birth), 0, tau);
-        ctx.fill();
-        ctx.globalAlpha = fade;
-        if ((chosen || match) && birth > .5) {
-            ctx.font = '11px -apple-system,sans-serif';
-            ctx.fillStyle = chosen ? skyText() : skyMuted();
-            ctx.fillText(n.drawLabel || n.name, p.x + 9, p.y + 4);
-        }
-        if (visual.highlight || chosen) {
-            const pulse = chosen && motionEnabled() ? 1 + Math.sin(t / 1000) * .08 : 1, flareSize = halo * (chosen ? 2.35 : 1.9) * pulse;
-            ctx.save();
-            ctx.globalCompositeOperation = 'screen';
-            ctx.globalAlpha = fade * alpha * birth * (chosen ? .2 : .14);
-            ctx.drawImage(glowSprite(color), p.x - flareSize / 2, p.y - flareSize / 2, flareSize, flareSize);
-            ctx.restore();
-            ctx.globalAlpha = fade;
-        }
+    const layers = cosmicRaster(dustFrame, style, now, cx, cy), labels = style.labels;
+    labels.length = 0;
+    if (!layers?.ready) {
+        drawCosmicStarLayers(layers, style, dustFrame, now, fade, cx, cy);
+        if (layers)
+            layers.ready = true;
     }
+    const primary = selected && data.starByID.get(selected.id);
+    const showPrimary = primary?.p.onScreen && !cosmicLensAffectsStar(primary) && primary.paint?.birth > .5;
+    if (layers) {
+        const x = cx - layers.cx - layers.padX, y = cy - layers.cy - layers.padY;
+        ctx.globalAlpha = fade;
+        ctx.globalCompositeOperation = 'screen';
+        ctx.drawImage(layers.glow.canvas, x, y, layers.w, layers.h);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(layers.cores.canvas, x, y, layers.w, layers.h);
+    }
+    if (showPrimary) {
+        const { paint, p } = primary, pulse = motionEnabled() ? 1 + Math.sin(t / 1000) * .08 : 1;
+        const size = paint.halo * Math.sqrt(1 + Math.max(0, zoom - 1) * .72) * 2.35 * pulse;
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = fade * paint.birth * .2;
+        ctx.drawImage(paint.sprite, p.x - size / 2, p.y - size / 2, size, size);
+        ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = fade;
     for (const hole of lensHoles)
         drawBlackHole(hole, now, fade);
     if (cosmicScene.depth === 7 && zoom >= 1.18)
@@ -1887,6 +1953,9 @@ function drawCosmos(now, t) {
         ctx.fillStyle = skyMuted();
         ctx.fillText(r.group.members.length + uiTextStarmap(' 个真实节点'), r.p.x + 15, r.p.y);
     }
+    const labelPrimary = showPrimary && !backdropMode && primary.p.x >= 0 && primary.p.y >= 0 && primary.p.x <= width && primary.p.y <= height ? primary : null;
+    if (labelPrimary || labels.length)
+        drawCosmicLabels(labelPrimary, labels);
     // A decorative backdrop has no controls for the standalone map guidance.
     if (!backdropMode && !cosmicScene.members.length) {
         ctx.font = '13px -apple-system,sans-serif';
@@ -1910,6 +1979,168 @@ function drawCosmos(now, t) {
         if (u === 1)
             cosmicFlight = null;
     }
+}
+// Only the current camera can retain two transparent surfaces (screen bloom
+// and source-over cores). Keep projection, hits, pulses and edges live. The
+// overscan covers the full excursion from one extreme of skyFloat to the other.
+function cosmicRaster(frame, style, now, cx, cy) {
+    if (cosmicStars.length < 1200 || searchQuery || cosmicFlight || now < liveAnimationUntil || !motionEnabled())
+        return null;
+    if (frame.style !== style || frame.dpr !== pixelRatio) {
+        frame.style = style;
+        frame.dpr = pixelRatio;
+        frame.raster = null;
+        frame.stableFrames = 0;
+    }
+    if (++frame.stableFrames < 3)
+        return null;
+    if (frame.raster !== null)
+        return frame.raster;
+    const padX = Math.ceil(width * .076) + 1, padY = Math.ceil(height * .048) + 1, w = width + padX * 2, h = height + padY * 2;
+    const pw = Math.ceil(w * pixelRatio), ph = Math.ceil(h * pixelRatio);
+    // At most 40 MiB of RGBA pixels. A missing backing store falls back to direct drawing.
+    if (pw * ph > 5 * 1024 * 1024 || pw > 8192 || ph > 8192)
+        return frame.raster = false;
+    const surface = () => {
+        const c = document.createElement('canvas');
+        c.width = pw;
+        c.height = ph;
+        const g = c.getContext('2d');
+        if (!g)
+            return null;
+        g.setTransform(pixelRatio, 0, 0, pixelRatio, padX * pixelRatio, padY * pixelRatio);
+        return g;
+    };
+    const glow = surface(), cores = surface();
+    return frame.raster = glow && cores ? { glow, cores, cx, cy, w: pw / pixelRatio, h: ph / pixelRatio, padX, padY, ready: false } : false;
+}
+function drawCosmicStarLayers(layers, style, dustFrame, now, fade, cx, cy) {
+    const glow = layers ? layers.glow : ctx, cores = layers ? layers.cores : ctx;
+    // Draw the bloom as one screen layer. Cores remain crisp even when a
+    // neighbouring star has a large halo, without changing degree or hit radius.
+    const magnification = 1 + Math.max(0, zoom - 1) * .72, haloScale = Math.sqrt(magnification);
+    const visible = style.visible;
+    visible.length = 0;
+    glow.save();
+    glow.globalCompositeOperation = 'screen';
+    for (const star of cosmicStars) {
+        const { n, p } = star;
+        if (layers ? Math.abs(p.x - width / 2) > width / 2 + layers.padX + 30 || Math.abs(p.y - height / 2) > height / 2 + layers.padY + 30 : !p.onScreen)
+            continue;
+        if (cosmicLensAffectsStar(star))
+            continue;
+        const paint = star.paint?.revision === style.revision ? star.paint : prepareCosmicStar(star, style);
+        const halo = paint.halo * haloScale, birth = birthAlpha(n, now), optical = paint.intensity * cosmicDustSample(dustFrame, star, p.x, p.y, star.z, cx, cy);
+        const alpha = fade * birth * (searchQuery && !n.match && !paint.chosen ? .18 : paint.alpha);
+        paint.birth = birth;
+        paint.coreAlpha = alpha * (.72 + .28 * optical);
+        paint.size = paint.radius * magnification * (.4 + .6 * birth);
+        visible.push(star);
+        glow.globalAlpha = alpha * paint.bloom * optical;
+        glow.drawImage(paint.sprite, p.x - halo / 2, p.y - halo / 2, halo, halo);
+        if (paint.wide) {
+            const size = halo * paint.wide;
+            glow.globalAlpha = alpha * paint.wideAlpha * optical;
+            glow.drawImage(paint.sprite, p.x - size / 2, p.y - size / 2, size, size);
+        }
+        if (paint.highlight && !paint.chosen) {
+            const size = halo * 1.9;
+            glow.globalAlpha = alpha * .14;
+            glow.drawImage(paint.sprite, p.x - size / 2, p.y - size / 2, size, size);
+        }
+    }
+    glow.restore();
+    for (const star of visible) {
+        const { n, p, paint } = star;
+        cores.globalAlpha = paint.coreAlpha;
+        cores.fillStyle = paint.color;
+        cores.beginPath();
+        cores.arc(p.x, p.y, paint.size, 0, tau);
+        cores.fill();
+        if (!backdropMode && n.match && !paint.chosen && paint.birth > .5 && p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height && style.labels.length < 96)
+            style.labels.push(star);
+    }
+}
+// Appearance is stable across camera movement and sky drift. The scene
+// owns this cache so topology/permission changes cannot reuse old records.
+function cosmicStyle(data) {
+    const previous = data.style, id = selected?.id;
+    if (previous && previous.id === id && previous.palette === mapPalette && previous.structure === structure && previous.highlights === highlightedStarIDs && previous.codeView === codeView)
+        return previous;
+    const calls = structure?.entry('calls'), layers = id && calls?.levels.has(id) ? structure.describe(id, 'calls') : calls;
+    const incident = id ? data.edges.filter((e) => e.from === id || e.to === id) : [];
+    return data.style = { revision: (previous?.revision || 0) + 1, id, palette: mapPalette, structure, highlights: highlightedStarIDs, codeView, calls, layers, incident, visible: [], labels: [] };
+}
+function prepareCosmicStar(star, style) {
+    const n = star.n, chosen = style.id === n.id, depth = style.calls?.levels.has(n.id) ? style.layers?.levels.get(n.id) : null;
+    const visual = stellarVisual(n, depth, chosen, !!style.layers?.incoming.has(n.id)), strong = visual.highlight;
+    // The standalone sky stays dark in both themes. Keep the spectral bands
+    // legible there without changing the workbench backdrop or forced colours.
+    let color = n.starColor;
+    if (!mapPalette.highContrast) {
+        if (strong)
+            color = mapPalette.light && backdropMode ? '#356f9e' : '#d8edff';
+        else if (mapPalette.light && !backdropMode)
+            color = stellarBands.findLast((b) => n.connectionCount >= b.min).dark;
+    }
+    const strength = Math.min(1, n.stellarStrength || 0);
+    return star.paint = { ...visual, revision: style.revision, chosen, color, sprite: color === n.starColor ? n.glow : glowSprite(color),
+        intensity: window.AideStarOptics?.apparentIntensity(n.connectionCount, star.z) || 1,
+        bloom: chosen ? .42 : strong ? .32 : .045 + strength * .22, wide: chosen ? 2.15 : strong ? 1.9 : strength > .55 ? 1.7 : 0, wideAlpha: chosen ? .2 : strong ? .16 : .075 };
+}
+function drawCosmicLabels(primary, matches) {
+    // Reserve space for the selection first. Limit only annotations; the
+    // search list, projected stars and picking still include every match.
+    const occupied = [], maxWidth = Math.min(260, width - 16);
+    if (maxWidth <= 0 || height < 24)
+        return;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = mapPalette.highContrast ? mapPalette.bg : '#060c17eb';
+    function place(star, chosen) {
+        const { p, n, paint } = star, text = n.drawLabel || n.name;
+        if (paint.label !== text) {
+            paint.label = text;
+            paint.labelWidth = ctx.measureText(text).width;
+        }
+        const w = Math.min(maxWidth, paint.labelWidth), pad = paint.size + 6, y = clamp(p.y, 12, height - 12);
+        const right = p.x + pad, left = p.x - pad - w;
+        for (const side of [right, left]) {
+            const x = chosen && side === left ? clamp(side, 8, width - 8 - w) : side;
+            if (x < 8 || x + w > width - 8 || occupied.some(b => Math.abs(y - b.y) < 19 && x < b.end + 8 && x + w + 8 > b.x))
+                continue;
+            occupied.push({ x, y, end: x + w });
+            ctx.strokeText(text, x, y, maxWidth);
+            ctx.fillText(text, x, y, maxWidth);
+            return;
+        }
+    }
+    if (primary) {
+        const { p, paint } = primary;
+        const outline = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, paint.size + 3, 0, tau);
+        ctx.stroke();
+        ctx.strokeStyle = skyText();
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.font = '600 13px -apple-system,sans-serif';
+        ctx.fillStyle = skyText();
+        place(primary, true);
+    }
+    ctx.font = '12px -apple-system,sans-serif';
+    ctx.fillStyle = skyText();
+    for (const star of matches) {
+        if (occupied.length >= 24)
+            break;
+        place(star, false);
+    }
+    ctx.restore();
 }
 function relationshipOverview() {
     cosmicEnabled = true;
@@ -1971,7 +2202,6 @@ function layout(preserve = false) {
                 if (oldPositions.has(n.id))
                     Object.assign(n, oldPositions.get(n.id));
                 n.cluster = c;
-                applyStellarColor(n);
                 n.drawLabel = n.name.length > 27 ? n.name.slice(0, 27) + '…' : n.name;
                 n.projected = preserve && n.projected ? n.projected : { n, x: 0, y: 0, onScreen: false };
             });
@@ -2001,30 +2231,37 @@ function layout(preserve = false) {
             edgeAdjacency.get(id).push(e);
         }
     }
-    if (!preserve) {
-        cosmos = window.AideStarCosmos?.build(graph.nodes, graph.edges) || null;
-        cosmicSceneCache.clear();
-        cosmicDustFrameCache = null;
-        cosmicTextureCache.clear();
-        cosmicScene = null;
-        cosmicKey = '';
-        cosmicRecords = [];
-        cosmicLinks = [];
-        cosmicStars = [];
-        cosmicStarEdges = [];
-        cosmicFlight = null;
-        cosmicScopeKey = '';
-        liveStableScenes.clear();
-        if (cosmos)
-            enterCosmic(cosmos.root.key, false);
-        else {
-            cosmicEnabled = false;
-            syncCosmicNav();
-        }
-    }
-    else
-        liveReconcile = true;
     invalidateView();
+    if (preserve) {
+        liveReconcile = true;
+        return;
+    }
+    cosmos = null;
+    cosmicSceneCache.clear();
+    cosmicDustFrameCache = null;
+    cosmicTextureCache.clear();
+    cosmicScene = null;
+    cosmicKey = '';
+    cosmicRecords = [];
+    cosmicLinks = [];
+    cosmicStars = [];
+    cosmicStarEdges = [];
+    cosmicFlight = null;
+    cosmicScopeKey = '';
+    liveStableScenes.clear();
+    if (!window.AideStarCosmos) {
+        cosmicEnabled = false;
+        syncCosmicNav();
+        return;
+    }
+    // Build the initial scene from the same scoped nodes and edges as the first frame.
+    cosmicEnabled = true;
+    liveReconcile = false;
+    selected = null;
+    cosmicFocusID = '';
+    graphFade = null;
+    refreshView();
+    ensureCosmicView();
 }
 function eligibleEdge(e) { return !codeView || edgeMode === 'all' || edgeMode === 'calls' && ['call_candidate', 'call_typed', 'dom_event', 'event_callback', 'http_request', 'http_route', 'route_handler'].includes(e.kind) || edgeMode === 'imports' && e.kind === 'imports' || edgeMode === 'hierarchy' && e.hierarchy; }
 function focusIDs() {
@@ -3262,7 +3499,8 @@ function applyLiveUpdate(update, initial = false) {
         }
         renderCodeInsight(selected);
     }
-    liveAnimationUntil = motion ? now + (added.length ? Math.min(added.length - 1, 20) * 32 + 680 : 380) : 0;
+    // A smaller update must not let a still-fading earlier batch enter the raster cache.
+    liveAnimationUntil = motion ? Math.max(liveAnimationUntil, now + (added.length ? Math.min(added.length - 1, 20) * 32 + 680 : 380)) : 0;
     say(() => (updateSummary(update) || uiTextStarmap('已同步')) + (added.length ? ' · ' + added.length + uiTextStarmap(' 颗新星') : '') + (removed.size ? ' · ' + removed.size + uiTextStarmap(' 个节点移出') : '') + (changed.length > added.length ? ' · ' + (changed.length - added.length) + uiTextStarmap(' 个节点更新') : ''));
     redraw();
 }
@@ -3287,7 +3525,7 @@ async function load() {
         const identity = await api('/identity?code=' + (mode ? '1' : '0'), { signal: loadAbort.signal });
         if (locked || generation !== graphGeneration || mode !== codeView)
             return;
-        cacheIdentity = { workspace: identity.workspace, epoch: identity.epoch, policy: identity.policy };
+        cacheIdentity = { workspace: identity.workspace, epoch: identity.epoch, policy: identity.policy, cacheScope: identity.cacheScope, mode, published: '' };
         const identityChanged = !!graph.workspace && graph.workspace !== identity.workspace;
         // Keep the first interaction boundary across failed startup requests too.
         if (recoveryScopeLoaded !== identity.workspace && recoveryAttempt.workspace !== identity.workspace)
@@ -3302,25 +3540,26 @@ async function load() {
         if (cached?.graph && cached.revision) {
             applyLiveUpdate({ ...cached.graph, workspace: cached.workspace, revision: cached.revision, reset: true, removedNodes: [], removedEdges: [] }, graph.workspace !== cached.workspace);
             generation = graphGeneration;
-            liveCursor = cached.revision;
+            cacheIdentity.published = liveCursor = cached.revision;
             say(() => uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));
         }
-        const update = await api('/updates?background=1&code=' + (mode ? '1' : '0') + (liveCursor ? '&cursor=' + encodeURIComponent(liveCursor) : ''), { signal: loadAbort.signal });
+        const update = await api('/updates?background=1&code=' + (mode ? '1' : '0') + '&preview=1' + (liveCursor ? '&cursor=' + encodeURIComponent(liveCursor) : ''), { signal: loadAbort.signal });
         if (locked || generation !== graphGeneration || mode !== codeView)
             return;
-        if (update.workspace !== identity.workspace) {
-            cacheIdentity = null;
-            liveCursor = '';
-            applyLiveUpdate({ workspace: update.workspace, revision: 'pending', reset: true, nodes: [], edges: [], sources: [], warnings: [] }, true);
+        if (update.workspace !== identity.workspace || identity.cacheScope !== update.cacheScope) {
+            dropSkyScope(update.workspace !== identity.workspace ? update.workspace : '');
             graphGeneration++;
-            return; // Finally retries identity; never render/cache data from an unverified workspace.
+            return; // Recheck identity before displaying new data.
         }
-        if (cached?.revision === liveCursor) {
-            applyLiveUpdate(update);
-        }
-        else {
-            beginGraphTransition();
-            applyLiveUpdate(update, graph.workspace !== update.workspace);
+        const retained = keepPublishedSky(update);
+        if (!retained) {
+            if (cached?.revision === liveCursor) {
+                applyLiveUpdate(update);
+            }
+            else {
+                beginGraphTransition();
+                applyLiveUpdate(update, graph.workspace !== update.workspace);
+            }
         }
         generation = graphGeneration; // Own delta application must not invalidate this load.
         if (recoveryScopeLoaded !== update.workspace) {
@@ -3351,11 +3590,12 @@ async function load() {
             restoreSkyView(pendingRecoveredView);
             pendingRecoveredView = null;
         }
-        liveCursor = update.revision;
-        knowledgeTimeline.sync({ workspace: graph.workspace, code: codeView, revision: liveCursor });
-        liveFailures = 0;
-        if (!update.provisional)
-            scheduleGraphCache();
+        if (retained) {
+            liveFailures = 0;
+            say(() => uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));
+            return;
+        }
+        acceptSkyRevision(update);
         const summary = updateSummary(update);
         if (summary)
             say(() => updateSummary(update));
@@ -3448,10 +3688,7 @@ else
     searchDocuments(); };
 $('search').oninput = search;
 $('close-detail').onclick = () => { beginGraphTransition(); selected = null; revealPanel($('detail'), false); redraw(); };
-$('home').onclick = () => { if (cosmicEnabled && cosmos && cosmicKey !== cosmos.root.key)
-    enterCosmic(cosmos.root.key);
-else
-    moveCamera({ yaw: 0, pitch: .1, zoom: 1 }, 850); };
+$('home').onclick = returnToSkyOverview;
 canvas.onpointerdown = (e) => { if (locked || cosmicEnabled && cosmicFlight)
     return; interruptCamera(); interactionUntil = performance.now() + 220; drag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY }; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointermove = (e) => { if (!drag) {
@@ -3797,7 +4034,6 @@ function setLocked(value) {
         cosmicLinks = [];
         cosmicStars = [];
         cosmicStarEdges = [];
-        cosmicCallState = null;
         cosmicScopeKey = '';
         cosmicSelected = '';
         cosmicHover = '';

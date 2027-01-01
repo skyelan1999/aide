@@ -1,0 +1,102 @@
+{
+  "id": "approval-evidence-size-20270101",
+  "request": "暂停插件会话和调研会话，保留好未落盘的提案，重新编译后从检查点恢复两个会话，继续测试。复测发现工作台页面和三份关联修改的送审证据不完整。",
+  "baseline": "b496b94cc5ec3f923f0419ecae2b9f1f614e8a33",
+  "initial_status": "M docs/architecture/context-recovery.md\n M docs/architecture/knowledge-map.md\n M docs/architecture/session-approval.md\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/empty_length_recovery.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/knowledge_background.go\n M internal/server/knowledge_local_store.go\n M internal/server/knowledge_timeline.go\n M internal/server/knowledge_updates.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/starmap/starmap-cache.js\n M internal/server/web/starmap/starmap-cache.ts\n M internal/server/web/starmap/starmap.js\n M internal/server/web/starmap/starmap.ts\n M internal/server/workflow.go\n M internal/server/workflow_tool_loop.go\n M scripts/staged-output.test.cjs\n M scripts/starmap-background.test.cjs\n M scripts/starmap-cache.test.cjs\n M scripts/starmap-frame-work.test.cjs\n M scripts/starmap-live-metadata.test.cjs\n M scripts/starmap-local-frame.test.cjs\n M scripts/starmap-workspace-scene.test.cjs\n?? docs/tasks/output-limit-resume-20270101.json\n?? docs/tasks/starmap-performance-20270101.json\n?? internal/server/ark_output_limit_test.go\n?? internal/server/knowledge_cache_scope_test.go\n?? internal/server/knowledge_local_lock_test.go\n?? internal/server/knowledge_timeline_commit_test.go",
+  "acceptance": [
+    "重建后从原有检查点恢复两个会话，保留未应用提案与工作区原文。",
+    "工作台完整本地 HTML 读取可在总量限制内作为脚本审批证据。超限、未读完或已变化的文件不得作为完整证据。",
+    "同组修改可无损装入单次审核时同时呈现所有文件的新旧正文、路径和版本。超限分批时继续逐批要求明确许可。"
+  ],
+  "scope": [
+    "本地 Node 测试依赖和多文件审批的证据组织、回归测试及文档。",
+    "不改审批决定和权限，不直接应用被拒提案，不自动重试。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用版重建并恢复后，确认三份候选及基线保留。磁盘文件与原版逐一对照未被覆盖。",
+      "日用引擎测试通过 16 项。原磁盘版树形测试断言失败，工作台命令被拒后没有执行。未将本地回放视作批准或通过。",
+      "经用户允许清理 Go 编译缓存并确认没有运行中任务。保留两个会话及三项候选，重建启动成功，重启前后文件与工具回执一致。旧任务分别已失败和结束，从原聊天发送新一轮，未重放检查点。",
+      "原生 插件会话 方舟 Flash 在同一工作区按原候选摘要复用三份提案，一次性送审获批；三份落盘文件与原备份逐字一致。自动续接后三个独立命令均经审批获准执行。工作台测试 7 项通过，入口及引擎 16 项通过。树形测试前 10 项通过，节点观察标记断言失败，另行修复。验收仅针对审批、证据和续接。",
+      "原生 调研会话 同一引用只读重开成功，无头浏览器状态及官网读取恢复。未更改引用或项目文件。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，b496b94c-dirty.bfea5e892203，2027-01-01T15:29:56.42189021Z，镜像 2c78e132ada0。",
+    "native_health": {
+      "fingerprint": "273734f16f11a962810f3949b7f7eefa56a8a544b2f46a633319caa709b5828b",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T15:29:56.42189021Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "日用 Aide 续跑后发现页面正文未进入审核和关联文件拆批两个缺口。",
+      "evidence": [
+        "docs/tasks/output-limit-resume-20270101.json",
+        "原生续接回执显示工作台命令未执行，随后第一批仅含三项中的两份正文，文件未应用。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "完整读取的 HTML 可占用剩余依赖预算。跨文件提案复用已有的公共行表示，能完整还原时再合批。保留原版本校验和审批流程。",
+      "evidence": [
+        "docs/architecture/session-approval.md",
+        "docs/architecture/context-recovery.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "审核入口与执行器同步增大 HTML 容量，保留脚本原限额。普通工作区多文件变更超限时先尝试无损合批。",
+      "evidence": [
+        "internal/server/file_apply_script.go",
+        "internal/server/file_apply_followup_test.go",
+        "internal/server/assisted_approval_files.go",
+        "internal/server/assisted_approval_files_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "本地与日用原生真实会话均验证了多文件审核和工作台证据。保留审批语义，未把插件全部功能记为通过。",
+      "evidence": [
+        "离线 Go 1.26，go build -mod=vendor ./internal/... 与 go vet -mod=vendor ./internal/server 均通过。",
+        "Go 定向回归 20 项通过，含 37,863、64,000、64,001 字节页面的送审和校验、完整正文重建、分批否决、恢复及星图缓存。",
+        "离线只读回放三项原始候选，使用合成的 1,000 字节请求。新旧正文 93,803 字节，序列化后单批 52,598 字节。逐项比对原文、候选、基线和目标均一致，不执行候选。",
+        "真实工作台入口及页面只读回放。使用临时 Go overlay 和单元测试夹具模拟完整读取。3,832 字节脚本与 37,863 字节 HTML 均完整进入审核材料且摘要匹配，未执行用户脚本。",
+        "python3 scripts/agent-route.py verify quick 全部 372 项通过。源码指纹 273734f16f11a962810f3949b7f7eefa56a8a544b2f46a633319caa709b5828b。",
+        "原生重建后已验证三文件审批、落盘与三条测试命令审核。见 native_aide_validation。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录适用范围、容量和审批边界。",
+      "evidence": [
+        "docs/architecture/context-recovery.md",
+        "docs/architecture/session-approval.md",
+        "python3 scripts/check_docs.py 通过，618 个 Markdown 文件和 3405 条本地链接。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "检查变更和未跟踪文件，临时回放文件不进入仓库。备份仅保存在本地。",
+      "evidence": [
+        "git diff --check",
+        "git status --short"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本次仅请求本地重建和验收。",
+      "evidence": [
+        "该阶段只做本地验证。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤回本次调整后重新构建，不回滚用户文件、会话或审批记录。",
+  "handoff": "审批证据已在日用环境验证。另行跟踪节点观察标记、工作台打包及锁屏与引用失效的区分。"
+}

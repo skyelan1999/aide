@@ -1,0 +1,107 @@
+{
+  "id": "plugin-lock-recovery-20270101",
+  "request": "继续测试，发现问题继续修复。区分原会话的锁屏和来源错误，修复续跑发现的插件与调研登记问题。",
+  "baseline": "b496b94cc5ec3f923f0419ecae2b9f1f614e8a33",
+  "initial_status": "M docs/architecture/context-recovery.md\n M docs/architecture/knowledge-map.md\n M docs/architecture/session-approval.md\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/empty_length_recovery.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/knowledge_background.go\n M internal/server/knowledge_local_store.go\n M internal/server/knowledge_timeline.go\n M internal/server/knowledge_updates.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/starmap/starmap-cache.js\n M internal/server/web/starmap/starmap-cache.ts\n M internal/server/web/starmap/starmap.js\n M internal/server/web/starmap/starmap.ts\n M internal/server/workflow.go\n M internal/server/workflow_tool_loop.go\n M scripts/staged-output.test.cjs\n M scripts/starmap-background.test.cjs\n M scripts/starmap-cache.test.cjs\n M scripts/starmap-frame-work.test.cjs\n M scripts/starmap-live-metadata.test.cjs\n M scripts/starmap-local-frame.test.cjs\n M scripts/starmap-workspace-scene.test.cjs\n?? docs/tasks/approval-evidence-size-20270101.json\n?? docs/tasks/output-limit-resume-20270101.json\n?? docs/tasks/starmap-performance-20270101.json\n?? internal/server/ark_output_limit_test.go\n?? internal/server/knowledge_cache_scope_test.go\n?? internal/server/knowledge_local_lock_test.go\n?? internal/server/knowledge_timeline_commit_test.go",
+  "acceptance": [
+    "在原生日用会话保留三份提案及执行回执。锁屏时不再循环调用插件，未派发与不确定结果按不同规则恢复。",
+    "调研登记不符合引文时返回明确失败，允许按同一引文的不同指标分别登记。",
+    "保留旧安装包，仅升级用户授权的本机插件，复测亲族树、工作台和入口。"
+  ],
+  "scope": [
+    "工作区来源插件的调用、恢复、调研取证与相应测试。",
+    "本机插件工作区和原生升级，不修改 PP 项目，不发布。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用 Aide 真实方舟模型 deepseek-v4-1-flash-261214。核对插件会话和调研会话 原任务备份，原有三份候选和当时落盘版本一致。",
+      "备份 v1.0.0 并经原生界面升级，修复 v1.1.0 关系标签重叠后升级到 v1.1.1，包摘要与安装记录一致。原生工作台检查三代 10 人、4 段关系和双性状示例。",
+      "日用 调研会话 的复测用单次授权的无头 browser_read 核实两项规格。重建后保留 6 条回执，未改项目文件。",
+      "日用 插件会话 的复测读完 9 个文件，整理历史后重复读取一轮。辅助审查逐项批准，共等待 27125 ms。tree.test.js 14 项、workbench.test.js 7 项、engine.test.js 16 项通过，未手动放行。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，b496b94c-dirty.be114f80018e，实例 2027-01-01T16:32:41.721835967Z，镜像 8b8b407c7851。",
+    "native_health": {
+      "fingerprint": "4020cd70c6e2ec44063a0b7d70b9e83a05299af95b1345cca5c05b51690f90ae",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T16:32:41.721835967Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复测原会话，保留申请和实际落盘的区别。",
+      "evidence": [
+        "原会话连续插件读取失败，锁屏与来源变化提示混同，历史根因未直接证实。",
+        "工作台显示标记缺失，外部脚本不符合单页工作台加载要求。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "主机独立识别锁屏及变更代次。已经派发的未知结果必须先核对，再以恢复预览继续。",
+      "evidence": [
+        "docs/architecture/context-recovery.md",
+        "docs/architecture/research-evidence.md"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "区分插件未派发和结果不确定，保留整批回执，改进单项调研值的校验提示及失败状态。修复插件任务图的网页节点没有请求站点授权的问题。 独立 Node 测试遇到历史提案过期时可重新送审本轮完整快照，自动落盘续接保持原绑定。页面与模块分别限额，检查审核模型的输入预算。",
+      "evidence": [
+        "internal/server/plugin_sources.go",
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/research_evidence.go",
+        "internal/server/plugin_locked_pause_test.go",
+        "internal/server/research_value_match_test.go",
+        "internal/server/plugin_plan.go",
+        "internal/server/plugin_plan_browser_approval_test.go",
+        "internal/server/file_apply_script.go",
+        "internal/server/file_apply_followup_test.go",
+        "internal/server/assisted_approval.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "锁定时暂停和已派发结果不确定的恢复规则均通过 Go 回归，未主动锁定用户屏幕。原生升级前已备份已安装旧包并校验候选文件。",
+      "evidence": [
+        "internal/server/plugin_locked_pause_test.go",
+        "internal/server/plugin_plan_browser_approval_test.go",
+        "internal/server/plugin_plan_evidence_test.go",
+        "本机原生升级 v1.1.1 后打开工作台，核实三代 10 人的示例、四段关系、观察标记与婚姻标签。",
+        "修复前原生命令被拒且未运行，发现旧脚本未采用新读取。修复后离线 Go overlay 读取插件 9 个文件，仅检查证据和执行绑定。亲族树、页面、引擎分别带 5、1、2 个依赖，未通过此回放执行用户脚本。",
+        "Go build、vet 和 100 项定向回归通过，另 1 项私有 Compare 测试缺包跳过。最终 372 项快速检查通过。",
+        "原生 插件会话的三条独立命令实际执行退出码均为 0，共 37 项通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录锁屏暂停和恢复的边界，以及每个任务图节点独立申请单次授权的方式。",
+      "evidence": [
+        "docs/architecture/context-recovery.md",
+        "docs/architecture/research-evidence.md",
+        "python3 scripts/check_docs.py",
+        "docs/architecture/session-approval.md"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "已核对原会话、旧安装包和三份提案。仅清理可重建的 Go 编译缓存，保留私有备份。",
+      "evidence": [
+        "重启前后 插件会话、调研会话 的文件和工具回执比对一致。",
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本地重建验收，未要求发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "撤回本轮源码并重建。保留会话、检查点和审批日志，旧插件已独立备份。",
+  "handoff": "本机已经重建。原生工作台未主动锁屏，锁屏恢复路径以定向 Go 回归验证。未发布到插件市场。"
+}

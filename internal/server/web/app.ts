@@ -3505,7 +3505,9 @@ function renderSession() {
       const message = run.status === 'paused' ? t('已暂停，检查点和已输出内容已保留。') : run.status === 'cancelled' ? t('本轮已停止，已输出内容已保留。可发送新消息继续。') : t('运行已中断，已输出内容已保留。');
       box.append(el('p', 'run-interruption', message));
     }
-    if (outputLimitPaused) box.append(el('p', 'task-error', t('模型达到输出上限，但没有返回正文或新的工具调用。任务尚未完成，已保存进度；可从检查点继续，不会重放已记录的操作。')));
+    // A recovery checkpoint may survive a later provider or transport error.
+    const lengthPause = '模型达到输出上限但未返回正文或可执行的工具调用。任务尚未完成，已保存进度，可从检查点继续。';
+    if (outputLimitPaused && (!run.error || run.error === lengthPause || run.error === '交付未完成\n' + lengthPause)) box.append(el('p', 'task-error', t('模型达到输出上限，但没有返回正文或新的工具调用。任务尚未完成，已保存进度；可从检查点继续，不会重放已记录的操作。')));
     else if (run.error && run.status !== 'cancelled') box.append(el('p', 'task-error', run.error));
     // 活跃状态与思考是本轮最新进展，始终跟随正文和工具记录位于底部。
     // renderRunStatusInto 后续只更新这个稳定节点，流式回答不会把它推回顶部。

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -72,9 +73,9 @@ func TestIssue158FindingRequiresWholeValueInOriginalResult(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				out := a.recordResearchFinding(task, string(raw))
+				out, ok := a.recordResearchFinding(task, string(raw))
 				accepted := len(task.ResearchFindings) == 1 && strings.HasPrefix(out, "参数已记录")
-				if accepted != tc.want {
+				if accepted != tc.want || ok != tc.want {
 					t.Fatalf("whole-value policy accepted=%v want=%v: %s", accepted, tc.want, out)
 				}
 			})
@@ -87,8 +88,8 @@ func TestIssue158NarrowQuoteCanFindLaterWholeOccurrence(t *testing.T) {
 		a := &App{}
 		task := &Task{ToolUses: []ToolUse{{Tool: "read_file", Result: strings.Repeat("5", 32<<10) + suffix}}}
 		raw, _ := json.Marshal(ResearchFinding{Name: "owned long result", Kind: "source", Evidence: 1, Quote: "5", Value: "5"})
-		out := a.recordResearchFinding(task, string(raw))
-		if (len(task.ResearchFindings) == 1) != (suffix != "") {
+		out, ok := a.recordResearchFinding(task, string(raw))
+		if ok != (suffix != "") || (len(task.ResearchFindings) == 1) != ok {
 			t.Fatal("narrow quote was not checked against its original numeric context", out)
 		}
 	}
@@ -101,7 +102,7 @@ func TestIssue158RejectedRevisionKeepsPriorFinding(t *testing.T) {
 	bad := old
 	bad.Value = "5"
 	raw, _ := json.Marshal(bad)
-	if out := a.recordResearchFinding(task, string(raw)); !strings.HasPrefix(out, "错误") || len(task.ResearchFindings) != 1 || task.ResearchFindings[0] != old {
+	if out, ok := a.recordResearchFinding(task, string(raw)); ok || !strings.HasPrefix(out, "错误") || len(task.ResearchFindings) != 1 || task.ResearchFindings[0] != old {
 		t.Fatal("invalid revision replaced a valid finding", out)
 	}
 }
@@ -113,9 +114,25 @@ func TestIssue158PeriodicQuoteKeepsOriginalBoundaries(t *testing.T) {
 		a := &App{}
 		task := &Task{ToolUses: []ToolUse{{Tool: "read_file", Result: result + suffix}}}
 		raw, _ := json.Marshal(ResearchFinding{Name: "owned periodic result", Kind: "source", Evidence: 1, Quote: quote, Value: "steel"})
-		out := a.recordResearchFinding(task, string(raw))
-		if (len(task.ResearchFindings) == 1) != (suffix != "") {
+		out, ok := a.recordResearchFinding(task, string(raw))
+		if ok != (suffix != "") || (len(task.ResearchFindings) == 1) != ok {
 			t.Fatal("periodic quote lost original token boundaries or later whole occurrence", out)
 		}
+	}
+}
+
+func TestResearchFindingSplitQuantities(t *testing.T) {
+	a := testApp(t)
+	const quote = "额定 150kg (最大 200kg)"
+	task := &Task{ID: "research", WorkspaceID: a.wsID(), ToolUses: []ToolUse{{Tool: "browser_read", Result: quote}}}
+	record := func(name, value string) ToolResult {
+		data, _ := json.Marshal(ResearchFinding{Name: name, Kind: "source", Value: value, Unit: "kg", Evidence: 1, Quote: quote})
+		return a.executeToolResult(context.Background(), readCall("record_research_finding", string(data)), task, nil)
+	}
+	if r := record("combined", "150/200"); r.OK || !strings.Contains(r.Content, "分别记录") || len(task.ResearchFindings) != 0 {
+		t.Fatalf("joined value did not receive actionable failure: %+v", r)
+	}
+	if !record("rated", "150").OK || !record("maximum", "200").OK || len(task.ResearchFindings) != 2 {
+		t.Fatal("two distinct exact values should be recorded separately")
 	}
 }

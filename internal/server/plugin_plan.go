@@ -37,6 +37,7 @@ type pluginPlanNodeSpec struct {
 type PluginPlanNode struct {
 	pluginPlanNodeSpec
 	State        string              `json:"state"`
+	Evidence     int                 `json:"evidence,omitempty"` // 1-based record assigned at merge, never accepted from the model.
 	Result       string              `json:"result,omitempty"`
 	Error        string              `json:"error,omitempty"`
 	Proposals    []map[string]any    `json:"proposals,omitempty"`
@@ -421,6 +422,12 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 		state, text := "succeeded", ""
 		var proposals []map[string]any
 		if r.err != nil {
+			if pluginLockInterrupted(r.err) {
+				recordToolResultFailureCode(parent, outer, r.err.Error(), pluginLockedCode, "unknown")
+				if fatal == nil {
+					fatal = r.err
+				}
+			}
 			state, text = "uncertain", "Plugin returned no reliable success receipt: "+r.err.Error()
 			if errors.Is(r.err, errPluginPlanNotDispatched) {
 				state, text = "skipped", "Not dispatched: "+r.err.Error()
@@ -516,6 +523,18 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 				}
 				args["approved"] = true
 			}
+			// Ask on the controller after resolving bindings. A one-time site
+			// approval travels only with this node, never with the plan context.
+			nodeCtx := ctx
+			if owners[i] == "browser-control" && spec.Tool == "browser_read" {
+				var denial string
+				nodeCtx, denial = a.browserReadApproval(ctx, task, args)
+				if denial != "" {
+					set(i, "skipped", denial)
+					terminal++
+					continue
+				}
+			}
 			if ctx.Err() != nil {
 				set(i, "skipped", "Plan interrupted before dispatch.")
 				terminal++
@@ -545,8 +564,8 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 			}
 			a.publishStream(task.ID, streamEvent{Event: "intent", Tool: spec.Tool, CallID: call.ID, Args: summarizeToolArgs(call.Function.Arguments)})
 			active++
-			go func(i int, args map[string]any) {
-				admitted := context.WithValue(ctx, pluginPlanAdmissionKey{}, func() error {
+			go func(nodeCtx context.Context, i int, args map[string]any) {
+				admitted := context.WithValue(nodeCtx, pluginPlanAdmissionKey{}, func() error {
 					if err := a.pluginPlanPolicy(task, nodes[i].Tool, owners[i], scope, workspace, epoch); err != nil {
 						return err
 					}
@@ -556,7 +575,7 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 				admitted = context.WithValue(admitted, pluginStageReceiptKey{}, reads)
 				raw, err := a.callPluginToolContext(admitted, owners[i], nodes[i].Tool, args)
 				results <- response{i, raw, err, reads}
-			}(i, args)
+			}(nodeCtx, i, args)
 		}
 		if active > 0 {
 			finish(<-results)
@@ -631,6 +650,11 @@ func (a *App) executePluginPlan(parent context.Context, outer ToolCall, task *Ta
 				task.Failures++
 			}
 			task.ToolUses = append(task.ToolUses, use)
+			if n.State == "succeeded" && n.Tool == "browser_read" && owners[i] == "browser-control" {
+				if url, _ := readSourceReceipt(n.Result)["url"].(string); url != "" {
+					n.Evidence = len(task.ToolUses)
+				}
+			}
 			a.mu.Unlock()
 			a.recordPluginExperience(n.Tool, owners[i], n.State == "succeeded" || n.State == "proposed", n.Result)
 		}

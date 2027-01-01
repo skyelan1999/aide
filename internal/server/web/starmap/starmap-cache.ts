@@ -20,7 +20,7 @@ interface Window {
  function transaction(db: any,mode: IDBTransactionMode,run: any): Promise<any>{return new Promise(resolve=>{let result: any=null;try{const tx=db.transaction(storeName,mode),store=tx.objectStore(storeName);result=run(store);tx.oncomplete=()=>resolve(result?.result??result);tx.onerror=tx.onabort=()=>resolve(null);}catch{resolve(null);}});}
  async function read(mode: any,identity: any): Promise<any>{
   let timer: any;const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),250);});
-  const pending=(async()=>{const db=await database();if(!db)return null;const value=await transaction(db,'readonly',(store: any)=>store.get(mode));return value?.schema===1&&value.mode===mode&&value.workspace===identity.workspace&&value.epoch===identity.epoch&&value.policy===identity.policy?value:null;})();
+  const pending=(async()=>{const db=await database();if(!db)return null;const value=await transaction(db,'readonly',(store: any)=>store.get(mode));return value?.schema===1&&value.mode===mode&&value.workspace===identity.workspace&&value.epoch===identity.epoch&&value.policy===identity.policy&&value.cacheScope===identity.cacheScope?value:null;})();
   try{return await Promise.race([pending,deadline]);}finally{clearTimeout(timer);}
  }
 
@@ -35,7 +35,7 @@ interface Window {
   let chars;try{chars=JSON.stringify(snapshot).length;}catch{return false;}
   if(chars>maxChars)return false;
   const db=await database();if(!db)return false;
-  const value={schema:1,mode,workspace:identity.workspace,epoch:identity.epoch,policy:identity.policy,revision,savedAt:Date.now(),chars,graph:snapshot};
+  const value={schema:1,mode,workspace:identity.workspace,epoch:identity.epoch,policy:identity.policy,cacheScope:identity.cacheScope,revision,savedAt:Date.now(),chars,graph:snapshot};
   return (await transaction(db,'readwrite',(store: any)=>store.put(value,mode)))!==null;
  }
  window.AideStarmapCache={read,write};

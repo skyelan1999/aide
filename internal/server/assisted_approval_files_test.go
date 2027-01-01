@@ -524,6 +524,38 @@ func TestFileReviewBatchesShowDependencyInAnotherBatch(t *testing.T) {
 	}
 }
 
+func TestFileReviewKeepsRelatedEditsTogether(t *testing.T) {
+	var files []Change
+	for i, name := range []string{"a.js", "b.js", "c.js"} {
+		lines := []int{430, 490, 1270}[i]
+		start := strings.Repeat("let x = 1;\r\n", lines)
+		end := strings.Repeat("深色 <&>\n", lines)
+		before, after := start+"old();\n"+end, start+"updated();\n"+end
+		files = append(files, Change{Path: name, Before: before, Content: after, BaseHash: hash([]byte(before)), NoSymlinks: true})
+	}
+	batches, err := fileReviewBatches("Update all three scripts", "/workspace", "workspace-write", "local", nil, files)
+	if err != nil || len(batches) != 1 || len(batches[0]) > 64000 {
+		t.Fatalf("group should fit a single bounded review: %d batches, %v", len(batches), err)
+	}
+	var request struct {
+		ExecutionIntent approvalExecutionIntent
+		Files           []struct {
+			Change
+			CommonPrefix, CommonSuffix string
+		}
+	}
+	if err := json.Unmarshal([]byte(batches[0]), &request); err != nil || len(request.Files) != len(files) || len(request.ExecutionIntent.Targets) != len(files) {
+		t.Fatal("incomplete group intent or file evidence")
+	}
+	for i, row := range request.Files {
+		row.Before = row.CommonPrefix + row.Before + row.CommonSuffix
+		row.Content = row.CommonPrefix + row.Content + row.CommonSuffix
+		if row.Change != files[i] || request.ExecutionIntent.Targets[i].Path != files[i].Path {
+			t.Fatalf("file %d lost content, version or path", i)
+		}
+	}
+}
+
 func TestFileReviewBatchesSharedLinesPreserveBothVersions(t *testing.T) {
 	common := strings.Repeat("公共文本 <&>\n", 1600)
 	before := common + "before\n" + common

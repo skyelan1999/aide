@@ -552,6 +552,114 @@ func TestFollowupPythonExecutesOnlyReviewedBytes(t *testing.T) {
 	}
 }
 
+func TestFollowupNodeLargeHTMLReview(t *testing.T) {
+	a := testApp(t)
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	const script = "const path = require('path'); const page = path.join(__dirname, 'workbench.html'); console.log('verified')"
+	const raw = "node test.js"
+	parent.Applied, parent.FileApplyFollowupID = true, "child"
+	parent.Files = []Change{{Path: "test.js", Content: script, Applied: true}}
+	child := &Task{ID: "child", FileAppliedFrom: parent.ID, AutoReview: true, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev}
+	s.Runs = append(s.Runs, child)
+	put := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(a.workPath, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("test.js", script)
+	const name = "workbench.html"
+	const tail = "<script>console.log('工作台')</script>"
+	_, nodeErr := exec.LookPath("node")
+	for _, size := range []int{37863, 64000, 64001} {
+		body := strings.Repeat(" ", size-len(tail)) + tail
+		put(name, body)
+		a.rememberWorkspaceReadRange(child, name, hash([]byte(body)), []byte(body), 1, 0, 1, int64(size))
+		e, cmd := a.followupScriptLocked(child, raw)
+		if e == nil {
+			t.Fatal("missing test entry")
+		}
+		if size > 64000 {
+			if len(e.Related) != 0 {
+				t.Fatal("oversized HTML was included in evidence")
+			}
+			continue
+		}
+		if len(e.Related) != 1 || e.Related[0].Source != body || !strings.Contains(cmd, hash([]byte(body))) {
+			t.Fatalf("missing complete page evidence for %d bytes", size)
+		}
+		if nodeErr != nil {
+			continue
+		}
+		run := func() (string, error) {
+			c := exec.Command("sh", "-c", cmd)
+			c.Dir = a.workPath
+			out, err := c.CombinedOutput()
+			return string(out), err
+		}
+		if out, err := run(); err != nil || strings.TrimSpace(out) != "verified" {
+			t.Fatalf("valid page rejected: %s %v", out, err)
+		}
+		put(name, body+"x")
+		if out, err := run(); err == nil || !strings.Contains(out, "reviewed script changed") {
+			t.Fatal("appended bytes escaped the execution-time check")
+		}
+	}
+}
+
+func TestFollowupNodeNewReadAfterEarlierApplication(t *testing.T) {
+	a := testApp(t)
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	parent.Applied = true
+	parent.Files = []Change{{Path: "check.js", Content: "console.log('old')", Applied: true}}
+	task := &Task{ID: "fresh", AutoReview: true, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev}
+	s.Runs = append(s.Runs, task)
+	put := func(name, content string, size int, read bool) {
+		t.Helper()
+		b := []byte(content + strings.Repeat(" ", size-len(content)))
+		if err := os.WriteFile(filepath.Join(a.workPath, name), b, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if read {
+			a.rememberWorkspaceRead(task, name, b)
+		}
+	}
+	const raw = "node check.js"
+	const entry = "require('./a.js');require('./b.js');require('./c.js');path.join(__dirname,'page.html')"
+	missing := func() {
+		t.Helper()
+		if e, cmd := a.followupScriptLocked(task, raw); e != nil || cmd != raw {
+			t.Fatal("used a stale read or replaced a handoff")
+		}
+	}
+	put("check.js", entry, len(entry), false)
+	missing()
+	put("check.js", entry, len(entry), true)
+	put("a.js", "require('./engine.js')", 12220, true)
+	put("b.js", "require('./engine.js')", 10074, true)
+	put("c.js", "", 26481, true)
+	put("page.html", "<main>test</main>", 38021, true)
+	put("engine.js", "", 16365, true)
+	e, cmd := a.followupScriptLocked(task, raw)
+	if e == nil || e.Source != entry || !strings.Contains(cmd, hash([]byte(entry))) || len(e.Related) != 5 {
+		t.Fatal("expected the fresh script, all four modules and the HTML page")
+	}
+	for _, dep := range e.Related {
+		if !strings.Contains(cmd, hash([]byte(dep.Source))) {
+			t.Fatal("unbound dependency", dep.Path)
+		}
+	}
+	put("engine.js", "", 16762, true) // JS total is one byte over 64 KiB.
+	if e, _ := a.followupScriptLocked(task, raw); e == nil || len(e.Related) != 4 || e.Related[3].Path != "page.html" {
+		t.Fatal("module cap must remain independent of page evidence")
+	}
+	task.FileAppliedFrom = parent.ID
+	missing()
+	task.FileAppliedFrom = ""
+	put("check.js", "console.log('drift')", len(entry), false)
+	missing()
+}
+
 func TestFollowupNodeExecutesOnlyReviewedBytes(t *testing.T) {
 	a := testApp(t)
 	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
@@ -909,5 +1017,70 @@ func TestFileApplyPreviousProgressRetainsSixteenRecentReceipts(t *testing.T) {
 	if receipts[0].Args != `{"index":4}` || receipts[0].Result != "receipt-4" ||
 		receipts[15].Args != `{"index":19}` || receipts[15].Result != "receipt-19" {
 		t.Fatalf("wrong recent ledger window: first=%+v last=%+v", receipts[0], receipts[15])
+	}
+}
+
+func TestFollowupNodeSharedDependencyEvidence(t *testing.T) {
+	a := testApp(t)
+	s, parent := newFileApplyFollowupFixture(a, sessionApprovalAssistedAuto)
+	const entry = "require('../lib/a.js');require('../lib/b.cjs');require('../lib/c.js');console.log('ok')"
+	parent.Applied, parent.FileApplyFollowupID = true, "child"
+	parent.Files = []Change{{Path: "tests/check.js", Content: entry, Applied: true}}
+	child := &Task{ID: "child", FileAppliedFrom: parent.ID, AutoReview: true, WorkspaceID: parent.WorkspaceID, WorkspaceRev: parent.WorkspaceRev}
+	s.Runs = append(s.Runs, child)
+	for _, dir := range []string{"lib", "tests"} {
+		if err := os.Mkdir(filepath.Join(a.workPath, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(name, body string, size int, read bool) {
+		t.Helper()
+		b := []byte(body + strings.Repeat(" ", size-len(body)))
+		if err := os.WriteFile(filepath.Join(a.workPath, name), b, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if read {
+			a.rememberWorkspaceRead(child, name, b)
+		}
+	}
+	put("tests/check.js", entry, len(entry), false)
+	put("lib/a.js", "require('./engine.js');require('../tests/check.js')", 10804, true)
+	put("lib/b.cjs", "require('./engine.js');if(false)require('./dynamic.js'+name)", 9402, true)
+	put("lib/c.js", "if(false)require('./budget.js')", 26090, true)
+	put("lib/engine.js", "if(false)require('./third.js')", 16365, false)
+	put("lib/third.js", "", 20, true)
+	put("lib/dynamic.js", "", 20, true)
+	// Even without engine.js, the extra import exceeds the module budget by one byte.
+	put("lib/budget.js", "", nodeRelatedJSBytes-10804-9402-26090+1, true)
+	const cmd = "cd tests && node check.js"
+	check := func(want int) string {
+		t.Helper()
+		evidence, checked := a.followupScriptLocked(child, cmd)
+		if evidence == nil || len(evidence.Related) != want {
+			t.Fatalf("expected %d reviewed sources", want)
+		}
+		for i, name := range []string{"lib/a.js", "lib/b.cjs", "lib/c.js", "lib/engine.js"}[:want] {
+			got := evidence.Related[i]
+			if got.Path != name || got.SHA256 != hash([]byte(got.Source)) || !strings.Contains(checked, got.SHA256) {
+				t.Fatalf("wrong source or missing guard for %s", name)
+			}
+		}
+		return checked
+	}
+	check(3) // No evidence for the unread module.
+	put("lib/engine.js", "if(false)require('./third.js')", 16365, true)
+	checked := check(4)
+	put("lib/engine.js", "module.exports = 2", 16365, false)
+	check(3) // Same size, different bytes.
+	if _, err := exec.LookPath("node"); err == nil {
+		c := exec.Command("sh", "-c", checked)
+		c.Dir = a.workPath
+		if out, err := c.CombinedOutput(); err == nil || !strings.Contains(string(out), "reviewed script changed") {
+			t.Fatal("changed indirect dependency did not block execution")
+		}
+	}
+	child.WorkspaceRev++
+	if got := a.relatedNodeSourcesLocked(child, &reviewedEntryScript{Path: "tests/check.js", Source: entry}); len(got) != 0 {
+		t.Fatal("evidence crossed workspace revision")
 	}
 }

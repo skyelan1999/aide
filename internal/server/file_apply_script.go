@@ -18,6 +18,13 @@ var followupNode = regexp.MustCompile(`^(?:cd ([A-Za-z0-9_./-]+) && )?(node) ([A
 
 type reviewedScriptContextKey struct{}
 
+// A page is often read as test data alongside several executable modules.
+// Give the two groups independent bounds so the page cannot evict the code.
+const (
+	nodeRelatedJSBytes   = 64 << 10
+	nodeRelatedHTMLBytes = 64000
+)
+
 type reviewedSource struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
@@ -162,6 +169,11 @@ func (a *App) followupScriptLocked(task *Task, command string) (*reviewedEntrySc
 		}
 		f.NoSymlinks = true
 		b, err := a.readAppliedProposalLocked(task, f)
+		// An older application is only a candidate for an independent Node
+		// request. Never replace the exact entry of an automatic handoff.
+		if err == nil && string(b) != f.Content && task.FileAppliedFrom == "" && m[2] == "node" {
+			return withEvidence(a.followupReadScriptLocked(task, target))
+		}
 		if err != nil || string(b) != f.Content {
 			return nil, command
 		}
@@ -190,8 +202,14 @@ func (a *App) followupReadScriptLocked(task *Task, target string) *reviewedEntry
 	if !ok || snapshot.BaseHash == "" {
 		return nil
 	}
+	// HTML is a related page, never an entry script. A single page may use
+	// the remaining dependency budget, including its embedded scripts.
+	limit := 32000
+	if path.Ext(target) == ".html" {
+		limit = nodeRelatedHTMLBytes
+	}
 	b, err := a.readAppliedProposalLocked(task, Change{Path: target, BaseHash: snapshot.BaseHash, NoSymlinks: true})
-	if err != nil || len(b) > 32000 || !utf8.Valid(b) || hash(b) != snapshot.BaseHash {
+	if err != nil || len(b) > limit || !utf8.Valid(b) || hash(b) != snapshot.BaseHash {
 		return nil
 	}
 	return &reviewedEntryScript{Path: target, Source: string(b), SHA256: hash(b)}
@@ -199,13 +217,35 @@ func (a *App) followupReadScriptLocked(task *Task, target string) *reviewedEntry
 
 // Only attach literal local references that were fully read in this run.
 // The reviewer still has to assess dynamic imports and the actual side effects.
-var nodeSourceReference = regexp.MustCompile(`(?:require\(\s*["'](\.{1,2}/[a-zA-Z0-9_./-]+)["']|path\.join\(\s*__dirname\s*,\s*(?:["']\.\.["']\s*,\s*)?["']([a-zA-Z0-9_-]+\.(?:html|c?js))["']\s*\))`)
+var nodeSourceReference = regexp.MustCompile(`(?:\brequire\s*\(\s*["'](\.{1,2}/[a-zA-Z0-9_./-]+)["']\s*\)|path\.join\(\s*__dirname\s*,\s*(?:["']\.\.["']\s*,\s*)?["']([a-zA-Z0-9_-]+\.(?:html|c?js))["']\s*\))`)
+
+// Only follow explicit CommonJS filenames one hop beyond the entry's direct
+// evidence. Dynamic names, package resolution and HTML stay with the reviewer.
+var nodeLocalImport = regexp.MustCompile(`\brequire\s*\(\s*["'](\.{1,2}/[a-zA-Z0-9_./-]+\.c?js)["']\s*\)`)
 
 func (a *App) relatedNodeSourcesLocked(task *Task, entry *reviewedEntryScript) []reviewedSource {
+	const maxSources = 16
 	var sources []reviewedSource
 	seen := map[string]bool{entry.Path: true}
-	remaining := 48000
-	for _, match := range nodeSourceReference.FindAllStringSubmatch(entry.Source, 16) {
+	jsLeft, htmlLeft := nodeRelatedJSBytes, nodeRelatedHTMLBytes
+	add := func(parent, name string) {
+		target := path.Join(path.Dir(parent), name)
+		if seen[target] || safePath(target) != nil || path.Ext(target) == "" {
+			return
+		}
+		seen[target] = true
+		remaining := &jsLeft
+		if path.Ext(target) == ".html" {
+			remaining = &htmlLeft
+		}
+		source := a.followupReadScriptLocked(task, target)
+		if source == nil || len(source.Source) > *remaining {
+			return
+		}
+		sources = append(sources, reviewedSource{Path: target, SHA256: source.SHA256, Source: source.Source})
+		*remaining -= len(source.Source)
+	}
+	for _, match := range nodeSourceReference.FindAllStringSubmatch(entry.Source, maxSources) {
 		name := match[1]
 		if name == "" {
 			name = match[2]
@@ -213,17 +253,25 @@ func (a *App) relatedNodeSourcesLocked(task *Task, entry *reviewedEntryScript) [
 				name = "../" + name
 			}
 		}
-		target := path.Join(path.Dir(entry.Path), name)
-		if seen[target] || safePath(target) != nil || path.Ext(target) == "" {
+		add(entry.Path, name)
+	}
+	// A range captures the original length. Never traverse appended evidence.
+	// Bound additional lookups even if all matches are absent or duplicated.
+	lookups := maxSources
+	for _, parent := range sources {
+		if lookups == 0 || jsLeft == 0 || len(sources) == maxSources {
+			break
+		}
+		if ext := path.Ext(parent.Path); ext != ".js" && ext != ".cjs" {
 			continue
 		}
-		seen[target] = true
-		source := a.followupReadScriptLocked(task, target)
-		if source == nil || len(source.Source) > remaining {
-			continue
+		for _, match := range nodeLocalImport.FindAllStringSubmatch(parent.Source, lookups) {
+			lookups--
+			add(parent.Path, match[1])
+			if len(sources) == maxSources {
+				return sources
+			}
 		}
-		sources = append(sources, reviewedSource{Path: target, SHA256: source.SHA256, Source: source.Source})
-		remaining -= len(source.Source)
 	}
 	return sources
 }
@@ -261,7 +309,7 @@ const [digest, checks] = process.argv.splice(1, 2);
 const filename = process.argv[1] = path.resolve(process.argv[1]);
 function readChecked(file, expected) {
     const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    const buf = Buffer.alloc(32001);
+    const buf = Buffer.alloc(file.endsWith(".html") ? 64001 : 32001);
     let length = 0;
     try {
         while (length < buf.length) {
@@ -273,7 +321,7 @@ function readChecked(file, expected) {
         fs.closeSync(fd);
     }
     const source = buf.subarray(0, length);
-    if (require("node:crypto").createHash("sha256").update(source).digest("hex") !== expected) {
+    if (length === buf.length || require("node:crypto").createHash("sha256").update(source).digest("hex") !== expected) {
         throw new Error("reviewed script changed");
     }
     return source;

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -186,6 +187,40 @@ func TestPluginSourceSnapshotsAndRejection(t *testing.T) {
 	}
 }
 
+func TestPluginSourceLockLifecycle(t *testing.T) {
+	a := testApp(t)
+	ctx := context.Background()
+	_, closeSources, validate, err := a.startPluginSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSources()
+	if _, err := a.writeLockState(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(); !errors.Is(err, errPluginSourceLocked) {
+		t.Fatalf("in-flight call lost lock reason: %v", err)
+	}
+	sock, closeLocked, checkLocked, err := a.startPluginSources(ctx)
+	if !errors.Is(err, errPluginSourceLocked) || sock != "" || closeLocked != nil || checkLocked != nil {
+		t.Fatalf("locked call acquired source capability or wrong error: %v", err)
+	}
+	if _, err := a.writeLockState(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(); !errors.Is(err, errPluginSourceLockChanged) || errors.Is(err, errPluginSourceLocked) {
+		t.Fatalf("old call accepted or still reporting locked after unlock: %v", err)
+	}
+	_, closeFresh, validateFresh, err := a.startPluginSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFresh()
+	if err := validateFresh(); err != nil {
+		t.Fatalf("fresh call rejected after unlock: %v", err)
+	}
+}
+
 func TestPluginSourceSocketCleanupAndVisibility(t *testing.T) {
 	a := testApp(t)
 	ctx := context.Background()
@@ -214,8 +249,8 @@ func TestPluginSourceSocketCleanupAndVisibility(t *testing.T) {
 	if bytes.Contains(raw, []byte("hidden")) || bytes.Contains(raw, []byte(a.reference.Name())) {
 		t.Fatalf("leaked config: %s", raw)
 	}
-	if !current() {
-		t.Fatal("unexpected source invalidation")
+	if err := current(); err != nil {
+		t.Fatal("unexpected source invalidation", err)
 	}
 	a.mu.Lock()
 	for i := range a.sourceRegistry.Sources {
@@ -234,8 +269,8 @@ func TestPluginSourceSocketCleanupAndVisibility(t *testing.T) {
 	a.mu.Lock()
 	a.wsRevision++
 	a.mu.Unlock()
-	if current() {
-		t.Fatal("old source set accepted")
+	if err := current(); !errors.Is(err, errPluginSourceChanged) || errors.Is(err, errPluginSourceLocked) {
+		t.Fatalf("source change accepted or reported as lock: %v", err)
 	}
 	closeSources()
 	if _, e := os.Stat(filepath.Dir(sock)); !os.IsNotExist(e) {

@@ -104,7 +104,8 @@ class BridgeLauncherTests(unittest.TestCase):
             service='fixture'
             def do_GET(self):
                 self.send_response(200);self.end_headers()
-                self.wfile.write(json.dumps({'ok':True,'pid':self.peer_pid,'service':self.service}).encode())
+                self.wfile.write(json.dumps({'ok':True,'pid':self.peer_pid,'service':self.service,
+                                             'browserReady':True,'sourceDigest':'fixture-digest'}).encode())
             def log_message(self,*args):pass
         server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -118,10 +119,81 @@ class BridgeLauncherTests(unittest.TestCase):
                     code=re.sub(r'http://127\.0\.0\.1:[0-9]+/healthz','http://127.0.0.1:'+str(server.server_port)+'/healthz',program)
                     for actual,success in [(12345,True),(12346,False)]:
                         Handler.peer_pid=actual
-                        result=subprocess.run(['node','-e',code],env={**os.environ,'EXPECTED_PID':'12345','TOKEN':'x'*40},capture_output=True,timeout=5)
+                        result=subprocess.run(['node','-e',code],env={**os.environ,'EXPECTED_PID':'12345','EXPECTED_DIGEST':'fixture-digest','TOKEN':'x'*40},capture_output=True,timeout=5)
                         self.assertEqual(result.returncode==0,success,name+': '+result.stderr.decode())
         finally:
             server.shutdown();server.server_close();thread.join(timeout=2)
+
+    def test_headless_idle_update_and_ownership(self):
+        # A tiny fixture serves only the lifecycle receipt on an ephemeral port.
+        # No browser or daily installation is involved.
+        import socket
+        with tempfile.TemporaryDirectory(prefix='aide-bridge update ') as tmp:
+            root = Path(tmp)
+            scripts = root / 'scripts'
+            package = scripts / 'browser-runtime/node_modules/playwright/package.json'
+            package.parent.mkdir(parents=True)
+            package.write_text('{}')
+            (root / '.env').write_text('AIDE_BROWSER_BRIDGE_TOKEN=' + 'z'*40 + '\n')
+            with socket.socket() as reserve:
+                reserve.bind(('127.0.0.1', 0))
+                port = reserve.getsockname()[1]
+            control = scripts / 'headless-browser-control.sh'
+            control.write_text((ROOT / 'scripts' / control.name).read_text().replace(':17779/', f':{port}/'))
+            shutil.copyfile(ROOT / 'scripts/bridge-lifecycle-lock.py', scripts / 'bridge-lifecycle-lock.py')
+            bridge = scripts / 'headless-browser-bridge.js'
+            policy = scripts / 'browser-url-policy.cjs'
+            policy.write_text('fixture')
+            bridge.write_text("""
+const fs=require('fs'), crypto=require('crypto');
+const digest=crypto.createHash('sha256').update(fs.readFileSync(__filename))
+  .update(fs.readFileSync(require.resolve('./browser-url-policy.cjs'))).digest('hex');
+require('http').createServer((req,res)=>{
+  const legacy = fs.existsSync('legacy');
+  if(legacy) fs.unlinkSync('legacy');
+  if(req.headers.authorization!=='Bearer '+process.env.AIDE_BROWSER_BRIDGE_TOKEN) res.statusCode=401;
+  res.end(JSON.stringify({ok:true,pid:process.pid,service:'aide-headless-browser',
+    sourceDigest:legacy?undefined:digest,
+    busy:fs.existsSync('busy'),browserReady:true}));
+}).listen(Number(process.env.FIXTURE_PORT),'127.0.0.1');
+""")
+            pid_file = root / '.cache/aide-headless-browser.pid'
+
+            def launch(mode='start', success=True, script=control):
+                result = subprocess.run(['/bin/bash',str(script),mode],capture_output=True,timeout=25,
+                                        env={**os.environ,'FIXTURE_PORT':str(port)})
+                self.assertNotIn(b'z'*40,result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0,success,result.stdout + result.stderr)
+                return int(pid_file.read_text()) if pid_file.exists() else None
+
+            try:
+                initial = launch()
+                self.assertEqual(launch(), initial)
+                bridge.write_text(bridge.read_text() + '\n// updated\n')
+                (root / 'busy').touch()
+                self.assertEqual(launch(success=False), initial)
+                os.kill(initial, 0)
+                (root / 'busy').unlink()
+                other = root / 'other'
+                shutil.copytree(scripts, other / 'scripts')
+                shutil.copyfile(root / '.env', other / '.env')
+                (other / '.cache').mkdir()
+                (other / '.cache' / pid_file.name).write_text(str(initial))
+                for mode in ('start', 'stop'):
+                    launch(mode,False,other / 'scripts' / control.name)
+                    os.kill(initial, 0)
+                updated = launch()
+                self.assertNotEqual(updated, initial)
+                policy.write_text('updated policy')
+                policy_update = launch()
+                self.assertNotEqual(policy_update, updated)
+                (root / 'legacy').touch()
+                self.assertNotEqual(launch(), policy_update)
+                self.assertIsNone(launch('stop'))
+            finally:
+                if pid_file.exists():
+                    try: os.kill(int(pid_file.read_text()), 15)
+                    except ProcessLookupError: pass
 
     def test_start_repeat_and_stop(self):
         for kind in ("safari", "computer"):

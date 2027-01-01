@@ -209,6 +209,24 @@ function updateSummary(update: any){
  if(update?.provisional)return uiTextStarmap('首次索引尚未完成 · 当前显示已发现内容，将继续扫描');
  return progressiveSummary(graph)||(update?.stale?uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'):'');
 }
+// A cold host may initially return only the session catalogue. That reset is
+// not evidence that every indexed file was removed. Keep the original cursor
+// so the first publication can either send a real delta or reset the view.
+function keepPublishedSky(update: any){
+ return !!(update.provisional&&cacheIdentity?.cacheScope&&cacheIdentity.cacheScope===update.cacheScope&&
+  cacheIdentity.workspace===graph.workspace&&graph.workspace===update.workspace&&cacheIdentity.mode===codeView&&
+  liveCursor&&cacheIdentity.published===liveCursor&&graph.nodes.length);
+}
+function dropSkyScope(nextWorkspace=''){
+ clearTimeout(cacheWriteTimer);cacheWriteTimer=0;cacheIdentity=null;liveCursor='';
+ applyLiveUpdate({workspace:nextWorkspace,revision:'pending',reset:true,nodes:[],edges:[],sources:[],warnings:[]},true);
+}
+function acceptSkyRevision(update: any){
+ liveCursor=update.revision;liveFailures=0;
+ if(cacheIdentity)cacheIdentity.published=update.provisional?'':liveCursor;
+ knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});
+ if(!update.provisional)scheduleGraphCache();
+}
 function progressiveDelay(g: any,duration: any=0){
  const scanning=(g.sources||[]).some((s: any)=>s.state!=='unavailable'&&s.coverage?.progressive&&(s.coverage.pending>0&&!s.coverage.discoveryBlocked||s.coverage.materialPending>0));
  return scanning?Math.max(350,Math.min(1500,Math.round(duration*.5))):2000;
@@ -222,7 +240,7 @@ function scheduleGraphCache(){
  const timer=setTimeout(()=>{
   const save=()=>{
    if(cacheWriteTimer!==timer)return;cacheWriteTimer=0;
-   if(locked||cacheIdentity!==identity||codeView!==mode||liveEpoch!==epoch||graph.workspace!==identity.workspace||!liveCursor)return;
+   if(locked||cacheIdentity!==identity||codeView!==mode||liveEpoch!==epoch||graph.workspace!==identity.workspace||!liveCursor||identity.published!==liveCursor)return;
    window.AideStarmapCache!.write(mode?'code':'knowledge',identity,graph,liveCursor).catch(()=>{});
   };
   if('requestIdleCallback'in window)requestIdleCallback(save,{timeout:1800});else setTimeout(save,0);
@@ -235,13 +253,17 @@ async function pollLive(){
  if(!graph.workspace||recoveryScopeLoaded!==graph.workspace){load();return;}
  const started=performance.now(),epoch=liveEpoch,mode=codeView,cursor=liveCursor,controller=new AbortController();liveAbort=controller;
  const timeout=setTimeout(()=>controller.abort(),14000);
- try{const update=await api('/updates?background=1&code='+(mode?'1':'0')+'&cursor='+encodeURIComponent(cursor),{signal:controller.signal});
+ try{const update=await api('/updates?background=1&code='+(mode?'1':'0')+'&preview=1&cursor='+encodeURIComponent(cursor),{signal:controller.signal});
   if(epoch!==liveEpoch||mode!==codeView||!liveReady())return;
   // The server keeps scanning even if Safari freezes this page. Retain the
   // old cursor and catch up on visibility; don't rebuild a large hidden scene.
   if(document.hidden){liveFailures=0;return;}
-  if(graph.workspace&&update.workspace!==graph.workspace){persistSkyView();load();return;}
-  applyLiveUpdate(update);liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;if(!update.provisional)scheduleGraphCache();
+  if(graph.workspace&&update.workspace!==graph.workspace){persistSkyView();dropSkyScope(update.workspace);load();return;}
+  if(cacheIdentity?.cacheScope!==update.cacheScope){dropSkyScope();load();return;}
+  if(keepPublishedSky(update)){
+   liveFailures=0;say(()=>uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));return;
+  }
+  applyLiveUpdate(update);acceptSkyRevision(update);
  }catch(e: any){if(epoch===liveEpoch&&!locked&&!pageLeaving){liveFailures++;stellarLogbook.interrupted();if(liveFailures===1)sayIndexFailure(e,!!cursor,true);}}
  finally{clearTimeout(timeout);if(liveAbort===controller)liveAbort=null;if(epoch===liveEpoch)scheduleLive(liveFailures?Math.min(30000,2000*Math.pow(2,liveFailures)):progressiveDelay(graph,performance.now()-started));}
 }
@@ -255,7 +277,7 @@ let structure: any=null,layerState: any=null,nodeByID=new Map<any, any>(),edgeAd
 let searchQuery='',resultIDs=new Set<any>(),callDepth='all',skyCache: any=null;
 const glowCache=new Map<any, any>(),cloudCache=new Map<any, any>(),tau=Math.PI*2;
 let cosmos: any=null,cosmicEnabled=true,cosmicScene: any=null,cosmicKey='',cosmicRecords: any=[],cosmicLinks: any=[],cosmicSelected='',cosmicHover='',cosmicFlight: any=null;
-let cosmicWheel=0,cosmicWheelLast=0,cosmicGate=0,cosmicScopeKey='',cosmicStars: any=[],cosmicStarEdges: any=[],cosmicCallState: any=null,cosmicGates: any=[],cosmicFocusID='',cosmicAimX=0,cosmicAimY=0,cosmicLocalHits: any=[],cosmicLensHits: any=[],cosmicLensedStarIDs=new Set<any>(),cosmicLensOwnerByStar=new Map<any, any>(),cosmicLensAssignmentCamera='',cosmicLensAssignmentScene: any=null;
+let cosmicWheel=0,cosmicWheelLast=0,cosmicGate=0,cosmicScopeKey='',cosmicStars: any=[],cosmicStarEdges: any=[],cosmicGates: any=[],cosmicFocusID='',cosmicAimX=0,cosmicAimY=0,cosmicLocalHits: any=[],cosmicLensHits: any=[],cosmicLensedStarIDs=new Set<any>(),cosmicLensOwnerByStar=new Map<any, any>(),cosmicLensAssignmentCamera='',cosmicLensAssignmentScene: any=null;
 const cosmicTextureCache=new Map<any, any>(),cosmicSceneCache=new Map<any, any>();
 let cosmicDustFrameCache: any=null;
 const panelAnimations=new Map<any, any>();
@@ -307,7 +329,8 @@ function syncMapPalette(){
  glowCache.clear();cloudCache.clear();cosmicTextureCache.clear();cosmicSceneCache.clear();cosmicDustFrameCache=null;
  for(const c of clusters){c.color=colors(c);c.texture=cloudTexture(c.key,c.color);}
  for(const n of graph.nodes)applyStellarColor(n);invalidateView();
- if(cosmicScene){const data=cosmicData(cosmicKey);if(data){cosmicRecords=data.records;cosmicStars=data.stars;cosmicStarEdges=data.edges;}}
+ // Lens ownership uses scene and hole identity. Replace them together.
+ if(cosmicScene){const data=cosmicData(cosmicKey);if(data){cosmicScene=data.scene;cosmicRecords=data.records;cosmicStars=data.stars;cosmicStarEdges=data.edges;projection=data.projection;}}
  graphFade=null;cosmicFlight=null;if(width&&height)makeSky();redraw();
 }
 const easing=(u: any)=>u*u*u*(u*(u*6-15)+10);
@@ -369,7 +392,9 @@ async function api(p: any,options: any={}){const r=await fetch('/api/knowledge-m
 function seeded(s: any){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16; return (h>>>0)/4294967296;}
 function skyHash(x: any,y: any){let h=Math.imul(x|0,0x45d9f3b)^Math.imul(y|0,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return ((h^(h>>>16))>>>0)/4294967296;}
 function skyNoise(x: any,y: any,columns: any,rows: any){const px=x*columns,py=y*rows,x0=Math.floor(px),y0=Math.floor(py),fx=px-x0,fy=py-y0,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy),a=skyHash(x0,y0),b=skyHash(x0+1,y0),c=skyHash(x0,y0+1),d=skyHash(x0+1,y0+1);return (a+(b-a)*sx)+((c+(d-c)*sx)-(a+(b-a)*sx))*sy;}
+let nebulaCache: {light:boolean, field:HTMLCanvasElement}|undefined;
 function nebulaField(){
+ if(nebulaCache && nebulaCache.light===mapPalette.light)return nebulaCache.field;
  // A deterministic, one-time fractal field adds survey-like dust structure;
  // it is deliberately a visual texture, never an astronomical observation.
  const c: any=document.createElement('canvas');c.width=512;c.height=256;const g=c.getContext('2d'),image=g.createImageData(c.width,c.height);
@@ -385,7 +410,7 @@ function nebulaField(){
   const violet=clamp01((broad-.63)*1.7);r=mix(r,purple[0],violet);gg=mix(gg,purple[1],violet);bb=mix(bb,purple[2],violet);
   const lightScale=mapPalette.light?.52:1;image.data[i]=Math.round(r*lightScale);image.data[i+1]=Math.round(gg*lightScale);image.data[i+2]=Math.round(bb*lightScale);image.data[i+3]=Math.round(Math.min(mapPalette.light?38:82,glow*(mapPalette.light?92:184)));
  }
- g.putImageData(image,0,0);return c;
+ g.putImageData(image,0,0);nebulaCache={light:mapPalette.light,field:c};return c;
 }
 const colors=(n: any)=>mapPalette.highContrast?mapPalette.star:n.kind==='symbol'||n.region==='sessions'?mapPalette.session:n.region==='workspace'?mapPalette.file:mapPalette.reference;
 // Static sky, nebula textures and stellar glows are rasterized once. Interaction
@@ -461,7 +486,11 @@ function cosmicEmptyMessage(){
 }
 function cosmicData(key: any){
  if(cosmicSceneCache.has(key))return cosmicSceneCache.get(key);const scene=cosmos?.scene(key);if(!scene)return null;
- const stable=liveStableScenes.get(key),stableRecords=new Map<any, any>((stable?.records||[]).map((r: any)=>[r.group.key,r])),stableStars=new Map<any, any>((stable?.stars||[]).map((r: any)=>[r.n.id,r]));
+ // Session previews occupy a different part of the sky from file catalogues.
+ // Reusing their origin on first publication can put every file offscreen.
+ const sessionsOnly=scene.members.length>0&&scene.members.every((id: any)=>nodeByID.get(id)?.kind==='session');
+ const previousScene=liveStableScenes.get(key);
+ const stable=previousScene?.sessionsOnly===sessionsOnly?previousScene:null,stableRecords=new Map<any, any>((stable?.records||[]).map((r: any)=>[r.group.key,r])),stableStars=new Map<any, any>((stable?.stars||[]).map((r: any)=>[r.n.id,r]));
  const children=scene.children.length?scene.children:scene.group.nodeID?[scene.group]:[],ordered=[...children].sort((a: any,b: any)=>a.key.localeCompare(b.key)),records: any=[],owner=new Map<any, any>();
  // Retain one local frame across live batches; an empty scene cannot anchor it.
  let frame=stable?.frame;
@@ -483,10 +512,13 @@ function cosmicData(key: any){
  for(const id of scene.members){const n=nodeByID.get(id);if(!n)continue;const r=owner.get(id);if(!r)continue;let x,y;
   if(r.group.nodeID){x=(n.x||0)*.72-frame.x;y=(n.y||0)*.66-frame.y;r.x=x;r.y=y;}
   else{const a=seeded(id+'cosmic-a')*tau,rr=Math.sqrt(seeded(id+'cosmic-r'))*r.spread,disc=r.group.depth===4||r.group.depth===5;x=r.x+Math.cos(a)*rr;y=r.y+Math.sin(a)*rr*(disc?.30:.68)+(disc?Math.sin(a*2)*rr*.08:0);}
-  const star: any={n,x,y,z:(r.z+(seeded(id+'cosmic-z')-.5)*.07)*(1+Math.min(n.globalVisualDepth??5,12)*.035),p:{n,x:0,y:0,depth:0,onScreen:false},owner:r};const previous=stableStars.get(id);if(previous){star.x=previous.x;star.y=previous.y;star.z=previous.z;star.p=previous.p;star.p.n=n;}star.p.depth=star.z;stars.push(star);
+  const star: any={n,dustSlot:stars.length,x,y,z:(r.z+(seeded(id+'cosmic-z')-.5)*.07)*(1+Math.min(n.globalVisualDepth??5,12)*.035),p:{n,x:0,y:0,depth:0,onScreen:false},owner:r};const previous=stableStars.get(id);if(previous){star.x=previous.x;star.y=previous.y;star.z=previous.z;star.p=previous.p;star.p.n=n;}star.p.depth=star.z;stars.push(star);
  }
  const starByID=new Map<any, any>(stars.map((r: any)=>[r.n.id,r]));
- const edges=renderEdges.map((e: any)=>({...e,a:starByID.get(e.from)?.p,b:starByID.get(e.to)?.p})).filter((e: any)=>e.a&&e.b),batches=new Map<any, any>();for(const e of edges){
+ const edges=renderEdges.map((e: any)=>({...e,a:starByID.get(e.from)?.p,b:starByID.get(e.to)?.p})).filter((e: any)=>e.a&&e.b),batches=new Map<any, any>();
+ let dustSlot=stars.length;
+ for(const e of edges){
+  e.dustSlot=dustSlot++;
   const a=starByID.get(e.from)?.n,b=starByID.get(e.to)?.n,energy=Math.sqrt((a?.stellarStrength||0)*(b?.stellarStrength||0)),energyBand=Math.min(4,Math.floor(energy*5)),key=e.kind+'|'+energyBand;
   if(!batches.has(key))batches.set(key,{kind:e.kind,dashed:e.dashed,hierarchy:e.hierarchy,energyBand,edges:[]});batches.get(key).edges.push(e);
  }
@@ -512,7 +544,7 @@ function cosmicData(key: any){
  const gravity=window.AideStarGravity?.analyze(graph.nodes,graph.edges,records.map((record: any)=>record.group));
  const recordByGroup=new Map<any, any>(records.map((record: any)=>[record.group.key,record]));
  const blackHoles=(gravity?.blackHoles||[]).map((hole: any)=>({...hole,record:recordByGroup.get(hole.groupKey),phase:seeded(hole.groupKey+'black-hole-phase')})).filter((hole: any)=>hole.record);
- const data: any={scene,frame,records,stars,edges,batches:[...batches.values()],gas:[...gas.values()],blackHoles,projection:stars.map((star: any)=>star.p)};cosmicSceneCache.set(key,data);while(cosmicSceneCache.size>4)cosmicSceneCache.delete(cosmicSceneCache.keys().next().value);return data;
+ const data: any={scene,frame,sessionsOnly,records,stars,starByID,edges,batches:[...batches.values()],gas:[...gas.values()],blackHoles,projection:stars.map((star: any)=>star.p)};cosmicSceneCache.set(key,data);while(cosmicSceneCache.size>4)cosmicSceneCache.delete(cosmicSceneCache.keys().next().value);return data;
 }
 function cosmicPath(group: any){const path: any=[];for(let g=group;g;g=g.parent)path.unshift(g);return path;}
 function cosmicPreferred(){return cosmicRecords.find((r: any)=>r.group.key===cosmicSelected)?.group||cosmicRecords.find((r: any)=>r.group.key===cosmicHover)?.group||cosmicScene?.children.reduce((best: any,g: any)=>!best||g.members.length>best.members.length?g:best,null);}
@@ -548,7 +580,20 @@ function ensureCosmicView(){
  }else{liveStableScenes.clear();cosmicScene=null;cosmicKey='';enterCosmic(cosmos.root.key,false,true);graphFade=transition;}
 }
 
-function cosmicLocate(n: any){const path=cosmos?.pathFor(n.id);if(!path?.length)return;const target=path.length>2?path.at(-2):path[0];cosmicFocusID=n.id;enterCosmic(target.key,true,true);}
+function cosmicLocate(n: any){
+ const path=cosmos?.pathFor(n.id);if(!path?.length)return;
+ const target=path.length>2?path.at(-2):path[0];
+ if(target.key===cosmicKey){
+  const star=cosmicSceneCache.get(cosmicKey)?.starByID.get(n.id);if(!star)return;
+  interruptCamera();cosmicFlight=null;yaw=0;pitch=.1;focusCosmicStar(star);redraw();return;
+ }
+ cosmicFocusID=n.id;enterCosmic(target.key,true,true);
+}
+function returnToSkyOverview(){
+ cosmicFocusID=cosmicSelected='';cosmicAimX=cosmicAimY=0;
+ if(cosmicEnabled&&cosmos&&cosmicKey!==cosmos.root.key)enterCosmic(cosmos.root.key);
+ else moveCamera({yaw:0,pitch:.1,zoom:1},850);
+}
 function focusCosmicStar(star: any){if(!star)return;cosmicFocusID=star.n.id;cosmicSelected=star.owner.group.key;cosmicAimX=-star.x;cosmicAimY=-star.y;}
 function cosmicPick(x: any,y: any){let nearest: any=null,score=Infinity;for(const r of cosmicRecords){if(!r.p.onScreen)continue;const radius=r.group.nodeID?12:Math.min(90,r.radius+15),d=Math.hypot(r.p.x-x,r.p.y-y);if(d<radius&&d/radius<score){nearest=r;score=d/radius;}}return nearest;}
 function cosmicStarPick(x: any,y: any){let nearest: any=null,distance=11;for(const hit of cosmicLensHits){const d=Math.hypot(hit.x-x,hit.y-y);if(d<hit.radius&&d<distance){distance=d;nearest=hit.star;}}for(const star of cosmicLocalHits){const d=Math.hypot(star.p.x-x,star.p.y-y);if(d<distance){distance=d;nearest=star;}}for(const star of cosmicStars){if(!star.p.onScreen||cosmicLensedStarIDs.has(star.n.id))continue;const d=Math.hypot(star.p.x-x,star.p.y-y);if(d<distance){distance=d;nearest=star;}}return nearest;}
@@ -683,7 +728,7 @@ function assignCosmicLensOwners(holes: any,stars: any){
  // viewport, or scene changes instead of repeating the costly lens equation per frame.
  if(cosmicLensAssignmentScene===cosmicScene&&cosmicLensAssignmentCamera===camera)return;
  cosmicLensAssignmentScene=cosmicScene;cosmicLensAssignmentCamera=camera;
- cosmicLensOwnerByStar=new Map<any, any>();const lensing=window.AideStarLensing,physics=window.AideCosmicPhysics;if(!lensing||!physics)return;
+ cosmicLensOwnerByStar=new Map<any, any>();const lensing=window.AideStarLensing,physics=window.AideCosmicPhysics;if(!holes?.length||!lensing||!physics)return;
  for(const star of stars||[]){let owner: any=null,bestScore=0;
   for(const hole of holes||[]){const p=hole.record?.p;if(!p||star.z<=hole.record.z)continue;const thetaE=cosmicEinsteinRadius(hole,star.z),betaX=star.p.x-p.x,betaY=star.p.y-p.y,beta=Math.hypot(betaX,betaY);if(!thetaE||beta>thetaE*3.2)continue;
    const field=cosmicEinsteinRadius(hole,hole.record.z+.25)*3.2,shadow=Math.max(.55,cosmicProjectedShadowRadius(hole)),images=lensing.visibleSchwarzschildImages?.(betaX,betaY,physics.schwarzschildRadius(cosmicLensMassLength(hole)),hole.record.z,star.z,Math.min(width,height)*zoom,shadow*1.0005,field*1.25,0)||lensing.visiblePointMassImages(betaX,betaY,thetaE,shadow*1.08,field*1.25);if(!images.length)continue;
@@ -694,35 +739,43 @@ function assignCosmicLensOwners(holes: any,stars: any){
   if(owner)cosmicLensOwnerByStar.set(star.n.id,owner);
  }
 }
-function cosmicLensAffectsEdge(edge: any,holes: any){return holes.some((hole: any)=>{if(!hole.record.p.onScreen||Math.min(edge.a?.depth||0,edge.b?.depth||0)<=hole.record.z)return false;const depth=((edge.a?.depth||0)+(edge.b?.depth||0))*.5,einstein=cosmicEinsteinRadius(hole,depth);return einstein>0&&cosmicLensDistance(hole.record.p,edge.a,edge.b)<einstein*3.2;});}
+function cosmicLensAffectsEdge(edge: any,holes: any){return holes.length>0&&holes.some((hole: any)=>{if(!hole.record.p.onScreen||Math.min(edge.a?.depth||0,edge.b?.depth||0)<=hole.record.z)return false;const depth=((edge.a?.depth||0)+(edge.b?.depth||0))*.5,einstein=cosmicEinsteinRadius(hole,depth);return einstein>0&&cosmicLensDistance(hole.record.p,edge.a,edge.b)<einstein*3.2;});}
 // Dust is invariant under the common skyFloat translation. Keep one scene /
 // camera snapshot; camera movement or rebuilt gas invalidates every sample.
 function cosmicDustFrame(data: any){
  const camera=[width,height,zoom,yaw,pitch,cosmicAimX,cosmicAimY].join(':');
  if(!cosmicDustFrameCache||cosmicDustFrameCache.data!==data||cosmicDustFrameCache.gas!==data?.gas||cosmicDustFrameCache.camera!==camera){
-  cosmicDustFrameCache={data,gas:data?.gas,camera,index:buildCosmicDustIndex(data?.gas,0,0),samples:new WeakMap()};
+  // Dense slots are local to this scene. Avoid rebuilding a WeakMap of
+  // thousands of objects on each zoom step. Transmission is always in [0, 1].
+  const samples=new Float64Array(data.stars.length+data.edges.length).fill(-1);
+  cosmicDustFrameCache={data,gas:data.gas,camera,index:buildCosmicDustIndex(data.gas,0,0),samples};
  }
  return cosmicDustFrameCache;
 }
 function cosmicDustSample(frame: any,object: any,x: any,y: any,depth: any,cx: any,cy: any){
- if(frame.samples.has(object))return frame.samples.get(object);
+ const cached=frame.samples[object.dustSlot];if(cached>=0)return cached;
  const transmission=cosmicDustTransmission(x-cx,y-cy,depth,frame.index);
- frame.samples.set(object,transmission);return transmission;
+ frame.samples[object.dustSlot]=transmission;return transmission;
 }
 function buildCosmicDustIndex(zones: any,cx: any,cy: any){
- const cellSize=128,cells=new Map<any, any>(),add=(zone: any,x: any,y: any)=>{const key=x+':'+y;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(zone);};
+ const cellSize=128,cells=new Map<number,Map<number,any[]>>();
+ const add=(zone: any,x: number,y: number)=>{
+  let row=cells.get(y);if(!row)cells.set(y,row=new Map());
+  let cell=row.get(x);if(!cell)row.set(x,cell=[]);
+  cell.push(zone);
+ };
  for(const zone of zones||[]){if(!Number.isFinite(zone.z)||zone.z<=0)continue;const x=cx+(zone.x+cosmicAimX+yaw*.22)*width*zoom/zone.z,y=cy+(zone.y+cosmicAimY+(pitch-.1)*.18)*height*zoom/zone.z,sx=Math.max(22,zone.spread*width*3.1*zoom/zone.z*.25),sy=Math.max(16,sx*.54),field: any={x,y,sx,sy,z:zone.z,opticalDepth:zone.opticalDepth};
   for(let gx=Math.floor((x-3*sx)/cellSize);gx<=Math.floor((x+3*sx)/cellSize);gx++)for(let gy=Math.floor((y-3*sy)/cellSize);gy<=Math.floor((y+3*sy)/cellSize);gy++)add(field,gx,gy);
  }
  return {cellSize,cells};
 }
 function cosmicDustTransmission(x: any,y: any,sourceDepth: any,index: any){
- const physics=window.AideCosmicPhysics;if(!physics||!index)return 1;let tau=0;const cell=index.cellSize,zones=index.cells.get(Math.floor(x/cell)+':'+Math.floor(y/cell))||[];
+ const physics=window.AideCosmicPhysics;if(!physics||!index)return 1;let tau=0;const cell=index.cellSize,zones=index.cells.get(Math.floor(y/cell))?.get(Math.floor(x/cell));if(!zones)return 1;
  for(const zone of zones){if(sourceDepth<=zone.z+.008)continue;const dx=(x-zone.x)/zone.sx,dy=(y-zone.y)/zone.sy,r2=dx*dx+dy*dy;if(r2<9)tau+=zone.opticalDepth*Math.exp(-.5*r2);}
  return physics.beerLambert(tau);
 }
 function drawCosmicLocalSystem(now: any,fade: any=1){
- cosmicLocalHits=[];const focus=cosmicStars.find((star: any)=>star.n.id===cosmicFocusID);if(!focus?.p.onScreen)return;
+ cosmicLocalHits=[];const focus=cosmicSceneCache.get(cosmicKey)?.starByID.get(cosmicFocusID);if(!focus?.p.onScreen)return;
  const center=focus.p,edges=(edgeAdjacency.get(focus.n.id)||[]).filter((edge: any)=>!['contains','defines'].includes(edge.kind)),byID=new Map<any, any>();
  for(const edge of edges){const id=edge.from===focus.n.id?edge.to:edge.from,node=nodeByID.get(id);if(node&&!byID.has(id))byID.set(id,{node,edge});}
  const neighbors=[...byID.values()].sort((a: any,b: any)=>(b.node.connectionCount||0)-(a.node.connectionCount||0)||a.node.name.localeCompare(b.node.name)||a.node.id.localeCompare(b.node.id)).slice(0,10);
@@ -750,7 +803,8 @@ function drawCosmicLocalSystem(now: any,fade: any=1){
  const core=ctx.createRadialGradient(center.x-size*.22,center.y-size*.25,0,center.x,center.y,Math.max(2,size*1.35));core.addColorStop(0,'#ffffff');core.addColorStop(.24,'#fff7dc');core.addColorStop(.52,color+'e8');core.addColorStop(1,color+'00');ctx.globalAlpha=fade*.94;ctx.fillStyle=core;ctx.beginPath();ctx.arc(center.x,center.y,Math.max(2,size*1.35),0,tau);ctx.fill();ctx.restore();
 }
 function drawCosmos(now: any,t: any){
- if(!cosmicScene)return;const data=cosmicSceneCache.get(cosmicKey),flight=cosmicFlight,u=flight?clamp((now-flight.start)/flight.duration,0,1):1,k=easing(u),fade=flight?k:1,scale=flight?(flight.direction>0?.83+.17*k:1.17-.17*k):1;
+ if(!cosmicScene)return;const data=cosmicSceneCache.get(cosmicKey);if(!data)return;
+ const flight=cosmicFlight,u=flight?clamp((now-flight.start)/flight.duration,0,1):1,k=easing(u),fade=flight?k:1,scale=flight?(flight.direction>0?.83+.17*k:1.17-.17*k):1;
  const cx=width*(.57+skyFloat.x),cy=height*(.5+skyFloat.y),drift=0;
  ctx.save();ctx.globalAlpha=fade;ctx.translate(cx,cy);ctx.scale(scale,scale);ctx.translate(-cx,-cy);
  // Nebulae both scatter incident starlight into the view and absorb sources
@@ -758,43 +812,171 @@ function drawCosmos(now: any,t: any){
  // not a NASA survey image or an independently luminous decorative layer.
  for(const zone of data?.gas||[]){const x=cx+(zone.x+cosmicAimX+yaw*.22+drift)*width*zoom/zone.z,y=cy+(zone.y+cosmicAimY+(pitch-.1)*.18)*height*zoom/zone.z,size=Math.max(90,zone.spread*width*3.1*zoom/zone.z);if(x+size/2<0||x-size/2>width||y-size*.4<0||y-size*.4>height)continue;
   const physics=window.AideCosmicPhysics,incident=zone.incidentRadiance||0,transfer=physics?.dustTransfer(incident,zone.opticalDepth,.58,zone.scatteringCosine||0,.68),scattered=transfer?transfer.scatteredRadiance*transfer.phase*4*Math.PI:0,intrinsicEmission=Math.max(0,zone.luminosity||0)*.025+Math.max(0,zone.illumination||0)*.12,visible=physics?.displayRadiance(scattered+intrinsicEmission,3.8)||0;
-  ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=fade*Math.min(.28,.025+visible*.22);ctx.translate(x,y);ctx.rotate(-.32);ctx.drawImage(zone.texture,-size/2,-size*.36,size,size*.72);ctx.restore();}
- for(const r of cosmicRecords){const p=r.p;p.x=cx+(r.x+cosmicAimX+yaw*.22+drift)*width*zoom/r.z;p.y=cy+(r.y+cosmicAimY+(pitch-.1)*.18)*height*zoom/r.z;p.onScreen=p.x>-100&&p.x<width+100&&p.y>-100&&p.y<height+100;r.radius=r.group.nodeID?10:Math.max(25,r.spread*width*zoom/r.z*.65);if(r.texture&&p.onScreen){const size=Math.max(110,r.spread*width*3.6*zoom/r.z);ctx.save();ctx.globalAlpha=fade*.13;ctx.translate(p.x,p.y);ctx.rotate(-.32+r.phase*.13);ctx.drawImage(r.texture,-size/2,-size/2,size,size);ctx.restore();}}
+  ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=fade*Math.min(.20,.018+visible*.16);ctx.translate(x,y);ctx.rotate(-.32);ctx.drawImage(zone.texture,-size/2,-size*.36,size,size*.72);ctx.restore();}
+ for(const r of cosmicRecords){const p=r.p;p.x=cx+(r.x+cosmicAimX+yaw*.22+drift)*width*zoom/r.z;p.y=cy+(r.y+cosmicAimY+(pitch-.1)*.18)*height*zoom/r.z;p.onScreen=p.x>-100&&p.x<width+100&&p.y>-100&&p.y<height+100;r.radius=r.group.nodeID?10:Math.max(25,r.spread*width*zoom/r.z*.65);if(r.texture&&p.onScreen){const size=Math.max(110,r.spread*width*3.6*zoom/r.z);ctx.save();ctx.globalAlpha=fade*.09;ctx.translate(p.x,p.y);ctx.rotate(-.32+r.phase*.13);ctx.drawImage(r.texture,-size/2,-size/2,size,size);ctx.restore();}}
  for(const star of cosmicStars){const p=star.p;p.x=cx+(star.x+cosmicAimX+yaw*.22+drift)*width*zoom/star.z;p.y=cy+(star.y+cosmicAimY+(pitch-.1)*.18)*height*zoom/star.z;p.onScreen=p.x>-30&&p.x<width+30&&p.y>-30&&p.y<height+30;if(star.owner.group.nodeID){star.owner.p.x=p.x;star.owner.p.y=p.y;star.owner.p.onScreen=p.onScreen;}}
  const lensHoles=data?.blackHoles||[],dustFrame=cosmicDustFrame(data);cosmicLensHits=[];cosmicLensedStarIDs=new Set<any>();assignCosmicLensOwners(lensHoles,cosmicStars);
  if(infrared.enabled||infrared.transitioning)infrared.draw(ctx,cosmicStars.map((star: any)=>({x:star.p.x,y:star.p.y,degree:star.n.connectionCount||0,distance:star.z,scale:zoom/star.z,birth:birthAlpha(star.n,now)})),width,height,now);
- const calls=structure?.entry('calls');cosmicCallState=selected&&calls?.levels.has(selected.id)?structure.describe(selected.id,'calls'):calls;
- for(const batch of data?.batches||[]){if(cosmicStars.length>140&&batch.hierarchy)continue;const band=batch.energyBand||0,edgeBins: any=Array.from({length:5},()=>({edges:[],transmission:0}));for(const e of batch.edges){if(!edgeInView(e)||cosmicLensAffectsEdge(e,lensHoles)||selected&&(e.from===selected.id||e.to===selected.id))continue;if(birthAlpha(nodeByID.get(e.from)||{},now)<.97||birthAlpha(nodeByID.get(e.to)||{},now)<.97)continue;const depth=((e.a.depth||0)+(e.b.depth||0))*.5,transmission=cosmicDustSample(dustFrame,e,(e.a.x+e.b.x)*.5,(e.a.y+e.b.y)*.5,depth,cx,cy),bin=Math.max(0,Math.min(4,Math.floor(transmission*5))),bucket=edgeBins[bin];bucket.edges.push(e);bucket.transmission+=transmission;}
+ const style=cosmicStyle(data);
+ for(const batch of data?.batches||[]){if(cosmicStars.length>140&&batch.hierarchy)continue;const band=batch.energyBand||0,edgeBins=batch.bins??=Array.from({length:5},()=>({edges:[],transmission:0}));
+  for(const bin of edgeBins){bin.edges.length=0;bin.transmission=0;}
+  for(const e of batch.edges){if(!edgeInView(e)||cosmicLensAffectsEdge(e,lensHoles)||selected&&(e.from===selected.id||e.to===selected.id))continue;if(birthAlpha(e.a.n,now)<.97||birthAlpha(e.b.n,now)<.97)continue;const depth=((e.a.depth||0)+(e.b.depth||0))*.5,transmission=cosmicDustSample(dustFrame,e,(e.a.x+e.b.x)*.5,(e.a.y+e.b.y)*.5,depth,cx,cy),bin=Math.max(0,Math.min(4,Math.floor(transmission*5))),bucket=edgeBins[bin];bucket.edges.push(e);bucket.transmission+=transmission;}
   for(const bucket of edgeBins){const edges=bucket.edges;if(!edges.length)continue;const transmission=bucket.transmission/edges.length;ctx.setLineDash(batch.dashed?[3,7]:[]);ctx.beginPath();for(const e of edges){ctx.moveTo(e.a.x,e.a.y);ctx.lineTo(e.b.x,e.b.y);}if(band>=2&&!batch.hierarchy){ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=fade*transmission;ctx.strokeStyle=(mapPalette.light?'#6b98b8':'#a3d5ff')+(band===2?'1a':band===3?'2a':'38');ctx.lineWidth=.8+band*.34;ctx.shadowColor=mapPalette.light?'#6b98b8':'#81c7ff';ctx.shadowBlur=2+band*1.7;ctx.stroke();ctx.restore();}ctx.globalAlpha=fade*transmission;ctx.strokeStyle=mapPalette.star+(batch.hierarchy?'12':(12+band*9).toString(16).padStart(2,'0'));ctx.lineWidth=.32+band*.17;ctx.stroke();ctx.globalAlpha=fade;
   }}ctx.setLineDash([]);
- let particles=0;for(const e of cosmicStarEdges){if(!selected||(e.from!==selected.id&&e.to!==selected.id))continue;if(!edgeInView(e)||cosmicLensAffectsEdge(e,lensHoles))continue;const birth=Math.min(birthAlpha(nodeByID.get(e.from)||{},now),birthAlpha(nodeByID.get(e.to)||{},now));if(birth<.97)continue;const active=selected&&(e.from===selected.id||e.to===selected.id),depth=((e.a.depth||0)+(e.b.depth||0))*.5,transmission=cosmicDustSample(dustFrame,e,(e.a.x+e.b.x)*.5,(e.a.y+e.b.y)*.5,depth,cx,cy);if(active){ctx.globalAlpha=fade*transmission;ctx.strokeStyle=mapPalette.star+'90';ctx.lineWidth=1;ctx.setLineDash(e.dashed?[3,6]:[]);ctx.beginPath();ctx.moveTo(e.a.x,e.a.y);ctx.lineTo(e.b.x,e.b.y);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=fade;}if(active&&motionEnabled()&&particles++<24){const q=(t/6500+e.phase)%1;ctx.globalAlpha=fade*transmission;ctx.fillStyle=mapPalette.star;ctx.beginPath();ctx.arc(e.a.x+(e.b.x-e.a.x)*q,e.a.y+(e.b.y-e.a.y)*q,1,0,tau);ctx.fill();ctx.globalAlpha=fade;}}
+ let particles=0;
+ for(const e of style.incident){
+  if(!edgeInView(e)||cosmicLensAffectsEdge(e,lensHoles)||birthAlpha(e.a.n,now)<.97||birthAlpha(e.b.n,now)<.97)continue;
+  const depth=(e.a.depth+e.b.depth)*.5,transmission=cosmicDustSample(dustFrame,e,(e.a.x+e.b.x)*.5,(e.a.y+e.b.y)*.5,depth,cx,cy);
+  ctx.globalAlpha=fade*transmission;ctx.strokeStyle=mapPalette.star+'90';ctx.lineWidth=1;ctx.setLineDash(e.dashed?[3,6]:[]);
+  ctx.beginPath();ctx.moveTo(e.a.x,e.a.y);ctx.lineTo(e.b.x,e.b.y);ctx.stroke();ctx.setLineDash([]);
+  if(motionEnabled()&&particles++<24){const q=(t/6500+e.phase)%1;ctx.fillStyle=mapPalette.star;ctx.beginPath();ctx.arc(e.a.x+(e.b.x-e.a.x)*q,e.a.y+(e.b.y-e.a.y)*q,1,0,tau);ctx.fill();}
+  ctx.globalAlpha=fade;
+ }
  // Gate icons use only indexed edges that cross established stellar systems.
  cosmicGates=cosmicScene.gates||[];
  for(const gate of cosmicGates)if(gate.p)gate.p.onScreen=false;
  if(cosmicScene.depth===6&&zoom>=1.28)for(const gate of cosmicGates){
-  const anchor=cosmicStars.find((star: any)=>star.n.id===gate.anchorNodeID);if(!anchor?.p.onScreen)continue;
+  const anchor=data.starByID.get(gate.anchorNodeID);if(!anchor?.p.onScreen)continue;
   drawCosmicGate(gate,anchor.p.x,anchor.p.y,zoom,fade);
  }
- for(const star of cosmicStars){const {n,p}=star;if(!p.onScreen||cosmicLensAffectsStar(star))continue;const participating=!!calls?.levels.has(n.id),depth=participating?cosmicCallState?.levels.get(n.id):null,known=Number.isFinite(depth),incoming=!!cosmicCallState?.incoming.has(n.id),chosen=selected?.id===n.id,dustTransmission=cosmicDustSample(dustFrame,star,p.x,p.y,star.z,cx,cy),opticalIntensity=(window.AideStarOptics?.apparentIntensity(n.connectionCount,star.z)||1)*dustTransmission;
-  const visual=stellarVisual(n,known?depth:null,chosen,incoming),magnification=1+Math.max(0,zoom-1)*.72,color=visual.highlight&&!mapPalette.highContrast?(mapPalette.light?'#356f9e':'#d8edff'):n.starColor,radius=visual.radius*magnification,halo=visual.halo*Math.sqrt(magnification),match=n.match,alpha=searchQuery&&!match&&!chosen?.18:visual.alpha;
-  const birth=birthAlpha(n,now),bloomStrength=Math.min(1,n.stellarStrength||0),bloomAlpha=chosen?.42:visual.highlight?.32:.045+bloomStrength*.22;
-  // Screen blending gives overlapping sources a bounded display response:
-  // physical flux still adds in the model, while the 8-bit canvas avoids
-  // clipping a dense cluster into one featureless white patch.
-  ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=fade*alpha*birth*bloomAlpha*opticalIntensity;ctx.drawImage(glowSprite(color),p.x-halo/2,p.y-halo/2,halo,halo);
-  if(bloomStrength>.55||visual.highlight||chosen){const bloomSize=halo*(chosen?2.15:visual.highlight?1.9:1.7),wideAlpha=chosen?.2:visual.highlight?.16:.075;ctx.globalAlpha=fade*alpha*birth*wideAlpha*opticalIntensity;ctx.drawImage(glowSprite(color),p.x-bloomSize/2,p.y-bloomSize/2,bloomSize,bloomSize);}
-  ctx.restore();ctx.globalAlpha=fade*alpha*birth*(.72+.28*opticalIntensity);ctx.fillStyle=color;ctx.beginPath();ctx.arc(p.x,p.y,radius*(.4+.6*birth),0,tau);ctx.fill();ctx.globalAlpha=fade;
-  if((chosen||match)&&birth>.5){ctx.font='11px -apple-system,sans-serif';ctx.fillStyle=chosen?skyText():skyMuted();ctx.fillText(n.drawLabel||n.name,p.x+9,p.y+4);}
-  if(visual.highlight||chosen){const pulse=chosen&&motionEnabled()?1+Math.sin(t/1000)*.08:1,flareSize=halo*(chosen?2.35:1.9)*pulse;ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=fade*alpha*birth*(chosen?.2:.14);ctx.drawImage(glowSprite(color),p.x-flareSize/2,p.y-flareSize/2,flareSize,flareSize);ctx.restore();ctx.globalAlpha=fade;}
+ const layers=cosmicRaster(dustFrame,style,now,cx,cy),labels=style.labels;
+ labels.length=0;
+ if(!layers?.ready){
+  drawCosmicStarLayers(layers,style,dustFrame,now,fade,cx,cy);
+  if(layers)layers.ready=true;
  }
+ const primary=selected&&data.starByID.get(selected.id);
+ const showPrimary=primary?.p.onScreen&&!cosmicLensAffectsStar(primary)&&primary.paint?.birth>.5;
+ if(layers){
+  const x=cx-layers.cx-layers.padX,y=cy-layers.cy-layers.padY;
+  ctx.globalAlpha=fade;ctx.globalCompositeOperation='screen';ctx.drawImage(layers.glow.canvas,x,y,layers.w,layers.h);
+  ctx.globalCompositeOperation='source-over';ctx.drawImage(layers.cores.canvas,x,y,layers.w,layers.h);
+ }
+ if(showPrimary){
+  const {paint,p}=primary,pulse=motionEnabled()?1+Math.sin(t/1000)*.08:1;
+  const size=paint.halo*Math.sqrt(1+Math.max(0,zoom-1)*.72)*2.35*pulse;
+  ctx.globalCompositeOperation='screen';ctx.globalAlpha=fade*paint.birth*.2;ctx.drawImage(paint.sprite,p.x-size/2,p.y-size/2,size,size);
+  ctx.globalCompositeOperation='source-over';
+ }
+ ctx.globalAlpha=fade;
  for(const hole of lensHoles)drawBlackHole(hole,now,fade);
  if(cosmicScene.depth===7&&zoom>=1.18)drawCosmicLocalSystem(now,fade);
  for(const hole of lensHoles)drawBlackHoleLensOverlay(hole,cosmicStars,cosmicStarEdges,fade);
  for(const r of cosmicRecords){if(!r.p.onScreen||r.group.nodeID||r.group.key!==cosmicHover&&r.group.key!==cosmicSelected)continue;ctx.font='11px -apple-system,sans-serif';ctx.fillStyle=skyText();ctx.fillText(r.label,r.p.x+15,r.p.y-15);ctx.font='9px -apple-system,sans-serif';ctx.fillStyle=skyMuted();ctx.fillText(r.group.members.length+uiTextStarmap(' 个真实节点'),r.p.x+15,r.p.y);}
+ const labelPrimary=showPrimary&&!backdropMode&&primary.p.x>=0&&primary.p.y>=0&&primary.p.x<=width&&primary.p.y<=height?primary:null;
+ if(labelPrimary||labels.length)drawCosmicLabels(labelPrimary,labels);
  // A decorative backdrop has no controls for the standalone map guidance.
  if(!backdropMode&&!cosmicScene.members.length){ctx.font='13px -apple-system,sans-serif';ctx.fillStyle=skyText();const maxWidth=Math.max(1,Math.min(520,width-32)),labelX=Math.min(Math.max(cx,16+maxWidth/2),width-16-maxWidth/2);ctx.textAlign='center';ctx.fillText(cosmicEmptyMessage(),labelX,cy,maxWidth);}
  ctx.restore();projection=data?.projection||[];drawLiveGhosts(now,drift);
  if(flight){ctx.save();ctx.globalAlpha=1-k;const s=flight.direction>0?1+.60*k:1-.22*k;ctx.translate(flight.anchor.x,flight.anchor.y);ctx.scale(s,s);ctx.translate(-flight.anchor.x,-flight.anchor.y);ctx.drawImage(flight.canvas,0,0,width,height);ctx.restore();if(u===1)cosmicFlight=null;}
+}
+// Only the current camera can retain two transparent surfaces (screen bloom
+// and source-over cores). Keep projection, hits, pulses and edges live. The
+// overscan covers the full excursion from one extreme of skyFloat to the other.
+function cosmicRaster(frame: any,style: any,now: number,cx: number,cy: number){
+ if(cosmicStars.length<1200||searchQuery||cosmicFlight||now<liveAnimationUntil||!motionEnabled())return null;
+ if(frame.style!==style||frame.dpr!==pixelRatio){
+  frame.style=style;frame.dpr=pixelRatio;frame.raster=null;frame.stableFrames=0;
+ }
+ if(++frame.stableFrames<3)return null;
+ if(frame.raster!==null)return frame.raster;
+ const padX=Math.ceil(width*.076)+1,padY=Math.ceil(height*.048)+1,w=width+padX*2,h=height+padY*2;
+ const pw=Math.ceil(w*pixelRatio),ph=Math.ceil(h*pixelRatio);
+ // At most 40 MiB of RGBA pixels. A missing backing store falls back to direct drawing.
+ if(pw*ph>5*1024*1024||pw>8192||ph>8192)return frame.raster=false;
+ const surface=()=>{
+  const c=document.createElement('canvas');c.width=pw;c.height=ph;
+  const g=c.getContext('2d');if(!g)return null;
+  g.setTransform(pixelRatio,0,0,pixelRatio,padX*pixelRatio,padY*pixelRatio);return g;
+ };
+ const glow=surface(),cores=surface();
+ return frame.raster=glow&&cores?{glow,cores,cx,cy,w:pw/pixelRatio,h:ph/pixelRatio,padX,padY,ready:false}:false;
+}
+function drawCosmicStarLayers(layers: any,style: any,dustFrame: any,now: number,fade: number,cx: number,cy: number){
+ const glow=layers?layers.glow:ctx,cores=layers?layers.cores:ctx;
+ // Draw the bloom as one screen layer. Cores remain crisp even when a
+ // neighbouring star has a large halo, without changing degree or hit radius.
+ const magnification=1+Math.max(0,zoom-1)*.72,haloScale=Math.sqrt(magnification);
+ const visible=style.visible;visible.length=0;
+ glow.save();glow.globalCompositeOperation='screen';
+ for(const star of cosmicStars){
+  const {n,p}=star;
+  if(layers?Math.abs(p.x-width/2)>width/2+layers.padX+30||Math.abs(p.y-height/2)>height/2+layers.padY+30:!p.onScreen)continue;
+  if(cosmicLensAffectsStar(star))continue;
+  const paint=star.paint?.revision===style.revision?star.paint:prepareCosmicStar(star,style);
+  const halo=paint.halo*haloScale,birth=birthAlpha(n,now),optical=paint.intensity*cosmicDustSample(dustFrame,star,p.x,p.y,star.z,cx,cy);
+  const alpha=fade*birth*(searchQuery&&!n.match&&!paint.chosen?.18:paint.alpha);
+  paint.birth=birth;paint.coreAlpha=alpha*(.72+.28*optical);paint.size=paint.radius*magnification*(.4+.6*birth);
+  visible.push(star);
+  glow.globalAlpha=alpha*paint.bloom*optical;glow.drawImage(paint.sprite,p.x-halo/2,p.y-halo/2,halo,halo);
+  if(paint.wide){
+   const size=halo*paint.wide;glow.globalAlpha=alpha*paint.wideAlpha*optical;
+   glow.drawImage(paint.sprite,p.x-size/2,p.y-size/2,size,size);
+  }
+  if(paint.highlight&&!paint.chosen){
+   const size=halo*1.9;
+   glow.globalAlpha=alpha*.14;glow.drawImage(paint.sprite,p.x-size/2,p.y-size/2,size,size);
+  }
+ }
+ glow.restore();
+ for(const star of visible){
+  const {n,p,paint}=star;
+  cores.globalAlpha=paint.coreAlpha;cores.fillStyle=paint.color;cores.beginPath();cores.arc(p.x,p.y,paint.size,0,tau);cores.fill();
+  if(!backdropMode&&n.match&&!paint.chosen&&paint.birth>.5&&p.x>=0&&p.y>=0&&p.x<=width&&p.y<=height&&style.labels.length<96)style.labels.push(star);
+ }
+}
+// Appearance is stable across camera movement and sky drift. The scene
+// owns this cache so topology/permission changes cannot reuse old records.
+function cosmicStyle(data: any){
+ const previous=data.style,id=selected?.id;
+ if(previous&&previous.id===id&&previous.palette===mapPalette&&previous.structure===structure&&previous.highlights===highlightedStarIDs&&previous.codeView===codeView)return previous;
+ const calls=structure?.entry('calls'),layers=id&&calls?.levels.has(id)?structure.describe(id,'calls'):calls;
+ const incident=id?data.edges.filter((e: any)=>e.from===id||e.to===id):[];
+ return data.style={revision:(previous?.revision||0)+1,id,palette:mapPalette,structure,highlights:highlightedStarIDs,codeView,calls,layers,incident,visible:[],labels:[]};
+}
+function prepareCosmicStar(star: any,style: any){
+ const n=star.n,chosen=style.id===n.id,depth=style.calls?.levels.has(n.id)?style.layers?.levels.get(n.id):null;
+ const visual=stellarVisual(n,depth,chosen,!!style.layers?.incoming.has(n.id)),strong=visual.highlight;
+ // The standalone sky stays dark in both themes. Keep the spectral bands
+ // legible there without changing the workbench backdrop or forced colours.
+ let color=n.starColor;
+ if(!mapPalette.highContrast){
+  if(strong)color=mapPalette.light&&backdropMode?'#356f9e':'#d8edff';
+  else if(mapPalette.light&&!backdropMode)color=(stellarBands as any).findLast((b: any)=>n.connectionCount>=b.min).dark;
+ }
+ const strength=Math.min(1,n.stellarStrength||0);
+ return star.paint={...visual,revision:style.revision,chosen,color,sprite:color===n.starColor?n.glow:glowSprite(color),
+  intensity:window.AideStarOptics?.apparentIntensity(n.connectionCount,star.z)||1,
+  bloom:chosen?.42:strong?.32:.045+strength*.22,wide:chosen?2.15:strong?1.9:strength>.55?1.7:0,wideAlpha:chosen?.2:strong?.16:.075};
+}
+function drawCosmicLabels(primary: any,matches: any[]){
+ // Reserve space for the selection first. Limit only annotations; the
+ // search list, projected stars and picking still include every match.
+ const occupied: {x:number,y:number,end:number}[]=[],maxWidth=Math.min(260,width-16);
+ if(maxWidth<=0||height<24)return;
+ ctx.save();ctx.textAlign='left';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=3;
+ ctx.strokeStyle=mapPalette.highContrast?mapPalette.bg:'#060c17eb';
+ function place(star: any,chosen: boolean){
+  const {p,n,paint}=star,text=n.drawLabel||n.name;
+  if(paint.label!==text){paint.label=text;paint.labelWidth=ctx.measureText(text).width;}
+  const w=Math.min(maxWidth,paint.labelWidth),pad=paint.size+6,y=clamp(p.y,12,height-12);
+  const right=p.x+pad,left=p.x-pad-w;
+  for(const side of [right,left]){
+   const x=chosen&&side===left?clamp(side,8,width-8-w):side;
+   if(x<8||x+w>width-8||occupied.some(b=>Math.abs(y-b.y)<19&&x<b.end+8&&x+w+8>b.x))continue;
+   occupied.push({x,y,end:x+w});ctx.strokeText(text,x,y,maxWidth);ctx.fillText(text,x,y,maxWidth);return;
+  }
+ }
+ if(primary){
+  const {p,paint}=primary;const outline=ctx.strokeStyle;
+  ctx.beginPath();ctx.arc(p.x,p.y,paint.size+3,0,tau);ctx.stroke();
+  ctx.strokeStyle=skyText();ctx.lineWidth=1.25;ctx.stroke();
+  ctx.strokeStyle=outline;ctx.lineWidth=3;
+  ctx.font='600 13px -apple-system,sans-serif';ctx.fillStyle=skyText();place(primary,true);
+ }
+ ctx.font='12px -apple-system,sans-serif';ctx.fillStyle=skyText();
+ for(const star of matches){if(occupied.length>=24)break;place(star,false);}
+ ctx.restore();
 }
 function relationshipOverview(){
  cosmicEnabled=true;cosmicScopeKey='';cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicScene=null;cosmicKey='';projection=[];renderKey='';
@@ -816,14 +998,17 @@ function layout(preserve: any=false){
   group.forEach((c: any,i: any)=>{const angle=i*2.399963,ring=group.length===1?0:.12+.17*Math.sqrt(i/group.length);const old=preserve&&oldClusters.get(c.key);c.x=old?.x??rx+Math.cos(angle)*ring;c.y=old?.y??ry+Math.sin(angle)*ring*1.4;c.depth=old?.depth??.95+seeded(c.key)*.15;c.phase=seeded(c.key);c.color=colors(c);c.projected={x:0,y:0,onScreen:false};c.texture=cloudTexture(c.key,c.color);
    const spread=old?.radius??Math.min(.3,.055+Math.sqrt(c.nodes.length)*.014);c.radius=spread;
    c.nodes.forEach((n: any)=>{const angle=seeded(n.id+'a')*tau,r=Math.sqrt(seeded(n.id+'r'))*spread;n.x=c.x+Math.cos(angle)*r;n.y=c.y+Math.sin(angle)*r*.68;n.depth=c.depth+(seeded(n.id+'z')-.5)*.08;if(oldPositions.has(n.id))Object.assign(n,oldPositions.get(n.id));n.cluster=c;
-    applyStellarColor(n);n.drawLabel=n.name.length>27?n.name.slice(0,27)+'…':n.name;n.projected=preserve&&n.projected?n.projected:{n,x:0,y:0,onScreen:false};});});}
+    n.drawLabel=n.name.length>27?n.name.slice(0,27)+'…':n.name;n.projected=preserve&&n.projected?n.projected:{n,x:0,y:0,onScreen:false};});});}
  for(const n of graph.nodes){if(n.kind!=='symbol'||preserve&&oldPositions.has(n.id))continue;const p=nodeByID.get(n.parentFile);if(!p)continue;const a=seeded(n.id+'orbit')*tau,r=.016+seeded(n.id+'span')*.038;n.x=p.x+Math.cos(a)*r;n.y=p.y+Math.sin(a)*r;n.depth=p.depth-.01;}
  for(const e of graph.edges){e.a=nodeByID.get(e.from)?.projected;e.b=nodeByID.get(e.to)?.projected;e.phase=seeded(e.from+e.to);e.hierarchy=['contains','defines'].includes(e.kind);e.dashed=['mention','call_candidate','dom_event','event_callback','http_request','http_route','route_handler'].includes(e.kind);e.directed=['call_candidate','call_typed','dom_event','event_callback','http_request','http_route','route_handler','imports'].includes(e.kind);
   for(const id of [e.from,e.to]){if(!edgeAdjacency.has(id))edgeAdjacency.set(id,[]);edgeAdjacency.get(id).push(e);}}
- if(!preserve){cosmos=window.AideStarCosmos?.build(graph.nodes,graph.edges)||null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicFlight=null;cosmicScopeKey='';liveStableScenes.clear();
-  if(cosmos)enterCosmic(cosmos.root.key,false);else{cosmicEnabled=false;syncCosmicNav();}
- }else liveReconcile=true;
  invalidateView();
+ if(preserve){liveReconcile=true;return;}
+ cosmos=null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicFlight=null;cosmicScopeKey='';liveStableScenes.clear();
+ if(!window.AideStarCosmos){cosmicEnabled=false;syncCosmicNav();return;}
+ // Build the initial scene from the same scoped nodes and edges as the first frame.
+ cosmicEnabled=true;liveReconcile=false;selected=null;cosmicFocusID='';graphFade=null;
+ refreshView();ensureCosmicView();
 }
 function eligibleEdge(e: any){return !codeView||edgeMode==='all'||edgeMode==='calls'&&['call_candidate','call_typed','dom_event','event_callback','http_request','http_route','route_handler'].includes(e.kind)||edgeMode==='imports'&&e.kind==='imports'||edgeMode==='hierarchy'&&e.hierarchy;}
 function focusIDs(){
@@ -1371,7 +1556,8 @@ function applyLiveUpdate(update: any,initial: any=false){
  if(layoutChanged)layout(true);else invalidateView();if(selected&&citation&&!selectionChanged)selected={...nodeByID.get(selectionID),documentCitation:citation};if(retrievalMode()==='nodes')nodeResults(false);else{invalidateView();if(selectionChanged)$('document-note').textContent=uiTextStarmap('当前原文已更新；保留检索结果，重新探索可核对最新摘录。');}
  refreshView();ensureCosmicView();syncGraphChrome();
  if(selected){$('detail-name').textContent=selected.name;$('detail-path').textContent=(selected.path||uiTextStarmap('会话 #')+selected.number)+(selected.line?' : '+selected.line+'–'+selected.endLine:'');$('detail-region').textContent=selected.kind==='symbol'?'CODE / '+selected.language:selected.region==='sessions'?uiTextStarmap('CONVERSATION / 会话'):selected.region==='workspace'?uiTextStarmap('WORKSPACE / 工作区'):uiTextStarmap('REFERENCE / 引用');$('insert').disabled=selected.kind==='directory';$('understand').disabled=selected.kind==='directory';$('neighbors').textContent=uiTextStarmap("{0} 条连接", (edgeAdjacency.get(selected.id)||[]).length);if(selectionChanged){$('detail-text').textContent=nodeDetailText(selected);$('document-insight').hidden=true;delete selected.documentCitation;}renderCodeInsight(selected);}
- liveAnimationUntil=motion?now+(added.length?Math.min(added.length-1,20)*32+680:380):0;
+ // A smaller update must not let a still-fading earlier batch enter the raster cache.
+ liveAnimationUntil=motion?Math.max(liveAnimationUntil,now+(added.length?Math.min(added.length-1,20)*32+680:380)):0;
  say(()=> (updateSummary(update)||uiTextStarmap('已同步'))+(added.length?' · '+added.length+uiTextStarmap(' 颗新星'):'')+(removed.size?' · '+removed.size+uiTextStarmap(' 个节点移出'):'')+(changed.length>added.length?' · '+(changed.length-added.length)+uiTextStarmap(' 个节点更新'):''));redraw();
 }
 async function load(){
@@ -1380,20 +1566,21 @@ async function load(){
  if(!recoveryAttempt)recoveryAttempt={workspace:graph.workspace||'',input};
  try{
   const identity=await api('/identity?code='+(mode?'1':'0'),{signal:loadAbort.signal});if(locked||generation!==graphGeneration||mode!==codeView)return;
-  cacheIdentity={workspace:identity.workspace,epoch:identity.epoch,policy:identity.policy};const identityChanged=!!graph.workspace&&graph.workspace!==identity.workspace;
+  cacheIdentity={workspace:identity.workspace,epoch:identity.epoch,policy:identity.policy,cacheScope:identity.cacheScope,mode,published:''};const identityChanged=!!graph.workspace&&graph.workspace!==identity.workspace;
   // Keep the first interaction boundary across failed startup requests too.
   if(recoveryScopeLoaded!==identity.workspace&&recoveryAttempt.workspace!==identity.workspace)recoveryAttempt={workspace:identity.workspace,input:recoveryAttempt.workspace?input:recoveryAttempt.input};
   if(identityChanged){applyLiveUpdate({workspace:identity.workspace,revision:'pending',reset:true,nodes:[],edges:[],sources:[],warnings:[]},true);liveCursor='';}
   const cached=await window.AideStarmapCache?.read(mode?'code':'knowledge',cacheIdentity).catch(()=>null);if(locked||generation!==graphGeneration||mode!==codeView)return;
-  if(cached?.graph&&cached.revision){applyLiveUpdate({...cached.graph,workspace:cached.workspace,revision:cached.revision,reset:true,removedNodes:[],removedEdges:[]},graph.workspace!==cached.workspace);generation=graphGeneration;liveCursor=cached.revision;say(()=>uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));}
-  const update=await api('/updates?background=1&code='+(mode?'1':'0')+(liveCursor?'&cursor='+encodeURIComponent(liveCursor):''),{signal:loadAbort.signal});if(locked||generation!==graphGeneration||mode!==codeView)return;
-  if(update.workspace!==identity.workspace){
-   cacheIdentity=null;liveCursor='';
-   applyLiveUpdate({workspace:update.workspace,revision:'pending',reset:true,nodes:[],edges:[],sources:[],warnings:[]},true);
-   graphGeneration++;return; // Finally retries identity; never render/cache data from an unverified workspace.
+  if(cached?.graph&&cached.revision){applyLiveUpdate({...cached.graph,workspace:cached.workspace,revision:cached.revision,reset:true,removedNodes:[],removedEdges:[]},graph.workspace!==cached.workspace);generation=graphGeneration;cacheIdentity.published=liveCursor=cached.revision;say(()=>uiTextStarmap('已载入本地星图 · 正在同步最新变化…'));}
+  const update=await api('/updates?background=1&code='+(mode?'1':'0')+'&preview=1'+(liveCursor?'&cursor='+encodeURIComponent(liveCursor):''),{signal:loadAbort.signal});if(locked||generation!==graphGeneration||mode!==codeView)return;
+  if(update.workspace!==identity.workspace||identity.cacheScope!==update.cacheScope){
+   dropSkyScope(update.workspace!==identity.workspace?update.workspace:'');graphGeneration++;return; // Recheck identity before displaying new data.
   }
-  if(cached?.revision===liveCursor){applyLiveUpdate(update);}
-  else{beginGraphTransition();applyLiveUpdate(update,graph.workspace!==update.workspace);}
+  const retained=keepPublishedSky(update);
+  if(!retained){
+   if(cached?.revision===liveCursor){applyLiveUpdate(update);}
+   else{beginGraphTransition();applyLiveUpdate(update,graph.workspace!==update.workspace);}
+  }
   generation=graphGeneration; // Own delta application must not invalidate this load.
   if(recoveryScopeLoaded!==update.workspace){
    recoveryLoading=true;
@@ -1405,7 +1592,9 @@ async function load(){
    if(changedWorkspace){aiExplorer.cancel();aiAbort=null;$('answer').textContent='';$('usage').textContent='';$('question').value='';$('ai-found').replaceChildren();resetDocumentBatch();}
    if(pendingRecoveredView?.version===1&&!params.has('code')&&typeof pendingRecoveredView.codeView==='boolean'&&pendingRecoveredView.codeView!==codeView){codeView=pendingRecoveredView.codeView;graphGeneration++;return;}
   }
-  if(pendingRecoveredView){restoreSkyView(pendingRecoveredView);pendingRecoveredView=null;}liveCursor=update.revision;knowledgeTimeline.sync({workspace:graph.workspace,code:codeView,revision:liveCursor});liveFailures=0;if(!update.provisional)scheduleGraphCache();const summary=updateSummary(update);if(summary)say(()=>updateSummary(update));
+  if(pendingRecoveredView){restoreSkyView(pendingRecoveredView);pendingRecoveredView=null;}
+  if(retained){liveFailures=0;say(()=>uiTextStarmap('正在建立最新索引 · 当前显示上次完整星图'));return;}
+  acceptSkyRevision(update);const summary=updateSummary(update);if(summary)say(()=>updateSummary(update));
  }catch(e: any){if(!locked&&e.name!=='AbortError'){liveFailures++;stellarLogbook.interrupted();sayIndexFailure(e,!!liveCursor);}}
  finally{loading=false;syncCodeView();redraw();if(!locked&&generation!==graphGeneration)load();else scheduleLive(progressiveDelay(graph));}
 }
@@ -1434,7 +1623,7 @@ addEventListener('visibilitychange',()=>{
  if(document.hidden){persistSkyView();scheduleLive(2000);pausedAt=now;drag=null;settlePanels();}
  else{scheduleLive(0);if(pausedAt!==null){if(cameraTween)cameraTween.start+=now-Math.max(pausedAt,cameraTween.start);if(graphFade)graphFade.start+=now-Math.max(pausedAt,graphFade.start);if(cosmicFlight)cosmicFlight.start+=now-Math.max(pausedAt,cosmicFlight.start);const pause=now-pausedAt;cosmicGate+=pause;}pausedAt=null;if(wheelZoom)wheelZoom.last=now;lastPaint=now;redraw();}
 });
-$('search-form').onsubmit=(e: any)=>{e.preventDefault();if(retrievalMode()==='nodes')search();else searchDocuments()};$('search').oninput=search;$('close-detail').onclick=()=>{beginGraphTransition();selected=null;revealPanel($('detail'),false);redraw()};$('home').onclick=()=>{if(cosmicEnabled&&cosmos&&cosmicKey!==cosmos.root.key)enterCosmic(cosmos.root.key);else moveCamera({yaw:0,pitch:.1,zoom:1},850);};
+$('search-form').onsubmit=(e: any)=>{e.preventDefault();if(retrievalMode()==='nodes')search();else searchDocuments()};$('search').oninput=search;$('close-detail').onclick=()=>{beginGraphTransition();selected=null;revealPanel($('detail'),false);redraw()};$('home').onclick=returnToSkyOverview;
 canvas.onpointerdown=(e: any)=>{if(locked||cosmicEnabled&&cosmicFlight)return;interruptCamera();interactionUntil=performance.now()+220;drag={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};canvas.setPointerCapture(e.pointerId);};
 canvas.onpointermove=(e: any)=>{if(!drag){if(cosmicEnabled&&!cosmicFlight){const gate=cosmicGatePick(e.clientX,e.clientY),r=gate?null:cosmicPick(e.clientX,e.clientY),next=gate?.targetKey||r?.group.key||'';if(next!==cosmicHover){cosmicHover=next;canvas.style.cursor=next?'pointer':'grab';redraw();}}return;}yaw+= (e.clientX-drag.x)/width*2;if(cosmicEnabled)yaw=clamp(yaw,-2.5,2.5);pitch=clamp(pitch+(e.clientY-drag.y)/height*1.5,-1,1);drag.x=e.clientX;drag.y=e.clientY;interactionUntil=performance.now()+220;redraw();};
 canvas.onpointerup=(e: any)=>{if(drag&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5){if(cosmicEnabled){const gate=cosmicGatePick(e.clientX,e.clientY);if(gate){enterCosmic(gate.targetKey);say(uiTextStarmap('跃迁星门已连接至 ')+gate.targetLabel+' · '+gate.count+uiTextStarmap(' 条真实索引连线。'));}else{const star=cosmicStarPick(e.clientX,e.clientY);if(star){if(star.local)cosmicLocate(star.n);else focusCosmicStar(star);select(star.n,false);}else{const r=cosmicPick(e.clientX,e.clientY);if(r&&!r.group.nodeID){cosmicSelected=r.group.key;cosmicFocusID='';cosmicAimX=cosmicAimY=0;syncCosmicNav();say(uiTextStarmap('已选中 ')+r.group.label+uiTextStarmap('，双击或继续滚轮靠近，进入这个星域。'));redraw();}}}}else{let nearest: any=null,distance=20;for(const p of projection){if(!p.onScreen)continue;const d=Math.hypot(p.x-e.clientX,p.y-e.clientY);if(d<distance){nearest=p;distance=d;}}if(nearest)select(nearest.n,false);}}drag=null;interactionUntil=performance.now()+180;};
@@ -1526,7 +1715,7 @@ function setLocked(value: any){
  // should clear or reload the graph; the first notification still initializes it.
  if(lockStateKnown&&locked===value)return;
  if(value&&!locked)persistSkyView();
- lockStateKnown=true;locked=value;if(value)AideContinuity.abortPendingWrites?.();if(value)filePreview.close();knowledgeTimeline.lock(value);if(value)stellarLogbook.lock();if(value){clearEvidencePath(uiTextStarmap('星图已锁定。'),true);say(()=>uiTextStarmap('星图已锁定。'));}if(value){clearTimeout(recoveryTimer);clearTimeout(cacheWriteTimer);cacheWriteTimer=0;cacheIdentity=null;recoveryScopeLoaded='';pendingRecoveredView=null;recoveryAttempt=null;recoveryInput++;}if(value){insertionSessions=[];$('insert-sessions').replaceChildren();}else requestInsertionSessions();if(value){logbook.open=false;stopLive(true);liveWireNodes.clear();liveStableScenes.clear();liveGhosts=[];liveAnimationUntil=0;drag=null;settlePanels();cameraTween=null;wheelZoom=null;graphFade=null;}document.body.classList.toggle('map-locked',value);if(value){resetDocumentBatch();documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;graphGeneration++;loadAbort?.abort();aiExplorer.cancel();graph={nodes:[],edges:[],sources:[],warnings:[]};sourceCatalog=[];sourceByRegion.clear();$('regions').replaceChildren();$('source-catalog').replaceChildren();$('source-catalog-section').hidden=true;$('detail-source').textContent='';$('warnings').textContent='';$('code-summary').textContent='';$('code-insight').hidden=true;projection=[];clusters=[];renderNodes=[];renderEdges=[];edgeBatches=[];structure=null;layerState=null;cosmos=null;cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicCallState=null;cosmicScopeKey='';cosmicSelected='';cosmicHover='';cosmicFlight=null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();syncCosmicNav();nodeByID.clear();edgeAdjacency.clear();resultIDs.clear();searchQuery='';invalidateView();$('ai-found').replaceChildren();$('detail').hidden=true;$('results').replaceChildren();$('answer').textContent='';$('usage').textContent='';}else load();redraw();}
+ lockStateKnown=true;locked=value;if(value)AideContinuity.abortPendingWrites?.();if(value)filePreview.close();knowledgeTimeline.lock(value);if(value)stellarLogbook.lock();if(value){clearEvidencePath(uiTextStarmap('星图已锁定。'),true);say(()=>uiTextStarmap('星图已锁定。'));}if(value){clearTimeout(recoveryTimer);clearTimeout(cacheWriteTimer);cacheWriteTimer=0;cacheIdentity=null;recoveryScopeLoaded='';pendingRecoveredView=null;recoveryAttempt=null;recoveryInput++;}if(value){insertionSessions=[];$('insert-sessions').replaceChildren();}else requestInsertionSessions();if(value){logbook.open=false;stopLive(true);liveWireNodes.clear();liveStableScenes.clear();liveGhosts=[];liveAnimationUntil=0;drag=null;settlePanels();cameraTween=null;wheelZoom=null;graphFade=null;}document.body.classList.toggle('map-locked',value);if(value){resetDocumentBatch();documentGeneration++;documentAbort?.abort();$('document-insight').hidden=true;graphGeneration++;loadAbort?.abort();aiExplorer.cancel();graph={nodes:[],edges:[],sources:[],warnings:[]};sourceCatalog=[];sourceByRegion.clear();$('regions').replaceChildren();$('source-catalog').replaceChildren();$('source-catalog-section').hidden=true;$('detail-source').textContent='';$('warnings').textContent='';$('code-summary').textContent='';$('code-insight').hidden=true;projection=[];clusters=[];renderNodes=[];renderEdges=[];edgeBatches=[];structure=null;layerState=null;cosmos=null;cosmicScene=null;cosmicKey='';cosmicRecords=[];cosmicLinks=[];cosmicStars=[];cosmicStarEdges=[];cosmicScopeKey='';cosmicSelected='';cosmicHover='';cosmicFlight=null;cosmicSceneCache.clear();cosmicDustFrameCache=null;cosmicTextureCache.clear();syncCosmicNav();nodeByID.clear();edgeAdjacency.clear();resultIDs.clear();searchQuery='';invalidateView();$('ai-found').replaceChildren();$('detail').hidden=true;$('results').replaceChildren();$('answer').textContent='';$('usage').textContent='';}else load();redraw();}
 if(backdropMode){
  // The workbench owns the lock and destroys the frame when it locks. The
  // existing authenticated index endpoint is still the authority on reads.

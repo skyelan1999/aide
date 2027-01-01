@@ -23,6 +23,17 @@ function context(saved,workspace='B'){
  const syncing=vm.runInContext('load()',c);await new Promise(resolve=>setImmediate(resolve));
  assert.equal(c.graph.nodes[0].id,'cached-node','cached nodes must paint while the scan request is pending');
  finishNetwork({workspace:'B',revision:'R',nodes:[],edges:[],sources:[],warnings:[],reset:true});await syncing;
+ // A cold server can publish only a session catalogue while the file scan runs.
+ for(const hasCache of [true,false]){
+  c=context({version:1,query:'README',codeView:false},'B');
+  c.graph={};c.recoveryScopeLoaded='';let timeline=0,writes=0;
+  c.knowledgeTimeline.sync=()=>timeline++;c.scheduleGraphCache=()=>writes++;
+  if(hasCache)c.window.AideStarmapCache.read=async()=>({workspace:'B',revision:'files',cacheScope:'owner',graph:{nodes:[{id:'F1'}],edges:[],sources:[]}});
+  c.api=async url=>url.startsWith('/identity')?{workspace:'B',epoch:'1',policy:'p',cacheScope:'owner'}:{workspace:'B',cacheScope:'owner',revision:'sessions',nodes:[{id:'S1'}],edges:[],reset:true,provisional:true};
+  await vm.runInContext('load()',c);
+  assert.equal(c.restored.query,'README');assert.equal(c.graph.nodes[0].id,hasCache?'F1':'S1');
+  assert.equal(c.liveCursor,hasCache?'files':'sessions');assert.equal(writes,0);assert.equal(timeline,hasCache?0:1);
+ }
  // A user can interact with the cached map before the network has caught up.
  // An older persisted view must not replace those edits when recovery arrives.
  c=context({version:1,region:'workspace',query:'old saved query',codeView:false},'B');

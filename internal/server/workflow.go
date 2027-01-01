@@ -57,12 +57,13 @@ type Change struct {
 	NoSymlinks bool `json:"noSymlinks,omitempty"` // captured host file-binding constraint
 }
 type ToolUse struct {
-	Tool        string `json:"tool"`
-	Args        string `json:"args,omitempty"`
-	Result      string `json:"result,omitempty"`  // 完整原始结果（R05 证据链：计量与验收依据）
-	Preview     string `json:"preview,omitempty"` // 界面展示用截断预览
-	CallID      string `json:"callId,omitempty"`
-	CompletedAt string `json:"completedAt,omitempty"` // 已保存结果的时间；旧记录留空
+	Tool          string `json:"tool"`
+	Args          string `json:"args,omitempty"`
+	Result        string `json:"result,omitempty"`  // 完整原始结果（R05 证据链：计量与验收依据）
+	Preview       string `json:"preview,omitempty"` // 界面展示用截断预览
+	CallID        string `json:"callId,omitempty"`
+	CompletedAt   string `json:"completedAt,omitempty"`   // 已保存结果的时间；旧记录留空
+	NotDispatched bool   `json:"notDispatched,omitempty"` // Host preflight confirmed that no plugin handler ran.
 	// #45 子 agent 调用归属：Who="main" 主 Agent 自身调用（含 spawn_subagent）；
 	// Who="sub" 子会话内部调用。历史数据 Who 为空时按 main 处理。
 	Who            string `json:"who,omitempty"`
@@ -1169,6 +1170,7 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 			}
 		} else {
 			task.Steps[index].Status = "completed"
+			task.OutputLimitRecovery = ""
 			messages = chain
 			if finalDeepSeekReasoning(chain, out) == nil {
 				messages = append(chain, Message{Role: "assistant", Content: out})
@@ -1270,7 +1272,7 @@ func (a *App) execute(ctx context.Context, s *Session, task *Task, cfg Settings,
 		// ordinary round loop. Persist it before execute closes the channel.
 		a.preservePendingSteersLocked(task)
 	}
-	if task.Status == "paused" && task.CanResume && task.OutputLimitRecovery == "" {
+	if task.Status == "paused" && task.CanResume && !task.outputLimitBound() {
 		task.OutputLimitReads = collectOutputLimitReadEvidence(task)
 		// Ordinary resume carries workspace reads only. Reference bindings keep
 		// their own recovery rules and require a new read.
@@ -1892,7 +1894,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	review := a.taskRecoveryReviewLocked(s.ID, orig)
-	if (review.Required || len(orig.PluginPlans) > 0 || orig.RecoveryContinuation != nil || orig.OutputLimitRecovery != "") && orig.WorkspaceID != "" && orig.WorkspaceID != a.wsID() {
+	if (review.Required || len(orig.PluginPlans) > 0 || orig.RecoveryContinuation != nil || orig.outputLimitBound()) && orig.WorkspaceID != "" && orig.WorkspaceID != a.wsID() {
 		fail(w, 409, errors.New("请切回原工作区后恢复任务"))
 		return
 	}
@@ -1950,7 +1952,7 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	if orig.OutputLimitRecovery == "" {
+	if !orig.outputLimitBound() {
 		cfg, _ = a.routeModelLocked(&Task{ModelSelection: &choice, Prompt: orig.Prompt}, cfg, []Message{{Role: "user", Content: orig.Prompt, Images: images}}, params, nil, "initial")
 	}
 	if err := visionGateForConfig(cfg, images); err != nil {
@@ -1967,9 +1969,11 @@ func (a *App) resumeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recoverExecutionCheckpoint(&resumed)
+	if resumed.outputLimitBound() {
+		resumed.ModelSelection = cloneModelSelection(&choice)
+	}
 	if resumed.OutputLimitRecovery != "" {
 		resumed.OutputLimitRecovery = outputLimitResuming
-		resumed.ModelSelection = cloneModelSelection(&choice)
 		resumed.CheckpointMessages = outputLimitInstruction(resumed.CheckpointMessages)
 	}
 	a.restoreOutputLimitReadsLocked(&resumed)

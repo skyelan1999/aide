@@ -1,0 +1,107 @@
+{
+  "id": "headless-browser-20270102",
+  "request": "把无头浏览器能力提升一下。结合当前原生会话回归，改善动态正文提取、独立读取并发、站点审批、证据和热更新。",
+  "baseline": "b496b94cc5ec3f923f0419ecae2b9f1f614e8a33",
+  "initial_status": "M docs/architecture/context-recovery.md\n M docs/architecture/knowledge-map.md\n M docs/architecture/research-evidence.md\n M docs/architecture/session-approval.md\n M internal/server/assisted_approval_files.go\n M internal/server/assisted_approval_files_test.go\n M internal/server/empty_length_recovery.go\n M internal/server/file_apply_followup_test.go\n M internal/server/file_apply_script.go\n M internal/server/knowledge_background.go\n M internal/server/knowledge_local_store.go\n M internal/server/knowledge_timeline.go\n M internal/server/knowledge_updates.go\n M internal/server/plugin_plan.go\n M internal/server/plugin_sources.go\n M internal/server/plugin_sources_test.go\n M internal/server/plugins_tool.go\n M internal/server/research_evidence.go\n M internal/server/research_value_match_test.go\n M internal/server/tool_result.go\n M internal/server/web/app.js\n M internal/server/web/app.ts\n M internal/server/web/starmap/starmap-cache.js\n M internal/server/web/starmap/starmap-cache.ts\n M internal/server/web/starmap/starmap.js\n M internal/server/web/starmap/starmap.ts\n M internal/server/workflow.go\n M internal/server/workflow_execute_tool_call.go\n M internal/server/workflow_tool_loop.go\n M scripts/staged-output.test.cjs\n M scripts/starmap-background.test.cjs\n M scripts/starmap-cache.test.cjs\n M scripts/starmap-frame-work.test.cjs\n M scripts/starmap-live-metadata.test.cjs\n M scripts/starmap-local-frame.test.cjs\n M scripts/starmap-workspace-scene.test.cjs\n?? docs/tasks/approval-evidence-size-20270101.json\n?? docs/tasks/output-limit-resume-20270101.json\n?? docs/tasks/plugin-lock-recovery-20270101.json\n?? docs/tasks/starmap-performance-20270101.json\n?? internal/server/ark_output_limit_test.go\n?? internal/server/knowledge_cache_scope_test.go\n?? internal/server/knowledge_local_lock_test.go\n?? internal/server/knowledge_timeline_commit_test.go\n?? internal/server/plugin_locked_pause_test.go\n?? internal/server/plugin_plan_browser_approval_test.go",
+  "acceptance": [
+    "真实 Chromium 读取延迟正文、含制表符的参数表和长文，检查去重链接与明确的 HTTP 错误。",
+    "独立读取并发有界，交互标签操作有序，保留站点授权范围。",
+    "原会话使用任务图网页节点并按实际网页回执登记两项独立参数。",
+    "原生服务重建后核对桥版本和旧会话，避免覆盖其他任务。"
+  ],
+  "scope": [
+    "日用 Aide 无头浏览器桥、启动控制、站点审批、任务图和网页证据。",
+    "不修改浏览器插件的站点设置，不发布市场版本。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "日用 build.command 重建完成。启动器替换原空闲的旧桥，重复 start 对照新摘要后继续复用新进程。",
+      "原生 调研会话 的首次任务图验收中单次站点授权生效，但引用外层任务图时，仅最大负载登记成功。",
+      "重建后在同一原生 调研会话 的复测中使用方舟 deepseek-v4-1-flash-261214。一个站点审批、一个成功的 browser_read 节点，原文证据 1。两次 record_research_finding 均成功，research_status 回读确认 150kg 和 200kg 两项的 evidence 都是 1，引文逐字包含在该网页回执中。无文件提案，任务已完成。",
+      "并发峰值来自真实 Chromium 本地测试页，原生会话只访问了指定公开规格页一次。",
+      "再次重建后，启动器校对摘要并复用同一进程，原会话 调研会话 的六条回执和任务图与重建前的备份一致。未重复申请联网。",
+      "以 906d341a 为基线重建成功。无头浏览器启动器再次核验脚本摘要并复用原进程。工作台和星图三份脚本逐字节匹配。重启前后插件会话 22 条、调研会话 6 条回执未变，三组命令的结果和两个参数的引文归属保持一致。插件安装包摘要和三个已安装文件匹配。真实模型调用在此前的日用版本完成，本次只复核已有回执和运行状态。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，b496b94c-dirty.084039e97e21，实例 2027-01-01T16:14:09.248795341Z，镜像 75c1f0d04357。 随后仅调整普通脚本审批，使用同一浏览器桥。日用 Aide 0.1.19.0 RC6，b496b94c-dirty.be114f80018e，实例 2027-01-01T16:32:41.721835967Z，镜像 8b8b407c7851。 合入最新主线后在本机日用环境重建 906d341a-dirty.fe23504fb4a5，实例 2027-01-01T16:47:00.569849253Z，镜像 d1f21023187f。",
+    "native_health": {
+      "fingerprint": "2320be6b6bf1fc6c35191f8a7d7e9fd342d693154244b336c7e21a0d8f735231",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-01T16:47:00.569849253Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "同一任务高频重复访问未授权地址，原生任务图读取后难以登记同一行的两项规格。",
+      "evidence": [
+        "调研会话中的多次读取和网页登记回执",
+        "docs/architecture/research-evidence.md"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "隔离独立读取和交互页，按可见正文变化有界等待。复核站点授权，回执编号由宿主分配。",
+      "evidence": [
+        "scripts/headless-browser-bridge.ts",
+        "internal/server/browser_site_approval.go",
+        "internal/server/plugin_plan.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "有界队列和独立上下文、延迟正文、保留长文首尾、链接去重和 HTTP 失败提示。重复拒绝限于同轮同地址，任务图唯一匹配原始回执。校对启动器的脚本摘要与进程归属。",
+      "evidence": [
+        "scripts/headless-browser-bridge.ts",
+        "scripts/headless-browser-control.sh",
+        "internal/server/browser_site_approval.go",
+        "internal/server/plugin_plan.go",
+        "internal/server/research_evidence.go",
+        "internal/server/plugin_plan_evidence_test.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "真实 Chromium 通过延迟正文、制表符、去重链接、长文、HTTP 失败、独立读取峰值 3、交互、PDF 和 WebSocket 回归。日用 Aide 方舟模型复测同一行两项参数均登记成功。",
+      "evidence": [
+        "node scripts/test_headless_browser.cjs",
+        "node scripts/test_headless_websocket.cjs",
+        "python3 scripts/test_control_bridge_launchers.py -v 4 项通过",
+        "npm run build:ts 与 npm run typecheck 通过",
+        "Go build 和 vet 通过，定向回归通过 69 项，私有 Compare 包的可选用例跳过。",
+        "python3 scripts/agent-route.py verify quick 372 项通过",
+        "真实 Chromium，本机同一测试服务 6 个页面各自延迟 350 ms。基线 b496b94c 用时 2706、2685、2687 ms，本版 2016、1956、1865 ms。中位耗时下降 27.2%。另测 600 ms 延迟表格，原 0/3，本版 3/3。未据此推断公网性能。",
+        "独立 Node 审批证据修正后再次执行，Go 定向 100 项通过，私有 Compare 用例跳过，最终源码快速检查 372 项通过。",
+        "集成主线改动后 Go build 与 vet 通过，定向回归 48 项通过，另以普通用户运行 3 个文件权限用例均通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "补充网页等待与截取边界、拒绝去重和引用子节点的规则。",
+      "evidence": [
+        "docs/architecture/research-evidence.md",
+        "python3 scripts/check_docs.py"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "保留日用会话、审批规则和旧包备份。启动器确认旧桥空闲并替换后，再次启动复用同一进程。",
+      "evidence": [
+        "scripts/headless-browser-control.sh start",
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "本机重建与验证，未要求发布。",
+      "evidence": []
+    }
+  },
+  "release_authorization": "",
+  "rollback": "恢复本次变更前的桥、启动器和服务源码，重新编译并在空闲时重启。保留审批及证据历史。",
+  "handoff": "所有浏览器读取沿用原生站点审批，未增加白名单。"
+}
