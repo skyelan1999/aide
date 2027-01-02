@@ -118,10 +118,8 @@ func appendPluginImagesForModel(input []Message, sink *pluginImageSink, cfg Sett
 			if input[i].Type == "tool_visual_evidence" {
 				input[i].Images = nil
 			}
-			if input[i].Type == "tool_pixel_evidence" {
-				input[i].Content = "[Earlier pixel grid expired. Reopen the image or a source-pixel crop if needed.]"
-			}
 		}
+		retainBenchPixelGrids(input, sink.benchPixelGrids)
 		notice := "[The selected model does not support image input. The image tool returned file metadata, but no image attachment was sent. Do not claim to have viewed an image.]"
 		if len(sink.benchPixelGrids) == 0 {
 			return append(input, Message{Role: "user", Type: "tool_visual_evidence", Content: notice})
@@ -130,6 +128,63 @@ func appendPluginImagesForModel(input []Message, sink *pluginImageSink, cfg Sett
 		return append(input, Message{Role: "user", Type: "tool_pixel_evidence", Content: notice})
 	}
 	return appendPluginImages(input, sink)
+}
+
+// Only an already-delivered, single Harbor grid from the current tool loop
+// can be reused. A new image version or a non-Harbor image expires the history.
+func benchSinglePixelGrid(text string) (terminalBenchImageReceipt, bool) {
+	var grid struct {
+		Receipt terminalBenchImageReceipt `json:"pixelGrid"`
+	}
+	if len(text) > 32<<10 || json.Unmarshal([]byte(text), &grid) != nil {
+		return grid.Receipt, false
+	}
+	r := grid.Receipt
+	return r, r.Path != "" && validOutputLimitHash(r.SourceSHA256) &&
+		r.Crop.X >= 0 && r.Crop.Y >= 0 && r.Crop.Width > 0 && r.Crop.Height > 0
+}
+
+// Keep at most two different preceding crops of this same verified source.
+// Reuse the original user evidence in place, without resending image bytes,
+// reading more files, or giving a prior tool result any approval authority.
+func retainBenchPixelGrids(input []Message, current []string) {
+	const expired = "[Earlier pixel grid expired. Reopen the image or a source-pixel crop if needed.]"
+	var latest terminalBenchImageReceipt
+	if len(current) == 1 {
+		if verified, ok := benchSinglePixelGrid(current[0]); ok {
+			latest = verified
+		}
+	}
+	remaining := 32 << 10
+	kept := []terminalBenchImageReceipt{latest}
+	for i := len(input) - 1; i >= 0; i-- {
+		msg := &input[i]
+		if msg.Type != "tool_pixel_evidence" || msg.Content == expired {
+			continue
+		}
+		old := msg.Content
+		msg.Content = expired
+		if len(kept) >= 3 || len(old) > remaining || latest.SourceSHA256 == "" {
+			continue
+		}
+		// The last line of a single-grid notice is the internally generated JSON.
+		previous, valid := benchSinglePixelGrid(old[strings.LastIndexByte(old, '\n')+1:])
+		if !valid || previous.Path != latest.Path || previous.SourceSHA256 != latest.SourceSHA256 {
+			continue
+		}
+		repeated := false
+		for _, r := range kept {
+			if r.Crop == previous.Crop {
+				repeated = true
+				break
+			}
+		}
+		if !repeated {
+			msg.Content = old
+			kept = append(kept, previous)
+			remaining -= len(old)
+		}
+	}
 }
 
 func gateMessageImages(cfg Settings, messages []Message) error {

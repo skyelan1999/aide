@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -64,5 +65,97 @@ func TestBenchTextModelReceivesRasterEvidence(t *testing.T) {
 	_, _, err := a.toolLoop(context.Background(), cfg, []Message{{Role: "user", Content: task.Prompt}}, ProfileParams{}, builtinTools, task, nil, 0)
 	if err != nil || imageCalls.Load() != 1 || !sawGrid.Load() || !sawRegions.Load() || sawImage.Load() || !sawCorrection.Load() {
 		t.Fatalf("err=%v imageCalls=%d grid=%t image=%t correction=%t", err, imageCalls.Load(), sawGrid.Load(), sawImage.Load(), sawCorrection.Load())
+	}
+}
+
+func TestBenchTextModelRetainsAdjacentCrops(t *testing.T) {
+	raw := imageViewFixturePNG(t, 96, 48)
+	cfg := Settings{Model: "fixture", Models: []ModelRef{{ID: "fixture", Capabilities: map[string]string{"vision": "unsupported"}}}}
+	view := func(input []Message, x int, source string) []Message {
+		t.Helper()
+		crop := map[string]any{"x": float64(x), "y": float64(0), "width": float64(32), "height": float64(48)}
+		encoded, meta, err := imageViewRaster(raw, map[string]any{"crop": crop})
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta["path"], meta["sourceSHA256"] = "/app/fixture.png", source
+		grid, err := imageTextGrid(encoded, meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sink := &pluginImageSink{textOnly: true, images: []MessageImage{{DataURL: "fixture"}}, benchPixelGrids: []string{grid}}
+		return appendPluginImagesForModel(input, sink, cfg)
+	}
+	count := func(messages []Message) int {
+		t.Helper()
+		total := 0
+		for _, msg := range messages {
+			if len(msg.Images) != 0 {
+				t.Fatal("unexpected image attachment")
+			}
+			total += bytes.Count([]byte(msg.Content), []byte(`"pixelGrid":`))
+		}
+		return total
+	}
+	source := hash(raw)
+	messages := view(nil, 0, source)
+	messages = view(messages, 32, source)
+	if got := count(messages); got != 2 {
+		t.Fatalf("same source, two distinct crops: expected 2 grids, got %d", got)
+	}
+	messages = view(messages, 32, source)
+	if got := count(messages); got != 2 {
+		t.Fatalf("duplicate crop: expected 2 unique grids, got %d", got)
+	}
+	messages = view(messages, 64, source)
+	if got := count(messages); got != 3 {
+		t.Fatalf("same source, three distinct crops: expected 3 grids, got %d", got)
+	}
+	messages = view(messages, 0, hash([]byte("new source")))
+	if got := count(messages); got != 1 {
+		t.Fatalf("new source version: expected 1 grid, got %d", got)
+	}
+}
+
+func TestBenchTextModelCropRetentionLimits(t *testing.T) {
+	raw := imageViewFixturePNG(t, 128, 128)
+	grid := func(x int, path string) string {
+		t.Helper()
+		meta := map[string]any{
+			"path": path, "sourceSHA256": hash(raw),
+			"crop": map[string]int{"x": x, "y": 0, "width": 128, "height": 128},
+		}
+		content, err := imageTextGrid(raw, meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return content
+	}
+	const path = "/app/fixture.png"
+	previous := []Message{
+		{Type: "tool_pixel_evidence", Content: grid(0, path)},
+		{Type: "tool_pixel_evidence", Content: grid(128, path)},
+		{Type: "tool_pixel_evidence", Content: grid(256, path)},
+		{Type: "tool_pixel_evidence", Content: grid(384, "/app/other.png")},
+		{Type: "tool_pixel_evidence", Content: "malformed"},
+		{Type: "tool_visual_evidence", Content: "unrelated"},
+	}
+	retainBenchPixelGrids(previous, []string{grid(512, path)})
+	count, size := 0, 0
+	for i, msg := range previous {
+		if strings.Contains(msg.Content, `"pixelGrid":`) {
+			if i != 2 {
+				t.Fatalf("unexpected retained grid at %d", i)
+			}
+			count++
+			size += len(msg.Content)
+		}
+	}
+	if count != 1 || size > 32<<10 || previous[5].Content != "unrelated" {
+		t.Fatalf("retained %d grids, %d bytes", count, size)
+	}
+	retainBenchPixelGrids(previous, []string{grid(0, path), grid(128, path)})
+	if strings.Contains(previous[2].Content, `"pixelGrid":`) {
+		t.Fatal("a multi-image result retained an earlier grid")
 	}
 }

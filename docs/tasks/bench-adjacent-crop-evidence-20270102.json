@@ -1,0 +1,79 @@
+{
+  "id": "bench-adjacent-crop-evidence-20270102",
+  "request": "在 Harbor 文本模型的单图裁剪请求间，有限保留同源且不同区域的近似网格。",
+  "baseline": "0fbf7d67ac5d10a0e15cf554dd4340c3ede4a723",
+  "initial_status": "基线仅保留最后一个裁剪，第二次查看相邻区域时前一个网格被过期占位符替换。",
+  "acceptance": [
+    "同源不同裁剪保留近期两份历史网格，额外内容不超过 32 KiB。",
+    "重复裁剪去重，源版本、路径或图像批次改变时旧证据失效。",
+    "保留网格近似性提示、图像只读权限和独立审核。"
+  ],
+  "scope": [
+    "internal/server/plugin_images.go",
+    "internal/server/terminal_bench_text_image_test.go",
+    "docs/tasks/bench-adjacent-crop-evidence-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用合成图片复现两次不同裁剪后只保留一张网格。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1499"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按图像路径、源摘要、裁剪范围和历史大小识别可保留的网格。",
+      "evidence": [
+        "internal/server/plugin_images.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "仅在文本模型的单网格消息链中保留有限同源证据，并消除重复区域。",
+      "evidence": [
+        "internal/server/plugin_images.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验连续裁剪、重复区域、源版本改变、历史字节上限和多图回退。",
+      "evidence": [
+        "TestBenchTextModelRetainsAdjacentCrops",
+        "TestBenchTextModelCropRetentionLimits",
+        "TestBenchTextModelReceivesRasterEvidence"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录历史证据约束及验证方法。",
+      "evidence": [
+        "docs/tasks/bench-adjacent-crop-evidence-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退近期同源像素网格的有限保留。",
+  "handoff": "保留原始试次和独立评分，在安全检查点正常切换实例，验收受限文件桥。"
+}
