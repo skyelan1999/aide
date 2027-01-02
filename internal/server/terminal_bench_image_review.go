@@ -26,6 +26,11 @@ type terminalBenchImageReceipt struct {
 	TextEvidence string `json:"textEvidence,omitempty"`
 }
 
+func (r terminalBenchImageReceipt) coversSource() bool {
+	c := r.Crop
+	return c.X == 0 && c.Y == 0 && c.Width == r.SourceWidth && c.Height == r.SourceHeight
+}
+
 func terminalBenchParseImageReceipt(use ToolUse) (terminalBenchImageReceipt, bool) {
 	var receipt terminalBenchImageReceipt
 	var args struct {
@@ -112,8 +117,7 @@ history:
 			continue
 		}
 		seen[key] = true
-		c := receipt.Crop
-		if c.X == 0 && c.Y == 0 && c.Width == receipt.SourceWidth && c.Height == receipt.SourceHeight {
+		if receipt.coversSource() {
 			if len(full) < 1 {
 				full = append(full, key)
 			}

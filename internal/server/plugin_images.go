@@ -141,10 +141,12 @@ func benchSinglePixelGrid(text string) (terminalBenchImageReceipt, bool) {
 	}
 	r := grid.Receipt
 	return r, r.Path != "" && validOutputLimitHash(r.SourceSHA256) &&
-		r.Crop.X >= 0 && r.Crop.Y >= 0 && r.Crop.Width > 0 && r.Crop.Height > 0
+		r.Crop.X >= 0 && r.Crop.Y >= 0 && r.Crop.Width > 0 && r.Crop.Height > 0 &&
+		r.Crop.X <= r.SourceWidth-r.Crop.Width && r.Crop.Y <= r.SourceHeight-r.Crop.Height
 }
 
-// Keep at most two different preceding crops of this same verified source.
+// Prefer a whole-source view over an older detail when several crops compete
+// for the two historical slots. The newest grid is always sent separately.
 // Reuse the original user evidence in place, without resending image bytes,
 // reading more files, or giving a prior tool result any approval authority.
 func retainBenchPixelGrids(input []Message, current []string) {
@@ -155,8 +157,12 @@ func retainBenchPixelGrids(input []Message, current []string) {
 			latest = verified
 		}
 	}
-	remaining := 32 << 10
-	kept := []terminalBenchImageReceipt{latest}
+	type candidate struct {
+		msg     *Message
+		content string
+		receipt terminalBenchImageReceipt
+	}
+	var candidates []candidate
 	for i := len(input) - 1; i >= 0; i-- {
 		msg := &input[i]
 		if msg.Type != "tool_pixel_evidence" || msg.Content == expired {
@@ -164,25 +170,40 @@ func retainBenchPixelGrids(input []Message, current []string) {
 		}
 		old := msg.Content
 		msg.Content = expired
-		if len(kept) >= 3 || len(old) > remaining || latest.SourceSHA256 == "" {
+		if latest.SourceSHA256 == "" || len(old) > 32<<10 {
 			continue
 		}
 		// The last line of a single-grid notice is the internally generated JSON.
 		previous, valid := benchSinglePixelGrid(old[strings.LastIndexByte(old, '\n')+1:])
-		if !valid || previous.Path != latest.Path || previous.SourceSHA256 != latest.SourceSHA256 {
+		if !valid || previous.Path != latest.Path || previous.SourceSHA256 != latest.SourceSHA256 ||
+			previous.SourceWidth != latest.SourceWidth || previous.SourceHeight != latest.SourceHeight {
 			continue
 		}
-		repeated := false
-		for _, r := range kept {
-			if r.Crop == previous.Crop {
-				repeated = true
-				break
+		candidates = append(candidates, candidate{msg, old, previous})
+	}
+	remaining := 32 << 10
+	kept := []terminalBenchImageReceipt{latest}
+	for _, overview := range []bool{true, false} {
+		for _, prior := range candidates {
+			if prior.receipt.coversSource() != overview || len(prior.content) > remaining {
+				continue
 			}
-		}
-		if !repeated {
-			msg.Content = old
-			kept = append(kept, previous)
-			remaining -= len(old)
+			repeated := false
+			for _, r := range kept {
+				if r.Crop == prior.receipt.Crop {
+					repeated = true
+					break
+				}
+			}
+			if repeated {
+				continue
+			}
+			prior.msg.Content = prior.content
+			kept = append(kept, prior.receipt)
+			remaining -= len(prior.content)
+			if len(kept) == 3 {
+				return
+			}
 		}
 	}
 }
