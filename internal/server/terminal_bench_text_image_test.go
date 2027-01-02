@@ -122,7 +122,7 @@ func TestBenchTextModelCropRetentionLimits(t *testing.T) {
 	grid := func(x int, path string) string {
 		t.Helper()
 		meta := map[string]any{
-			"path": path, "sourceSHA256": hash(raw),
+			"path": path, "sourceSHA256": hash(raw), "sourceWidth": 640, "sourceHeight": 128,
 			"crop": map[string]int{"x": x, "y": 0, "width": 128, "height": 128},
 		}
 		content, err := imageTextGrid(raw, meta)
@@ -157,5 +157,45 @@ func TestBenchTextModelCropRetentionLimits(t *testing.T) {
 	retainBenchPixelGrids(previous, []string{grid(0, path), grid(128, path)})
 	if strings.Contains(previous[2].Content, `"pixelGrid":`) {
 		t.Fatal("a multi-image result retained an earlier grid")
+	}
+}
+
+func TestBenchTextModelKeepsVerifiedOverview(t *testing.T) {
+	raw := imageViewFixturePNG(t, 96, 48)
+	cfg := Settings{Model: "fixture", Models: []ModelRef{{ID: "fixture", Capabilities: map[string]string{"vision": "unsupported"}}}}
+	var messages []Message
+	for _, x := range []int{-1, 0, 32, 64} {
+		args := map[string]any{}
+		if x >= 0 {
+			args["crop"] = map[string]any{"x": float64(x), "y": float64(0), "width": float64(32), "height": float64(48)}
+		}
+		encoded, meta, err := imageViewRaster(raw, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta["path"], meta["sourceSHA256"] = "/app/fixture.png", hash(raw)
+		grid, err := imageTextGrid(encoded, meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sink := &pluginImageSink{textOnly: true, images: []MessageImage{{DataURL: "fixture"}}, benchPixelGrids: []string{grid}}
+		messages = appendPluginImagesForModel(messages, sink, cfg)
+	}
+	var grids int
+	var overview, newest, previous bool
+	for _, msg := range messages {
+		if len(msg.Images) != 0 {
+			t.Fatal("unexpected image attachment")
+		}
+		if !strings.Contains(msg.Content, `"pixelGrid":`) {
+			continue
+		}
+		grids++
+		overview = overview || strings.Contains(msg.Content, `"width":96,"x":0,"y":0`)
+		newest = newest || strings.Contains(msg.Content, `"width":32,"x":64,"y":0`)
+		previous = previous || strings.Contains(msg.Content, `"width":32,"x":32,"y":0`)
+	}
+	if grids != 3 || !overview || !newest || !previous {
+		t.Fatalf("overview=%t newest=%t previous=%t total=%d", overview, newest, previous, grids)
 	}
 }

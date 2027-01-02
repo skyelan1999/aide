@@ -119,6 +119,7 @@ func imageTextGrid(encoded []byte, metadata map[string]any) (string, error) {
 	}
 	grid := map[string]any{"pixelGrid": map[string]any{
 		"path": metadata["path"], "sourceSHA256": metadata["sourceSHA256"], "crop": metadata["crop"],
+		"sourceWidth": metadata["sourceWidth"], "sourceHeight": metadata["sourceHeight"],
 		"width": gw, "height": gh, "paletteRGBA": palette,
 		"regionSummary": summarizeTextGridRegions(rows, colors), "rows": rows,
 	}}

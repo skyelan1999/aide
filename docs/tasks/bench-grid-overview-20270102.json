@@ -1,0 +1,85 @@
+{
+  "id": "bench-grid-overview-20270102",
+  "request": "在文本模型同源裁剪历史内优先保留已核验的完整图像网格。",
+  "baseline": "83d91c4e08049c527c06ae00be9bdcc4a63b0e10",
+  "initial_status": "整图后连续读取三个区域，最近网格中仅有局部，重复查看整图可能被抑制。",
+  "acceptance": [
+    "核对源尺寸、摘要及裁剪范围，优先保留全图和最近区域。",
+    "同源网格历史最多两份，额外内容不超过 32 KiB。",
+    "保留重复保护、只读访问和独立审核。"
+  ],
+  "scope": [
+    "internal/server/image_text_grid.go",
+    "internal/server/plugin_images.go",
+    "internal/server/terminal_bench_image_review.go",
+    "internal/server/terminal_bench_text_image_test.go",
+    "docs/tasks/bench-grid-overview-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "合成图片连续查看三个局部后整图网格丢失。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1501"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "从已验证的源尺寸判断是否覆盖全图，优先选择同源的整图。",
+      "evidence": [
+        "internal/server/image_text_grid.go",
+        "internal/server/plugin_images.go",
+        "internal/server/terminal_bench_image_review.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "在既有容量内保留整图和最近可用的局部裁剪。",
+      "evidence": [
+        "internal/server/image_text_grid.go",
+        "internal/server/plugin_images.go",
+        "internal/server/terminal_bench_image_review.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验全图和局部、变更版本、不同源和历史字节约束。",
+      "evidence": [
+        "TestBenchTextModelKeepsVerifiedOverview",
+        "TestBenchTextModelRetainsAdjacentCrops",
+        "TestBenchTextModelCropRetentionLimits"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录全图优先级与回归验证。",
+      "evidence": [
+        "docs/tasks/bench-grid-overview-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退全图优先级和源尺寸核验。",
+  "handoff": "保留原始试次和独立评分，在安全检查点正常切换实例，验收受限文件桥。"
+}
