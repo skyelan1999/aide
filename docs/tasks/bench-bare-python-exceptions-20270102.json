@@ -1,0 +1,79 @@
+{
+  "id": "bench-bare-python-exceptions-20270102",
+  "request": "识别 Python traceback 中没有消息的异常，保留异常类型和原始栈帧。",
+  "baseline": "e6703d9b030c2b5ffaa66fbe2b969ea3a7041f22",
+  "initial_status": "有合法栈帧但最后一行只有 AssertionError 时，摘要仅报告非零退出码。",
+  "acceptance": [
+    "无消息异常保留异常类型且省略空消息分隔符。",
+    "有消息的异常保留原摘要，普通输出及缩进源码不误判。",
+    "保留栈帧校验、超时提示和独立审核。"
+  ],
+  "scope": [
+    "internal/server/workflow.go",
+    "internal/server/shell_failure_diagnostics_test.go",
+    "docs/tasks/bench-bare-python-exceptions-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "复现缺少冒号与消息的 Python 异常未分类。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1503"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "允许异常名独立成行，并保持现有异常类型及栈帧限制。",
+      "evidence": [
+        "internal/server/workflow.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "消息为空时摘要仅显示异常名。",
+      "evidence": [
+        "internal/server/workflow.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验无消息异常、非异常文本、带消息异常及超时。",
+      "evidence": [
+        "TestShellFailurePythonExceptionWithoutMessage",
+        "TestShellFailurePythonTracebackBoundaries",
+        "TestShellFailureBufferedPythonOutput"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录异常匹配范围和验证方法。",
+      "evidence": [
+        "docs/tasks/bench-bare-python-exceptions-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退无消息异常的识别和摘要。",
+  "handoff": "保留原始试次和独立评分，在安全检查点正常切换实例，验收受限文件桥。"
+}
