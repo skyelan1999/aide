@@ -144,3 +144,23 @@ func TestShellFailurePythonTracebackBoundaries(t *testing.T) {
 		t.Errorf("timeout evidence lost: %s", got)
 	}
 }
+
+func TestShellFailurePythonExceptionWithoutMessage(t *testing.T) {
+	const trace = "Traceback (most recent call last):\n  File \"example.py\", line 7, in check\n    assert count > 0\n    ^^^^^^^^^\n"
+	for _, exception := range []string{"AssertionError", "ValueError", "RuntimeError", "example.CustomError"} {
+		got := analyzeTerminalBenchShellFailure("python3 -I -S -B example.py", trace+exception+"\n", 1, nil)
+		if !strings.Contains(got, "Python 运行时异常（"+exception+"）") || !strings.Contains(got, "错误摘要: "+exception+"\n") || strings.Contains(got, exception+": ") {
+			t.Errorf("bare exception %s missing from diagnosis", exception)
+		}
+	}
+	for _, output := range []string{
+		"AssertionError\n",
+		trace + "finished\nAssertionError\n",
+		trace + "    AssertionError\n",
+		trace + "AssertionError occurred\n",
+	} {
+		if name, _ := pythonTracebackException(output); name != "" {
+			t.Errorf("non-exception line misclassified as %q", name)
+		}
+	}
+}

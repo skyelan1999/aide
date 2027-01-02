@@ -3833,7 +3833,10 @@ func analyzeShellFailure(command, output string, code int, err error) string {
 	retryAdvice := "你可以修改命令后重试，或告知用户手动执行。"
 	pythonException, pythonMessage := pythonTracebackException(output)
 	if pythonException != "" {
-		summ = pythonException + ": " + pythonMessage
+		summ = pythonException
+		if pythonMessage != "" {
+			summ += ": " + pythonMessage
+		}
 		if r := []rune(summ); len(r) > 200 {
 			summ = string(r[:200])
 		}
@@ -3946,8 +3949,9 @@ func pythonTracebackException(output string) (string, string) {
 		if line[0] == ' ' || line[0] == '\t' {
 			continue
 		}
-		name, message, ok := strings.Cut(line, ":")
-		if !ok || !pythonExceptionName.MatchString(name) {
+		// Python omits the separator for exceptions raised without a message.
+		name, message, _ := strings.Cut(line, ":")
+		if !pythonExceptionName.MatchString(name) {
 			return "", ""
 		}
 		switch name {
