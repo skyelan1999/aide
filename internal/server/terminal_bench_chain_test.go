@@ -17,11 +17,15 @@ import (
 func TestBenchToolChainReceiptsAndRevision(t *testing.T) {
 	for _, window := range []int{65536, 12288} {
 		t.Run(fmt.Sprintf("window-%d", window), func(t *testing.T) {
-			runBenchToolChain(t, window)
+			runBenchToolChain(t, window, false)
 		})
 	}
 }
-func runBenchToolChain(t *testing.T, window int) {
+func TestBenchNewFileCreationEvidence(t *testing.T) {
+	runBenchToolChain(t, 65536, true)
+}
+
+func runBenchToolChain(t *testing.T, window int, newFile bool) {
 	t.Setenv("AIDE_TERMINAL_BENCH", "1")
 	a := testApp(t)
 	const prompt = "Read /app/value.txt and /app/expected.txt, update value.txt and run ./check. Correct any failed check and verify again."
@@ -59,8 +63,16 @@ func runBenchToolChain(t *testing.T, window int) {
 				http.Error(w, "wrong path", http.StatusForbidden)
 				return
 			}
+			if newFile && req.Path == "/app/value.txt" && writes == 0 && req.Op == "read" {
+				jsonOut(w, 200, benchFileSnapshot{Version: "missing", PathGuard: "openat2-no-xdev"})
+				return
+			}
 			if req.Op == "write" {
-				if req.Version != fmt.Sprint(writes) {
+				version := fmt.Sprint(writes)
+				if newFile && writes == 0 {
+					version = "missing"
+				}
+				if req.Version != version {
 					t.Error("stale write")
 				}
 				writes++
@@ -131,10 +143,14 @@ func runBenchToolChain(t *testing.T, window int) {
 				defer mu.Unlock()
 				if writes == 1 {
 					var review struct {
-						PriorShellObservation *terminalBenchShellObservation
+						TrialFileBridgeEvidence []map[string]any
+						PriorShellObservation   *terminalBenchShellObservation
 					}
 					if err := json.Unmarshal([]byte(req.Messages[1].Content), &review); err != nil {
 						t.Error(err)
+					}
+					if len(review.TrialFileBridgeEvidence) != 1 || review.TrialFileBridgeEvidence[0]["createdByThisTrial"] != newFile {
+						t.Error("unexpected creation evidence on revision")
 					}
 					receipt := review.PriorShellObservation
 					if receipt == nil || receipt.Command != "./check" || !strings.Contains(receipt.Output, "exit code: 1") || !strings.Contains(receipt.Output, "actual=41") || !strings.Contains(receipt.Output, "[stderr]") || !strings.Contains(receipt.Output, "expected=42") {

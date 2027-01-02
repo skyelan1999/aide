@@ -207,6 +207,7 @@ type Task struct {
 	BenchMetrics                *terminalBenchMetrics `json:"benchMetrics,omitempty"`
 	TerminalBenchBridgeRequired bool                  `json:"terminalBenchBridgeRequired,omitempty"`
 	benchVersions               map[string]string     // run-specific, never copied into a later trial
+	benchCreatedVersions        map[string]string     // verified creations tracked only within this trial
 	benchReadFull               map[string]bool       // an existing file must be fully read before write_file
 	benchRangeRestart           map[string]bool       // a changed file requires a new range sequence from offset zero
 

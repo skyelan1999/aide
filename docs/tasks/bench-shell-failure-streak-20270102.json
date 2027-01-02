@@ -1,0 +1,90 @@
+{
+  "id": "bench-shell-failure-streak-20270102",
+  "request": "区分不同命令及文件版本的失败提示，并为已核实新建文件的后续独立复审补充来源证据。",
+  "baseline": "455c57df23ce0eb9daa444f61c2fcd6526a01049",
+  "initial_status": "本机文件桥复现不同输入版本合并计数，以及新建文件后续复审缺少创建来源。",
+  "acceptance": [
+    "命令与输入版本发生变化时单独计数，同一状态的重复失败仍触发提示。",
+    "本轮验证新建的文件，仅在受保护的快照版本与最后一次成功写入一致时传递创建来源。",
+    "保留实际失败计数、重复控制、授权范围、文件版本校验及独立审核。"
+  ],
+  "scope": [
+    "internal/server/workflow_tool_loop.go",
+    "internal/server/workflow.go",
+    "internal/server/terminal_bench_files.go",
+    "internal/server/assisted_approval_files.go",
+    "internal/server/terminal_bench_chain_test.go",
+    "internal/server/terminal_bench_shell_repeat_purpose_test.go",
+    "docs/tasks/bench-shell-failure-streak-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pending",
+    "evidence": [],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": ""
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "两个合成回归分别复现失败计数与创建来源缺失。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1506",
+        "https://github.com/skyelan1999/aide/issues/1507"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "复用已有命令和文件输入摘要，按本轮受保护的创建回执跟踪已写入版本。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/workflow.go",
+        "internal/server/terminal_bench_files.go",
+        "internal/server/assisted_approval_files.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "为失败提示保存最近命令状态摘要，为本轮新建文件保留最近核验版本。",
+      "evidence": [
+        "internal/server/workflow_tool_loop.go",
+        "internal/server/workflow.go",
+        "internal/server/terminal_bench_files.go",
+        "internal/server/assisted_approval_files.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验变更版本、同一命令重复、原有文件、当前创建文件和独立审批。",
+      "evidence": [
+        "TestTerminalBenchShellFailureStreakTracksVerifiedInputs",
+        "TestBenchNewFileCreationEvidence",
+        "TestBenchToolChainReceiptsAndRevision"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录审核证据和失败提示的约束及验收结果。",
+      "evidence": [
+        "docs/tasks/bench-shell-failure-streak-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退失败提示分类和本轮文件来源证据。",
+  "handoff": "保留原始试次和独立评分，在安全检查点正常切换实例，验收受限文件桥。"
+}
