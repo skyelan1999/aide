@@ -138,11 +138,12 @@ func sharedLineReview(file Change) (string, error) {
 // A snapshot is supplied only by the authenticated trial file bridge after a
 // successful full read or an exact edit preview. It is never accepted from a model's file proposal.
 type terminalBenchFileReviewSnapshot struct {
-	path          string
-	snapshot      benchFileSnapshot
-	previousShell *terminalBenchShellObservation
-	relatedFiles  []terminalBenchRelatedFile
-	editedSource  string
+	createdByThisTrial bool
+	path               string
+	snapshot           benchFileSnapshot
+	previousShell      *terminalBenchShellObservation
+	relatedFiles       []terminalBenchRelatedFile
+	editedSource       string
 }
 
 // A prior shell result is historical, untrusted context. It can help a file
@@ -255,6 +256,7 @@ func terminalBenchFileReviewEvidence(file Change, proof terminalBenchFileReviewS
 	}
 	return map[string]any{
 		"path": p, "state": state, "baseHash": s.Hash,
+		"createdByThisTrial":  s.Exists && proof.createdByThisTrial,
 		"snapshotVersionHash": approvalFingerprint(s.Version),
 		"symlinksRejected":    true, "pathGuard": s.PathGuard,
 		"mountBoundaryVerified":      s.PathGuard == "openat2-no-xdev" || s.PathGuard == "mount-id",

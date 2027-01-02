@@ -729,6 +729,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	}
 	gen, ws, rev, mode := t.approvalGeneration, a.wsID(), a.wsRevision, a.settings.SandboxMode
 	reviewCtx := withBenchApprovalBudget(ctx, t)
+	createdByThisTrial := before.Exists && t.benchCreatedVersions[p] == before.Version
 	previousShell := terminalBenchPreviousShellObservation(t, p)
 	if previousShell == nil {
 		previousShell = terminalBenchPreviousCheckFailure(t, p, before)
@@ -737,7 +738,7 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 	a.mu.Unlock()
 	files := []Change{{Path: p, Content: content, Before: before.Content, BaseHash: before.Hash, NoSymlinks: true, ApprovalPurpose: approvalPurposeFromContext(ctx)}}
 	root := benchPathRoot(p)
-	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before, previousShell: previousShell}
+	proof := terminalBenchFileReviewSnapshot{path: p, snapshot: before, previousShell: previousShell, createdByThisTrial: createdByThisTrial}
 	readCtx, stopReading := context.WithTimeout(ctx, 15*time.Second)
 	if localEdit && before.FileSize <= 32<<10 && before.FileSize > int64(len(before.Content)) {
 		// The edit window can omit declarations needed for independent review.
@@ -805,6 +806,16 @@ func (a *App) terminalBenchFile(ctx context.Context, t *Task, op string, args ma
 		return "", err
 	}
 	a.mu.Lock()
+	// Only a verified creation from an absent snapshot establishes this
+	// provenance. Follow successful revisions of the exact same version.
+	if !before.Exists || createdByThisTrial {
+		if t.benchCreatedVersions == nil {
+			t.benchCreatedVersions = make(map[string]string)
+		}
+		t.benchCreatedVersions[p] = after.Version
+	} else {
+		delete(t.benchCreatedVersions, p)
+	}
 	t.benchVersions[p] = after.Version
 	if t.benchReadFull == nil {
 		t.benchReadFull = map[string]bool{}

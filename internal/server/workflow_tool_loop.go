@@ -87,9 +87,10 @@ type terminalBenchRecentCall struct {
 // Track recent successful shell calls and suppressed reads separately from
 // lifetime counts for other tool results.
 type terminalBenchToolRepeats struct {
-	counts      toolRepeatCounts
-	recentCalls []terminalBenchRecentCall
-	imageCalls  []string
+	counts          toolRepeatCounts
+	recentCalls     []terminalBenchRecentCall
+	imageCalls      []string
+	lastFailedShell [32]byte
 }
 
 func successfulBenchShell(call ToolCall, result string, ok bool) bool {
@@ -135,6 +136,18 @@ func (c *terminalBenchToolRepeats) shellInputs(args string) string {
 		}
 	}
 	return inputs.String()
+}
+
+// Count only successive failures of the same command against the same
+// verified inputs. A change of approval wording must not reset the hint.
+func (c *terminalBenchToolRepeats) shellFailureStreak(call ToolCall, previous int) int {
+	args := terminalBenchShellRepeatArguments(call.Function.Arguments)
+	signature := sha256.Sum256([]byte(args + "\x00" + c.shellInputs(args)))
+	if signature != c.lastFailedShell {
+		c.lastFailedShell = signature
+		return 1
+	}
+	return previous + 1
 }
 
 func (c *terminalBenchToolRepeats) observe(call ToolCall, result string, ok bool, lifetime int) int {
@@ -1780,7 +1793,11 @@ func (a *App) toolLoop(ctx context.Context, cfg Settings, input []Message, param
 			// 失败反馈只消费工具执行状态，不把普通输出中的错误词当成失败。
 			isErr := !execution.OK
 			if isErr {
-				consecutiveFail[call.Function.Name]++
+				if task.TerminalBenchBridgeRequired && call.Function.Name == "run_shell" {
+					consecutiveFail[call.Function.Name] = benchToolRepeats.shellFailureStreak(call, consecutiveFail[call.Function.Name])
+				} else {
+					consecutiveFail[call.Function.Name]++
+				}
 				a.mu.Lock()
 				task.Failures++
 				a.mu.Unlock()
