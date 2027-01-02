@@ -15,20 +15,20 @@
   "native_aide_validation": {
     "status": "pass",
     "evidence": [
-      "空闲时使用 build.command，Docker 源码镜像构建完成。桌面提示有未保存内容，取消退出，安装阶段退出码为 1。已校验原桌面和新构建指纹相同、签名有效，复核空闲、安装范围和源码指纹后通过 scripts/aide.sh start-built 启动新服务。未强制退出。",
-      "客户端重连时停在连接页，正常退出连接页并通过 start.command 重新打开日用工作台。恢复原项目标签，确认主工作台在前台，草稿和附件仍在。原会话、暂存候选与本机备份一致，原有全部会话状态、17 项待审与全局手动审批设置不变。",
-      "核实日用健康检查和镜像状态，app.js、locales/en.js 和 style.css 内容与源码一致。使用该服务提供的页面测试合成提案，在浏览器内模拟全部 API，未发送真实审批或请求真实模型。服务端写入与回读仅用 Go 测试中的合成项目验证。",
-      "浅色与暗色、待审说明和展开摘要、单次应用、忽略、明确拒绝、无关记录不显示、风险提示取消均经过页面验证。长文件名换行后说明区域内容宽度与可用宽度同为 548 像素，卡片未溢出。"
+      "本轮在 PR 源码 3f91ff6026ca09294f79662f87262eaacd870666 上运行 build.command 成功。桌面应用与服务均已重启，镜像 aide.srcsha 为 a45b9b2ce5aabf93067bd130452645964a91fa2cb4e2454adcce8254fd15d6e8，容器健康检查通过，desktop-session.py --check-running 通过。",
+      "重启后的只读屏幕检查显示日用 Aide 已恢复到 #501，具身智能.pp 仍挂在项目面板中。没有打开或操作 #500、#501 的历史内容、方案或待审候选。此前输入框中的未发送文字“继续”在重启后未显示，本轮未重填或发送该文字。",
+      "当前源码 node scripts/assisted-approval-display.test.cjs 通过；node scripts/session-approval.test.cjs 的 11 项测试全部通过。测试使用合成状态，不发送真实审批，也不请求真实模型。",
+      "scripts/agent-route.py verify quick 在当前源码指纹 8109caf11e4028eaf13e87a6889d567dc0a97316147b0393c05907617d661cfc 上通过，372 项检查均成功。"
     ],
     "isolated_used": false,
     "isolated_authorization": "",
     "isolated_authorized_actions": [],
     "isolated_actions_used": [],
-    "runtime_identity": "日用 Aide 0.1.19.0 RC6，源码构建 ddf8d997-dirty，镜像 a48a2f4e2a25，aide.srcsha be5a9902a69bd476da445d999094353a47d31effbb437fd39bebc6364dfa20e4，实例 2027-01-01T21:25:34.591489262Z",
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，源码构建 3f91ff6026ca09294f79662f87262eaacd870666-dirty，镜像 sha256:1eb77a6955b5d2fb878f1c696b03ebec75edb0e65480ffbe0a99f5a4b3216b32，aide.srcsha a45b9b2ce5aabf93067bd130452645964a91fa2cb4e2454adcce8254fd15d6e8，实例 2027-01-02T04:21:58.064951924Z",
     "native_health": {
-      "fingerprint": "a78bba081df64d1e6e10f5d8d0e59848639e01d7daa2904fe1d1b1960124c81f",
+      "fingerprint": "8109caf11e4028eaf13e87a6889d567dc0a97316147b0393c05907617d661cfc",
       "url": "https://127.0.0.1:9999",
-      "instanceId": "2027-01-01T21:25:34.591489262Z"
+      "instanceId": "2027-01-02T04:21:58.064951924Z"
     }
   },
   "stages": {
@@ -95,5 +95,5 @@
   },
   "release_authorization": "",
   "rollback": "保留原会话和项目。需回退时只还原本任务的源码和编译生成物至基线，再确认服务空闲并用 build.command 重建。",
-  "handoff": "修复已在日用服务生效。历史会话和未应用候选未改变，不重提或批准原提案。无远端提交或发布。"
+  "handoff": "修复已在当前源码构建的日用服务生效。历史会话内容、项目和未应用候选未操作；#501 输入框里此前未发送的“继续”在重启后没有显示，本轮未恢复或发送。"
 }
