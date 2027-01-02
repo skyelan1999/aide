@@ -176,6 +176,30 @@ func (a *App) bindProjectResult(ctx context.Context, dir, tool string, raw any) 
 	return nil
 }
 
+// Each PP operation produces a complete file from the persisted base, not a
+// patch on top of the previous pending blob. The summary can disqualify a
+// replacement but never grants permission to write it.
+func checkProjectReplacement(old, next Change) error {
+	if old.Project == nil || old.BaseHash != next.BaseHash || old.Binding != next.Binding ||
+		old.TargetPath != next.TargetPath || old.Project.ReferenceVersion != next.Project.ReferenceVersion {
+		return errors.New("待审 PP 提案的来源或基准版本不同，已保留原提案，请核对后重新提交")
+	}
+	remaining := make(map[projectReviewChange]int)
+	for _, change := range projectReviewChanges(next) {
+		remaining[change]++
+	}
+	for _, change := range projectReviewChanges(old) {
+		if change.Node == "" {
+			continue
+		}
+		if remaining[change] == 0 {
+			return errors.New("新提案遗漏了待审的节点修改，已保留原提案，本次修改未加入。" + projectBatchHelp)
+		}
+		remaining[change]--
+	}
+	return nil
+}
+
 func (a *App) recordProjectProposal(task *Task, p map[string]any, c *approvedProjectCandidate, purpose *approvalPurpose) (string, error) {
 	retained := false
 	defer func() {
@@ -231,20 +255,25 @@ func (a *App) recordProjectProposal(task *Task, p map[string]any, c *approvedPro
 	}
 	for i, old := range task.Files {
 		if old.Path == name && old.Source == source {
+			if old.Project != nil && old.Project.ID == f.Project.ID {
+				retained = true
+				return "", errors.New("该 PP 候选已提交，原提案未变化")
+			}
 			if old.Applied || executionFileActionUnresolved(old) {
 				return "", errors.New("该文件已有待核对的写入")
 			}
-			if old.Project != nil {
-				os.Remove(a.projectBlob(old.Project.ID))
+			if err := checkProjectReplacement(old, f); err != nil {
+				return "", err
 			}
 			task.Files[i] = f
 			retained = true
-			return "PP 修改提案已更新，等待审批，尚未写入。", nil
+			os.Remove(a.projectBlob(old.Project.ID))
+			return "新的完整 PP 候选已替换原提案，未自动合并。仍待审批，尚未写入。", nil
 		}
 	}
 	task.Files = append(task.Files, f)
 	retained = true
-	return "已生成 PP 修改提案 " + proposalDisplayPath(f) + "，审批前未写入。审批后请用相同来源的 pp_open 回读。", nil
+	return "已生成 PP 修改提案 " + proposalDisplayPath(f) + "，审批前未写入。多节点修改须一次提交，后续提案不会自动合并。审批后请用相同来源的 pp_open 回读。", nil
 }
 
 func (a *App) writeProjectProposal(ctx context.Context, t proposalTarget, f Change, current func() error) (string, error) {

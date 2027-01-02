@@ -2230,7 +2230,7 @@ function confirmSessionApprovalRisk(mode?: any) {
     const full = mode === 'full_auto';
     box.append(el('p', 'muted', full
       ? t('普通任务中进入审批的命令、文件、浏览器和电脑操作将自动通过，不再经过辅助审核或人工确认。高风险操作可能立即产生副作用；沙箱、路径、目标和版本校验仍有效。文件落盘后的系统核验不继承自动通过，普通澄清也不会自动回答。')
-      : t('当前会话的审批将由辅助审核自动处理：明确通过后立即执行，拒绝、超时或证据不足时自动拒绝，不再转人工确认。')));
+      : t('辅助审核明确通过后立即执行。文件提案被明确拒绝时不写入，审核超时、证据不足或需要人工核对时由你确认。命令、浏览器和电脑操作未获批准时自动拒绝。')));
     box.append(el('p', 'muted', t('此模式只对当前会话生效，不改变其他会话或全局审批策略。启用后仍需密码或指纹授权。')));
     const actions = el('div', 'editor-footer');
     const cancel = el('button', 'quiet', t('取消')); cancel.type = 'button';
@@ -2383,6 +2383,14 @@ function approvalReviewHeadline(review?: any) {
   if (review.status === 'approved') return review.source === 'remembered' ? '按你之前的授权执行' : '我看过了，可以执行';
   const labels: any = {reviewing:'我来看看这一步', recommended:'我建议应用这些文件修改', applying:'正在按推荐方案执行…', manual:'这一步需要你确认', aborted:'我没有自动放行', confirmed:'你已确认执行'};
   return labels[review.status] || '这一步需要你确认';
+}
+function renderFileReviewReason(proposal: HTMLElement, run: any) {
+  if (run.status !== 'awaiting_approval' || run.approvalState !== 'manual') return;
+  const reviews = run.approvalReviews || [];
+  const review = reviews[reviews.length - 1];
+  if (review?.kind !== 'files' || review.status !== 'manual' || !review.reason) return;
+  proposal.append(el('strong', 'approval-review-headline', t('这一步需要你确认')),
+    el('p', 'approval-help', review.reason));
 }
 function renderApprovalReviews(run?: any, box?: any, openDetails = new Set<string>()) {
   const reviews = run.approvalReviews || [];
@@ -3376,6 +3384,7 @@ function renderSession() {
         if (postApplyFullAutoException(run)) {
           proposal.append(el('p', 'approval-help', t('文件落盘后的系统核验不继承「全部通过」；这项操作仍需你确认。')));
         }
+        renderFileReviewReason(proposal, run);
         for (const file of run.files) {
           if (!file.applied) renderFileApprovalPurpose(proposal, proposalFileLabel(file), file.approvalPurpose, true);
         }
@@ -7867,7 +7876,7 @@ function refreshStrategyUI() {
       strategyMenuOption('approval', 'manual', t('手动审批'), t('未记住的操作由你确认'), !sessionMode && !enabled, busy),
       strategyMenuOption('approval', 'assisted', t('辅助审批'), t('所有会话立即生效'), !sessionMode && enabled, busy),
       el('div', 'strategy-menu-sep', t('审批 · 仅当前会话')),
-      strategyMenuOption('sessionApproval', 'assisted_auto', t('辅助通过审批'), t('由辅助审批正常判断：通过即自动放行，未通过自动拒绝'), sessionMode === 'assisted_auto', busy),
+      strategyMenuOption('sessionApproval', 'assisted_auto', t('辅助通过审批'), t('通过即执行，文件审核结论不明确时由你确认'), sessionMode === 'assisted_auto', busy),
       strategyMenuOption('sessionApproval', 'full_auto', t('全部通过审批'), t('规则内审批全自动通过，不经辅助审核，不需你再次确认'), sessionMode === 'full_auto', busy),
       strategyMenuOption('sessionApproval', 'assisted_reject', t('审批自动拒绝'), t('辅助审批照常判断并留痕，但一律拒绝、不执行'), sessionMode === 'assisted_reject', busy),
       strategyMenuOption('sessionApproval', 'reject_all', t('拒绝所有'), t('规则内的审批全部拒绝，不执行'), sessionMode === 'reject_all', busy),

@@ -147,8 +147,20 @@ func TestDocumentProposalExistingAttachmentAndVersion(t *testing.T) {
 	if eligible {
 		t.Fatal("existing file auto-eligible")
 	}
+	s.ApprovalMode = sessionApprovalAssistedAuto
+	task.Prompt = "Update the attached report.md"
+	s.Messages[0].Content = task.Prompt
+	a.reviewPendingFiles(context.Background(), task)
+	if task.Applied || task.Status != "awaiting_approval" || task.ApprovalState != "manual" || len(task.ApprovalReviews) != 1 ||
+		task.ApprovalReviews[0].Source != "system" || !strings.Contains(task.ApprovalReviews[0].Reason, "已有引用文件") {
+		t.Fatalf("expected manual reference decision: %+v", task.ApprovalReviews)
+	}
 	os.WriteFile(p, []byte("outside edit"), 0644)
 	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/apply", nil), 409)
+	requireStatus(t, request(a, "POST", "/api/sessions/"+s.ID+"/runs/"+task.ID+"/ignore", map[string]string{"snapshot": ignoreFileSnapshot(s, task)}), 200)
+	if task.Status != "cancelled" || task.Applied || len(a.humanApprovalEventsLocked()) != 0 {
+		t.Fatal("ignored reference is still awaiting confirmation")
+	}
 	b, _ := os.ReadFile(p)
 	if string(b) != "outside edit" {
 		t.Fatal("version conflict overwritten")

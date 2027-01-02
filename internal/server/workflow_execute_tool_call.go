@@ -1051,6 +1051,12 @@ func (a *App) executeToolCall(ctx context.Context, call ToolCall, task *Task, ve
 		proposalVersions := stageReads.withVersions(versions)
 		for _, prop := range proposals {
 			if receipt, err := a.recordToolProposal(task, proposalVersions, prop); err != nil {
+				if _, isProject := prop["projectStream"]; isProject && len(proposals) == 1 {
+					// Discard the plugin's optimistic pending_approval receipt.
+					message := "错误：PP 提案未提交。" + err.Error()
+					recordToolResultFailure(ctx, call, message)
+					return recordToolDispatchFailure(ctx, message)
+				}
 				text += "\n（一条提案被拒绝: " + err.Error() + "）"
 			} else {
 				text += "\n" + receipt

@@ -199,7 +199,10 @@ func TestProjectStreamPP365(t *testing.T) {
 	if attachmentErr != nil || !strings.Contains(text, "source:pp-test") || len(versions) > 0 {
 		t.Fatal("resuming a PP reference did not preserve source identity", attachmentErr)
 	}
-	_, task := documentProposalTask(a)
+	s, task := documentProposalTask(a)
+	s.ApprovalMode = sessionApprovalAssistedAuto
+	task.Prompt = "Update the proposed nodes in test.pp"
+	s.Messages[0].Content = task.Prompt
 	dir := t.TempDir()
 	receipts := &pluginStageReceipts{}
 	ctx := context.WithValue(context.Background(), pluginStageReceiptKey{}, receipts)
@@ -217,12 +220,74 @@ func TestProjectStreamPP365(t *testing.T) {
 	if _, err := a.recordToolProposal(task, nil, p); err != nil {
 		t.Fatal(err)
 	}
-	if writes.Load() != 0 {
-		t.Fatal("remote written before approval")
+	var reviews atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reviews.Add(1)
+		w.WriteHeader(500)
+	}))
+	defer model.Close()
+	a.settings.Model, a.settings.BaseURL = "test", model.URL
+	if !preparePendingApproval(task, s) {
+		t.Fatal("expected file review")
+	}
+	a.reviewPendingFiles(ctx, task)
+	a.reviewPendingFiles(ctx, task)
+	if reviews.Load() != 0 || writes.Load() != 0 || len(task.ApprovalReviews) != 1 || task.Status != "awaiting_approval" ||
+		task.ApprovalState != "manual" || task.ApprovalDeadline != "" || task.Error != "" || ignoreFileSnapshot(s, task) == "" || len(a.humanApprovalEventsLocked()) != 1 {
+		t.Fatalf("missing PP confirmation before write: %s %+v", task.Status, task.ApprovalReviews)
+	}
+	if r := task.ApprovalReviews[0]; r.Source != "system" || r.Status != "manual" || r.Recommendation != "manual" || !strings.Contains(r.Reason, "PP") {
+		t.Fatalf("incorrect reviewer: %+v", r)
 	}
 	requireStatus(t, request(a, "POST", "/api/sessions/doc-owner/runs/doc-run/apply", nil), 200)
 	if writes.Load() != 1 || readbacks.Load() == 0 || !task.Files[0].verifiedProject() {
 		t.Fatal("missing verified remote write")
+	}
+}
+
+func TestProjectStreamReplacementPreservesPendingNodes(t *testing.T) {
+	a := testApp(t)
+	_, task := documentProposalTask(a)
+	stage := func(summary string) (string, error) {
+		t.Helper()
+		id := newID()
+		path := a.projectBlob(id)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(summary), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p := map[string]any{"path": "test.pp", "content": summary}
+		_, err := a.recordProjectProposal(task, p, &approvedProjectCandidate{output: projectOutput{
+			ID: id, SHA256: hash([]byte(summary)), Size: int64(len(summary)),
+		}}, nil)
+		return path, err
+	}
+	const a1 = `{"field":"setMarkdown","scheme":"s1","node":"a","baseRevision":3}`
+	const b1 = `{"field":"setMarkdown","scheme":"s1","node":"b","baseRevision":3}`
+	first, err := stage(`{"changes":[` + a1 + `]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, next := range []string{`{"changes":[` + b1 + `]}`, `{"changes":[{"field":"setMarkdown","scheme":"s2","node":"a"}]}`, "incomplete"} {
+		discarded, err := stage(next)
+		if err == nil || !strings.Contains(err.Error(), "designOperations") || len(task.Files) != 1 || a.projectBlob(task.Files[0].Project.ID) != first {
+			t.Fatalf("unexpected replacement: %v %+v", err, task.Files)
+		}
+		if _, err := os.Stat(discarded); !os.IsNotExist(err) {
+			t.Fatal("discarded candidate retained")
+		}
+		if _, err := os.Stat(first); err != nil {
+			t.Fatal("original staging lost", err)
+		}
+	}
+	combined, err := stage(`{"changes":[` + a1 + `,` + strings.Replace(b1, ":3", ":4", 1) + `]}`)
+	if err != nil || len(task.Files) != 1 || a.projectBlob(task.Files[0].Project.ID) != combined || len(projectReviewChanges(task.Files[0])) != 2 {
+		t.Fatalf("full candidate not retained: %v %+v", err, task.Files)
+	}
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Fatal("superseded candidate retained")
 	}
 }
 

@@ -11,13 +11,20 @@ import (
 
 // The plugin exposes a single union of properties in the tool schema, but
 // accepts only the fields belonging to the chosen design operation.
-const projectDesignHelp = "方案变更用 designOperations 数组，reason 在 pp_update 顶层。先用 pp_open 的 designView=versions 核对版本。inspect 用 JSON Pointer，maxChars 不超过 8192，不与普通分页参数混用。" +
+const projectBatchHelp = "同一 PP 文件的分次提案不会自动合并。先用 pp_open 的 designView=versions 核对版本，再把全部节点放进一次 pp_update 的 designOperations 数组，reason 仅放顶层。同一草稿的 expectedRevision 从当前版本逐项递增，例如版本 3 的三次编辑依次传 3、4、5。"
+
+const projectDesignHelp = projectBatchHelp + "inspect 用 JSON Pointer，maxChars 不超过 8192，不与普通分页参数混用。" +
 	"基于已有方案建分支用 createScheme，字段为 action、id（新方案 ID）、name、branch、parentSchemeId、expectedRevision（父方案版本），可选 author、versionRule。勿传 schemeId 或 template。" +
 	"编辑已有草稿用 action、schemeId、expectedRevision（从该草稿版本逐项递增）。setMarkdown 另传 nodeId、markdown，putNode 另传 node（id、parentId、kind、title、slug、markdown）。这两项都不传 author。"
 
 func projectDesignErrorHint(pluginID, tool string, args map[string]any, message string) string {
-	if pluginID == "professional-project" && tool == "pp_update" && args["designOperations"] != nil && strings.Contains(message, "无效的方案操作") {
-		return message + "\n" + projectDesignHelp
+	if pluginID == "professional-project" && tool == "pp_update" && args["designOperations"] != nil {
+		if strings.Contains(message, "方案版本已变化") {
+			return message + "\n" + projectBatchHelp
+		}
+		if strings.Contains(message, "无效的方案操作") {
+			return message + "\n" + projectDesignHelp
+		}
 	}
 	return message
 }
@@ -69,7 +76,7 @@ func (p projectFollowup) matchesSource(source string) bool {
 }
 
 // Parse the compact change summary, never instructions embedded in the file.
-type projectReviewChange struct{ Field, Scheme string }
+type projectReviewChange struct{ Field, Scheme, Node string }
 
 func projectReviewChanges(file Change) []projectReviewChange {
 	_, body, ok := strings.Cut(file.Content, "\n")
