@@ -1,0 +1,107 @@
+{
+  "id": "bench-adjacent-crop-evidence-20270102",
+  "request": "在 Harbor 文本模型的单图裁剪请求间，有限保留同源且不同区域的近似网格。",
+  "baseline": "0fbf7d67ac5d10a0e15cf554dd4340c3ede4a723",
+  "initial_status": "基线仅保留最后一个裁剪，第二次查看相邻区域时前一个网格被过期占位符替换。",
+  "acceptance": [
+    "同源不同裁剪保留近期两份历史网格，额外内容不超过 32 KiB。",
+    "重复裁剪去重，源版本、路径或图像批次改变时旧证据失效。",
+    "保留网格近似性提示、图像只读权限和独立审核。"
+  ],
+  "scope": [
+    "internal/server/plugin_images.go",
+    "internal/server/terminal_bench_text_image_test.go",
+    "docs/tasks/bench-adjacent-crop-evidence-20270102.json"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本机原生 AIDE 复用既有合成会话，通过 Codex Bridge 和 gpt-6-luna max 完成精确回声。",
+      "工具循环通过真实隔离容器完成两次审批写入和两次检查，退出码 1 与 0，四次审批通过。",
+      "实际请求中四个文件工具包含路径边界说明，读取与图像查看标明只读输入目录。",
+      "隔离文件桥完成两次分段读取和逐段复核，核对三项只读路径元数据。",
+      "默认初始清单保留首次自检，后续没有新增工具调用时没有重复自检。",
+      "同一试次文件桥核验编译入口修改后摘要，仅向审核副本提供完整源码，过期回执被排除。",
+      "真实受限文件桥重新核验多行命令引用的历史分段模块，在无关回执超出证据数量限制时仍保留已核实源码。",
+      "长多行命令仅请求只读路径元数据。真实文件桥核验父目录存在且目标文件缺失，运行时探测和已读模块证据限制保持原样。",
+      "真实受限文件桥核验合成虚拟环境的字面入口、源码摘要和依赖包初始文件。仅请求静态元数据，未执行解释器。",
+      "内联字面 run_path 引用在真实文件桥上重验完整源码。历史回执不匹配时，正文从审核载荷排除。",
+      "真实受限文件桥对 sys.path.insert(0, ...) 引用的历史已读模块重新核验摘要。过期回执被排除，未新增文件访问权限。",
+      "合成容器中独立审核的检查脚本产生异常帧和尾部统计，AIDE 识别 AttributeError，保留诊断和原始输出，模型修订后检查成功。",
+      "合成入口以字面项目根拼接相对输出名，文件桥复核两段源码和三个目标元数据，过期回执不能选中路径。显式输出参数同时核验目标缺失及父目录、项目根类型。",
+      "受限文件桥只读同一合成 PNG 的三个相邻裁剪。文本模型请求保留三份不同网格，无图像附件，历史证据受数量及字节预算限制。"
+    ],
+    "isolated_used": true,
+    "isolated_authorization": "用户要求本机原生测试与自主修复，执行链对照使用原有授权的本机环境和单实例。原试次结束并保存后才切换原生版本。",
+    "isolated_authorized_actions": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "isolated_actions_used": [
+      "isolated-aide-build",
+      "isolated-aide-validation"
+    ],
+    "runtime_identity": "macOS arm64 SHA256 8d85e36f0801bb85e411db5d03b5aa8e3426a9b7938eb9f4f1a70fd689f5ffe5",
+    "confirmed_native_url": "https://127.0.0.1:19190",
+    "native_endpoint_confirmation": "用户授权单实例原生测试，复用原有合成会话。",
+    "native_health": {
+      "fingerprint": "58060527d0b569cd59c49d40ab833b8a2212c4fbf982b3be18540dfec821411a",
+      "url": "https://127.0.0.1:19190",
+      "instanceId": "2027-01-02T00:35:53.146852Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用合成图片复现两次不同裁剪后只保留一张网格。",
+      "evidence": [
+        "https://github.com/skyelan1999/aide/issues/1499"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "按图像路径、源摘要、裁剪范围和历史大小识别可保留的网格。",
+      "evidence": [
+        "internal/server/plugin_images.go"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "仅在文本模型的单网格消息链中保留有限同源证据，并消除重复区域。",
+      "evidence": [
+        "internal/server/plugin_images.go"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "核验连续裁剪、重复区域、源版本改变、历史字节上限和多图回退。",
+      "evidence": [
+        "TestBenchTextModelRetainsAdjacentCrops",
+        "TestBenchTextModelCropRetentionLimits",
+        "TestBenchTextModelReceivesRasterEvidence"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "记录历史证据约束及验证方法。",
+      "evidence": [
+        "docs/tasks/bench-adjacent-crop-evidence-20270102.json"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "核对工作树和变更范围。",
+      "evidence": [
+        "git diff --check"
+      ]
+    },
+    "release": {
+      "status": "pending",
+      "summary": "",
+      "evidence": []
+    }
+  },
+  "release_authorization": "用户授权本轮执行链修复经 CI 推送及合并。",
+  "rollback": "回退近期同源像素网格的有限保留。",
+  "handoff": "保留原始试次和独立评分，在安全检查点正常切换实例，验收受限文件桥。"
+}
