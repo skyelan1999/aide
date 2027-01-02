@@ -20,7 +20,7 @@ type ApprovalReview struct {
 	FilePurposes   []approvalFilePurpose `json:"filePurposes,omitempty"`
 	Command        string                `json:"command"`
 	Status         string                `json:"status"`
-	Recommendation string                `json:"recommendation,omitempty"` // approve | reject
+	Recommendation string                `json:"recommendation,omitempty"` // approve | reject | manual
 	Risk           string                `json:"risk,omitempty"`
 	Deadline       string                `json:"deadline,omitempty"` // 推荐方案的自动执行时限
 	Reason         string                `json:"reason"`

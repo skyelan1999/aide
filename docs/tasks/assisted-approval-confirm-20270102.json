@@ -1,0 +1,99 @@
+{
+  "id": "assisted-approval-confirm-20270102",
+  "request": "把这个问题修复一下，审批未明确通过，这个不应该呀，这个需要去确定啊",
+  "baseline": "ddf8d997fa8d92c538eb79155602897a3493999c",
+  "initial_status": "",
+  "acceptance": [
+    "交互会话的文件提案需要人工确认、未得到有效决定或审核不适用时保持待审，显示实际原因，不执行写入或续接。",
+    "明确拒绝和指定拒绝策略保持拒绝。明确批准仍重查内容、工作区和权限。",
+    "同一项目的重复提案不能无提示丢掉先前修改。检查日用 Aide 服务，不操作原会话或原项目。"
+  ],
+  "scope": [
+    "文件提案审核、PP 暂存与操作回执、审批模式提示、测试和文档",
+    "仅日用服务空闲时清理可再生编译缓存并重建验收，不重新生成历史提案。"
+  ],
+  "native_aide_validation": {
+    "status": "pass",
+    "evidence": [
+      "本轮在 PR 源码 3f91ff6026ca09294f79662f87262eaacd870666 上运行 build.command 成功。桌面应用与服务均已重启，镜像 aide.srcsha 为 a45b9b2ce5aabf93067bd130452645964a91fa2cb4e2454adcce8254fd15d6e8，容器健康检查通过，desktop-session.py --check-running 通过。",
+      "重启后的只读屏幕检查显示日用 Aide 已恢复到 #501，具身智能.pp 仍挂在项目面板中。没有打开或操作 #500、#501 的历史内容、方案或待审候选。此前输入框中的未发送文字“继续”在重启后未显示，本轮未重填或发送该文字。",
+      "当前源码 node scripts/assisted-approval-display.test.cjs 通过；node scripts/session-approval.test.cjs 的 11 项测试全部通过。测试使用合成状态，不发送真实审批，也不请求真实模型。",
+      "scripts/agent-route.py verify quick 在当前源码指纹 8109caf11e4028eaf13e87a6889d567dc0a97316147b0393c05907617d661cfc 上通过，372 项检查均成功。"
+    ],
+    "isolated_used": false,
+    "isolated_authorization": "",
+    "isolated_authorized_actions": [],
+    "isolated_actions_used": [],
+    "runtime_identity": "日用 Aide 0.1.19.0 RC6，源码构建 3f91ff6026ca09294f79662f87262eaacd870666-dirty，镜像 sha256:1eb77a6955b5d2fb878f1c696b03ebec75edb0e65480ffbe0a99f5a4b3216b32，aide.srcsha a45b9b2ce5aabf93067bd130452645964a91fa2cb4e2454adcce8254fd15d6e8，实例 2027-01-02T04:21:58.064951924Z",
+    "native_health": {
+      "fingerprint": "8109caf11e4028eaf13e87a6889d567dc0a97316147b0393c05907617d661cfc",
+      "url": "https://127.0.0.1:9999",
+      "instanceId": "2027-01-02T04:21:58.064951924Z"
+    }
+  },
+  "stages": {
+    "requirements": {
+      "status": "pass",
+      "summary": "用户要求对未明确批准的提案进行确认，仅修机制。",
+      "evidence": [
+        "空闲时允许重建，保留原会话和项目。",
+        "基线工作区干净。"
+      ]
+    },
+    "design": {
+      "status": "pass",
+      "summary": "把文件审批分为通过、明确拒绝和待确认，沿用现有人工入口和版本检查。",
+      "evidence": [
+        "系统对已有引用和 PP 文件仅有变更摘要的情况不调用审核模型。不能将未审核记为模型拒绝。",
+        "同一 PP 来源的多次调用从已保存基线生成完整文件。替换前按版本和节点操作核对，不能假设会自动合并。"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "summary": "处理文件审核转人工，补充审批说明并保护 PP 待审节点。",
+      "evidence": [
+        "assisted_approval_files.go 保存有效拒绝和未决的区别，标注系统预检、记录审计并检查代次。命令、浏览器、全部通过、强制拒绝与非交互评测策略各走原逻辑。",
+        "project_stream.go 和 project_followup.go 检查项目来源、基线和待审节点，提示完整提交及同方案版本顺序。工作流不再回传被宿主拒绝的单项 PP 成功提示。",
+        "app.ts 在待审卡片显示人工确认原因，更新中英文提示和生成物。",
+        "style.css 仅对文件提案的确认说明启用长字符串换行，防止窄窗中长路径挤出可视范围。"
+      ]
+    },
+    "verification": {
+      "status": "pass",
+      "summary": "文件转人工、拒绝边界、PP 提案替换和显示回归通过，已完成日用服务及合成界面验收。",
+      "evidence": [
+        "修复前复现 PP 系统预检未调用模型却导致失败，以及后一次单节点覆盖先前候选。",
+        "Go 1.27 macOS 通过 go build ./internal/...、go vet ./internal/server 和 30 项定向测试。更大范围首次本机命令测试受限于 Linux 内核沙箱，随后在 Linux 执行。",
+        "Go 1.26.12 Linux 容器执行 109 项服务端测试通过。合成 pp365 测试验证零审核请求、一次待办、确认前零写入和确认后单次写入读回。另测无效响应、超时、迟到结果、拒绝、已有引用的版本冲突与忽略。",
+        "npm run build:web、npm run typecheck 含 134 份 TS 源覆盖检查、node --test scripts/session-approval.test.cjs 共 11 项通过。",
+        "首次日用页面验收使用合成会话，所有 API 在浏览器内拦截。应用和忽略各产生一次对应请求，取消风险说明不改设置，明确拒绝不显示应用入口。测试发现 548 像素宽的提示遇长文件名内容宽达 777 像素，已补充换行。",
+        "最终源码 python3 scripts/agent-route.py verify quick 全部 372 项通过。复跑 macOS 构建、vet、30 项定向测试和 11 项审批界面测试通过。"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "summary": "更新文件审批和多次 PP 提案的用户指南与会话审批架构文档。",
+      "evidence": [
+        "python3 scripts/check_docs.py 通过。"
+      ]
+    },
+    "cleanup": {
+      "status": "pass",
+      "summary": "按授权清理可再生编译缓存并结束合成验收，保留本机备份。",
+      "evidence": [
+        "确认日用服务空闲后仅清理本安装的 Docker 构建缓存。合成浏览器已关闭，备份和验收日志留在本机忽略目录。",
+        "已检查 git status 与 git diff --check，未将会话、项目、截图或临时日志加入版本控制。"
+      ]
+    },
+    "release": {
+      "status": "not_run",
+      "summary": "仅本地修复和日用重建，无远端发布请求。",
+      "evidence": [
+        "未推送、未发版。已核对 GitHub 登录为 skyelan1999。未获公开发帖和上传截图的授权，未建公开 Issue。"
+      ]
+    }
+  },
+  "release_authorization": "",
+  "rollback": "保留原会话和项目。需回退时只还原本任务的源码和编译生成物至基线，再确认服务空闲并用 build.command 重建。",
+  "handoff": "修复已在当前源码构建的日用服务生效。历史会话内容、项目和未应用候选未操作；#501 输入框里此前未发送的“继续”在重启后没有显示，本轮未恢复或发送。"
+}

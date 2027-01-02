@@ -54,12 +54,30 @@ test('high-risk menu requires explicit risk confirmation and bound master author
   assert.match(runtime, /高风险审批需要先设置账户密码或绑定指纹/);
 });
 
-test('risk dialog explains both automatic rejection and unconditional full-auto behavior', () => {
+test('risk dialog distinguishes file handoff from automatic refusal and full auto', () => {
   const dialog = sourceFunction(app, 'confirmSessionApprovalRisk');
-  assert.match(dialog, /拒绝、超时或证据不足时自动拒绝/);
+  assert.match(dialog, /文件提案被明确拒绝时不写入.*由你确认/);
+  assert.match(dialog, /命令、浏览器和电脑操作未获批准时自动拒绝/);
   assert.match(dialog, /不再经过辅助审核或人工确认/);
   assert.match(dialog, /只对当前会话生效/);
   assert.match(dialog, /密码或指纹授权/);
+});
+
+test('only the current manual file decision shows a reason next to the proposal', () => {
+  const context = {el: (tag, cls, text) => ({tag, cls, text}), t: text => text};
+  vm.createContext(context);
+  vm.runInContext(sourceFunction(app, 'renderFileReviewReason'), context);
+  const review = {kind: 'files', status: 'manual', reason: '核对 PP 变更范围'};
+  const run = {status: 'awaiting_approval', approvalState: 'manual', approvalReviews: [review]};
+  const displayed = [];
+  const proposal = {append: (...nodes) => displayed.push(...nodes.map(node => node.text))};
+  context.renderFileReviewReason(proposal, run);
+  context.renderFileReviewReason(proposal, {...run, status: 'completed'});
+  context.renderFileReviewReason(proposal, {...run, approvalState: 'reviewing'});
+  context.renderFileReviewReason(proposal, {...run, approvalReviews: [review, {...review, kind: 'shell'}]});
+  context.renderFileReviewReason(proposal, {...run, approvalReviews: [review, {...review, status: 'approved'}]});
+  assert.deepEqual(displayed, ['这一步需要你确认', review.reason]);
+  assert.match(ts, /renderFileReviewReason\(proposal, run\)/);
 });
 
 test('restrictive session menu explicitly consents to pending refusals', () => {

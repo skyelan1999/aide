@@ -1598,6 +1598,7 @@ body.file-nav-dragging{cursor:grabbing;user-select:none}
 .approval-mode-button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .clarify-actions{flex-wrap:wrap}
 .approval-help{font-size:12px;line-height:1.5;margin:8px 0}
+.proposal .approval-help{overflow-wrap:anywhere}
 .approval-reviews{margin:8px 0 12px;font-size:12px}
 .approval-reviews summary{cursor:pointer;color:var(--muted)}
 .approval-review{padding:10px 12px;border-left:2px solid var(--border);margin-top:8px}

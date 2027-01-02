@@ -272,12 +272,13 @@ func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		name, first, second string
 		calls               int32
-		applied             bool
+		status              string
 	}{
-		{"truncated", "", approve, 2, true},
-		{"invalid-twice", "{", "{", 2, false},
-		{"reject", `{"decision":"reject","reason":"out of scope","risk":"high"}`, approve, 1, false},
-		{"outside", `{"decision":"approve","reason":"outside","risk":"low","authorized":true,"withinWorkspace":false}`, approve, 1, false},
+		{"truncated", "", approve, 2, "approved"},
+		{"invalid-twice", "{", "{", 2, "manual"},
+		{"manual", `{"decision":"manual","reason":"needs confirmation","risk":"medium"}`, approve, 1, "manual"},
+		{"reject", `{"decision":"reject","reason":"out of scope","risk":"high"}`, approve, 1, "declined"},
+		{"outside", `{"decision":"approve","reason":"outside","risk":"low","authorized":true,"withinWorkspace":false}`, approve, 1, "manual"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t)
@@ -296,17 +297,62 @@ func TestSessionFileReviewRecoversOnlyWithoutVerdict(t *testing.T) {
 			a.settings.Model, a.settings.BaseURL = "test", model.URL
 			a.reviewPendingFiles(context.Background(), task)
 			b, err := os.ReadFile(filepath.Join(a.workPath, "example.txt"))
-			if n.Load() != tc.calls || task.Applied != tc.applied || len(task.ApprovalReviews) != 1 {
+			if n.Load() != tc.calls || task.Applied != (tc.status == "approved") || len(task.ApprovalReviews) != 1 {
 				t.Fatalf("calls %d, applied %v, receipts %d", n.Load(), task.Applied, len(task.ApprovalReviews))
 			}
-			if tc.applied {
+			review := task.ApprovalReviews[0]
+			if tc.status == "approved" {
 				if err != nil || string(b) != "example" || task.ApprovalReviews[0].Risk != "low" {
 					t.Fatalf("file or receipt mismatch: %q %v %+v", b, err, task.ApprovalReviews[0])
 				}
-			} else if !os.IsNotExist(err) || task.ApprovalReviews[0].Status != "declined" {
-				t.Fatalf("file was not declined: %v %+v", err, task.ApprovalReviews[0])
+			} else if !os.IsNotExist(err) || review.Status != tc.status || task.ApprovalState != tc.status || review.Reason == "" {
+				t.Fatalf("unexpected file review: %v %+v", err, review)
+			} else if tc.status == "manual" {
+				a.reviewPendingFiles(context.Background(), task)
+				if task.Status != "awaiting_approval" || task.ApprovalDeadline != "" || task.Error != "" || review.Recommendation != "manual" ||
+					len(a.humanApprovalEventsLocked()) != 1 || ignoreFileSnapshot(s, task) == "" || len(task.ApprovalReviews) != 1 || n.Load() != tc.calls {
+					t.Fatalf("missing or repeated manual handoff: %s %+v", task.Status, review)
+				}
+			} else if review.Recommendation != "reject" || task.Status != "failed" || !strings.Contains(task.Error, "out of scope") || len(a.humanApprovalEventsLocked()) != 0 {
+				t.Fatalf("explicit refusal not respected: %s %+v", task.Status, review)
 			}
 		})
+	}
+}
+
+func TestSessionFileReviewTimeoutAndLateAnswer(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		a := testApp(t)
+		s, task := documentProposalTask(a)
+		s.ApprovalMode = sessionApprovalAssistedAuto
+		task.Prompt = "Create example.txt"
+		s.Messages[0].Content = task.Prompt
+		task.Files = []Change{{Path: "example.txt", Content: "example"}}
+		ctx, cancel := context.WithCancel(context.Background())
+		model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			a.mu.Lock()
+			if completed {
+				task.Status, task.ApprovalState = "cancelled", "declined"
+				invalidateApprovalLocked(task)
+			}
+			cancel()
+			a.mu.Unlock()
+			jsonOut(w, 200, map[string]any{"choices": []any{map[string]any{"message": Message{Role: "assistant", Content: `{"decision":"approve","risk":"low","authorized":true,"withinWorkspace":true,"reason":"OK"}`}}}})
+		}))
+		a.settings.Model, a.settings.BaseURL = "test", model.URL
+		a.reviewPendingFiles(ctx, task)
+		model.Close()
+		cancel()
+		if task.Applied || task.Error != "" || task.ApprovalDeadline != "" {
+			t.Fatalf("unexpected action after cancellation: %s %s", task.Status, task.Error)
+		}
+		if completed {
+			if task.Status != "cancelled" || task.ApprovalState != "declined" || len(a.humanApprovalEventsLocked()) != 0 {
+				t.Fatal("late answer changed a finished proposal")
+			}
+		} else if task.Status != "awaiting_approval" || task.ApprovalState != "manual" || len(a.humanApprovalEventsLocked()) != 1 {
+			t.Fatal("interrupted review lost the pending proposal")
+		}
 	}
 }
 
@@ -451,7 +497,7 @@ func TestAssistedFileReviewRetainsTextSizeLimit(t *testing.T) {
 	defer model.Close()
 	a.settings.BaseURL, a.settings.Model = model.URL, "test"
 	a.reviewPendingFiles(context.Background(), task)
-	if task.Applied || len(task.ApprovalReviews) != 1 || !strings.Contains(task.ApprovalReviews[0].Reason, "限额") {
+	if task.Applied || len(task.ApprovalReviews) != 1 || task.ApprovalReviews[0].Source != "system" || !strings.Contains(task.ApprovalReviews[0].Reason, "限额") {
 		t.Fatal("oversized proposal was not held for manual review")
 	}
 }

@@ -256,6 +256,10 @@ func TestProjectFollowupStagedDraftAndFinalScope(t *testing.T) {
 func TestProjectFollowupInvalidDesignHelp(t *testing.T) {
 	args := map[string]any{"designOperations": []any{map[string]any{"action": "createScheme", "schemeId": "invalid"}}}
 	const invalid = "错误：插件工具失败: 无效的方案操作"
+	hint := projectDesignErrorHint("professional-project", "pp_update", args, "方案版本已变化，请重新读取后编辑")
+	if !strings.Contains(hint, "不会自动合并") || !strings.Contains(hint, "expectedRevision") || !strings.Contains(hint, "reason 仅放顶层") {
+		t.Fatal(hint)
+	}
 	got := projectDesignErrorHint("professional-project", "pp_update", args, invalid)
 	if !strings.HasPrefix(got, invalid) || !strings.Contains(got, "id（新方案 ID）") || !strings.Contains(got, "父方案版本") || !strings.Contains(got, "勿传 schemeId") || !strings.Contains(got, "setMarkdown") {
 		t.Fatal(got)
